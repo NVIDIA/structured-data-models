@@ -141,7 +141,7 @@ skip_covered = true
 skip_empty = true
 
 [tool.ty.src]
-include = ["sdm", "test", "examples", "benchmark"]
+include = ["sdm", "test", "examples", "benchmark", "train"]
 
 [[tool.ty.overrides]]
 include = ["examples/**", "benchmark/**"]
@@ -158,7 +158,7 @@ unresolved-import = "ignore"
 unused-ignore-comment = "ignore"
 
 [tool.ruff]  # https://docs.astral.sh/ruff/rules
-src = ["pyproject.toml", "sdm", "test", "examples", "benchmark"]
+src = ["pyproject.toml", "sdm", "test", "examples", "benchmark", "train"]
 line-length = 79
 indent-width = 4
 target-version = "py311"
@@ -202,7 +202,7 @@ ignore = [
 ]
 
 [tool.ruff.lint.isort]
-known-first-party = ["benchmark", "sdm"]
+known-first-party = ["benchmark", "sdm", "train"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"
@@ -251,6 +251,7 @@ banned-module-level-imports = [
     "D106",  # Ignore "Missing docstring in public nested class"
     "TID253",  # Test dependencies should be imported at module scope.
 ]
+"train/**/*.py" = ["T201"]  # Allow training progress output.
 
 [tool.ty.analysis]
 allowed-unresolved-imports = [
