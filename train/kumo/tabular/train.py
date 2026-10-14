@@ -4,6 +4,7 @@
 """Train KumoTabular on random data."""
 
 import argparse
+import math
 from pathlib import Path
 
 import torch
@@ -23,9 +24,26 @@ parser.add_argument(
 )
 parser.add_argument("--stage", type=int, choices=(1, 2, 3), default=1)
 parser.add_argument("--lr", type=float)
+parser.add_argument("--max-steps", type=int, default=20)
 args = parser.parse_args()
 if args.lr is None:
     args.lr = {1: 3e-4, 2: 4e-5, 3: 1e-5}[args.stage]
+warmup_steps = round((0.02 if args.stage == 1 else 0.01) * args.max_steps)
+lr_end_factor = {1: 0.0, 2: 0.001, 3: 0.01}[args.stage]
+
+
+def lr_factor(step: int) -> float:
+    """Return the stage's warmup and cosine learning-rate multiplier."""
+    if step < warmup_steps:
+        return step / max(1, warmup_steps)
+    progress = min(
+        1.0,
+        (step - warmup_steps) / max(1, args.max_steps - warmup_steps),
+    )
+    return lr_end_factor + (1 - lr_end_factor) * 0.5 * (
+        1 + math.cos(math.pi * progress)
+    )
+
 
 torch.manual_seed(0)
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -41,10 +59,11 @@ if args.stage > 1:
     model.load_state_dict(checkpoint["model"])
 recipe = sdm.Recipe(features=sp.Standardize())
 optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr)
+scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lr_lambda=lr_factor)
 ckpt_path = Path(f"ckpt-kumo-{args.size}-{args.task}-stage{args.stage}.pt")
 
 # Random targets exercise the loop; convergence is not expected.
-for step in range(1, 21):
+for step in range(1, args.max_steps + 1):
     x = sdm.TableTensor.from_tensor(torch.randn(96, 4, device=device))
     if args.task == "classification":
         y = sdm.TableTensor(
@@ -81,7 +100,10 @@ for step in range(1, 21):
         loss = torch.maximum(levels * diff, (levels - 1) * diff).mean()
     loss.backward()
     optimizer.step()
-    print(f"step={step}/20 loss={float(loss.detach()):.6f}")  # noqa: T201
+    scheduler.step()
+    print(  # noqa: T201
+        f"step={step}/{args.max_steps} loss={float(loss.detach()):.6f}"
+    )
 
 torch.save(
     {
