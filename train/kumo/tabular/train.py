@@ -160,6 +160,8 @@ for step in range(1, args.max_steps + 1):
 
     y_context, y_query = y[:64], y[64:]
     if args.task == "regression":
+        # TODO: replace with recipe if the other pr is merged
+        # https://github.com/NVIDIA/structured-data-models/pull/1069
         target = sp.Standardize().fit(y_context)
         y_context = target.transform(y_context)
         y_query = target.transform(y_query)
