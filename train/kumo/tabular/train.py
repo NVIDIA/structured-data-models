@@ -16,14 +16,21 @@ from sdm.nn import LogScale
 from sdm.optim import BatchedMuon
 
 
-def build_optimizers(
-    model: sdm.models.KumoTabular, lr: float
-) -> list[torch.optim.Optimizer]:
-    """Build Kumo's Muon and AdamW optimizers.
+def configure_optimizers(
+    model: sdm.models.KumoTabular,
+    lr: float,
+    stage: int,
+    max_steps: int,
+) -> tuple[
+    list[torch.optim.Optimizer], list[torch.optim.lr_scheduler.LambdaLR]
+]:
+    """Configure Kumo's optimizers and stage learning-rate schedulers.
 
     Args:
         model: Kumo model to optimize.
         lr: Learning rate shared by both optimizers.
+        stage: Training stage, determining warmup and final learning rate.
+        max_steps: Number of optimizer updates in this stage.
     """
     adamw = {
         id(parameter)
@@ -59,7 +66,7 @@ def build_optimizers(
             decay.append(parameter)
         else:
             no_decay.append(parameter)
-    return [
+    optimizers: list[torch.optim.Optimizer] = [
         BatchedMuon(
             muon, lr=lr, weight_decay=0.01, adjust_lr_fn="match_rms_adamw"
         ),
@@ -69,6 +76,27 @@ def build_optimizers(
             fused=next(model.parameters()).is_cuda,
         ),
     ]
+
+    warmup_steps = round((0.02 if stage == 1 else 0.01) * max_steps)
+    lr_end_factor = {1: 0.0, 2: 0.001, 3: 0.01}[stage]
+
+    def lr_factor(step: int) -> float:
+        """Return the stage's warmup and cosine learning-rate multiplier."""
+        if step < warmup_steps:
+            return step / max(1, warmup_steps)
+        progress = min(
+            1.0,
+            (step - warmup_steps) / max(1, max_steps - warmup_steps),
+        )
+        return lr_end_factor + (1 - lr_end_factor) * 0.5 * (
+            1 + math.cos(math.pi * progress)
+        )
+
+    schedulers = [
+        torch.optim.lr_scheduler.LambdaLR(optimizer, lr_lambda=lr_factor)
+        for optimizer in optimizers
+    ]
+    return optimizers, schedulers
 
 
 parser = argparse.ArgumentParser()
@@ -96,23 +124,6 @@ if args.max_steps is None:
         if args.size == "large"
         else {1: 500_000, 2: 40_000, 3: 12_000}
     )[args.stage]
-warmup_steps = round((0.02 if args.stage == 1 else 0.01) * args.max_steps)
-lr_end_factor = {1: 0.0, 2: 0.001, 3: 0.01}[args.stage]
-
-
-def lr_factor(step: int) -> float:
-    """Return the stage's warmup and cosine learning-rate multiplier."""
-    if step < warmup_steps:
-        return step / max(1, warmup_steps)
-    progress = min(
-        1.0,
-        (step - warmup_steps) / max(1, args.max_steps - warmup_steps),
-    )
-    return lr_end_factor + (1 - lr_end_factor) * 0.5 * (
-        1 + math.cos(math.pi * progress)
-    )
-
-
 torch.manual_seed(0)
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 model = sdm.models.KumoTabular(
@@ -126,11 +137,12 @@ if args.stage > 1:
     )
     model.load_state_dict(checkpoint["model"])
 recipe = sdm.Recipe(features=sp.Standardize())
-optimizers = build_optimizers(model, lr=args.lr)
-schedulers = [
-    torch.optim.lr_scheduler.LambdaLR(optimizer, lr_lambda=lr_factor)
-    for optimizer in optimizers
-]
+optimizers, schedulers = configure_optimizers(
+    model=model,
+    lr=args.lr,
+    stage=args.stage,
+    max_steps=args.max_steps,
+)
 ckpt_path = Path(f"ckpt-kumo-{args.size}-{args.task}-stage{args.stage}.pt")
 
 # Random targets exercise the loop; convergence is not expected.
