@@ -15,6 +15,62 @@ import sdm.processing as sp
 from sdm.nn import LogScale
 from sdm.optim import BatchedMuon
 
+
+def build_optimizers(
+    model: sdm.models.KumoTabular, lr: float
+) -> list[torch.optim.Optimizer]:
+    """Build Kumo's Muon and AdamW optimizers.
+
+    Args:
+        model: Kumo model to optimize.
+        lr: Learning rate shared by both optimizers.
+    """
+    adamw = {
+        id(parameter)
+        for name, module in model.named_modules()
+        if name.endswith((".y_lin", ".head"))
+        for parameter in module.parameters()
+    }
+    scales = {
+        id(parameter)
+        for module in model.modules()
+        if isinstance(module, LogScale)
+        for parameter in module.parameters()
+    }
+    muon_ids = (
+        {
+            id(module.weight)
+            for module in model.modules()
+            if isinstance(module, torch.nn.Linear)
+        }
+        - adamw
+        - scales
+    )
+    muon, decay, no_decay = [], [], []
+    for name, parameter in model.named_parameters():
+        if not parameter.requires_grad:
+            continue
+        if id(parameter) in muon_ids:
+            muon.append(parameter)
+        elif id(parameter) in scales or (
+            parameter.ndim >= 2
+            and not name.endswith((".num_freq", ".cat_freq"))
+        ):
+            decay.append(parameter)
+        else:
+            no_decay.append(parameter)
+    return [
+        BatchedMuon(
+            muon, lr=lr, weight_decay=0.01, adjust_lr_fn="match_rms_adamw"
+        ),
+        torch.optim.AdamW(
+            [{"params": decay}, {"params": no_decay, "weight_decay": 0.0}],
+            lr=lr,
+            fused=next(model.parameters()).is_cuda,
+        ),
+    ]
+
+
 parser = argparse.ArgumentParser()
 parser.add_argument(
     "--task",
@@ -70,49 +126,7 @@ if args.stage > 1:
     )
     model.load_state_dict(checkpoint["model"])
 recipe = sdm.Recipe(features=sp.Standardize())
-adamw = {
-    id(parameter)
-    for name, module in model.named_modules()
-    if name.endswith((".y_lin", ".head"))
-    for parameter in module.parameters()
-}
-scales = {
-    id(parameter)
-    for module in model.modules()
-    if isinstance(module, LogScale)
-    for parameter in module.parameters()
-}
-muon_ids = (
-    {
-        id(module.weight)
-        for module in model.modules()
-        if isinstance(module, torch.nn.Linear)
-    }
-    - adamw
-    - scales
-)
-muon, decay, no_decay = [], [], []
-for name, parameter in model.named_parameters():
-    if not parameter.requires_grad:
-        continue
-    if id(parameter) in muon_ids:
-        muon.append(parameter)
-    elif id(parameter) in scales or (
-        parameter.ndim >= 2 and not name.endswith((".num_freq", ".cat_freq"))
-    ):
-        decay.append(parameter)
-    else:
-        no_decay.append(parameter)
-optimizers = [
-    BatchedMuon(
-        muon, lr=args.lr, weight_decay=0.01, adjust_lr_fn="match_rms_adamw"
-    ),
-    torch.optim.AdamW(
-        [{"params": decay}, {"params": no_decay, "weight_decay": 0.0}],
-        lr=args.lr,
-        fused=device.type == "cuda",
-    ),
-]
+optimizers = build_optimizers(model, lr=args.lr)
 schedulers = [
     torch.optim.lr_scheduler.LambdaLR(optimizer, lr_lambda=lr_factor)
     for optimizer in optimizers
