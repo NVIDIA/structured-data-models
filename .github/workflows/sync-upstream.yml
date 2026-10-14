@@ -12,7 +12,6 @@ concurrency:
 
 permissions:
   contents: write
-  pull-requests: write
 
 jobs:
   sync:
@@ -23,37 +22,10 @@ jobs:
           ref: main
           fetch-depth: 0
 
-      - name: Update upstream sync PR
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        shell: bash
+      - name: Merge public main into dev main
         run: |
-          git fetch --no-tags https://github.com/NVIDIA/structured-data-models.git main:refs/remotes/upstream/main
-          if git merge-base --is-ancestor upstream/main origin/main; then
-            echo 'Public main is already included in dev main.' >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          if git show-ref --verify --quiet refs/remotes/origin/sync/upstream; then
-            git switch --create sync/upstream origin/sync/upstream
-          else
-            git switch --create sync/upstream origin/main
-          fi
-
-          if ! git merge --no-edit origin/main || ! git merge --no-edit upstream/main; then
-            echo 'Upstream sync has merge conflicts. Resolve them locally, push sync/upstream, then rerun.' >> "$GITHUB_STEP_SUMMARY"
-            git diff --name-only --diff-filter=U >> "$GITHUB_STEP_SUMMARY"
-            echo '::error::Unable to merge dev and public main into sync/upstream.'
-            exit 1
-          fi
-          git push origin HEAD:refs/heads/sync/upstream
-
-          pr=$(gh pr list --base main --head sync/upstream --state open --json number --jq '.[0].number // empty')
-          if [ -z "$pr" ]; then
-            gh pr create --draft --base main --head sync/upstream \
-              --title 'Sync public SDM' \
-              --body '> Import NVIDIA/structured-data-models main while preserving private development changes. Review the diff and CI, then merge with a merge commit to retain upstream history.'
-          fi
+          git fetch --no-tags https://github.com/NVIDIA/structured-data-models.git main
+          git merge --no-edit FETCH_HEAD
+          git push origin HEAD:main
