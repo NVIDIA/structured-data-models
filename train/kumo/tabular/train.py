@@ -1,7 +1,11 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Train KumoTabular on random data."""
+"""Train KumoTabular on synthetic prior data.
+
+TODO: replace random data with prior-generated datasets once sdm_train.prior
+is available in this repo.
+"""
 
 import argparse
 import math
@@ -115,6 +119,7 @@ parser.add_argument(
     type=int,
     help="Override the stage's update budget; use 20 for a smoke test",
 )
+parser.add_argument("--seed", type=int, default=0)
 args = parser.parse_args()
 if args.lr is None:
     args.lr = {1: 3e-4, 2: 4e-5, 3: 1e-5}[args.stage]
@@ -124,7 +129,7 @@ if args.max_steps is None:
         if args.size == "large"
         else {1: 500_000, 2: 40_000, 3: 12_000}
     )[args.stage]
-torch.manual_seed(0)
+torch.manual_seed(args.seed)
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 model = sdm.models.KumoTabular(
     task=args.task, size=args.size, pretrained=False, device=device
@@ -146,7 +151,7 @@ optimizers, schedulers = configure_optimizers(
 ckpt_path = Path(f"ckpt-kumo-{args.size}-{args.task}-stage{args.stage}.pt")
 
 for step in range(1, args.max_steps + 1):
-    # Random targets exercise the loop; convergence is not expected.
+    # TODO: replace with prior-generated datasets once sdm_train.prior is available.
     x = sdm.TableTensor.from_tensor(torch.randn(96, 4, device=device))
     if args.task == "classification":
         y = sdm.TableTensor(
