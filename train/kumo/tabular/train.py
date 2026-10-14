@@ -133,6 +133,7 @@ if args.max_steps is None:
         else {1: 500_000, 2: 40_000, 3: 12_000}
     )[args.stage]
 
+# Setup:
 torch.manual_seed(args.seed)
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 model = sdm.models.KumoTabular(
