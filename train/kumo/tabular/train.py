@@ -12,6 +12,8 @@ import torch.nn.functional as F
 
 import sdm
 import sdm.processing as sp
+from sdm.nn import LogScale
+from sdm.optim import BatchedMuon
 
 parser = argparse.ArgumentParser()
 parser.add_argument(
@@ -58,8 +60,53 @@ if args.stage > 1:
     )
     model.load_state_dict(checkpoint["model"])
 recipe = sdm.Recipe(features=sp.Standardize())
-optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr)
-scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lr_lambda=lr_factor)
+adamw = {
+    id(parameter)
+    for name, module in model.named_modules()
+    if name.endswith((".y_lin", ".head"))
+    for parameter in module.parameters()
+}
+scales = {
+    id(parameter)
+    for module in model.modules()
+    if isinstance(module, LogScale)
+    for parameter in module.parameters()
+}
+muon_ids = (
+    {
+        id(module.weight)
+        for module in model.modules()
+        if isinstance(module, torch.nn.Linear)
+    }
+    - adamw
+    - scales
+)
+muon, decay, no_decay = [], [], []
+for name, parameter in model.named_parameters():
+    if not parameter.requires_grad:
+        continue
+    if id(parameter) in muon_ids:
+        muon.append(parameter)
+    elif id(parameter) in scales or (
+        parameter.ndim >= 2 and not name.endswith((".num_freq", ".cat_freq"))
+    ):
+        decay.append(parameter)
+    else:
+        no_decay.append(parameter)
+optimizers = [
+    BatchedMuon(
+        muon, lr=args.lr, weight_decay=0.01, adjust_lr_fn="match_rms_adamw"
+    ),
+    torch.optim.AdamW(
+        [{"params": decay}, {"params": no_decay, "weight_decay": 0.0}],
+        lr=args.lr,
+        fused=device.type == "cuda",
+    ),
+]
+schedulers = [
+    torch.optim.lr_scheduler.LambdaLR(optimizer, lr_lambda=lr_factor)
+    for optimizer in optimizers
+]
 ckpt_path = Path(f"ckpt-kumo-{args.size}-{args.task}-stage{args.stage}.pt")
 
 # Random targets exercise the loop; convergence is not expected.
@@ -81,7 +128,8 @@ for step in range(1, args.max_steps + 1):
         y_context = target.transform(y_context)
         y_query = target.transform(y_query)
 
-    optimizer.zero_grad()
+    for optimizer in optimizers:
+        optimizer.zero_grad()
     out = model(
         x_context=x[:64],
         y_context=y_context,
@@ -99,8 +147,10 @@ for step in range(1, args.max_steps + 1):
         levels = torch.linspace(0.001, 0.999, 999, device=device)
         loss = torch.maximum(levels * diff, (levels - 1) * diff).mean()
     loss.backward()
-    optimizer.step()
-    scheduler.step()
+    for optimizer in optimizers:
+        optimizer.step()
+    for scheduler in schedulers:
+        scheduler.step()
     print(  # noqa: T201
         f"step={step}/{args.max_steps} loss={float(loss.detach()):.6f}"
     )
