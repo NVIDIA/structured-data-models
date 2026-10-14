@@ -26,10 +26,20 @@ parser.add_argument(
 )
 parser.add_argument("--stage", type=int, choices=(1, 2, 3), default=1)
 parser.add_argument("--lr", type=float)
-parser.add_argument("--max-steps", type=int, default=20)
+parser.add_argument(
+    "--max-steps",
+    type=int,
+    help="Override the stage's update budget; use 20 for a smoke test",
+)
 args = parser.parse_args()
 if args.lr is None:
     args.lr = {1: 3e-4, 2: 4e-5, 3: 1e-5}[args.stage]
+if args.max_steps is None:
+    args.max_steps = (
+        {1: 1_000_000, 2: 60_000, 3: 18_000}
+        if args.size == "large"
+        else {1: 500_000, 2: 40_000, 3: 12_000}
+    )[args.stage]
 warmup_steps = round((0.02 if args.stage == 1 else 0.01) * args.max_steps)
 lr_end_factor = {1: 0.0, 2: 0.001, 3: 0.01}[args.stage]
 
