@@ -22,7 +22,10 @@ parser.add_argument(
     "--size", choices=("small", "medium", "large"), default="small"
 )
 parser.add_argument("--stage", type=int, choices=(1, 2, 3), default=1)
+parser.add_argument("--lr", type=float)
 args = parser.parse_args()
+if args.lr is None:
+    args.lr = {1: 3e-4, 2: 4e-5, 3: 1e-5}[args.stage]
 
 torch.manual_seed(0)
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -37,7 +40,7 @@ if args.stage > 1:
     )
     model.load_state_dict(checkpoint["model"])
 recipe = sdm.Recipe(features=sp.Standardize())
-optimizer = torch.optim.AdamW(model.parameters(), lr=1e-4)
+optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr)
 ckpt_path = Path(f"ckpt-kumo-{args.size}-{args.task}-stage{args.stage}.pt")
 
 # Random targets exercise the loop; convergence is not expected.
