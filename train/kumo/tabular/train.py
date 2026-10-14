@@ -36,18 +36,21 @@ def configure_optimizers(
         stage: Training stage, determining warmup and final learning rate.
         max_steps: Number of optimizer updates in this stage.
     """
+    # Output heads use AdamW; Muon is not well-suited for small matrices.
     adamw = {
         id(parameter)
         for name, module in model.named_modules()
         if name.endswith((".y_lin", ".head"))
         for parameter in module.parameters()
     }
+    # Log-scale parameters are excluded from both Muon and weight decay.
     scales = {
         id(parameter)
         for module in model.modules()
         if isinstance(module, LogScale)
         for parameter in module.parameters()
     }
+    # All other Linear weights go to Muon.
     muon_ids = (
         {
             id(module.weight)
@@ -103,6 +106,7 @@ def configure_optimizers(
     return optimizers, schedulers
 
 
+# --- Argument parsing ---
 parser = argparse.ArgumentParser()
 parser.add_argument(
     "--task",
@@ -129,6 +133,8 @@ if args.max_steps is None:
         if args.size == "large"
         else {1: 500_000, 2: 40_000, 3: 12_000}
     )[args.stage]
+
+# --- Setup ---
 torch.manual_seed(args.seed)
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 model = sdm.models.KumoTabular(
@@ -150,9 +156,10 @@ optimizers, schedulers = configure_optimizers(
 )
 ckpt_path = Path(f"ckpt-kumo-{args.size}-{args.task}-stage{args.stage}.pt")
 
+# --- Training loop ---
 for step in range(1, args.max_steps + 1):
-    # TODO: replace with prior-generated datasets once
-    # sdm_train.prior is available.
+    # Sample batch:
+    # TODO: replace with prior-generated datasets once sdm_train.prior is available.
     x = sdm.TableTensor.from_tensor(torch.randn(96, 4, device=device))
     if args.task == "classification":
         y = sdm.TableTensor(
@@ -165,6 +172,8 @@ for step in range(1, args.max_steps + 1):
         y = sdm.TableTensor.from_tensor(torch.randn(96, 1, device=device))
 
     y_context, y_query = y[:64], y[64:]
+
+    # Normalize regression target to context statistics:
     if args.task == "regression":
         # TODO: replace with recipe if the other pr is merged
         # https://github.com/NVIDIA/structured-data-models/pull/1069
@@ -172,7 +181,7 @@ for step in range(1, args.max_steps + 1):
         y_context = target.transform(y_context)
         y_query = target.transform(y_query)
 
-    # Training step:
+    # Forward pass:
     for optimizer in optimizers:
         optimizer.zero_grad()
     out = model(
@@ -182,6 +191,8 @@ for step in range(1, args.max_steps + 1):
         recipe=recipe,
         num_estimators=1,
     )[0]
+
+    # Loss:
     if args.task == "classification":
         logits, labels = sdm.evaluation.to_class_indices(
             out, y_query, missing_score=-torch.inf
@@ -191,6 +202,8 @@ for step in range(1, args.max_steps + 1):
         diff = y_query.numerical - out.numerical
         levels = torch.linspace(0.001, 0.999, 999, device=device)
         loss = torch.maximum(levels * diff, (levels - 1) * diff).mean()
+
+    # Backward pass:
     loss.backward()
     torch.nn.utils.clip_grad_norm_(
         model.parameters(),
@@ -205,6 +218,7 @@ for step in range(1, args.max_steps + 1):
         f"step={step}/{args.max_steps} loss={float(loss.detach()):.6f}"
     )
 
+# --- Checkpoint ---
 torch.save(
     {
         "model": model.state_dict(),
