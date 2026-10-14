@@ -2,6 +2,9 @@
 name: Sync public SDM
 
 on:  # yamllint disable-line rule:truthy
+  push:
+    branches:
+      - agent/sync-public-upstream  # Temporary trigger to test this PR.
   schedule:
     - cron: '17 * * * *'
   workflow_dispatch:
