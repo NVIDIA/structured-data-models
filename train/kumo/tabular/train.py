@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Train KumoTabular from scratch on random data."""
+"""Train KumoTabular on random data."""
 
 import argparse
 from pathlib import Path
@@ -21,6 +21,7 @@ parser.add_argument(
 parser.add_argument(
     "--size", choices=("small", "medium", "large"), default="small"
 )
+parser.add_argument("--stage", type=int, choices=(1, 2, 3), default=1)
 args = parser.parse_args()
 
 torch.manual_seed(0)
@@ -28,9 +29,16 @@ device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 model = sdm.models.KumoTabular(
     task=args.task, size=args.size, pretrained=False, device=device
 ).train()
+if args.stage > 1:
+    checkpoint = torch.load(
+        f"ckpt-kumo-{args.size}-{args.task}-stage{args.stage - 1}.pt",
+        map_location=device,
+        weights_only=True,
+    )
+    model.load_state_dict(checkpoint["model"])
 recipe = sdm.Recipe(features=sp.Standardize())
 optimizer = torch.optim.AdamW(model.parameters(), lr=1e-4)
-ckpt_path = Path(f"ckpt-kumo-{args.size}-{args.task}.pt")
+ckpt_path = Path(f"ckpt-kumo-{args.size}-{args.task}-stage{args.stage}.pt")
 
 # Random targets exercise the loop; convergence is not expected.
 for step in range(1, 21):
@@ -73,6 +81,11 @@ for step in range(1, 21):
     print(f"step={step}/20 loss={float(loss.detach()):.6f}")  # noqa: T201
 
 torch.save(
-    {"model": model.state_dict(), "task": args.task, "size": args.size},
+    {
+        "model": model.state_dict(),
+        "task": args.task,
+        "size": args.size,
+        "stage": args.stage,
+    },
     ckpt_path,
 )
