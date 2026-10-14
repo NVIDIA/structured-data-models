@@ -145,9 +145,7 @@ optimizers, schedulers = configure_optimizers(
 )
 ckpt_path = Path(f"ckpt-kumo-{args.size}-{args.task}-stage{args.stage}.pt")
 
-step = 0
-consecutive_skips = 0
-while step < args.max_steps:
+for step in range(1, args.max_steps + 1):
     # Random targets exercise the loop; convergence is not expected.
     x = sdm.TableTensor.from_tensor(torch.randn(96, 4, device=device))
     if args.task == "classification":
@@ -186,19 +184,13 @@ while step < args.max_steps:
         levels = torch.linspace(0.001, 0.999, 999, device=device)
         loss = torch.maximum(levels * diff, (levels - 1) * diff).mean()
     loss.backward()
-    grad_norm = torch.nn.utils.clip_grad_norm_(
-        model.parameters(), max_norm=1.0 if args.stage == 3 else 10.0
+    torch.nn.utils.clip_grad_norm_(
+        model.parameters(),
+        max_norm=1.0 if args.stage == 3 else 10.0,
+        error_if_nonfinite=True,
     )
-    applied = bool(grad_norm.isfinite())
-    if not applied:
-        consecutive_skips += 1
-        if consecutive_skips >= 100:
-            raise FloatingPointError("100 consecutive nonfinite updates")
-        continue
-    consecutive_skips = 0
     for optimizer in optimizers:
         optimizer.step()
-    step += 1
     for scheduler in schedulers:
         scheduler.step()
     print(  # noqa: T201
