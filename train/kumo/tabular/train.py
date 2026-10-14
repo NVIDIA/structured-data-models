@@ -9,11 +9,11 @@ from pathlib import Path
 
 import torch
 import torch.nn.functional as F
+from train.optim import BatchedMuon
 
 import sdm
 import sdm.processing as sp
 from sdm.nn import LogScale
-from sdm.optim import BatchedMuon
 
 
 def configure_optimizers(
