@@ -106,7 +106,6 @@ def configure_optimizers(
     return optimizers, schedulers
 
 
-# --- Argument parsing ---
 parser = argparse.ArgumentParser()
 parser.add_argument(
     "--task",
@@ -134,7 +133,6 @@ if args.max_steps is None:
         else {1: 500_000, 2: 40_000, 3: 12_000}
     )[args.stage]
 
-# --- Setup ---
 torch.manual_seed(args.seed)
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 model = sdm.models.KumoTabular(
@@ -156,7 +154,6 @@ optimizers, schedulers = configure_optimizers(
 )
 ckpt_path = Path(f"ckpt-kumo-{args.size}-{args.task}-stage{args.stage}.pt")
 
-# --- Training loop ---
 for step in range(1, args.max_steps + 1):
     # Sample batch:
     # TODO: replace with prior-generated datasets once sdm_train.prior is available.
@@ -218,7 +215,6 @@ for step in range(1, args.max_steps + 1):
         f"step={step}/{args.max_steps} loss={float(loss.detach()):.6f}"
     )
 
-# --- Checkpoint ---
 torch.save(
     {
         "model": model.state_dict(),
