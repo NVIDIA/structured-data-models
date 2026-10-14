@@ -151,7 +151,8 @@ optimizers, schedulers = configure_optimizers(
 ckpt_path = Path(f"ckpt-kumo-{args.size}-{args.task}-stage{args.stage}.pt")
 
 for step in range(1, args.max_steps + 1):
-    # TODO: replace with prior-generated datasets once sdm_train.prior is available.
+    # TODO: replace with prior-generated datasets once
+    # sdm_train.prior is available.
     x = sdm.TableTensor.from_tensor(torch.randn(96, 4, device=device))
     if args.task == "classification":
         y = sdm.TableTensor(
