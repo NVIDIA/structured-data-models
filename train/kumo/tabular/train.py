@@ -155,6 +155,7 @@ optimizers, schedulers = configure_optimizers(
 )
 ckpt_path = Path(f"ckpt-kumo-{args.size}-{args.task}-stage{args.stage}.pt")
 
+# Training loop:
 for step in range(1, args.max_steps + 1):
     # Sample batch:
     # TODO: replace with prior-generated datasets once sdm_train.prior is available.
