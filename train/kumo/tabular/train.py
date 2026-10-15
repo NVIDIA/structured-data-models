@@ -18,6 +18,9 @@ import sdm
 import sdm.processing as sp
 from sdm.nn import LogScale
 
+if not hasattr(torch.optim, "Muon"):
+    raise RuntimeError("This training script requires PyTorch >= 2.9.")
+
 
 def configure_optimizers(
     model: sdm.models.KumoTabular,
