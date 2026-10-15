@@ -34,7 +34,7 @@ def configure_optimizers(
         if name.endswith((".y_lin", ".head"))
         for parameter in module.parameters()
     }
-    # Log-scale parameters are excluded from both Muon and weight decay.
+    # Log-scale modules use AdamW.
     scales = {
         id(parameter)
         for module in model.modules()
