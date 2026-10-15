@@ -13,7 +13,6 @@ from pathlib import Path
 
 import torch
 import torch.nn.functional as F
-from train.optim import BatchedMuon
 
 import sdm
 import sdm.processing as sp
@@ -43,7 +42,7 @@ def configure_optimizers(
         if name.endswith((".y_lin", ".head"))
         for parameter in module.parameters()
     }
-    # Log-scale parameters are excluded from both Muon and weight decay.
+    # Log-scale modules use AdamW.
     scales = {
         id(parameter)
         for module in model.modules()
@@ -74,7 +73,7 @@ def configure_optimizers(
         else:
             no_decay.append(parameter)
     optimizers: list[torch.optim.Optimizer] = [
-        BatchedMuon(
+        torch.optim.Muon(
             muon, lr=lr, weight_decay=0.01, adjust_lr_fn="match_rms_adamw"
         ),
         torch.optim.AdamW(
