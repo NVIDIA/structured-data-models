@@ -3,7 +3,7 @@
 
 """Train KumoTabular on synthetic prior data.
 
-TODO: replace random data with prior-generated datasets once sdm_train.prior
+TODO: replace random data with prior-generated datasets once sdm.prior
 is available in this repo.
 """
 
@@ -27,14 +27,6 @@ def configure_optimizers(
 ) -> tuple[
     list[torch.optim.Optimizer], list[torch.optim.lr_scheduler.LambdaLR]
 ]:
-    """Configure Kumo's optimizers and stage learning-rate schedulers.
-
-    Args:
-        model: Kumo model to optimize.
-        lr: Learning rate shared by both optimizers.
-        stage: Training stage, determining warmup and final learning rate.
-        max_steps: Number of optimizer updates in this stage.
-    """
     # Output heads use AdamW; Muon is not well-suited for small matrices.
     adamw = {
         id(parameter)
@@ -42,7 +34,7 @@ def configure_optimizers(
         if name.endswith((".y_lin", ".head"))
         for parameter in module.parameters()
     }
-    # Log-scale modules use AdamW.
+    # Log-scale parameters are excluded from both Muon and weight decay.
     scales = {
         id(parameter)
         for module in model.modules()
@@ -174,8 +166,7 @@ for step in range(1, args.max_steps + 1):
 
     # Normalize regression target to context statistics:
     if args.task == "regression":
-        # TODO: replace with recipe if the other pr is merged
-        # https://github.com/NVIDIA/structured-data-models/pull/1069
+        # TODO: replace with recipe if #1069 is merged
         target = sp.Standardize().fit(y_context)
         y_context = target.transform(y_context)
         y_query = target.transform(y_query)
