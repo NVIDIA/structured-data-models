@@ -128,95 +128,98 @@ if args.max_steps is None:
     )[args.stage]
 
 # Setup:
-torch.manual_seed(args.seed)
-device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-model = sdm.models.KumoTabular(
-    task=args.task, size=args.size, pretrained=False, device=device
-).train()
-if args.stage > 1:
-    checkpoint = torch.load(
-        f"ckpt-kumo-{args.size}-{args.task}-stage{args.stage - 1}.pt",
-        map_location=device,
-        weights_only=True,
+try:
+    torch.manual_seed(args.seed)
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    model = sdm.models.KumoTabular(
+        task=args.task, size=args.size, pretrained=False, device=device
+    ).train()
+    if args.stage > 1:
+        checkpoint = torch.load(
+            f"ckpt-kumo-{args.size}-{args.task}-stage{args.stage - 1}.pt",
+            map_location=device,
+            weights_only=True,
+        )
+        model.load_state_dict(checkpoint["model"])
+    recipe = sdm.Recipe(features=sp.Standardize())
+    optimizers, schedulers = configure_optimizers(
+        model=model,
+        lr=args.lr,
+        stage=args.stage,
+        max_steps=args.max_steps,
     )
-    model.load_state_dict(checkpoint["model"])
-recipe = sdm.Recipe(features=sp.Standardize())
-optimizers, schedulers = configure_optimizers(
-    model=model,
-    lr=args.lr,
-    stage=args.stage,
-    max_steps=args.max_steps,
-)
-ckpt_path = Path(f"ckpt-kumo-{args.size}-{args.task}-stage{args.stage}.pt")
+    ckpt_path = Path(f"ckpt-kumo-{args.size}-{args.task}-stage{args.stage}.pt")
 
-# Training loop:
-for step in range(1, args.max_steps + 1):
-    # Sample batch:
-    # TODO: replace with prior-generated datasets once
-    # sdm_train.prior is available.
-    x = sdm.TableTensor.from_tensor(torch.randn(96, 4, device=device))
-    if args.task == "classification":
-        y = sdm.TableTensor(
-            categorical=sdm.CategoricalTensor(
-                code=torch.randint(2, (96, 1), device=device),
-                categories=(torch.arange(2, device=device),),
+    # Training loop:
+    for step in range(1, args.max_steps + 1):
+        # Sample batch:
+        # TODO: replace with prior-generated datasets once
+        # sdm_train.prior is available.
+        x = sdm.TableTensor.from_tensor(torch.randn(96, 4, device=device))
+        if args.task == "classification":
+            y = sdm.TableTensor(
+                categorical=sdm.CategoricalTensor(
+                    code=torch.randint(2, (96, 1), device=device),
+                    categories=(torch.arange(2, device=device),),
+                )
             )
+        else:
+            y = sdm.TableTensor.from_tensor(torch.randn(96, 1, device=device))
+
+        y_context, y_query = y[:64], y[64:]
+
+        # Normalize regression target to context statistics:
+        if args.task == "regression":
+            # TODO: replace with recipe if #1069 is merged
+            target = sp.Standardize().fit(y_context)
+            y_context = target.transform(y_context)
+            y_query = target.transform(y_query)
+
+        # Forward pass:
+        for optimizer in optimizers:
+            optimizer.zero_grad()
+        out = model(
+            x_context=x[:64],
+            y_context=y_context,
+            x_query=x[64:],
+            recipe=recipe,
+            num_estimators=1,
+        )[0]
+
+        # Loss:
+        if args.task == "classification":
+            logits, labels = sdm.evaluation.to_class_indices(
+                out, y_query, missing_score=-torch.inf
+            )
+            loss = F.cross_entropy(logits, labels)
+        else:
+            diff = y_query.numerical - out.numerical
+            levels = torch.linspace(0.001, 0.999, 999, device=device)
+            loss = torch.maximum(levels * diff, (levels - 1) * diff).mean()
+
+        # Backward pass:
+        loss.backward()
+        torch.nn.utils.clip_grad_norm_(
+            model.parameters(),
+            max_norm=1.0 if args.stage == 3 else 10.0,
+            error_if_nonfinite=True,
         )
-    else:
-        y = sdm.TableTensor.from_tensor(torch.randn(96, 1, device=device))
-
-    y_context, y_query = y[:64], y[64:]
-
-    # Normalize regression target to context statistics:
-    if args.task == "regression":
-        # TODO: replace with recipe if #1069 is merged
-        target = sp.Standardize().fit(y_context)
-        y_context = target.transform(y_context)
-        y_query = target.transform(y_query)
-
-    # Forward pass:
-    for optimizer in optimizers:
-        optimizer.zero_grad()
-    out = model(
-        x_context=x[:64],
-        y_context=y_context,
-        x_query=x[64:],
-        recipe=recipe,
-        num_estimators=1,
-    )[0]
-
-    # Loss:
-    if args.task == "classification":
-        logits, labels = sdm.evaluation.to_class_indices(
-            out, y_query, missing_score=-torch.inf
+        for optimizer in optimizers:
+            optimizer.step()
+        for scheduler in schedulers:
+            scheduler.step()
+        print(  # noqa: T201
+            f"step={step}/{args.max_steps} loss={float(loss.detach()):.6f}"
         )
-        loss = F.cross_entropy(logits, labels)
-    else:
-        diff = y_query.numerical - out.numerical
-        levels = torch.linspace(0.001, 0.999, 999, device=device)
-        loss = torch.maximum(levels * diff, (levels - 1) * diff).mean()
 
-    # Backward pass:
-    loss.backward()
-    torch.nn.utils.clip_grad_norm_(
-        model.parameters(),
-        max_norm=1.0 if args.stage == 3 else 10.0,
-        error_if_nonfinite=True,
+    torch.save(
+        {
+            "model": model.state_dict(),
+            "task": args.task,
+            "size": args.size,
+            "stage": args.stage,
+        },
+        ckpt_path,
     )
-    for optimizer in optimizers:
-        optimizer.step()
-    for scheduler in schedulers:
-        scheduler.step()
-    print(  # noqa: T201
-        f"step={step}/{args.max_steps} loss={float(loss.detach()):.6f}"
-    )
-
-torch.save(
-    {
-        "model": model.state_dict(),
-        "task": args.task,
-        "size": args.size,
-        "stage": args.stage,
-    },
-    ckpt_path,
-)
+finally:
+    pass
