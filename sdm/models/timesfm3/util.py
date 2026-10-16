@@ -30,7 +30,7 @@ def update_running_stats(
 
     Args:
         count: Count of valid values with shape ``[..., C]``, where ``C`` is
-            the number of channels.
+            the number of columns.
         mean: Running mean with shape ``[..., C]``.
         std: Running standard deviation with shape ``[..., C]``.
         x: New input with shape ``[..., C, P]``, where ``P`` is the patch size.
@@ -51,10 +51,10 @@ def update_running_stats(
     out_count = count + inc_count
     out_mean = (count * mean + inc_count * inc_mean) / out_count.clamp(min=1)
     out_var = (
-        count * std.square()
-        + inc_count * inc_std.square()
-        + count * (mean - out_mean).square()
-        + inc_count * (inc_mean - out_mean).square()
+        count * std * std
+        + inc_count * inc_std * inc_std
+        + count * (mean - out_mean) * (mean - out_mean)
+        + inc_count * (inc_mean - out_mean) * (inc_mean - out_mean)
     ) / out_count.clamp(min=1)
     out_std = out_var.sqrt()
 
@@ -69,7 +69,7 @@ def get_running_stats(
 
     Args:
         x: Input with shape ``[..., C, N, P]``, where ``C`` is the number of
-            channels, ``N`` is the number of patches, and ``P`` is the patch
+            columns, ``N`` is the number of patches, and ``P`` is the patch
             size.
         mask: Invalid-value mask with shape ``[..., C, N, P]``.
 
@@ -96,35 +96,6 @@ def get_running_stats(
         torch.stack(means, dim=-1),
         torch.stack(stds, dim=-1),
     )
-
-
-def revin(
-    x: Tensor,
-    mean: Tensor,
-    std: Tensor,
-    reverse: bool = False,
-) -> Tensor:
-    r"""Apply the reversible instance normalization from the
-    `"Reversible Instance Normalization for Accurate Time-Series Forecasting
-    against Distribution Shift" <https://openreview.net/forum?id=cGDAkQo1C0p>`_
-    paper.
-
-    Args:
-        x: Input values with shape ``[..., C]`` or ``[..., C_1, C_2]``.
-        mean: Means with shape ``[...]``.
-        std: Standard deviation with shape ``[...]``.
-        reverse: Whether to denormalize rather than normalize.
-    """  # noqa: D205
-    assert mean.dim() == std.dim()
-    assert mean.dim() + 2 >= x.dim()
-    for _ in range(x.dim() - mean.dim()):
-        mean = mean.unsqueeze(-1)
-        std = std.unsqueeze(-1)
-
-    if reverse:
-        return x * std + mean
-
-    return (x - mean) / torch.where(std < 1e-6, 1.0, std)
 
 
 def gather_future_patches(
