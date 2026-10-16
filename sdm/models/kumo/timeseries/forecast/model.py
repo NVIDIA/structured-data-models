@@ -15,7 +15,10 @@ from sdm._warnings import warn_once
 from sdm.cache import Cache
 from sdm.models import ICLModel
 from sdm.models._huggingface import download_checkpoint
+from sdm.models.kumo.timeseries.forecast.attention import CrossChannelAttention
+from sdm.models.kumo.timeseries.forecast.encoder import T5Encoder
 from sdm.models.kumo.timeseries.forecast.recipe import default_recipe
+from sdm.nn import RevIN, SinusoidalEmbedding
 from sdm.tensor.table import TableSchema
 
 
@@ -110,6 +113,10 @@ class KumoForecast(ICLModel):
         **kwargs: Any,
     ) -> TableTensor:
         r""":meta private:"""  # noqa: D415
+        if not isinstance(x_context, TableTensor):
+            x_context = TableTensor.from_tensor(x_context)
+        if not isinstance(x_query, TableTensor):
+            x_query = TableTensor.from_tensor(x_query)
         if x_query.size(-1) > 0:
             warn_once(
                 key="kumo-forecast-future-covariate",
@@ -167,20 +174,20 @@ class KumoForecast(ICLModel):
 
         if (
             y_context is not None
-            and y_context.size(-2) < self.model.context_length
+            and y_context.size(-2) < self.model.context_size
         ):
             raise ValueError(
-                f"Expected at least {self.model.context_length} context rows "
+                f"Expected at least {self.model.context_size} context rows "
                 f"(got {y_context.size(-2)})"
             )
 
         if (
             x_query is not None
-            and not 1 <= x_query.size(-2) <= self.model.prediction_length
+            and not 1 <= x_query.size(-2) <= self.model.prediction_size
         ):
             raise ValueError(
                 "Number of query rows must be between 1 and "
-                f"{self.model.max_prediction_length} steps "
+                f"{self.model.prediction_size} steps "
                 f"(got {x_query.size(-2)})"
             )
 
@@ -191,7 +198,7 @@ class KumoForecast(ICLModel):
             if x_context_only is not None:
                 x = torch.cat([x, x_context_only.numerical], dim=-1)
 
-            x = x[..., -self.model.context_length :, :].transpose(-1, -2)
+            x = x[..., -self.model.context_size :, :].transpose(-1, -2)
             out = self.model(x)[..., : y_context.size(-1), :].transpose(-1, -2)
 
             if cache is not None:
@@ -211,25 +218,69 @@ class _KumoForecast(torch.nn.Module):
     def __init__(
         self,
         cross_channel: bool,
-        context_length: int = 512,
-        prediction_length: int = 72,
-        patch_len: int = 8,
+        context_size: int = 512,
+        prediction_size: int = 72,
+        patch_size: int = 8,
         channels: int = 1024,
         hidden_channels: int = 2816,
         num_layers: int = 24,
         num_heads: int = 16,
-        head_channels: int = 64,
         cross_channel_heads: int = 8,
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:
         super().__init__()
+        factory_kwargs: dict[str, Any] = {"device": device, "dtype": dtype}
 
-        self.context_length = context_length
-        self.prediction_length = prediction_length
+        self.context_size = context_size
+        self.prediction_size = prediction_size
+        self.patch_size = patch_size
+
+        self.revin = RevIN(eps=1e-5, **factory_kwargs)
+        self.lin = torch.nn.Linear(
+            in_features=patch_size,
+            out_features=channels,
+            bias=False,
+            **factory_kwargs,
+        )
+        torch.nn.init.orthogonal_(self.lin.weight, gain=1.41)
+        self.pe = SinusoidalEmbedding()
+
+        self.encoder = T5Encoder(
+            channels=channels,
+            hidden_channels=hidden_channels,
+            num_layers=num_layers,
+            num_heads=num_heads,
+            **factory_kwargs,
+        )
+        self.cross_channel_attn: CrossChannelAttention | None = None
+        if cross_channel:
+            self.cross_channel_attn = CrossChannelAttention(
+                channels=channels,
+                num_heads=cross_channel_heads,
+                **factory_kwargs,
+            )
+
+        self.head = torch.nn.Linear(
+            in_features=channels * (context_size // patch_size),
+            out_features=prediction_size,
+            **factory_kwargs,
+        )
 
     def forward(
         self,
         x: Tensor,  # [..., C, R]
-    ) -> Tensor:  # [..., C, prediction_length]
-        return x.new_zeros(*x.size()[:-1], self.prediction_length)
+    ) -> Tensor:  # [..., C, prediction_size]
+
+        mean, scale = self.revin.compute_stats(x)
+        x = self.revin(x, mean, scale)
+        x = x.nan_to_num(nan=0, posinf=0, neginf=0)
+        x = x.unflatten(-1, (-1, self.patch_size))  # [..., C, N, P]
+        x = self.pe(self.lin(x))  # [..., C, N, D]
+
+        x = self.encoder(x)
+        if self.cross_channel_attn is not None:
+            x = self.cross_channel_attn(x)
+
+        x = self.head(x.flatten(-2))  # [..., C, prediction_size]
+        return self.revin.inverse(x, mean, scale)
