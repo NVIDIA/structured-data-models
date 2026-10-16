@@ -9,10 +9,13 @@ is available in this repo.
 
 import argparse
 import math
+import os
 from pathlib import Path
 
 import torch
+import torch.distributed as dist
 import torch.nn.functional as F
+from torch.nn.parallel import DistributedDataParallel as DDP
 
 import sdm
 import sdm.processing as sp
@@ -128,9 +131,20 @@ if args.max_steps is None:
     )[args.stage]
 
 # Setup:
+world_size = int(os.environ.get("WORLD_SIZE", 1))
+rank = int(os.environ.get("RANK", 0))
+local_rank = int(os.environ.get("LOCAL_RANK", 0))
+device = (
+    torch.device("cuda", local_rank)
+    if torch.cuda.is_available()
+    else torch.device("cpu")
+)
+if device.type == "cuda":
+    torch.cuda.set_device(device)
+if world_size > 1:
+    dist.init_process_group("nccl" if device.type == "cuda" else "gloo")
 try:
-    torch.manual_seed(args.seed)
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    torch.manual_seed(args.seed + rank)
     model = sdm.models.KumoTabular(
         task=args.task, size=args.size, pretrained=False, device=device
     ).train()
@@ -148,11 +162,16 @@ try:
         stage=args.stage,
         max_steps=args.max_steps,
     )
+    train_model = (
+        DDP(model, device_ids=[local_rank] if device.type == "cuda" else None)
+        if world_size > 1
+        else model
+    )
     ckpt_path = Path(f"ckpt-kumo-{args.size}-{args.task}-stage{args.stage}.pt")
 
     # Training loop:
     for step in range(1, args.max_steps + 1):
-        # Sample batch:
+        # Sample one independent dataset per rank and optimizer step.
         # TODO: replace with prior-generated datasets once
         # sdm_train.prior is available.
         x = sdm.TableTensor.from_tensor(torch.randn(96, 4, device=device))
@@ -178,7 +197,7 @@ try:
         # Forward pass:
         for optimizer in optimizers:
             optimizer.zero_grad()
-        out = model(
+        out = train_model(
             x_context=x[:64],
             y_context=y_context,
             x_query=x[64:],
@@ -208,18 +227,27 @@ try:
             optimizer.step()
         for scheduler in schedulers:
             scheduler.step()
-        print(  # noqa: T201
-            f"step={step}/{args.max_steps} loss={float(loss.detach()):.6f}"
-        )
+        loss = loss.detach()
+        if world_size > 1:
+            dist.all_reduce(loss)
+            loss /= world_size
+        if rank == 0:
+            print(  # noqa: T201
+                f"step={step}/{args.max_steps} loss={float(loss):.6f}"
+            )
 
-    torch.save(
-        {
-            "model": model.state_dict(),
-            "task": args.task,
-            "size": args.size,
-            "stage": args.stage,
-        },
-        ckpt_path,
-    )
+    if rank == 0:
+        torch.save(
+            {
+                "model": model.state_dict(),
+                "task": args.task,
+                "size": args.size,
+                "stage": args.stage,
+            },
+            ckpt_path,
+        )
+    if world_size > 1:
+        dist.barrier()
 finally:
-    pass
+    if dist.is_initialized():
+        dist.destroy_process_group()
