@@ -134,13 +134,11 @@ if args.max_steps is None:
 world_size = int(os.environ.get("WORLD_SIZE", 1))
 rank = int(os.environ.get("RANK", 0))
 local_rank = int(os.environ.get("LOCAL_RANK", 0))
-device = (
-    torch.device("cuda", local_rank)
-    if torch.cuda.is_available()
-    else torch.device("cpu")
-)
-if device.type == "cuda":
+if torch.cuda.is_available():
+    device = torch.device("cuda", local_rank)
     torch.cuda.set_device(device)
+else:
+    device = torch.device("cpu")
 if world_size > 1:
     dist.init_process_group("nccl" if device.type == "cuda" else "gloo")
 try:
