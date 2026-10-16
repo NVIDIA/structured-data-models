@@ -223,6 +223,3 @@ datasets.json
 
 # Checkpoint files
 *.pt
-
-# MAC OS
-.DS_Store
