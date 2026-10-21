@@ -8,12 +8,12 @@ import math
 import os
 from pathlib import Path
 
+import numpy as np
 import torch
 import torch.distributed as dist
 import torch.nn.functional as F
 from torch.nn.parallel import DistributedDataParallel as DDP
-from torch.utils.data import DataLoader
-from train.kumo.tabular.loader import PriorDataset
+from train.kumo.tabular.loader import sample_group
 
 import sdm
 import sdm.processing as sp
@@ -165,26 +165,27 @@ try:
         else model
     )
     ckpt_path = Path(f"ckpt-kumo-{args.size}-{args.task}-stage{args.stage}.pt")
-    dataset = PriorDataset(
-        prior=RandomPrior(
-            task=args.task,
-            num_numerical=4,
-            num_categorical=0,
-        ),
-        min_rows=96,
-        max_rows=96,
-        min_train_size=64 / 96,
-        max_train_size=64 / 96,
-        seed=args.seed,
-        generator=torch.Generator(device=device).manual_seed(args.seed + rank),
-        device=device,
+    prior = RandomPrior(
+        task=args.task,
+        num_numerical=4,
+        num_categorical=0,
     )
-    batches = iter(DataLoader(dataset, batch_size=None, num_workers=0))
+    rng = np.random.default_rng(args.seed)
+    generator = torch.Generator(device=device).manual_seed(args.seed + rank)
 
     # Training loop:
     for step in range(1, args.max_steps + 1):
         # Sample one independent dataset per rank and optimizer step.
-        (group,) = next(batches)
+        group = sample_group(
+            prior=prior,
+            num_rows=96,
+            group_size=1,
+            min_train_size=64 / 96,
+            max_train_size=64 / 96,
+            rng=rng,
+            generator=generator,
+            device=device,
+        )
         ((x, y),) = group.samples
         train_size = group.train_size
         y_context, y_query = y[:train_size], y[train_size:]
