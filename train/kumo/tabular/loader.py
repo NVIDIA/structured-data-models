@@ -13,18 +13,7 @@ from sdm.prior import Prior
 
 @dataclass
 class PriorDataset(IterableDataset[tuple[TableTensor, TableTensor, int]]):
-    """Stream accepted prior samples with a fixed context/query split.
-
-    Use with a single-process DataLoader and ``batch_size=None`` to keep
-    the prior's tables unchanged.
-
-    Args:
-        prior: Source of synthetic feature and target tables.
-        num_rows: Number of rows per sampled dataset.
-        train_size: Number of context rows; remaining rows are queries.
-        generator: Random generator on the sampling device.
-        device: Device on which the prior generates its tables.
-    """
+    """Yield prior samples with their context/query split."""
 
     prior: Prior
     num_rows: int
