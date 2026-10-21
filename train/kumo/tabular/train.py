@@ -171,8 +171,11 @@ try:
             num_numerical=4,
             num_categorical=0,
         ),
-        num_rows=96,
-        train_size=64,
+        min_rows=96,
+        max_rows=96,
+        min_train_size=64 / 96,
+        max_train_size=64 / 96,
+        seed=args.seed,
         generator=torch.Generator(device=device).manual_seed(args.seed + rank),
         device=device,
     )
@@ -181,7 +184,9 @@ try:
     # Training loop:
     for step in range(1, args.max_steps + 1):
         # Sample one independent dataset per rank and optimizer step.
-        x, y, train_size = next(batches)
+        (group,) = next(batches)
+        ((x, y),) = group.samples
+        train_size = group.train_size
         y_context, y_query = y[:train_size], y[train_size:]
 
         # Normalize regression target to context statistics:
