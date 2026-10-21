@@ -1,11 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Train KumoTabular on synthetic prior data.
-
-TODO: replace random data with prior-generated datasets once sdm.prior
-is available in this repo.
-"""
+"""Train KumoTabular on synthetic prior data."""
 
 import argparse
 import math
@@ -16,10 +12,13 @@ import torch
 import torch.distributed as dist
 import torch.nn.functional as F
 from torch.nn.parallel import DistributedDataParallel as DDP
+from torch.utils.data import DataLoader
+from train.kumo.tabular.loader import PriorDataset
 
 import sdm
 import sdm.processing as sp
 from sdm.nn import LogScale
+from sdm.prior import RandomPrior
 
 if not hasattr(torch.optim, "Muon"):
     raise RuntimeError("This training script requires PyTorch >= 2.9.")
@@ -166,24 +165,24 @@ try:
         else model
     )
     ckpt_path = Path(f"ckpt-kumo-{args.size}-{args.task}-stage{args.stage}.pt")
+    dataset = PriorDataset(
+        prior=RandomPrior(
+            task=args.task,
+            num_numerical=4,
+            num_categorical=0,
+        ),
+        num_rows=96,
+        train_size=64,
+        generator=torch.Generator(device=device).manual_seed(args.seed + rank),
+        device=device,
+    )
+    batches = iter(DataLoader(dataset, batch_size=None, num_workers=0))
 
     # Training loop:
     for step in range(1, args.max_steps + 1):
         # Sample one independent dataset per rank and optimizer step.
-        # TODO: replace with prior-generated datasets once
-        # sdm_train.prior is available.
-        x = sdm.TableTensor.from_tensor(torch.randn(96, 4, device=device))
-        if args.task == "classification":
-            y = sdm.TableTensor(
-                categorical=sdm.CategoricalTensor(
-                    code=torch.randint(2, (96, 1), device=device),
-                    categories=(torch.arange(2, device=device),),
-                )
-            )
-        else:
-            y = sdm.TableTensor.from_tensor(torch.randn(96, 1, device=device))
-
-        y_context, y_query = y[:64], y[64:]
+        x, y, train_size = next(batches)
+        y_context, y_query = y[:train_size], y[train_size:]
 
         # Normalize regression target to context statistics:
         if args.task == "regression":
@@ -196,9 +195,9 @@ try:
         for optimizer in optimizers:
             optimizer.zero_grad()
         out = train_model(
-            x_context=x[:64],
+            x_context=x[:train_size],
             y_context=y_context,
-            x_query=x[64:],
+            x_query=x[train_size:],
             recipe=recipe,
             num_estimators=1,
         )[0]
