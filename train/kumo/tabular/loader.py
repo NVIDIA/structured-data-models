@@ -34,6 +34,7 @@ def sample_group(
     fraction = rng.uniform(low=min_train_size, high=max_train_size)
     split = min(max(int(num_rows * fraction), 1), num_rows - 1)
     samples = []
+    # The prior may reject samples; retry until the group is full.
     while len(samples) < group_size:
         sample = prior.sample(
             num_rows=num_rows,
