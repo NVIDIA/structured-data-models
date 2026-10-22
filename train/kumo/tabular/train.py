@@ -15,7 +15,7 @@ import torch
 import torch.distributed as dist
 import torch.nn.functional as F
 from torch.nn.parallel import DistributedDataParallel as DDP
-from train.kumo.tabular.config import TrainConfig, config_for
+from train.kumo.tabular.config import CONFIGS, TrainConfig
 from train.kumo.tabular.loader import sample_group
 
 from sdm.models.kumo.tabular.model import MODEL_KWARGS, _KumoTabular
@@ -122,7 +122,7 @@ parser.add_argument(
 )
 parser.add_argument("--seed", type=int, default=0)
 args = parser.parse_args()
-config = config_for(size=args.size, stage=args.stage)
+config = CONFIGS[args.size][args.stage]
 config = replace(
     config,
     lr=args.lr if args.lr is not None else config.lr,

@@ -1,8 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-from dataclasses import dataclass, replace
-from typing import Literal
+from dataclasses import dataclass
 
 
 @dataclass(frozen=True)
@@ -23,53 +22,122 @@ class TrainConfig:
     grad_clip: float = 10.0
 
 
-STAGES = {
-    1: TrainConfig(
-        max_steps=500_000,
-        lr=3e-4,
-        min_rows=1024,
-        max_rows=1024,
-        min_train_size=0.3,
-        max_train_size=0.9,
-    ),
-    2: TrainConfig(
-        max_steps=40_000,
-        lr=4e-5,
-        min_rows=400,
-        max_rows=10_240,
-        min_train_size=0.79,
-        max_train_size=0.81,
-        mem_preserve_threshold=2048,
-        warmup_proportion=0.01,
-        lr_end_factor=0.001,
-    ),
-    3: TrainConfig(
-        max_steps=12_000,
-        lr=1e-5,
-        min_rows=400,
-        max_rows=60_000,
-        min_train_size=0.79,
-        max_train_size=0.81,
-        mem_preserve_threshold=512,
-        warmup_proportion=0.01,
-        lr_end_factor=0.01,
-        grad_clip=1.0,
-    ),
+CONFIGS = {
+    "small": {
+        1: TrainConfig(
+            max_steps=500_000,
+            lr=3e-4,
+            min_rows=1024,
+            max_rows=1024,
+            min_train_size=0.3,
+            max_train_size=0.9,
+            global_batch_size=64,
+            group_size=8,
+        ),
+        2: TrainConfig(
+            max_steps=40_000,
+            lr=4e-5,
+            min_rows=400,
+            max_rows=10_240,
+            min_train_size=0.79,
+            max_train_size=0.81,
+            global_batch_size=64,
+            group_size=8,
+            mem_preserve_threshold=2048,
+            warmup_proportion=0.01,
+            lr_end_factor=0.001,
+        ),
+        3: TrainConfig(
+            max_steps=12_000,
+            lr=1e-5,
+            min_rows=400,
+            max_rows=60_000,
+            min_train_size=0.79,
+            max_train_size=0.81,
+            global_batch_size=64,
+            group_size=8,
+            mem_preserve_threshold=512,
+            warmup_proportion=0.01,
+            lr_end_factor=0.01,
+            grad_clip=1.0,
+        ),
+    },
+    "medium": {
+        1: TrainConfig(
+            max_steps=500_000,
+            lr=3e-4,
+            min_rows=1024,
+            max_rows=1024,
+            min_train_size=0.3,
+            max_train_size=0.9,
+            global_batch_size=128,
+            group_size=2,
+        ),
+        2: TrainConfig(
+            max_steps=40_000,
+            lr=4e-5,
+            min_rows=400,
+            max_rows=10_240,
+            min_train_size=0.79,
+            max_train_size=0.81,
+            global_batch_size=128,
+            group_size=1,
+            mem_preserve_threshold=2048,
+            warmup_proportion=0.01,
+            lr_end_factor=0.001,
+        ),
+        3: TrainConfig(
+            max_steps=12_000,
+            lr=1e-5,
+            min_rows=400,
+            max_rows=60_000,
+            min_train_size=0.79,
+            max_train_size=0.81,
+            global_batch_size=128,
+            group_size=1,
+            mem_preserve_threshold=512,
+            warmup_proportion=0.01,
+            lr_end_factor=0.01,
+            grad_clip=1.0,
+        ),
+    },
+    "large": {
+        1: TrainConfig(
+            max_steps=1_000_000,
+            lr=3e-4,
+            min_rows=1024,
+            max_rows=1024,
+            min_train_size=0.3,
+            max_train_size=0.9,
+            global_batch_size=128,
+            group_size=2,
+        ),
+        2: TrainConfig(
+            max_steps=60_000,
+            lr=4e-5,
+            min_rows=400,
+            max_rows=10_240,
+            min_train_size=0.79,
+            max_train_size=0.81,
+            global_batch_size=128,
+            group_size=1,
+            mem_preserve_threshold=2048,
+            warmup_proportion=0.01,
+            lr_end_factor=0.001,
+        ),
+        3: TrainConfig(
+            max_steps=18_000,
+            lr=1e-5,
+            min_rows=400,
+            max_rows=60_000,
+            min_train_size=0.79,
+            max_train_size=0.81,
+            global_batch_size=128,
+            group_size=1,
+            mem_preserve_threshold=512,
+            warmup_proportion=0.01,
+            lr_end_factor=0.01,
+            grad_clip=1.0,
+        ),
+    },
 }
-
-
-def config_for(
-    size: Literal["small", "medium", "large"], stage: int
-) -> TrainConfig:
-    """Return the stage preset with model-size overrides."""
-    config = STAGES[stage]
-    if size == "small":
-        return config
-    return replace(
-        config,
-        max_steps={1: 1_000_000, 2: 60_000, 3: 18_000}[stage]
-        if size == "large"
-        else config.max_steps,
-        global_batch_size=128,
-        group_size=2 if stage == 1 else 1,
-    )
