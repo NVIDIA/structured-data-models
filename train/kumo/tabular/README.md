@@ -2,9 +2,7 @@
 
 Run from the repository root with PyTorch >= 2.9. The script currently uses `RandomPrior`, not the final SCM prior; these commands preserve the existing stage settings but do not reproduce the full KumoTabular training methodology yet.
 
-All settings are ordinary CLI arguments. Defaults match small Stage 1. `--size` selects the architecture; `--stage` selects the previous-stage checkpoint to load and the output checkpoint name. Neither changes training hyperparameters automatically. Run stages in order in the same working directory. Commands below use classification; replace `--task classification` with `--task regression` for regression.
-
-For a smoke test, use `python -m train.kumo.tabular.train --max-steps 1`. Inspect options with `python -m train.kumo.tabular.train --help`. For multiple GPUs, replace `python -m train.kumo.tabular.train` with `torchrun --standalone --nproc-per-node=2 -m train.kumo.tabular.train`; the global batch size remains unchanged and must divide evenly across ranks and sampling groups.
+All settings are ordinary CLI arguments. Defaults match small Stage 1 except for a testing budget of 20 updates. `--size` selects the architecture; `--stage` selects the previous-stage checkpoint to load and the output checkpoint name. Neither changes training hyperparameters automatically. Run stages in order in the same working directory. Commands below use classification; replace `--task classification` with `--task regression` for regression.
 
 ## Small
 

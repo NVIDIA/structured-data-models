@@ -116,7 +116,7 @@ parser.add_argument("--lr", type=float, default=3e-4)
 parser.add_argument(
     "--max-steps",
     type=int,
-    default=500_000,
+    default=20,
     help="Number of optimizer updates; use 20 for a smoke test",
 )
 parser.add_argument("--min-rows", type=int, default=1024)
@@ -209,8 +209,9 @@ try:
         else:
             num_rows = int(np.exp(rng.uniform(np.log(low), np.log(high))))
 
-        # Use fewer datasets per forward/backward for longer sequences.
-        # This is a row-count heuristic, not a measured VRAM limit.
+        # Longer datasets need more memory, so process fewer at once.
+        # E.g. 8 datasets x 8192 rows, threshold 2048 -> 2 per microbatch.
+        # Gradients still accumulate over the full effective batch.
         microbatch_size = group_size
         if (
             args.mem_preserve_threshold > 0
