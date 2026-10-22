@@ -163,6 +163,8 @@ else:
     device = torch.device("cpu")
 if world_size > 1:
     dist.init_process_group("nccl" if device.type == "cuda" else "gloo")
+
+# Training:
 try:
     if args.global_batch_size % (world_size * args.group_size):
         raise ValueError(
@@ -218,9 +220,7 @@ try:
         else:
             num_rows = int(np.exp(rng.uniform(np.log(low), np.log(high))))
 
-        # Longer datasets need more memory, so process fewer at once.
-        # E.g. 8 datasets x 8192 rows, threshold 2048 -> 2 per microbatch.
-        # Gradients still accumulate over the full effective batch.
+        # Shrink microbatches for large datasets; gradients accumulate over the full batch.
         microbatch_size = group_size
         if (
             args.mem_preserve_threshold > 0
@@ -237,8 +237,7 @@ try:
             optimizer.zero_grad(set_to_none=True)
         loss_sum = torch.zeros((), device=device)
         processed = 0
-        # Each group shares a context/query split; accumulate all groups
-        # before clipping gradients and stepping the optimizers once.
+        # Accumulate gradients over all groups before a single optimizer step.
         for _ in range(batch_size // group_size):
             group = sample_group(
                 prior=prior,
@@ -256,6 +255,7 @@ try:
                 x, y = group.x[batch], group.y[batch]
                 y_context, y_query = y[:, :train_size], y[:, train_size:]
                 processed += x.size(0)
+                # Suppress gradient sync until the final microbatch.
                 sync = (
                     train_model.no_sync()
                     if isinstance(train_model, DDP) and processed < batch_size
