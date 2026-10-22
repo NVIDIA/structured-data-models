@@ -6,6 +6,7 @@
 import argparse
 import math
 import os
+from contextlib import nullcontext
 from pathlib import Path
 
 import numpy as np
@@ -15,8 +16,7 @@ import torch.nn.functional as F
 from torch.nn.parallel import DistributedDataParallel as DDP
 from train.kumo.tabular.loader import sample_group
 
-import sdm
-import sdm.processing as sp
+from sdm.models.kumo.tabular.model import MODEL_KWARGS, _KumoTabular
 from sdm.nn import LogScale
 from sdm.prior import RandomPrior
 
@@ -25,10 +25,8 @@ if not hasattr(torch.optim, "Muon"):
 
 
 def configure_optimizers(
-    model: sdm.models.KumoTabular,
-    lr: float,
-    stage: int,
-    max_steps: int,
+    model: _KumoTabular,
+    args: argparse.Namespace,
 ) -> tuple[
     list[torch.optim.Optimizer], list[torch.optim.lr_scheduler.LambdaLR]
 ]:
@@ -71,27 +69,29 @@ def configure_optimizers(
             no_decay.append(parameter)
     optimizers: list[torch.optim.Optimizer] = [
         torch.optim.Muon(
-            muon, lr=lr, weight_decay=0.01, adjust_lr_fn="match_rms_adamw"
+            muon,
+            lr=args.lr,
+            weight_decay=0.01,
+            adjust_lr_fn="match_rms_adamw",
         ),
         torch.optim.AdamW(
             [{"params": decay}, {"params": no_decay, "weight_decay": 0.0}],
-            lr=lr,
+            lr=args.lr,
             fused=next(model.parameters()).is_cuda,
         ),
     ]
 
-    warmup_steps = round((0.02 if stage == 1 else 0.01) * max_steps)
-    lr_end_factor = {1: 0.0, 2: 0.001, 3: 0.01}[stage]
+    warmup_steps = round(args.warmup_proportion * args.max_steps)
 
     def lr_factor(step: int) -> float:
-        """Return the stage's warmup and cosine learning-rate multiplier."""
+        """Return the warmup and cosine learning-rate multiplier."""
         if step < warmup_steps:
             return step / max(1, warmup_steps)
         progress = min(
             1.0,
-            (step - warmup_steps) / max(1, max_steps - warmup_steps),
+            (step - warmup_steps) / max(1, args.max_steps - warmup_steps),
         )
-        return lr_end_factor + (1 - lr_end_factor) * 0.5 * (
+        return args.lr_end_factor + (1 - args.lr_end_factor) * 0.5 * (
             1 + math.cos(math.pi * progress)
         )
 
@@ -111,28 +111,46 @@ parser.add_argument(
 parser.add_argument(
     "--size", choices=("small", "medium", "large"), default="small"
 )
-parser.add_argument("--stage", type=int, choices=(1, 2, 3), default=1)
-parser.add_argument("--lr", type=float)
+parser.add_argument(
+    "--init-checkpoint",
+    type=Path,
+    help="Initialize model weights; optimizer and schedule start fresh",
+)
+parser.add_argument(
+    "--output",
+    type=Path,
+    default=Path("model.pt"),
+    help="Final checkpoint path",
+)
+parser.add_argument("--lr", type=float, default=3e-4)
 parser.add_argument(
     "--max-steps",
     type=int,
-    help="Override the stage's update budget; use 20 for a smoke test",
+    default=20,
+    help="Number of optimizer updates; use 20 for a smoke test",
+)
+parser.add_argument("--min-rows", type=int, default=1024)
+parser.add_argument("--max-rows", type=int, default=1024)
+parser.add_argument("--min-train-size", type=float, default=0.3)
+parser.add_argument("--max-train-size", type=float, default=0.9)
+parser.add_argument("--global-batch-size", type=int, default=64)
+parser.add_argument("--group-size", type=int, default=8)
+parser.add_argument(
+    "--mem-preserve-threshold",
+    type=int,
+    default=0,
+    help="Row-count heuristic for shrinking microbatches; 0 disables it",
+)
+parser.add_argument("--warmup-proportion", type=float, default=0.02)
+parser.add_argument("--lr-end-factor", type=float, default=0.0)
+parser.add_argument("--grad-clip", type=float, default=10.0)
+parser.add_argument(
+    "--replay-small",
+    action="store_true",
+    help="Mix shorter datasets into long-context training",
 )
 parser.add_argument("--seed", type=int, default=0)
 args = parser.parse_args()
-if args.lr is None:
-    args.lr = {1: 3e-4, 2: 4e-5, 3: 1e-5}[args.stage]
-if args.max_steps is None:
-    args.max_steps = (
-        {1: 1_000_000, 2: 60_000, 3: 18_000}
-        if args.size == "large"
-        else {1: 500_000, 2: 40_000, 3: 12_000}
-    )[args.stage]
-min_rows, max_rows, min_train_size, max_train_size = {
-    1: (1024, 1024, 0.3, 0.9),
-    2: (400, 10_240, 0.79, 0.81),
-    3: (400, 60_000, 0.79, 0.81),
-}[args.stage]
 
 # Setup:
 world_size = int(os.environ.get("WORLD_SIZE", 1))
@@ -146,30 +164,37 @@ else:
 if world_size > 1:
     dist.init_process_group("nccl" if device.type == "cuda" else "gloo")
 try:
+    if args.global_batch_size % (world_size * args.group_size):
+        raise ValueError(
+            "global_batch_size must be divisible by world_size * group_size"
+        )
+    batch_size = args.global_batch_size // world_size
+    group_size = args.group_size
     torch.manual_seed(args.seed + rank)
-    model = sdm.models.KumoTabular(
-        task=args.task, size=args.size, pretrained=False, device=device
+    model = _KumoTabular(
+        num_classes=10 if args.task == "classification" else 0,
+        num_quantiles=999,
+        device=device,
+        **MODEL_KWARGS[args.size],
     ).train()
-    if args.stage > 1:
+    if args.init_checkpoint is not None:
         checkpoint = torch.load(
-            f"ckpt-kumo-{args.size}-{args.task}-stage{args.stage - 1}.pt",
+            args.init_checkpoint,
             map_location=device,
             weights_only=True,
         )
         model.load_state_dict(checkpoint["model"])
-    recipe = sdm.Recipe(features=sp.Standardize())
     optimizers, schedulers = configure_optimizers(
         model=model,
-        lr=args.lr,
-        stage=args.stage,
-        max_steps=args.max_steps,
+        args=args,
     )
+    # Select the training entry point before DDP wraps the module call.
+    model.forward = model.forward_train  # ty: ignore[invalid-assignment]
     train_model = (
         DDP(model, device_ids=[local_rank] if device.type == "cuda" else None)
         if world_size > 1
         else model
     )
-    ckpt_path = Path(f"ckpt-kumo-{args.size}-{args.task}-stage{args.stage}.pt")
     prior = RandomPrior(
         task=args.task,
         num_numerical=4,
@@ -180,9 +205,9 @@ try:
 
     # Training loop:
     for step in range(1, args.max_steps + 1):
-        # Sample one independent dataset per rank and optimizer step.
-        low, high = min_rows, max_rows
-        if args.stage == 3:
+        # All groups contributing to one update share the row count.
+        low, high = args.min_rows, args.max_rows
+        if args.replay_small:
             probability = rng.random()
             if probability < 0.05:
                 low = high = min(int(rng.integers(200, 1_000)), high)
@@ -193,61 +218,84 @@ try:
         else:
             num_rows = int(np.exp(rng.uniform(np.log(low), np.log(high))))
 
-        group = sample_group(
-            prior=prior,
-            num_rows=num_rows,
-            group_size=1,
-            min_train_size=min_train_size,
-            max_train_size=max_train_size,
-            rng=rng,
-            generator=generator,
-            device=device,
-        )
-        ((x, y),) = group.samples
-        train_size = group.train_size
-        y_context, y_query = y[:train_size], y[train_size:]
-
-        # Normalize regression target to context statistics:
-        if args.task == "regression":
-            # TODO: replace with recipe if #1069 is merged
-            target = sp.Standardize().fit(y_context)
-            y_context = target.transform(y_context)
-            y_query = target.transform(y_query)
-
-        # Forward pass:
-        for optimizer in optimizers:
-            optimizer.zero_grad()
-        out = train_model(
-            x_context=x[:train_size],
-            y_context=y_context,
-            x_query=x[train_size:],
-            recipe=recipe,
-            num_estimators=1,
-        )[0]
-
-        # Loss:
-        if args.task == "classification":
-            logits, labels = sdm.evaluation.to_class_indices(
-                out, y_query, missing_score=-torch.inf
+        # Longer datasets need more memory, so process fewer at once.
+        # E.g. 8 datasets x 8192 rows, threshold 2048 -> 2 per microbatch.
+        # Gradients still accumulate over the full effective batch.
+        microbatch_size = group_size
+        if (
+            args.mem_preserve_threshold > 0
+            and num_rows >= 2 * args.mem_preserve_threshold
+        ):
+            microbatch_size = max(
+                1, group_size * args.mem_preserve_threshold // num_rows
             )
-            loss = F.cross_entropy(logits, labels)
-        else:
-            diff = y_query.numerical - out.numerical
-            levels = torch.linspace(0.001, 0.999, 999, device=device)
-            loss = torch.maximum(levels * diff, (levels - 1) * diff).mean()
+            # Keep equally sized microbatches within each sampling group.
+            while group_size % microbatch_size:
+                microbatch_size -= 1
 
-        # Backward pass:
-        loss.backward()
+        for optimizer in optimizers:
+            optimizer.zero_grad(set_to_none=True)
+        loss_sum = torch.zeros((), device=device)
+        processed = 0
+        # Each group shares a context/query split; accumulate all groups
+        # before clipping gradients and stepping the optimizers once.
+        for _ in range(batch_size // group_size):
+            group = sample_group(
+                prior=prior,
+                num_rows=num_rows,
+                group_size=group_size,
+                min_train_size=args.min_train_size,
+                max_train_size=args.max_train_size,
+                rng=rng,
+                generator=generator,
+                device=device,
+            )
+            train_size = group.train_size
+            for start in range(0, group_size, microbatch_size):
+                batch = slice(start, start + microbatch_size)
+                x, y = group.x[batch], group.y[batch]
+                y_context, y_query = y[:, :train_size], y[:, train_size:]
+                processed += x.size(0)
+                sync = (
+                    train_model.no_sync()
+                    if isinstance(train_model, DDP) and processed < batch_size
+                    else nullcontext()
+                )
+                with sync:
+                    out = train_model(
+                        x=x,
+                        y=y_context,
+                        categorical_mask=group.categorical_mask[batch],
+                        num_columns=group.num_columns[batch],
+                    )
+                    if args.task == "classification":
+                        loss = F.cross_entropy(
+                            out.flatten(0, -2),
+                            y_query.flatten(),
+                        )
+                    else:
+                        diff = y_query.unsqueeze(-1) - out
+                        levels = torch.linspace(
+                            0.001, 0.999, 999, device=device
+                        )
+                        loss = torch.maximum(
+                            levels * diff, (levels - 1) * diff
+                        ).mean()
+                    # Equal dataset weights; backward frees this graph.
+                    weight = x.size(0) / batch_size
+                    (loss * weight).backward()
+                loss_sum += loss.detach() * weight
+
         torch.nn.utils.clip_grad_norm_(
             model.parameters(),
-            max_norm=1.0 if args.stage == 3 else 10.0,
+            max_norm=args.grad_clip,
             error_if_nonfinite=True,
         )
         for optimizer in optimizers:
             optimizer.step()
         for scheduler in schedulers:
             scheduler.step()
-        loss = loss.detach()
+        loss = loss_sum
         if world_size > 1:
             dist.all_reduce(loss)
             loss /= world_size
@@ -262,9 +310,8 @@ try:
                 "model": model.state_dict(),
                 "task": args.task,
                 "size": args.size,
-                "stage": args.stage,
             },
-            ckpt_path,
+            args.output,
         )
     if world_size > 1:
         dist.barrier()
