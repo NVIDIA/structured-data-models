@@ -9,16 +9,16 @@ import os
 from contextlib import nullcontext
 from pathlib import Path
 
-import numpy as np
 import torch
 import torch.distributed as dist
 import torch.nn.functional as F
 from torch.nn.parallel import DistributedDataParallel as DDP
-from train.kumo.tabular.loader import sample_group
+from torch.utils.data import DataLoader
+from train.kumo.tabular.loader import PriorDataset
 
 from sdm.models.kumo.tabular.model import MODEL_KWARGS, _KumoTabular
 from sdm.nn import LogScale
-from sdm.prior import RandomPrior
+from sdm.prior import Prior, RandomPrior
 
 if not hasattr(torch.optim, "Muon"):
     raise RuntimeError("This training script requires PyTorch >= 2.9.")
@@ -102,7 +102,7 @@ def configure_optimizers(
     return optimizers, schedulers
 
 
-def main() -> None:
+def main(prior: Prior | None = None) -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--task",
@@ -152,6 +152,13 @@ def main() -> None:
     )
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument(
+        "--workers",
+        type=int,
+        default=0,
+        help="Sampling workers per rank; 0 inline, -1 uses allocated CPUs",
+    )
+    parser.add_argument("--prefetch", type=int, default=2)
+    parser.add_argument(
         "--precision", choices=("fp32", "fp16", "bf16"), default="fp32"
     )
     args = parser.parse_args()
@@ -160,6 +167,14 @@ def main() -> None:
     world_size = int(os.environ.get("WORLD_SIZE", 1))
     rank = int(os.environ.get("RANK", 0))
     local_rank = int(os.environ.get("LOCAL_RANK", 0))
+    workers = args.workers
+    if workers < 0:
+        cpus = (
+            len(os.sched_getaffinity(0))
+            if hasattr(os, "sched_getaffinity")
+            else (os.cpu_count() or 1)
+        )
+        workers = max(1, cpus // int(os.environ.get("LOCAL_WORLD_SIZE", 1)))
     if torch.cuda.is_available():
         device = torch.device("cuda", local_rank)
         torch.cuda.set_device(device)
@@ -177,6 +192,11 @@ def main() -> None:
             )
         batch_size = args.global_batch_size // world_size
         group_size = args.group_size
+        if world_size > 1:
+            counts = [None] * world_size
+            dist.all_gather_object(counts, workers)
+            if len(set(counts)) != 1:
+                raise ValueError("Use equal worker counts on all ranks")
         torch.manual_seed(args.seed + rank)
         model = _KumoTabular(
             num_classes=10 if args.task == "classification" else 0,
@@ -205,14 +225,33 @@ def main() -> None:
             if world_size > 1
             else model
         )
-        prior = RandomPrior(
-            task=args.task,
-            num_numerical=4,
-            num_categorical=0,
-        )
-        rng = np.random.default_rng(args.seed)
-        generator = torch.Generator(device=device).manual_seed(
-            args.seed + rank
+        if prior is None:
+            prior = RandomPrior(
+                task=args.task,
+                num_numerical=4,
+                num_categorical=0,
+            )
+        batches = iter(
+            DataLoader(
+                PriorDataset(
+                    prior=prior,
+                    batch_size=batch_size,
+                    group_size=group_size,
+                    min_rows=args.min_rows,
+                    max_rows=args.max_rows,
+                    min_train_size=args.min_train_size,
+                    max_train_size=args.max_train_size,
+                    replay_small=args.replay_small,
+                    seed=args.seed,
+                    rank=rank,
+                    world_size=world_size,
+                ),
+                batch_size=None,
+                num_workers=workers,
+                prefetch_factor=args.prefetch if workers else None,
+                pin_memory=bool(workers and device.type == "cuda"),
+                multiprocessing_context="spawn" if workers else None,
+            )
         )
         dtype = {
             "fp32": torch.float32,
@@ -226,18 +265,8 @@ def main() -> None:
         # Training loop:
         step = skipped = consecutive_skips = 0
         while step < args.max_steps:
-            # All groups contributing to one update share the row count.
-            low, high = args.min_rows, args.max_rows
-            if args.replay_small:
-                probability = rng.random()
-                if probability < 0.05:
-                    low = high = min(int(rng.integers(200, 1_000)), high)
-                elif probability < 0.3:
-                    low, high = min(1_000, high), min(10_000, high)
-            if low == high:
-                num_rows = low
-            else:
-                num_rows = int(np.exp(rng.uniform(np.log(low), np.log(high))))
+            groups = next(batches)
+            num_rows = groups[0].x.size(1)
 
             # Shrink microbatches for large datasets; gradients accumulate.
             microbatch_size = group_size
@@ -257,21 +286,12 @@ def main() -> None:
             loss_sum = torch.zeros((), device=device)
             processed = 0
             # Accumulate all groups before a single optimizer step.
-            for _ in range(batch_size // group_size):
-                group = sample_group(
-                    prior=prior,
-                    num_rows=num_rows,
-                    group_size=group_size,
-                    min_train_size=args.min_train_size,
-                    max_train_size=args.max_train_size,
-                    rng=rng,
-                    generator=generator,
-                    device=device,
-                )
+            for group in groups:
                 train_size = group.train_size
                 for start in range(0, group_size, microbatch_size):
                     batch = slice(start, start + microbatch_size)
-                    x, y = group.x[batch], group.y[batch]
+                    x = group.x[batch].to(device, non_blocking=True)
+                    y = group.y[batch].to(device, non_blocking=True)
                     y_context, y_query = y[:, :train_size], y[:, train_size:]
                     processed += x.size(0)
                     # Suppress gradient sync until the final microbatch.
@@ -290,8 +310,12 @@ def main() -> None:
                             out = train_model(
                                 x=x,
                                 y=y_context,
-                                categorical_mask=group.categorical_mask[batch],
-                                num_columns=group.num_columns[batch],
+                                categorical_mask=group.categorical_mask[
+                                    batch
+                                ].to(device, non_blocking=True),
+                                num_columns=group.num_columns[batch].to(
+                                    device, non_blocking=True
+                                ),
                             )
                         # Compute the loss in FP32, outside autocast.
                         out = out.float()
