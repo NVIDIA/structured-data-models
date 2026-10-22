@@ -304,22 +304,8 @@ class _KumoTabular(torch.nn.Module):
         categorical_mask: Tensor,  # [..., C]
         *,
         cache: Cache | None = None,
-        num_columns: Tensor | None = None,  # [...]
     ) -> Tensor:  # [..., R_test, num_classes or num_quantiles]
-        if cache is None:
-            return self.forward_train(
-                x=x,
-                y=y,
-                categorical_mask=categorical_mask,
-                num_columns=num_columns,
-            )
-        x = self.row_embedding(
-            x=x,
-            y=y,
-            categorical_mask=categorical_mask,
-            num_columns=num_columns,
-            cache=cache,
-        )
+        x = self.row_embedding(x, y, categorical_mask, cache=cache)
         x = self.row_project(x)
         return self.icl_block(x=x, y=y, cache=cache)
 

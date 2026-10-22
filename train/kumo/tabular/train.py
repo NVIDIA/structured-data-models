@@ -7,6 +7,7 @@ import argparse
 import math
 import os
 from contextlib import nullcontext
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -14,6 +15,7 @@ import torch
 import torch.distributed as dist
 import torch.nn.functional as F
 from torch.nn.parallel import DistributedDataParallel as DDP
+from train.kumo.tabular.config import TrainConfig, config_for
 from train.kumo.tabular.loader import sample_group
 
 from sdm.models.kumo.tabular.model import MODEL_KWARGS, _KumoTabular
@@ -26,9 +28,7 @@ if not hasattr(torch.optim, "Muon"):
 
 def configure_optimizers(
     model: _KumoTabular,
-    lr: float,
-    stage: int,
-    max_steps: int,
+    config: TrainConfig,
 ) -> tuple[
     list[torch.optim.Optimizer], list[torch.optim.lr_scheduler.LambdaLR]
 ]:
@@ -71,17 +71,19 @@ def configure_optimizers(
             no_decay.append(parameter)
     optimizers: list[torch.optim.Optimizer] = [
         torch.optim.Muon(
-            muon, lr=lr, weight_decay=0.01, adjust_lr_fn="match_rms_adamw"
+            muon,
+            lr=config.lr,
+            weight_decay=0.01,
+            adjust_lr_fn="match_rms_adamw",
         ),
         torch.optim.AdamW(
             [{"params": decay}, {"params": no_decay, "weight_decay": 0.0}],
-            lr=lr,
+            lr=config.lr,
             fused=next(model.parameters()).is_cuda,
         ),
     ]
 
-    warmup_steps = round((0.02 if stage == 1 else 0.01) * max_steps)
-    lr_end_factor = {1: 0.0, 2: 0.001, 3: 0.01}[stage]
+    warmup_steps = round(config.warmup_proportion * config.max_steps)
 
     def lr_factor(step: int) -> float:
         """Return the stage's warmup and cosine learning-rate multiplier."""
@@ -89,9 +91,9 @@ def configure_optimizers(
             return step / max(1, warmup_steps)
         progress = min(
             1.0,
-            (step - warmup_steps) / max(1, max_steps - warmup_steps),
+            (step - warmup_steps) / max(1, config.max_steps - warmup_steps),
         )
-        return lr_end_factor + (1 - lr_end_factor) * 0.5 * (
+        return config.lr_end_factor + (1 - config.lr_end_factor) * 0.5 * (
             1 + math.cos(math.pi * progress)
         )
 
@@ -120,22 +122,14 @@ parser.add_argument(
 )
 parser.add_argument("--seed", type=int, default=0)
 args = parser.parse_args()
-if args.lr is None:
-    args.lr = {1: 3e-4, 2: 4e-5, 3: 1e-5}[args.stage]
-if args.max_steps is None:
-    args.max_steps = (
-        {1: 1_000_000, 2: 60_000, 3: 18_000}
-        if args.size == "large"
-        else {1: 500_000, 2: 40_000, 3: 12_000}
-    )[args.stage]
-min_rows, max_rows, min_train_size, max_train_size = {
-    1: (1024, 1024, 0.3, 0.9),
-    2: (400, 10_240, 0.79, 0.81),
-    3: (400, 60_000, 0.79, 0.81),
-}[args.stage]
-global_batch_size = 64 if args.size == "small" else 128
-group_size = 8 if args.size == "small" else (2 if args.stage == 1 else 1)
-mem_preserve_threshold = {1: 0, 2: 2048, 3: 512}[args.stage]
+config = config_for(size=args.size, stage=args.stage)
+config = replace(
+    config,
+    lr=args.lr if args.lr is not None else config.lr,
+    max_steps=args.max_steps
+    if args.max_steps is not None
+    else config.max_steps,
+)
 
 # Setup:
 world_size = int(os.environ.get("WORLD_SIZE", 1))
@@ -149,11 +143,12 @@ else:
 if world_size > 1:
     dist.init_process_group("nccl" if device.type == "cuda" else "gloo")
 try:
-    if global_batch_size % (world_size * group_size):
+    if config.global_batch_size % (world_size * config.group_size):
         raise ValueError(
             "global_batch_size must be divisible by world_size * group_size"
         )
-    batch_size = global_batch_size // world_size
+    batch_size = config.global_batch_size // world_size
+    group_size = config.group_size
     torch.manual_seed(args.seed + rank)
     model = _KumoTabular(
         num_classes=10 if args.task == "classification" else 0,
@@ -170,10 +165,10 @@ try:
         model.load_state_dict(checkpoint["model"])
     optimizers, schedulers = configure_optimizers(
         model=model,
-        lr=args.lr,
-        stage=args.stage,
-        max_steps=args.max_steps,
+        config=config,
     )
+    # Select the training entry point before DDP wraps the module call.
+    model.forward = model.forward_train  # ty: ignore[invalid-assignment]
     train_model = (
         DDP(model, device_ids=[local_rank] if device.type == "cuda" else None)
         if world_size > 1
@@ -189,9 +184,9 @@ try:
     generator = torch.Generator(device=device).manual_seed(args.seed + rank)
 
     # Training loop:
-    for step in range(1, args.max_steps + 1):
+    for step in range(1, config.max_steps + 1):
         # All groups contributing to one update share the row count.
-        low, high = min_rows, max_rows
+        low, high = config.min_rows, config.max_rows
         if args.stage == 3:
             probability = rng.random()
             if probability < 0.05:
@@ -207,11 +202,11 @@ try:
         # This is a row-count heuristic, not a measured VRAM limit.
         microbatch_size = group_size
         if (
-            mem_preserve_threshold > 0
-            and num_rows >= 2 * mem_preserve_threshold
+            config.mem_preserve_threshold > 0
+            and num_rows >= 2 * config.mem_preserve_threshold
         ):
             microbatch_size = max(
-                1, group_size * mem_preserve_threshold // num_rows
+                1, group_size * config.mem_preserve_threshold // num_rows
             )
             # Keep equally sized microbatches within each sampling group.
             while group_size % microbatch_size:
@@ -228,8 +223,8 @@ try:
                 prior=prior,
                 num_rows=num_rows,
                 group_size=group_size,
-                min_train_size=min_train_size,
-                max_train_size=max_train_size,
+                min_train_size=config.min_train_size,
+                max_train_size=config.max_train_size,
                 rng=rng,
                 generator=generator,
                 device=device,
@@ -272,7 +267,7 @@ try:
 
         torch.nn.utils.clip_grad_norm_(
             model.parameters(),
-            max_norm=1.0 if args.stage == 3 else 10.0,
+            max_norm=config.grad_clip,
             error_if_nonfinite=True,
         )
         for optimizer in optimizers:
@@ -285,7 +280,7 @@ try:
             loss /= world_size
         if rank == 0:
             print(  # noqa: T201
-                f"step={step}/{args.max_steps} loss={float(loss):.6f}"
+                f"step={step}/{config.max_steps} loss={float(loss):.6f}"
             )
 
     if rank == 0:
