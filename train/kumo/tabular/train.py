@@ -220,7 +220,7 @@ try:
         else:
             num_rows = int(np.exp(rng.uniform(np.log(low), np.log(high))))
 
-        # Shrink microbatches for large datasets; gradients accumulate over the full batch.
+        # Shrink microbatches for large datasets; gradients accumulate.
         microbatch_size = group_size
         if (
             args.mem_preserve_threshold > 0
