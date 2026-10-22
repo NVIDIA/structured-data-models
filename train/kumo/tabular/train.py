@@ -128,6 +128,11 @@ if args.max_steps is None:
         if args.size == "large"
         else {1: 500_000, 2: 40_000, 3: 12_000}
     )[args.stage]
+min_rows, max_rows, min_train_size, max_train_size = {
+    1: (1024, 1024, 0.3, 0.9),
+    2: (400, 10_240, 0.79, 0.81),
+    3: (400, 60_000, 0.79, 0.81),
+}[args.stage]
 
 # Setup:
 world_size = int(os.environ.get("WORLD_SIZE", 1))
@@ -176,12 +181,24 @@ try:
     # Training loop:
     for step in range(1, args.max_steps + 1):
         # Sample one independent dataset per rank and optimizer step.
+        low, high = min_rows, max_rows
+        if args.stage == 3:
+            probability = rng.random()
+            if probability < 0.05:
+                low = high = min(int(rng.integers(200, 1_000)), high)
+            elif probability < 0.3:
+                low, high = min(1_000, high), min(10_000, high)
+        if low == high:
+            num_rows = low
+        else:
+            num_rows = int(np.exp(rng.uniform(np.log(low), np.log(high))))
+
         group = sample_group(
             prior=prior,
-            num_rows=96,
+            num_rows=num_rows,
             group_size=1,
-            min_train_size=64 / 96,
-            max_train_size=64 / 96,
+            min_train_size=min_train_size,
+            max_train_size=max_train_size,
             rng=rng,
             generator=generator,
             device=device,
