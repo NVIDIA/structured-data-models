@@ -26,6 +26,25 @@ if not hasattr(torch.optim, "Muon"):
     raise RuntimeError("This training script requires PyTorch >= 2.9.")
 
 
+class _TrainingModel(torch.nn.Module):
+    def __init__(self, model: sdm.models.KumoTabular, task: str) -> None:
+        super().__init__()
+        self.model = model
+        self.task = task
+
+    def forward(
+        self,
+        x: torch.Tensor,
+        y: torch.Tensor,
+        categorical_mask: torch.Tensor,
+    ) -> torch.Tensor:
+        return self.model.models[self.task].forward_train(
+            x=x,
+            y=y,
+            categorical_mask=categorical_mask,
+        )
+
+
 def configure_optimizers(
     model: sdm.models.KumoTabular,
     lr: float,
@@ -167,18 +186,18 @@ try:
             weights_only=True,
         )
         model.load_state_dict(checkpoint["model"])
-    recipe = sdm.Recipe(features=sp.Standardize())
     optimizers, schedulers = configure_optimizers(
         model=model,
         lr=args.lr,
         stage=args.stage,
         max_steps=args.max_steps,
     )
-    train_model = (
-        DDP(model, device_ids=[local_rank] if device.type == "cuda" else None)
-        if world_size > 1
-        else model
-    )
+    train_model = _TrainingModel(model=model, task=args.task)
+    if world_size > 1:
+        train_model = DDP(
+            train_model,
+            device_ids=[local_rank] if device.type == "cuda" else None,
+        )
     ckpt_path = Path(f"ckpt-kumo-{args.size}-{args.task}-stage{args.stage}.pt")
     prior = RandomPrior(
         task=args.task,
@@ -237,11 +256,20 @@ try:
                 y_context = y[..., :train_size, :]
                 y_query = y[..., train_size:, :]
 
+                features = sp.Standardize().fit(x[..., :train_size, :])
+                x = features.transform(x)
+                categorical_mask = torch.zeros(
+                    x.size(-1), dtype=torch.bool, device=device
+                )
+
                 # Normalize each task using only its context statistics.
                 if args.task == "regression":
                     target = sp.Standardize().fit(y_context)
                     y_context = target.transform(y_context)
                     y_query = target.transform(y_query)
+                    context_target = y_context.numerical.squeeze(-1)
+                else:
+                    context_target = y_context.categorical.code.squeeze(-1)
 
                 processed += len(samples)
                 sync = (
@@ -251,21 +279,17 @@ try:
                 )
                 with sync:
                     out = train_model(
-                        x_context=x[..., :train_size, :],
-                        y_context=y_context,
-                        x_query=x[..., train_size:, :],
-                        recipe=recipe,
-                        estimator_batch_size=None,
+                        x=x.numerical,
+                        y=context_target,
+                        categorical_mask=categorical_mask,
                     )
                     if args.task == "classification":
-                        logits, labels = sdm.evaluation.to_class_indices(
-                            out, y_query, missing_score=-torch.inf
-                        )
                         loss = F.cross_entropy(
-                            logits.flatten(0, -2), labels.flatten()
+                            out.flatten(0, -2),
+                            y_query.categorical.code.flatten(),
                         )
                     else:
-                        diff = y_query.numerical - out.numerical
+                        diff = y_query.numerical - out
                         levels = torch.linspace(
                             0.001, 0.999, 999, device=device
                         )
