@@ -84,7 +84,7 @@ def configure_optimizers(
     warmup_steps = round(args.warmup_proportion * args.max_steps)
 
     def lr_factor(step: int) -> float:
-        """Return the stage's warmup and cosine learning-rate multiplier."""
+        """Return the warmup and cosine learning-rate multiplier."""
         if step < warmup_steps:
             return step / max(1, warmup_steps)
         progress = min(
@@ -111,7 +111,17 @@ parser.add_argument(
 parser.add_argument(
     "--size", choices=("small", "medium", "large"), default="small"
 )
-parser.add_argument("--stage", type=int, choices=(1, 2, 3), default=1)
+parser.add_argument(
+    "--init-checkpoint",
+    type=Path,
+    help="Initialize model weights; optimizer and schedule start fresh",
+)
+parser.add_argument(
+    "--output",
+    type=Path,
+    default=Path("model.pt"),
+    help="Final checkpoint path",
+)
 parser.add_argument("--lr", type=float, default=3e-4)
 parser.add_argument(
     "--max-steps",
@@ -167,9 +177,9 @@ try:
         device=device,
         **MODEL_KWARGS[args.size],
     ).train()
-    if args.stage > 1:
+    if args.init_checkpoint is not None:
         checkpoint = torch.load(
-            f"ckpt-kumo-{args.size}-{args.task}-stage{args.stage - 1}.pt",
+            args.init_checkpoint,
             map_location=device,
             weights_only=True,
         )
@@ -185,7 +195,6 @@ try:
         if world_size > 1
         else model
     )
-    ckpt_path = Path(f"ckpt-kumo-{args.size}-{args.task}-stage{args.stage}.pt")
     prior = RandomPrior(
         task=args.task,
         num_numerical=4,
@@ -301,9 +310,8 @@ try:
                 "model": model.state_dict(),
                 "task": args.task,
                 "size": args.size,
-                "stage": args.stage,
             },
-            ckpt_path,
+            args.output,
         )
     if world_size > 1:
         dist.barrier()
