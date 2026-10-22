@@ -150,6 +150,9 @@ parser.add_argument(
     help="Mix shorter datasets into long-context training",
 )
 parser.add_argument("--seed", type=int, default=0)
+parser.add_argument(
+    "--precision", choices=("fp32", "fp16", "bf16"), default="fp32"
+)
 args = parser.parse_args()
 
 # Setup:
@@ -202,9 +205,18 @@ try:
     )
     rng = np.random.default_rng(args.seed)
     generator = torch.Generator(device=device).manual_seed(args.seed + rank)
+    dtype = {
+        "fp32": torch.float32,
+        "fp16": torch.float16,
+        "bf16": torch.bfloat16,
+    }[args.precision]
+    scaler = torch.amp.GradScaler(
+        device.type, enabled=args.precision == "fp16"
+    )
 
     # Training loop:
-    for step in range(1, args.max_steps + 1):
+    step = skipped = consecutive_skips = 0
+    while step < args.max_steps:
         # All groups contributing to one update share the row count.
         low, high = args.min_rows, args.max_rows
         if args.replay_small:
@@ -262,12 +274,19 @@ try:
                     else nullcontext()
                 )
                 with sync:
-                    out = train_model(
-                        x=x,
-                        y=y_context,
-                        categorical_mask=group.categorical_mask[batch],
-                        num_columns=group.num_columns[batch],
-                    )
+                    with torch.autocast(
+                        device_type=device.type,
+                        dtype=dtype,
+                        enabled=args.precision != "fp32",
+                    ):
+                        out = train_model(
+                            x=x,
+                            y=y_context,
+                            categorical_mask=group.categorical_mask[batch],
+                            num_columns=group.num_columns[batch],
+                        )
+                    # Compute the loss in FP32, outside autocast.
+                    out = out.float()
                     if args.task == "classification":
                         loss = F.cross_entropy(
                             out.flatten(0, -2),
@@ -283,25 +302,39 @@ try:
                         ).mean()
                     # Equal dataset weights; backward frees this graph.
                     weight = x.size(0) / batch_size
-                    (loss * weight).backward()
+                    scaler.scale(loss * weight).backward()
                 loss_sum += loss.detach() * weight
 
-        torch.nn.utils.clip_grad_norm_(
+        # Keep one scale for all microbatches; unscale before clipping.
+        for optimizer in optimizers:
+            scaler.unscale_(optimizer)
+        norm = torch.nn.utils.clip_grad_norm_(
             model.parameters(),
             max_norm=args.grad_clip,
-            error_if_nonfinite=True,
         )
+        # Muon and AdamW must either both update or both skip.
+        if not norm.isfinite():
+            scaler.update()
+            skipped += 1
+            consecutive_skips += 1
+            if consecutive_skips >= 100:
+                raise FloatingPointError("100 consecutive nonfinite updates")
+            continue
         for optimizer in optimizers:
-            optimizer.step()
+            scaler.step(optimizer)
+        scaler.update()
         for scheduler in schedulers:
             scheduler.step()
+        step += 1
+        consecutive_skips = 0
         loss = loss_sum
         if world_size > 1:
             dist.all_reduce(loss)
             loss /= world_size
         if rank == 0:
             print(  # noqa: T201
-                f"step={step}/{args.max_steps} loss={float(loss):.6f}"
+                f"step={step}/{args.max_steps} loss={float(loss):.6f} "
+                f"skipped={skipped}"
             )
 
     if rank == 0:
@@ -310,6 +343,7 @@ try:
                 "model": model.state_dict(),
                 "task": args.task,
                 "size": args.size,
+                "precision": args.precision,
             },
             args.output,
         )

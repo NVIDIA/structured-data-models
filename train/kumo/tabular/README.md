@@ -1,5 +1,7 @@
 # KumoTabular training
 
+Use `--precision fp16` for regression Stage 1 and `--precision bf16` for regression Stages 2/3; these choices follow the reported regression reproduction results, not a validated classification policy. FP32 remains the default. FP16 uses gradient scaling; nonfinite updates skip both optimizers and schedulers and do not count toward `--max-steps`. Initialization loads weights only, with a fresh optimizer, schedule and scaler.
+
 ## Small
 
 ```bash
