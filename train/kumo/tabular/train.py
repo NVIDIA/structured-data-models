@@ -6,7 +6,9 @@
 import argparse
 import math
 import os
+from contextlib import nullcontext
 from pathlib import Path
+from typing import cast
 
 import numpy as np
 import torch
@@ -133,6 +135,9 @@ min_rows, max_rows, min_train_size, max_train_size = {
     2: (400, 10_240, 0.79, 0.81),
     3: (400, 60_000, 0.79, 0.81),
 }[args.stage]
+global_batch_size = 64 if args.size == "small" else 128
+group_size = 8 if args.size == "small" else (2 if args.stage == 1 else 1)
+mem_preserve_threshold = {1: 0, 2: 2048, 3: 512}[args.stage]
 
 # Setup:
 world_size = int(os.environ.get("WORLD_SIZE", 1))
@@ -146,6 +151,11 @@ else:
 if world_size > 1:
     dist.init_process_group("nccl" if device.type == "cuda" else "gloo")
 try:
+    if global_batch_size % (world_size * group_size):
+        raise ValueError(
+            "global_batch_size must be divisible by world_size * group_size"
+        )
+    batch_size = global_batch_size // world_size
     torch.manual_seed(args.seed + rank)
     model = sdm.models.KumoTabular(
         task=args.task, size=args.size, pretrained=False, device=device
@@ -180,7 +190,7 @@ try:
 
     # Training loop:
     for step in range(1, args.max_steps + 1):
-        # Sample one independent dataset per rank and optimizer step.
+        # All groups contributing to one update share the row count.
         low, high = min_rows, max_rows
         if args.stage == 3:
             probability = rng.random()
@@ -193,51 +203,79 @@ try:
         else:
             num_rows = int(np.exp(rng.uniform(np.log(low), np.log(high))))
 
-        group = sample_group(
-            prior=prior,
-            num_rows=num_rows,
-            group_size=1,
-            min_train_size=min_train_size,
-            max_train_size=max_train_size,
-            rng=rng,
-            generator=generator,
-            device=device,
-        )
-        ((x, y),) = group.samples
-        train_size = group.train_size
-        y_context, y_query = y[:train_size], y[train_size:]
-
-        # Normalize regression target to context statistics:
-        if args.task == "regression":
-            # TODO: replace with recipe if #1069 is merged
-            target = sp.Standardize().fit(y_context)
-            y_context = target.transform(y_context)
-            y_query = target.transform(y_query)
-
-        # Forward pass:
-        for optimizer in optimizers:
-            optimizer.zero_grad()
-        out = train_model(
-            x_context=x[:train_size],
-            y_context=y_context,
-            x_query=x[train_size:],
-            recipe=recipe,
-            num_estimators=1,
-        )[0]
-
-        # Loss:
-        if args.task == "classification":
-            logits, labels = sdm.evaluation.to_class_indices(
-                out, y_query, missing_score=-torch.inf
+        microbatch_size = group_size
+        if (
+            mem_preserve_threshold > 0
+            and num_rows >= 2 * mem_preserve_threshold
+        ):
+            microbatch_size = max(
+                1, group_size * mem_preserve_threshold // num_rows
             )
-            loss = F.cross_entropy(logits, labels)
-        else:
-            diff = y_query.numerical - out.numerical
-            levels = torch.linspace(0.001, 0.999, 999, device=device)
-            loss = torch.maximum(levels * diff, (levels - 1) * diff).mean()
+            while group_size % microbatch_size:
+                microbatch_size -= 1
 
-        # Backward pass:
-        loss.backward()
+        for optimizer in optimizers:
+            optimizer.zero_grad(set_to_none=True)
+        loss_sum = torch.zeros((), device=device)
+        processed = 0
+        for _ in range(batch_size // group_size):
+            group = sample_group(
+                prior=prior,
+                num_rows=num_rows,
+                group_size=group_size,
+                min_train_size=min_train_size,
+                max_train_size=max_train_size,
+                rng=rng,
+                generator=generator,
+                device=device,
+            )
+            train_size = group.train_size
+            for start in range(0, group_size, microbatch_size):
+                samples = group.samples[start : start + microbatch_size]
+                x = cast(sdm.TableTensor, torch.stack([x for x, _ in samples]))
+                y = cast(sdm.TableTensor, torch.stack([y for _, y in samples]))
+                y_context = y[..., :train_size, :]
+                y_query = y[..., train_size:, :]
+
+                # Normalize each task using only its context statistics.
+                if args.task == "regression":
+                    target = sp.Standardize().fit(y_context)
+                    y_context = target.transform(y_context)
+                    y_query = target.transform(y_query)
+
+                processed += len(samples)
+                sync = (
+                    train_model.no_sync()
+                    if isinstance(train_model, DDP) and processed < batch_size
+                    else nullcontext()
+                )
+                with sync:
+                    out = train_model(
+                        x_context=x[..., :train_size, :],
+                        y_context=y_context,
+                        x_query=x[..., train_size:, :],
+                        recipe=recipe,
+                        estimator_batch_size=None,
+                    )
+                    if args.task == "classification":
+                        logits, labels = sdm.evaluation.to_class_indices(
+                            out, y_query, missing_score=-torch.inf
+                        )
+                        loss = F.cross_entropy(
+                            logits.flatten(0, -2), labels.flatten()
+                        )
+                    else:
+                        diff = y_query.numerical - out.numerical
+                        levels = torch.linspace(
+                            0.001, 0.999, 999, device=device
+                        )
+                        loss = torch.maximum(
+                            levels * diff, (levels - 1) * diff
+                        ).mean()
+                    weight = len(samples) / batch_size
+                    (loss * weight).backward()
+                loss_sum += loss.detach() * weight
+
         torch.nn.utils.clip_grad_norm_(
             model.parameters(),
             max_norm=1.0 if args.stage == 3 else 10.0,
@@ -247,7 +285,7 @@ try:
             optimizer.step()
         for scheduler in schedulers:
             scheduler.step()
-        loss = loss.detach()
+        loss = loss_sum
         if world_size > 1:
             dist.all_reduce(loss)
             loss /= world_size
