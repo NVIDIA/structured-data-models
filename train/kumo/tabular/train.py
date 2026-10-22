@@ -203,6 +203,8 @@ try:
         else:
             num_rows = int(np.exp(rng.uniform(np.log(low), np.log(high))))
 
+        # Use fewer datasets per forward/backward for longer sequences.
+        # This is a row-count heuristic, not a measured VRAM limit.
         microbatch_size = group_size
         if (
             mem_preserve_threshold > 0
@@ -211,6 +213,7 @@ try:
             microbatch_size = max(
                 1, group_size * mem_preserve_threshold // num_rows
             )
+            # Keep equally sized microbatches within each sampling group.
             while group_size % microbatch_size:
                 microbatch_size -= 1
 
@@ -218,6 +221,8 @@ try:
             optimizer.zero_grad(set_to_none=True)
         loss_sum = torch.zeros((), device=device)
         processed = 0
+        # Each group shares a context/query split; accumulate all groups
+        # before clipping gradients and stepping the optimizers once.
         for _ in range(batch_size // group_size):
             group = sample_group(
                 prior=prior,
@@ -260,6 +265,7 @@ try:
                         loss = torch.maximum(
                             levels * diff, (levels - 1) * diff
                         ).mean()
+                    # Equal dataset weights; backward frees this graph.
                     weight = x.size(0) / batch_size
                     (loss * weight).backward()
                 loss_sum += loss.detach() * weight
