@@ -1,10 +1,14 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+import random
+from collections.abc import Iterator
+from dataclasses import dataclass
 from typing import NamedTuple
 
 import numpy as np
 import torch
+from torch.utils.data import IterableDataset, get_worker_info
 
 from sdm import Stype, TableTensor
 from sdm.prior import Prior
@@ -17,6 +21,58 @@ class SamplingGroup(NamedTuple):
     train_size: int
     categorical_mask: torch.Tensor  # [B, padded_columns]
     num_columns: torch.Tensor  # [B]
+
+
+@dataclass
+class PriorDataset(IterableDataset[list[SamplingGroup]]):
+    prior: Prior
+    batch_size: int
+    group_size: int
+    min_rows: int
+    max_rows: int
+    min_train_size: float
+    max_train_size: float
+    replay_small: bool
+    seed: int
+    rank: int
+    world_size: int
+
+    def __iter__(self) -> Iterator[list[SamplingGroup]]:
+        worker = get_worker_info()
+        worker_id = worker.id if worker is not None else 0
+        # Layout draws match across ranks; content streams remain distinct.
+        rng = np.random.default_rng([self.seed, worker_id])
+        seed = self.seed + self.rank + worker_id * self.world_size
+        random.seed(seed)
+        # Some prior implementations call NumPy's process-global RNG.
+        np.random.seed(seed % 2**32)  # noqa: NPY002
+        torch.manual_seed(seed)
+        generator = torch.Generator().manual_seed(seed)
+        while True:
+            low, high = self.min_rows, self.max_rows
+            if self.replay_small:
+                probability = rng.random()
+                if probability < 0.05:
+                    low = high = min(int(rng.integers(200, 1_000)), high)
+                elif probability < 0.3:
+                    low, high = min(1_000, high), min(10_000, high)
+            if low == high:
+                num_rows = low
+            else:
+                num_rows = int(np.exp(rng.uniform(np.log(low), np.log(high))))
+            yield [
+                sample_group(
+                    prior=self.prior,
+                    num_rows=num_rows,
+                    group_size=self.group_size,
+                    min_train_size=self.min_train_size,
+                    max_train_size=self.max_train_size,
+                    rng=rng,
+                    generator=generator,
+                    device="cpu",
+                )
+                for _ in range(self.batch_size // self.group_size)
+            ]
 
 
 def sample_group(
