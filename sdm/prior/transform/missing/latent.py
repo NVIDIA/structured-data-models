@@ -2,20 +2,14 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import torch
+from torch import Tensor
 
-from sdm import TableTensor
-from sdm.prior.transform._random import (
-    draw_count,
-    draw_regime,
-    log_uniform,
-    rank,
-    sample_subset,
-)
-from sdm.prior.transform._table import cell_values, mask_cells
+from sdm.prior import Correlated, CorrelatedContext, LogUniform, Uniform
+from sdm.prior.transform.missing._base import _Mask
 
 
-class MaskLatent:
-    """Mask column blocks under a latent-factor MAR mechanism.
+class MaskLatent(_Mask):
+    """Mask column blocks under an unobserved row factor.
 
     Args:
         num_proxies: Inclusive range for the number of proxy columns.
@@ -40,107 +34,122 @@ class MaskLatent:
         self.rate_off = rate_off
         self.rate_on = rate_on
 
-    def __call__(
+    def _latent_regimes(
         self,
-        x: TableTensor,
-        y: TableTensor,
-        *,
-        generator: torch.Generator | None = None,
-    ) -> tuple[TableTensor, TableTensor]:
-        """Mask cells in ``x`` and leave ``y`` unchanged."""
-        values = cell_values(x)
-        num_rows, num_columns = values.shape
-        if num_rows == 0 or num_columns < 2:
-            return x, y
+        dataset: Tensor,
+        generator: torch.Generator | None,
+    ) -> tuple[Tensor, Tensor]:
+        r"""Return an unobserved binary row factor and the columns it drives.
 
-        device = x.device
-        min_proxies, max_proxies = self.num_proxies
-        max_proxies = max(min_proxies, min(max_proxies, num_columns - 1))
-        num_proxies = torch.randint(
-            min_proxies,
-            max_proxies + 1,
-            (),
+        The factor thresholds a noisy random projection of 1-3 well-observed
+        proxy columns at a 10-50% prevalence; the driven columns are 20-60%
+        of the remaining ones.
+        """
+        num_rows, num_columns = dataset.shape
+        device = dataset.device
+        proxy_count = int(
+            torch.randint(
+                self.num_proxies[0],
+                min(self.num_proxies[1], num_columns - 1) + 1,
+                (),
+                device=device,
+                generator=generator,
+            ).item()
+        )
+        observed = dataset.isfinite().float().mean(dim=0) >= 0.5
+        candidates = observed.nonzero().flatten()
+        if candidates.numel() < proxy_count:
+            candidates = torch.arange(num_columns, device=device)
+        proxies = candidates[
+            self._sample_indices(
+                candidates.numel(),
+                proxy_count,
+                device=device,
+                generator=generator,
+            )
+        ]
+        is_proxy = torch.zeros(num_columns, dtype=torch.bool, device=device)
+        is_proxy[proxies] = True
+        remaining = (~is_proxy).nonzero().flatten()
+        column_count = self._sample_count(
+            remaining.numel(),
+            *self.columns,
             device=device,
             generator=generator,
         )
-        well_observed = values.isfinite().float().mean(dim=-2) >= 0.5
-        has_enough = well_observed.sum() >= num_proxies
-        is_proxy = sample_subset(
-            well_observed | ~has_enough,
-            num_proxies,
+        columns = remaining[
+            self._sample_indices(
+                remaining.numel(),
+                column_count,
+                device=device,
+                generator=generator,
+            )
+        ]
+
+        weight = torch.randn(
+            proxy_count,
+            device=device,
+            dtype=dataset.dtype,
             generator=generator,
         )
-        num_driven = draw_count(
-            (~is_proxy).sum(), self.columns, generator=generator
+        score = dataset[:, proxies].nan_to_num(0.0) @ weight
+        score = (score - score.mean()) / score.std().clamp_min(1e-6)
+        noise_scale = (
+            LogUniform(0.25, 1.0)
+            .sample(1, device=device, generator=generator)
+            .to(dataset.dtype)
         )
-        is_driven = sample_subset(~is_proxy, num_driven, generator=generator)
-        max_active_blocks = (is_driven.sum() // 4).clamp(min=1)
-        num_blocks = (
-            (
-                1
-                + torch.rand((), device=device, generator=generator)
-                * max_active_blocks
+        score = score + noise_scale * torch.randn(
+            num_rows, device=device, dtype=dataset.dtype, generator=generator
+        )
+        prevalence = (
+            Uniform(*self.prevalence)
+            .sample(1, device=device, generator=generator)
+            .to(dataset.dtype)
+        )
+        threshold = score.quantile(1.0 - prevalence)
+        return score > threshold, columns
+
+    def _apply(
+        self,
+        dataset: Tensor,
+        target: Tensor,
+        cat_mask: Tensor,
+        generator: torch.Generator | None,
+    ) -> None:
+        if dataset.size(1) < 2:
+            return
+        factor, columns = self._latent_regimes(dataset, generator)
+        num_rows = dataset.size(0)
+        device = dataset.device
+        block_count = int(
+            torch.randint(
+                1,
+                max(1, columns.numel() // 4) + 1,
+                (),
+                device=device,
+                generator=generator,
+            ).item()
+        )
+        block = torch.randint(
+            block_count, (columns.numel(),), device=device, generator=generator
+        )
+        with CorrelatedContext(generator=generator, device=device):
+            low = Correlated(
+                Uniform(*self.rate_off), key="Missingness.low_rate"
+            ).sample(block_count, device=device)
+            high = Correlated(
+                Uniform(*self.rate_on), key="Missingness.high_rate"
+            ).sample(block_count, device=device)
+        rate = torch.where(
+            factor.unsqueeze(0), high.unsqueeze(1), low.unsqueeze(1)
+        )
+        missing = (
+            torch.rand(
+                block_count, num_rows, device=device, generator=generator
             )
-            .floor()
-            .long()
+            < rate
         )
-        block = (
-            (
-                torch.rand(num_columns, device=device, generator=generator)
-                * num_blocks
-            )
-            .floor()
-            .long()
+        dataset[:, columns] = dataset[:, columns].masked_fill(
+            missing[block].t(), torch.nan
         )
-        block = block.masked_fill(~is_driven, -1)
-        weight = (
-            torch.randn(num_columns, device=device, generator=generator)
-            * is_proxy
-        )
-
-        max_blocks = max(1, num_columns // 4)
-        lower, upper = torch.tensor(
-            [self.rate_off, self.rate_on], device=device
-        ).unbind(-1)
-        rate = (
-            draw_regime((2, max_blocks), device=device, generator=generator)
-            * (upper - lower)[:, None]
-            + lower[:, None]
-        )
-        noise_scale = log_uniform(
-            0.25, 1.0, (), device=device, generator=generator
-        )
-        prevalence = torch.empty((), device=device).uniform_(
-            *self.prevalence, generator=generator
-        )
-
-        mean = values.nanmean(dim=-2, keepdim=True)
-        std = (values - mean).square().nanmean(dim=-2, keepdim=True).sqrt()
-        normalized = ((values - mean) / std.clamp(min=1e-6)).nan_to_num(0.0)
-        score = normalized @ weight[:, None]
-        score = score.squeeze(-1)
-        score = (score - score.mean()) / score.std(correction=0).clamp(
-            min=1e-6
-        )
-        score += noise_scale * torch.randn(
-            num_rows, device=device, generator=generator
-        )
-        expected_on = prevalence * num_rows
-        num_on = (
-            (expected_on + torch.rand((), device=device, generator=generator))
-            .floor()
-            .long()
-        )
-        factor_on = rank(score) >= num_rows - num_on
-
-        block_rate = torch.where(
-            factor_on[:, None], rate[1][None, :], rate[0][None, :]
-        )
-        missing_by_block = (
-            torch.rand(block_rate.shape, device=device, generator=generator)
-            < block_rate
-        )
-        missing = missing_by_block.gather(
-            -1, block.clamp(min=0)[None, :].expand_as(values)
-        )
-        return mask_cells(x, missing & (block >= 0)[None, :]), y
