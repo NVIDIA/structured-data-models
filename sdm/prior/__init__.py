@@ -15,6 +15,9 @@ from sdm.prior.hp import (
     Choice,
 )
 
+from sdm.prior.correlated import CorrelatedContext, Correlated
+from sdm.prior.mixture import Mixture
+
 __all__ = [
     "Prior",
     "RandomPrior",
@@ -25,4 +28,7 @@ __all__ = [
     "LogUniform",
     "LogUniformInt",
     "Choice",
+    "CorrelatedContext",
+    "Correlated",
+    "Mixture",
 ]
