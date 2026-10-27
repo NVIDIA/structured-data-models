@@ -1,13 +1,28 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Synthetic priors for structured prediction tasks."""
+"""Synthetic priors and sampling primitives for structured data."""
 
 from sdm.prior.base import Prior
 from sdm.prior.random import RandomPrior
-
+from sdm.prior.hp import (
+    HP,
+    Constant,
+    Uniform,
+    UniformInt,
+    LogUniform,
+    LogUniformInt,
+    Choice,
+)
 
 __all__ = [
     "Prior",
     "RandomPrior",
+    "HP",
+    "Constant",
+    "Uniform",
+    "UniformInt",
+    "LogUniform",
+    "LogUniformInt",
+    "Choice",
 ]
