@@ -30,13 +30,11 @@ def _sample_alpha_beta(
 
 
 class CorrelatedContext:
-    """Share sampling distributions within a generation scope.
+    """Context manager holding correlation state.
 
-    Numerical samplers reuse Beta parameters; correlated mixtures reuse
+    Numerical samplers reuse Beta parameters. Correlated mixtures reuse
     selection probabilities. Keys share parameters only within the same
     kind of sampling operation.
-    A new entry starts fresh, and exit releases the sampled parameters.
-    Distinct contexts may be nested; the same object cannot nest itself.
 
     Args:
         generator: CPU generator for correlated draws in this scope. Calls may
@@ -89,7 +87,10 @@ class CorrelatedContext:
         return alpha, beta
 
     def mixture_weight(self, key: Hashable, weights: Tensor) -> Tensor:
-        """Return shared probabilities drawn from the mixture's weights.
+        r"""Return shared probabilities drawn from the mixture's weights.
+
+        Samples ``w ~ Dirichlet(s * weight / mean(weight))`` with
+        :math:`s \sim \text{LogUniform}[0.1, 3]` per component.
 
         Args:
             key: Identity of the shared mixture probabilities.
@@ -133,19 +134,18 @@ _CONTEXT: ContextVar[CorrelatedContext | None] = ContextVar(
 
 
 class Correlated(HP[T]):
-    """Draw numerical values from a shared, randomly sampled distribution.
+    """Sample numerical values from a shared, randomly sampled distribution.
 
     A :class:`~sdm.prior.CorrelatedContext` reuses Beta parameters for each
     key and supplies the generator for sampling.
     Without a context, each call samples new parameters. The Beta draws
-    are mapped through ``hp.transform``; their marginal law
-    need not match independent draws from ``hp``.
+    are mapped through ``hp.transform``.
 
     Args:
-        hp: Numerical parameter sampler with a deterministic ``transform``
+        hp: Numerical parameter sampler with a ``transform``
             method mapping quantile levels to values.
         key: Share Beta parameters with other samplers using this key.
-            Defaults to this sampler's identity. Naming is explicit.
+            Defaults to this sampler's identity.
     """
 
     def __init__(
@@ -167,16 +167,16 @@ class Correlated(HP[T]):
         size: int | torch.Size | tuple[int, ...] = (),
         generator: torch.Generator | None = None,
     ) -> Tensor:
-        """Draw a CPU tensor, sharing parameters along its final dimension.
+        """Sample a CPU tensor, sharing parameters along its final dimension.
 
         Args:
             size: Output shape ``[..., N]`` or vector length. Leading
                 dimensions identify independent parameter sets; ``N``
-                draws share each set. A scalar uses one parameter set.
+                samples share each set. A scalar uses one parameter set.
                 Shared keys must retain their leading shape in a scope.
-            generator: CPU generator for the draw. In a context, omit it or
-                pass the context's generator. Otherwise, an omitted
-                generator uses the global CPU RNG.
+            generator: CPU generator for the sample. In a context, omit it or
+                pass the context's generator. An omitted generator uses the
+                global CPU RNG.
         """
         size = (size,) if isinstance(size, int) else tuple(size)
         shape = size or (1,)
