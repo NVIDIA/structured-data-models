@@ -4,5 +4,18 @@
 """Synthetic tabular data generation."""
 
 from sdm.prior.tabular.schema import Schema, SchemaSampler
+from sdm.prior.tabular.dag import (
+    DAG,
+    DAGSampler,
+    RandomCauchyDAGSampler,
+    MixtureDAGSampler,
+)
 
-__all__ = ["Schema", "SchemaSampler"]
+__all__ = [
+    "Schema",
+    "SchemaSampler",
+    "DAG",
+    "DAGSampler",
+    "RandomCauchyDAGSampler",
+    "MixtureDAGSampler",
+]
