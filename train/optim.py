@@ -114,11 +114,11 @@ def configure_optimizers(
     list[torch.optim.Optimizer], list[torch.optim.lr_scheduler.LambdaLR]
 ]:
     """Configure the optimizers and learning-rate schedulers."""
-    # Output heads use AdamW; Muon is not well-suited for small matrices.
+    # Label projections and output heads use AdamW.
     adamw = {
         id(parameter)
         for name, module in model.named_modules()
-        if name.endswith((".y_lin", ".head"))
+        if name.endswith((".y_emb", ".y_lin", ".head"))
         for parameter in module.parameters()
     }
     # Log-scale modules use AdamW.

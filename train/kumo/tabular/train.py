@@ -22,6 +22,33 @@ from sdm.models.kumo.tabular.model import MODEL_KWARGS, _KumoTabular
 from sdm.nn import LogScale
 
 
+class OneHotEmbedding(torch.nn.Linear):
+    """Project one-hot class labels with a trainable weight and bias."""
+
+    def forward(self, input: torch.Tensor) -> torch.Tensor:  # noqa: A002
+        encoded = F.one_hot(input, num_classes=self.in_features)
+        return super().forward(encoded.to(self.weight.dtype))
+
+
+def export_sdm_state_dict(
+    state: dict[str, torch.Tensor],
+) -> dict[str, torch.Tensor]:
+    """Fold training label projections into SDM inference lookup tables.
+
+    Keep the original state for stage continuations: the folded weights do
+    not retain the linear projection's optimizer parameterization.
+    """
+    state = state.copy()
+    for prefix in ("row_embedding.y_emb", "icl_block.y_emb"):
+        bias = state.pop(f"{prefix}.bias", None)
+        if bias is not None:
+            state[f"{prefix}.weight"] = (
+                state[f"{prefix}.weight"].T.contiguous() + bias
+            )
+    return state
+
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument(
@@ -131,6 +158,13 @@ def main() -> None:
             device=device,
             **MODEL_KWARGS[args.size],
         ).train()
+        for block in (model.row_embedding, model.icl_block):
+            if isinstance(block.y_emb, torch.nn.Embedding):
+                block.y_emb = OneHotEmbedding(
+                    in_features=block.y_emb.num_embeddings,
+                    out_features=block.y_emb.embedding_dim,
+                    device=device,
+                )
         for module in model.modules():
             if isinstance(module, LogScale):
                 torch.nn.init.constant_(module.head_scale, 0.43)
@@ -249,6 +283,13 @@ def main() -> None:
                         # Compute the loss in FP32, outside autocast.
                         out = out.float()
                         if args.task == Task.classification:
+                            present = F.one_hot(
+                                y_context, num_classes=out.size(-1)
+                            ).any(dim=-2)
+                            out = out.masked_fill(
+                                ~present.unsqueeze(-2),
+                                torch.finfo(out.dtype).min,
+                            )
                             loss = F.cross_entropy(
                                 out.flatten(0, -2),
                                 y_query.flatten(),
