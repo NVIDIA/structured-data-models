@@ -73,7 +73,6 @@ class PriorDataset(IterableDataset[list[SamplingGroup]]):
                     sample = self.prior.sample(
                         num_rows=num_rows,
                         generator=generator,
-                        device="cpu",
                     )
                     if sample is not None:
                         samples.append(sample)

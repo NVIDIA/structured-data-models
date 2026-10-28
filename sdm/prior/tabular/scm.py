@@ -9,12 +9,14 @@ from sdm.prior.tabular import DAGSampler, SchemaSampler
 
 
 class SCMPrior(Prior):
-    r"""Distribution over synthetic ``(x, y)`` datasets.
+    """Sample synthetic tables from structural causal models.
 
-    Chains schema sampling, DAG sampling, propagation, and postprocessing.
-    Generation runs on CPU before context/query splitting. Numerical columns
-    are clipped and standardized; categorical columns retain integer codes.
-    Nonfinite draws and optionally disconnected graphs return ``None``.
+    Sample feature and target schemas and latent graphs, propagate random
+    mechanisms, and decode numerical and categorical columns. Generation runs
+    on CPU before context/query splitting. Numerical features and regression
+    targets are clipped and standardized; classification labels are shuffled.
+    Nonfinite draws return ``None``. Disconnected graphs are kept unless
+    ``drop_disconnected_graphs`` is enabled.
 
     Args:
         schema_sampler: Feature and target schema sampler.
@@ -39,11 +41,7 @@ class SCMPrior(Prior):
         num_rows: int,
         *,
         generator: torch.Generator | None = None,
-        device: torch.device | str | None = None,
     ) -> tuple[TableTensor, TableTensor] | None:
-        if device is not None and torch.device(device).type != "cpu":
-            raise ValueError("SCMPrior samples on CPU.")
-
         schema = self.schema_sampler.sample(generator=generator)
         dag = self.dag_sampler.sample(generator=generator)
         dag = dag.with_columns(schema, generator=generator)

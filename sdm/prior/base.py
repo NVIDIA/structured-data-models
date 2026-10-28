@@ -17,14 +17,12 @@ class Prior(abc.ABC):
         num_rows: int,
         *,
         generator: torch.Generator | None = None,
-        device: torch.device | str | None = None,
     ) -> tuple[TableTensor, TableTensor] | None:
-        """Sample one task before splitting its context and query rows.
+        """Sample one task on CPU before splitting context and query rows.
 
         Args:
             num_rows: Number of rows in the sampled task.
-            generator: Pseudorandom generator on the sampling device.
-            device: Sampling device. Defaults to CPU.
+            generator: CPU pseudorandom generator.
 
         Returns:
             Features of shape ``[R, C]`` and targets of shape ``[R, 1]``,
