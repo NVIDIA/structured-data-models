@@ -9,9 +9,12 @@ from sdm.prior.tabular import DAGSampler, SchemaSampler
 
 
 class SCMPrior(Prior):
-    """Compose schema and graph sampling for a structural causal model prior.
+    r"""Distribution over synthetic ``(x, y)`` datasets.
 
-    Sampling remains incomplete until propagation and postprocessing are added.
+    Chains schema sampling, DAG sampling, propagation, and postprocessing.
+    Generation runs on CPU before context/query splitting. Numerical columns
+    are clipped and standardized; categorical columns retain integer codes.
+    Nonfinite draws and optionally disconnected graphs return ``None``.
 
     Args:
         schema_sampler: Feature and target schema sampler.
