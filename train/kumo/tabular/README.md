@@ -71,6 +71,8 @@ python -m train.kumo.tabular.train --task regression --size large --init-checkpo
 
 ## S1 compilation
 
-Pass `--compile` for S1. The training forward and backward use TorchInductor with dynamic shapes, preserving the sampled context split and table width. Full-graph capture makes unsupported operations fail explicitly. Model checkpoint keys stay the same, so compiled checkpoints can initialize eager S2/S3 training.
+Pass `--compile` for S1 with a fixed sequence length. The training forward and backward use full-graph TorchInductor compilation. Column padding uses buckets of 16, 32, 64, and 100; context capacity equals the sequence length. Tensor masks preserve each dataset's actual context and column count, including context-only imputation and the reduced query heads in medium/large models. Only query rows contribute to the loss.
+
+This bounds compilation to four column shapes without changing the sampled split. Model checkpoint keys stay the same, so compiled checkpoints can initialize eager S2/S3 training.
 
 Set `TORCHINDUCTOR_CACHE_DIR` to a node-local directory to reuse compiled kernels between runs. The first forward/backward includes compilation; measure throughput after warmup. Leave `--compile` off for eager S2/S3.
