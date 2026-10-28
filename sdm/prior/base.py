@@ -9,7 +9,7 @@ from sdm import TableTensor
 
 
 class Prior(abc.ABC):
-    """Sample synthetic tables."""
+    """Sample synthetic datasets."""
 
     @abc.abstractmethod
     def sample(
@@ -17,14 +17,12 @@ class Prior(abc.ABC):
         num_rows: int,
         *,
         generator: torch.Generator | None = None,
-        device: torch.device | str | None = None,
     ) -> tuple[TableTensor, TableTensor] | None:
-        """Sample one task before splitting its context and query rows.
+        """Sample a synthetic dataset.
 
         Args:
-            num_rows: Number of rows in the sampled task.
-            generator: Pseudorandom generator on the sampling device.
-            device: Sampling device. Defaults to CPU.
+            num_rows: Number of rows in the dataset.
+            generator: Pseudorandom generator.
 
         Returns:
             Features of shape ``[R, C]`` and targets of shape ``[R, 1]``,
