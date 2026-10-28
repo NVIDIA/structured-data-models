@@ -85,6 +85,11 @@ def main() -> None:
         action="store_true",
         help="Mix shorter datasets into long-context training",
     )
+    parser.add_argument(
+        "--compile",
+        action="store_true",
+        help="Compile the training forward and backward (recommended for S1)",
+    )
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument(
         "--workers",
@@ -165,6 +170,8 @@ def main() -> None:
         )
         # Select the training entry point before DDP wraps the module call.
         model.forward = model.forward_train  # ty: ignore[invalid-assignment]
+        if args.compile:
+            model.compile(fullgraph=True, dynamic=True)
         train_model = (
             DDP(
                 model,

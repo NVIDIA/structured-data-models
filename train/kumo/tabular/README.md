@@ -68,3 +68,9 @@ python -m train.kumo.tabular.train --task regression --size large --init-checkpo
 
 python -m train.kumo.tabular.train --task regression --size large --init-checkpoint ckpt-kumo-large-regression-stage2.pt --output ckpt-kumo-large-regression-stage3.pt --max-steps 18000 --lr 1e-5 --min-rows 400 --max-rows 60000 --min-train-size 0.79 --max-train-size 0.81 --global-batch-size 128 --group-size 1 --mem-preserve-threshold 512 --warmup-proportion 0.01 --lr-end-factor 0.01 --grad-clip 1 --seed 0 --replay-small --precision bf16 --workers -1
 ```
+
+## S1 compilation
+
+Pass `--compile` for S1. The training forward and backward use TorchInductor with dynamic shapes, preserving the sampled context split and table width. Full-graph capture makes unsupported operations fail explicitly. Model checkpoint keys stay the same, so compiled checkpoints can initialize eager S2/S3 training.
+
+Set `TORCHINDUCTOR_CACHE_DIR` to a node-local directory to reuse compiled kernels between runs. The first forward/backward includes compilation; measure throughput after warmup. Leave `--compile` off for eager S2/S3.
