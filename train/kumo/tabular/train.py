@@ -33,11 +33,7 @@ class OneHotLinear(torch.nn.Linear):
 def export_sdm_state_dict(
     state: dict[str, torch.Tensor],
 ) -> dict[str, torch.Tensor]:
-    """Fold training label projections into SDM inference lookup tables.
-
-    Keep the original state for stage continuations: the folded weights do
-    not retain the linear projection's optimizer parameterization.
-    """
+    """Fold training label projections into SDM inference lookup tables."""
     state = state.copy()
     for prefix in ("row_embedding.y_emb", "icl_block.y_emb"):
         bias = state.pop(f"{prefix}.bias", None)
@@ -46,7 +42,6 @@ def export_sdm_state_dict(
                 state[f"{prefix}.weight"].T.contiguous() + bias
             )
     return state
-
 
 
 def main() -> None:
