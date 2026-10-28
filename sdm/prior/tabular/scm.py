@@ -11,12 +11,6 @@ from sdm.prior.tabular import DAGSampler, SchemaSampler
 class SCMPrior(Prior):
     """Sample synthetic tables from structural causal models.
 
-    Sample feature and target schemas and latent graphs, propagate random
-    mechanisms, and decode numerical and categorical columns. Generation runs
-    on CPU before context/query splitting. Numerical features and regression
-    targets are clipped and standardized; classification labels are shuffled.
-    Nonfinite draws return ``None``. Disconnected graphs are retained.
-
     Args:
         schema_sampler: Feature and target schema sampler.
         dag_sampler: Latent DAG sampler.
