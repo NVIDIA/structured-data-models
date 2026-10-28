@@ -22,7 +22,7 @@ from sdm.models.kumo.tabular.model import MODEL_KWARGS, _KumoTabular
 from sdm.nn import LogScale
 
 
-class OneHotEmbedding(torch.nn.Linear):
+class OneHotLinear(torch.nn.Linear):
     """Project one-hot class labels with a trainable weight and bias."""
 
     def forward(self, input: torch.Tensor) -> torch.Tensor:  # noqa: A002
@@ -160,7 +160,7 @@ def main() -> None:
         ).train()
         for block in (model.row_embedding, model.icl_block):
             if isinstance(block.y_emb, torch.nn.Embedding):
-                block.y_emb = OneHotEmbedding(
+                block.y_emb = OneHotLinear(
                     in_features=block.y_emb.num_embeddings,
                     out_features=block.y_emb.embedding_dim,
                     device=device,
