@@ -10,7 +10,7 @@ from sdm.prior.tabular.dag import (
     RandomCauchyDAGSampler,
     MixtureDAGSampler,
 )
-from sdm.prior.tabular.prior import SCMPrior
+from sdm.prior.tabular.scm import SCMPrior
 
 __all__ = [
     "Schema",
