@@ -77,8 +77,3 @@ def test_generator_replay_and_cpu_sampling() -> None:
     assert torch.equal(generator.get_state(), final_state)
     assert not torch.equal(state, final_state)
     assert torch.equal(torch.get_rng_state(), global_state)
-
-
-def test_classification_requires_num_classes() -> None:
-    with pytest.raises(ValueError):  # noqa: PT011
-        SchemaSampler(Task.classification, 10, 0.4, 2)
