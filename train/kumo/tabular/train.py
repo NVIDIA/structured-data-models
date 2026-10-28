@@ -15,10 +15,12 @@ import torch.nn.functional as F
 from torch.nn.parallel import DistributedDataParallel as DDP
 from torch.utils.data import DataLoader
 from train.kumo.tabular.loader import PriorDataset
+from train.kumo.tabular.prior import make_prior
 
+from sdm import Task
 from sdm.models.kumo.tabular.model import MODEL_KWARGS, _KumoTabular
 from sdm.nn import LogScale
-from sdm.prior import Prior, RandomPrior
+from sdm.prior import Prior
 
 if not hasattr(torch.optim, "Muon"):
     raise RuntimeError("This training script requires PyTorch >= 2.9.")
@@ -106,8 +108,9 @@ def main(prior: Prior | None = None) -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--task",
-        choices=("classification", "regression"),
-        default="classification",
+        type=Task,
+        choices=(Task.classification, Task.regression),
+        default=Task.classification,
     )
     parser.add_argument(
         "--size", choices=("small", "medium", "large"), default="small"
@@ -199,7 +202,7 @@ def main(prior: Prior | None = None) -> None:
                 raise ValueError("Use equal worker counts on all ranks")
         torch.manual_seed(args.seed + rank)
         model = _KumoTabular(
-            num_classes=10 if args.task == "classification" else 0,
+            num_classes=10 if args.task == Task.classification else 0,
             num_quantiles=999,
             device=device,
             **MODEL_KWARGS[args.size],
@@ -226,11 +229,7 @@ def main(prior: Prior | None = None) -> None:
             else model
         )
         if prior is None:
-            prior = RandomPrior(
-                task=args.task,
-                num_numerical=4,
-                num_categorical=0,
-            )
+            prior = make_prior(args.task)
         batches = iter(
             DataLoader(
                 PriorDataset(
@@ -319,7 +318,7 @@ def main(prior: Prior | None = None) -> None:
                             )
                         # Compute the loss in FP32, outside autocast.
                         out = out.float()
-                        if args.task == "classification":
+                        if args.task == Task.classification:
                             loss = F.cross_entropy(
                                 out.flatten(0, -2),
                                 y_query.flatten(),
@@ -375,7 +374,7 @@ def main(prior: Prior | None = None) -> None:
             torch.save(
                 {
                     "model": model.state_dict(),
-                    "task": args.task,
+                    "task": args.task.value,
                     "size": args.size,
                     "precision": args.precision,
                 },
