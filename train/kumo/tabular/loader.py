@@ -11,7 +11,7 @@ import torch
 from torch.utils.data import IterableDataset, get_worker_info
 
 from sdm import Stype, TableTensor
-from sdm.prior import Prior
+from sdm.prior.tabular import SCMPrior
 from sdm.processing import Standardize
 
 
@@ -25,7 +25,7 @@ class SamplingGroup(NamedTuple):
 
 @dataclass
 class PriorDataset(IterableDataset[list[SamplingGroup]]):
-    prior: Prior
+    prior: SCMPrior
     batch_size: int
     group_size: int
     min_rows: int

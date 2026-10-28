@@ -20,7 +20,6 @@ from train.kumo.tabular.prior import make_prior
 from sdm import Task
 from sdm.models.kumo.tabular.model import MODEL_KWARGS, _KumoTabular
 from sdm.nn import LogScale
-from sdm.prior import Prior
 
 if not hasattr(torch.optim, "Muon"):
     raise RuntimeError("This training script requires PyTorch >= 2.9.")
@@ -104,7 +103,7 @@ def configure_optimizers(
     return optimizers, schedulers
 
 
-def main(prior: Prior | None = None) -> None:
+def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--task",
@@ -228,8 +227,7 @@ def main(prior: Prior | None = None) -> None:
             if world_size > 1
             else model
         )
-        if prior is None:
-            prior = make_prior(args.task)
+        prior = make_prior(args.task)
         batches = iter(
             DataLoader(
                 PriorDataset(
