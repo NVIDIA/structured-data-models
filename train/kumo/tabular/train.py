@@ -90,13 +90,6 @@ def main() -> None:
         action="store_true",
         help="Compile the training forward and backward (recommended for S1)",
     )
-    parser.add_argument(
-        "--train-context-buckets",
-        type=float,
-        nargs="+",
-        default=(577 / 1024, 921 / 1024),
-        help="Compiled context capacities as fractions of the sequence length",
-    )
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument(
         "--workers",
@@ -184,7 +177,7 @@ def main() -> None:
         if args.compile:
             context_capacities = tuple(
                 round(args.max_rows * fraction)
-                for fraction in args.train_context_buckets
+                for fraction in (577 / 1024, 921 / 1024)
             )
             if max(context_capacities) < int(
                 args.max_rows * args.max_train_size
