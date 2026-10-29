@@ -1,0 +1,72 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+import pytest
+import torch
+
+from sdm import Stype, Task
+from sdm.prior.tabular import RandomCauchyDAGSampler, SchemaSampler, SCMPrior
+from sdm.prior.tabular.converter import (
+    IdentityConverter,
+    NearestNeighborConverter,
+)
+from sdm.prior.tabular.functions import ConcatParentMerger, RandomLinear
+from sdm.prior.tabular.root import NormalRootSampler
+
+
+def _make_prior(task_type: Task, cat_ratio: float) -> SCMPrior:
+    return SCMPrior(
+        schema_sampler=SchemaSampler(
+            task_type=task_type,
+            num_columns=4,
+            cat_ratio=cat_ratio,
+            max_cardinality=3,
+            num_classes=3 if task_type == Task.classification else None,
+        ),
+        dag_sampler=RandomCauchyDAGSampler(num_nodes=1),
+        latent_channels=2,
+        root_sampler=NormalRootSampler(),
+        random_fn=RandomLinear(),
+        parent_merger=ConcatParentMerger(),
+        numerical_converter=IdentityConverter(),
+        categorical_converter=NearestNeighborConverter(p=2.0),
+    )
+
+
+@pytest.mark.parametrize("task_type", [Task.classification, Task.regression])
+@pytest.mark.parametrize("cat_ratio", [0.0, 0.5, 1.0])
+def test_scm_sample(task_type: Task, cat_ratio: float) -> None:
+    prior = _make_prior(task_type, cat_ratio)
+
+    sample = prior.sample(num_rows=64, generator=torch.Generator())
+
+    assert sample is not None
+    features, target = sample
+    assert features.shape == (64, 4)
+    assert target.shape == (64, 1)
+    assert features.column_names == {f"x_{i}" for i in range(4)}
+    assert target.column_names == {"target"}
+    assert features.categorical.size(-1) == round(4 * cat_ratio)
+    assert features.numerical.isfinite().all()
+    for codes, categories in zip(
+        features.categorical.code.unbind(-1), features.categorical.categories
+    ):
+        assert ((codes >= 0) & (codes < categories.numel())).all()
+
+    if task_type == Task.classification:
+        assert target.active_stypes == {Stype.categorical}
+        labels = target.categorical.code
+        assert ((labels >= 0) & (labels < 3)).all()
+        torch.testing.assert_close(
+            target.categorical.categories[0], torch.arange(3)
+        )
+    else:
+        assert target.active_stypes == {Stype.numerical}
+        assert target.numerical.isfinite().all()
+
+
+def test_scm_rejects_nonfinite_output() -> None:
+    prior = _make_prior(Task.regression, cat_ratio=0.0)
+    prior.root_sampler = NormalRootSampler(mean=torch.nan)
+
+    assert prior.sample(num_rows=64, generator=torch.Generator()) is None

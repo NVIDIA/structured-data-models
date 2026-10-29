@@ -42,12 +42,10 @@ class RandomNN(RandomFunction):
         self.start_activation = Mixture(
             items=[False, True],
             correlated=True,
-            key="RandomNNFunction.start_act",
         )
         self.end_activation = Mixture(
             items=[False, True],
             correlated=True,
-            key="RandomNNFunction.end_act",
         )
 
     def forward(  # noqa: D102

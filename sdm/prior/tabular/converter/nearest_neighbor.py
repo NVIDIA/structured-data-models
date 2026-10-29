@@ -23,7 +23,6 @@ class NearestNeighborConverter(CategoricalConverter):
         self.use_full_slice = Mixture(
             items=[False, True],
             correlated=True,
-            key="CategoricalConverter.use_full_slice",
         )
 
     def forward(  # noqa: D102

@@ -6,7 +6,7 @@ from typing import cast
 import torch
 from torch import Tensor
 
-from sdm import TableTensor
+from sdm import CategoricalTensor, TableTensor, Task
 from sdm.prior import HP, Correlated, CorrelatedContext, LogUniform
 from sdm.prior.tabular import DAGSampler, SchemaSampler
 from sdm.prior.tabular.converter import (
@@ -119,6 +119,7 @@ class SCMPrior:
 
             node_values: list[Tensor | None] = [None] * dag.num_nodes
             column_values: list[Tensor | None] = [None] * len(column_nodes)
+            node_scale = Correlated(LogUniform(0.1, 10.0))
 
             for i in dag.pruned_topological_order.tolist():
                 parents = dag.parents(i).tolist()
@@ -206,9 +207,7 @@ class SCMPrior:
                             column.squeeze(1).T
                         )
 
-                scale = Correlated(
-                    LogUniform(0.1, 10.0), key="Node.scale"
-                ).sample(generator=generator)
+                scale = node_scale.sample(generator=generator)
                 node_values[i] = x * scale
 
             x = torch.stack(
@@ -223,8 +222,41 @@ class SCMPrior:
             y = column_values[0]
             assert y is not None
 
-        # TODO: Add postprocessing and feature/target table conversion.
-        raise NotImplementedError(
-            "SCMPrior postprocessing and table conversion "
-            "are not available yet."
+        # TODO: Apply column postprocessing before table construction.
+        y = y.unsqueeze(-1)
+        if not (x.isfinite().all() & y.isfinite().all()):
+            return None
+
+        numerical = [i for i, dim in enumerate(schema.column_dims) if dim == 1]
+        categorical = [
+            i for i, dim in enumerate(schema.column_dims) if dim > 1
+        ]
+        features = TableTensor(
+            columns={
+                "numerical": tuple(f"x_{i}" for i in numerical),
+                "categorical": tuple(f"x_{i}" for i in categorical),
+            },
+            numerical=x[:, numerical],
+            categorical=CategoricalTensor(
+                code=x[:, categorical].long(),
+                categories=tuple(
+                    torch.arange(schema.column_dims[i], device="cpu")
+                    for i in categorical
+                ),
+            ),
         )
+        if schema.task_type == Task.regression:
+            target = TableTensor(
+                columns={"numerical": ("target",)}, numerical=y
+            )
+        else:
+            target = TableTensor(
+                columns={"categorical": ("target",)},
+                categorical=CategoricalTensor(
+                    code=y,
+                    categories=(
+                        torch.arange(schema.target_dim, device="cpu"),
+                    ),
+                ),
+            )
+        return features, target

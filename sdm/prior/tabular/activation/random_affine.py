@@ -29,7 +29,6 @@ class RandomAffineActivation(Activation):
         self.scale = HP.from_value(
             Correlated(
                 hp=LogUniform(1.0, 10.0),
-                key="RandomAffineActivation.scale",
             )
             if scale is None
             else scale
