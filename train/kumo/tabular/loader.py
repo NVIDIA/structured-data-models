@@ -10,8 +10,8 @@ import numpy as np
 import torch
 from torch.utils.data import IterableDataset, get_worker_info
 
-from sdm import Stype, TableTensor
-from sdm.prior.tabular import SCMPrior
+from sdm import Stype, TableTensor, Task
+from sdm.prior.tabular import SCMPrior, should_drop
 from sdm.processing import Standardize
 
 
@@ -36,6 +36,7 @@ class PriorDataset(IterableDataset[list[SamplingGroup]]):
     seed: int
     rank: int
     world_size: int
+    keep_trivial_prob: float = 0.5
 
     def __iter__(self) -> Iterator[list[SamplingGroup]]:
         worker = get_worker_info()
@@ -48,6 +49,7 @@ class PriorDataset(IterableDataset[list[SamplingGroup]]):
         np.random.seed(seed % 2**32)  # noqa: NPY002
         torch.manual_seed(seed)
         generator = torch.Generator().manual_seed(seed)
+        trivial_rng = np.random.default_rng(seed + 0x7E1)
         while True:
             low, high = self.min_rows, self.max_rows
             if self.replay_small:
@@ -67,17 +69,16 @@ class PriorDataset(IterableDataset[list[SamplingGroup]]):
                     low=self.min_train_size, high=self.max_train_size
                 )
                 split = min(max(int(num_rows * fraction), 1), num_rows - 1)
-                samples = []
-                # The prior may reject samples; retry until the group is full.
-                while len(samples) < self.group_size:
-                    sample = self.prior.sample(
+                samples = [
+                    self._sample_dataset(
                         num_rows=num_rows,
                         generator=generator,
+                        trivial_rng=trivial_rng,
                     )
-                    if sample is not None:
-                        samples.append(sample)
-                width = max(x.size(-1) for x, _ in samples)
-                x_pad = samples[0][0].numerical.new_zeros(
+                    for _ in range(self.group_size)
+                ]
+                width = max(x.size(-1) for x, _, _ in samples)
+                x_pad = samples[0][0].new_zeros(
                     self.group_size, num_rows, width
                 )
                 categorical_mask = torch.zeros(
@@ -87,31 +88,13 @@ class PriorDataset(IterableDataset[list[SamplingGroup]]):
                     device=x_pad.device,
                 )
                 num_columns = torch.tensor(
-                    [x.size(-1) for x, _ in samples], device=x_pad.device
+                    [x.size(-1) for x, _, _ in samples], device=x_pad.device
                 )
                 targets = []
-                for index, (x, y) in enumerate(samples):
-                    if not x.active_stypes <= {
-                        Stype.numerical,
-                        Stype.categorical,
-                    }:
-                        raise ValueError(
-                            "Training features must be numerical "
-                            "or categorical"
-                        )
-                    categorical = x.categorical.code.to(
-                        x.numerical.dtype
-                    ).masked_fill(x.categorical.code < 0, torch.nan)
-                    x_pad[index, :, : x.size(-1)] = torch.cat(
-                        (x.numerical, categorical), dim=-1
-                    )
-                    categorical_mask[
-                        index, x.numerical.size(-1) : x.size(-1)
-                    ] = True
-                    if y.categorical.size(-1):
-                        targets.append(y.categorical.code.squeeze(-1).long())
-                    else:
-                        targets.append(y.numerical.squeeze(-1))
+                for index, (x, y, num_numerical) in enumerate(samples):
+                    x_pad[index, :, : x.size(-1)] = x
+                    categorical_mask[index, num_numerical : x.size(-1)] = True
+                    targets.append(y)
                 features = TableTensor(numerical=x_pad)
                 normalize = Standardize().fit(features[:, :split])
                 x_pad = normalize.transform(features).numerical
@@ -130,3 +113,51 @@ class PriorDataset(IterableDataset[list[SamplingGroup]]):
                     )
                 )
             yield groups
+
+    def _sample_dataset(
+        self,
+        num_rows: int,
+        generator: torch.Generator,
+        trivial_rng: np.random.Generator,
+    ) -> tuple[torch.Tensor, torch.Tensor, int]:
+        """Sample features, target, and numerical width of a kept dataset."""
+        for attempt in range(100):
+            sample = self.prior.sample(
+                num_rows=num_rows,
+                generator=generator,
+            )
+            if sample is None:
+                continue
+            x, y = sample
+            if not x.active_stypes <= {Stype.numerical, Stype.categorical}:
+                raise ValueError(
+                    "Training features must be numerical or categorical"
+                )
+            categorical = x.categorical.code.to(x.numerical.dtype).masked_fill(
+                x.categorical.code < 0, torch.nan
+            )
+            features = torch.cat((x.numerical, categorical), dim=-1)
+            if y.categorical.size(-1):
+                target = y.categorical.code.squeeze(-1).long()
+                task_type = Task.classification
+            else:
+                target = y.numerical.squeeze(-1)
+                task_type = Task.regression
+            # Check only the first five attempts to bound probe fits.
+            if attempt < 5:
+                keep_trivial = self.keep_trivial_prob > 0.0 and (
+                    self.keep_trivial_prob >= 1.0
+                    or trivial_rng.random() < self.keep_trivial_prob
+                )
+                if should_drop(
+                    x=features,
+                    y=target,
+                    task_type=task_type,
+                    drop_trivial=not keep_trivial,
+                    drop_unlearnable=True,
+                ):
+                    continue
+            return features, target, x.numerical.size(-1)
+        raise RuntimeError(
+            f"No valid dataset after 100 attempts (rows={num_rows})"
+        )

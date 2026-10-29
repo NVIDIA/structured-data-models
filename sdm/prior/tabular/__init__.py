@@ -11,6 +11,7 @@ from sdm.prior.tabular.dag import (
     MixtureDAGSampler,
 )
 from sdm.prior.tabular.scm import SCMPrior
+from sdm.prior.tabular.filter import should_drop
 
 __all__ = [
     "Schema",
@@ -20,4 +21,5 @@ __all__ = [
     "RandomCauchyDAGSampler",
     "MixtureDAGSampler",
     "SCMPrior",
+    "should_drop",
 ]

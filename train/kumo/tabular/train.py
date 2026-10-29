@@ -139,6 +139,12 @@ def main() -> None:
     parser.add_argument("--global-batch-size", type=int, default=64)
     parser.add_argument("--group-size", type=int, default=8)
     parser.add_argument(
+        "--keep-trivial-prob",
+        type=float,
+        default=0.5,
+        help="Probability of allowing trivial datasets through quality checks",
+    )
+    parser.add_argument(
         "--mem-preserve-threshold",
         type=int,
         default=0,
@@ -242,6 +248,7 @@ def main() -> None:
                     seed=args.seed,
                     rank=rank,
                     world_size=world_size,
+                    keep_trivial_prob=args.keep_trivial_prob,
                 ),
                 batch_size=None,
                 num_workers=workers,
