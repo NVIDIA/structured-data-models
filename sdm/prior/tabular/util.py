@@ -9,12 +9,12 @@ from torch import Tensor
 from sdm.prior import LogUniform
 
 
-def random_weight(
+def random_importance(
     size: torch.Size | tuple[int, ...],
     dtype: torch.dtype | None = None,
     generator: torch.Generator | None = None,
 ) -> Tensor:
-    r"""Samples independent random weight vectors of shape ``size``.
+    r"""Sample independent random channel-importance vectors.
 
         w_i = i^(-q) * exp(sigma * N(0, 1)),   1 <= i <= channels
 
