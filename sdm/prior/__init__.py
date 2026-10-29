@@ -15,6 +15,7 @@ from sdm.prior.hp import (
 
 from sdm.prior.correlated import CorrelatedContext, Correlated
 from sdm.prior.mixture import Mixture
+from sdm.prior.transform import PriorTransform
 
 __all__ = [
     "HP",
@@ -27,4 +28,5 @@ __all__ = [
     "CorrelatedContext",
     "Correlated",
     "Mixture",
+    "PriorTransform",
 ]
