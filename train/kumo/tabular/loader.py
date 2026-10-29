@@ -72,6 +72,7 @@ class PriorDataset(IterableDataset[list[SamplingGroup]]):
                 samples = [
                     self._sample_dataset(
                         num_rows=num_rows,
+                        train_size=split,
                         generator=generator,
                         trivial_rng=trivial_rng,
                     )
@@ -117,6 +118,7 @@ class PriorDataset(IterableDataset[list[SamplingGroup]]):
     def _sample_dataset(
         self,
         num_rows: int,
+        train_size: int,
         generator: torch.Generator,
         trivial_rng: np.random.Generator,
     ) -> tuple[torch.Tensor, torch.Tensor, int]:
@@ -139,6 +141,18 @@ class PriorDataset(IterableDataset[list[SamplingGroup]]):
             features = torch.cat((x.numerical, categorical), dim=-1)
             if y.categorical.size(-1):
                 target = y.categorical.code.squeeze(-1).long()
+                # Both splits must contain the same classes.
+                for permutation in range(11):
+                    if permutation:
+                        order = torch.randperm(num_rows, generator=generator)
+                        features, target = features[order], target[order]
+                    context = target[:train_size].unique()
+                    query = target[train_size:].unique()
+                    if len(context) >= 2 and torch.equal(context, query):
+                        break
+                else:
+                    continue
+                target = target.unique(return_inverse=True)[1]
                 task_type = Task.classification
             else:
                 target = y.numerical.squeeze(-1)
@@ -159,5 +173,6 @@ class PriorDataset(IterableDataset[list[SamplingGroup]]):
                     continue
             return features, target, x.numerical.size(-1)
         raise RuntimeError(
-            f"No valid dataset after 100 attempts (rows={num_rows})"
+            "No valid dataset after 100 attempts "
+            f"(rows={num_rows}, split={train_size})"
         )

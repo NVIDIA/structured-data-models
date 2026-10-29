@@ -22,6 +22,14 @@ from sdm.models.kumo.tabular.model import MODEL_KWARGS, _KumoTabular
 from sdm.nn import LogScale
 
 
+class OneHotLinear(torch.nn.Linear):
+    """Project one-hot class labels with a trainable weight and bias."""
+
+    def forward(self, input: torch.Tensor) -> torch.Tensor:  # noqa: A002
+        encoded = F.one_hot(input, num_classes=self.in_features)
+        return super().forward(encoded.to(self.weight.dtype))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument(
@@ -42,7 +50,7 @@ def main() -> None:
         "--output",
         type=Path,
         default=Path("model.pt"),
-        help="Final checkpoint path",
+        help="Checkpoint path",
     )
     parser.add_argument("--lr", type=float, default=3e-4)
     parser.add_argument(
@@ -131,6 +139,13 @@ def main() -> None:
             device=device,
             **MODEL_KWARGS[args.size],
         ).train()
+        for block in (model.row_embedding, model.icl_block):
+            if isinstance(block.y_emb, torch.nn.Embedding):
+                block.y_emb = OneHotLinear(
+                    in_features=block.y_emb.num_embeddings,
+                    out_features=block.y_emb.embedding_dim,
+                    device=device,
+                )
         for module in model.modules():
             if isinstance(module, LogScale):
                 torch.nn.init.constant_(module.head_scale, 0.43)
@@ -249,6 +264,13 @@ def main() -> None:
                         # Compute the loss in FP32, outside autocast.
                         out = out.float()
                         if args.task == Task.classification:
+                            present = F.one_hot(
+                                y_context, num_classes=out.size(-1)
+                            ).any(dim=-2)
+                            out = out.masked_fill(
+                                ~present.unsqueeze(-2),
+                                torch.finfo(out.dtype).min,
+                            )
                             loss = F.cross_entropy(
                                 out.flatten(0, -2),
                                 y_query.flatten(),
@@ -301,14 +323,25 @@ def main() -> None:
                 )
 
         if rank == 0:
+            state = model.state_dict()
             torch.save(
                 {
-                    "model": model.state_dict(),
+                    "model": state,
                     "task": args.task.value,
                     "size": args.size,
                     "precision": args.precision,
                 },
                 args.output,
+            )
+            for prefix in ("row_embedding.y_emb", "icl_block.y_emb"):
+                bias = state.pop(f"{prefix}.bias", None)
+                if bias is not None:
+                    state[f"{prefix}.weight"] = (
+                        state[f"{prefix}.weight"].T.contiguous() + bias
+                    )
+            torch.save(
+                state,
+                args.output.with_stem(f"{args.output.stem}-sdm"),
             )
         if world_size > 1:
             dist.barrier()
