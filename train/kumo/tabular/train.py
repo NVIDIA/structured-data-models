@@ -19,6 +19,7 @@ from train.optim import configure_optimizers
 
 from sdm import Task
 from sdm.models.kumo.tabular.model import MODEL_KWARGS, _KumoTabular
+from sdm.nn import LogScale
 
 
 def main() -> None:
@@ -130,6 +131,9 @@ def main() -> None:
             device=device,
             **MODEL_KWARGS[args.size],
         ).train()
+        for module in model.modules():
+            if isinstance(module, LogScale):
+                torch.nn.init.constant_(module.head_scale, 0.43)
         if args.init_checkpoint is not None:
             checkpoint = torch.load(
                 args.init_checkpoint,
