@@ -68,20 +68,3 @@ python -m train.kumo.tabular.train --task regression --size large --init-checkpo
 
 python -m train.kumo.tabular.train --task regression --size large --init-checkpoint ckpt-kumo-large-regression-stage2.pt --output ckpt-kumo-large-regression-stage3.pt --max-steps 18000 --lr 1e-5 --min-rows 400 --max-rows 60000 --min-train-size 0.79 --max-train-size 0.81 --global-batch-size 128 --group-size 1 --mem-preserve-threshold 512 --warmup-proportion 0.01 --lr-end-factor 0.01 --grad-clip 1 --seed 0 --replay-small --precision bf16 --workers -1
 ```
-
-## Classification checkpoints
-
-Classification training uses one-hot linear label projections with bias and masks output classes absent from each dataset's context. The loader requires at least two classes and matching context/query class sets, trying up to ten row shuffles before drawing another dataset.
-
-Keep the training checkpoint for `--init-checkpoint` so stage continuations retain both projection weights and biases. For SDM inference, fold the projections into lookup tables:
-
-```python
-import torch
-from train.kumo.tabular.train import export_sdm_state_dict
-
-checkpoint = torch.load("model.pt", map_location="cpu", weights_only=True)
-state = export_sdm_state_dict(checkpoint["model"])
-torch.save(state, "model-sdm.pt")
-```
-
-The exported state loads into SDM's `_KumoTabular` of the same size and task.

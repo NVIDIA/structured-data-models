@@ -64,7 +64,7 @@ def main() -> None:
         "--output",
         type=Path,
         default=Path("model.pt"),
-        help="Final checkpoint path",
+        help="Training checkpoint path (also writes <stem>-sdm<suffix>)",
     )
     parser.add_argument("--lr", type=float, default=3e-4)
     parser.add_argument(
@@ -337,14 +337,19 @@ def main() -> None:
                 )
 
         if rank == 0:
+            state = model.state_dict()
             torch.save(
                 {
-                    "model": model.state_dict(),
+                    "model": state,
                     "task": args.task.value,
                     "size": args.size,
                     "precision": args.precision,
                 },
                 args.output,
+            )
+            torch.save(
+                export_sdm_state_dict(state),
+                args.output.with_stem(f"{args.output.stem}-sdm"),
             )
         if world_size > 1:
             dist.barrier()
