@@ -15,7 +15,7 @@ from sdm.prior.tabular.converter import (
 )
 from sdm.prior.tabular.functions import ParentMerger, RandomFunction
 from sdm.prior.tabular.root import RootSampler
-from sdm.prior.tabular.util import random_importance
+from sdm.prior.tabular.util import random_weight
 
 
 class SCMPrior:
@@ -153,7 +153,7 @@ class SCMPrior:
                     x, dim=-2, keepdim=True, correction=0
                 )
                 x = (x - mean) / (std + 1e-4)
-                weights = random_importance(
+                weights = random_weight(
                     size=(x.size(-1),),
                     dtype=x.dtype,
                     generator=generator,

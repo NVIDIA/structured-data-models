@@ -9,7 +9,7 @@ from torch import Tensor
 from sdm.prior import LogUniform
 
 
-def random_importance(
+def random_weight(
     size: torch.Size | tuple[int, ...],
     dtype: torch.dtype | None = None,
     generator: torch.Generator | None = None,

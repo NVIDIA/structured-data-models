@@ -4,11 +4,11 @@
 import torch
 from torch import Tensor
 
-from sdm.prior.tabular.weights import WeightSampler
+from sdm.prior.tabular.matrix import RandomMatrix
 
 
-class NormalWeightSampler(WeightSampler):
-    """Sample L2-normalized weights from i.i.d. standard normal draws."""
+class RandomGaussianMatrix(RandomMatrix):
+    """Sample random Gaussian matrices with unit L2 norm per row."""
 
     def _sample(
         self,

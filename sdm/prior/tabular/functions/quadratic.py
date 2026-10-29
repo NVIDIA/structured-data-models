@@ -5,7 +5,7 @@ import torch
 from torch import Tensor
 
 from sdm.prior.tabular.functions import RandomFunction
-from sdm.prior.tabular.weights import NormalWeightSampler, WeightSampler
+from sdm.prior.tabular.matrix import RandomGaussianMatrix, RandomMatrix
 
 
 class RandomQuadratic(RandomFunction):
@@ -14,17 +14,16 @@ class RandomQuadratic(RandomFunction):
     Args:
         max_channels: Maximum number of input channels used in the quadratic
             form.
-        weight_sampler: Weight sampler. Defaults to normalized Gaussian
-            weights.
+        matrix: Random matrix. Defaults to row-normalized Gaussian matrices.
     """
 
     def __init__(
         self,
         max_channels: int = 20,
-        weight_sampler: WeightSampler | None = None,
+        matrix: RandomMatrix | None = None,
     ) -> None:
         self.max_channels = max_channels
-        self.weight_sampler = weight_sampler or NormalWeightSampler()
+        self.matrix = matrix or RandomGaussianMatrix()
 
     def forward(  # noqa: D102
         self,
@@ -46,10 +45,10 @@ class RandomQuadratic(RandomFunction):
         ones = x.new_ones((num_rows, 1))
         x = torch.cat([x, ones], dim=-1)
 
-        weight = self.weight_sampler.sample(
+        matrix = self.matrix.sample(
             size=(out_channels, x.size(-1), x.size(-1)),
             dtype=x.dtype,
             generator=generator,
         )
 
-        return torch.einsum("rj,ijk,rk->ri", x, weight, x)
+        return torch.einsum("rj,ijk,rk->ri", x, matrix, x)

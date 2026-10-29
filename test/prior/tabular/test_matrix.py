@@ -4,12 +4,12 @@
 import pytest
 import torch
 
-from sdm.prior.tabular.weights import NormalWeightSampler
+from sdm.prior.tabular.matrix import RandomGaussianMatrix
 
 
 @pytest.mark.parametrize("size", [(4, 7), (3, 4, 7)])
-def test_normal_weight_sampler(size: tuple[int, ...]) -> None:
-    actual = NormalWeightSampler().sample(
+def test_random_gaussian_matrix(size: tuple[int, ...]) -> None:
+    actual = RandomGaussianMatrix().sample(
         size=size, dtype=torch.float64, generator=torch.Generator()
     )
 

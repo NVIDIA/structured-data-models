@@ -20,7 +20,7 @@ class RandomNN(RandomFunction):
         num_layers: Number of linear layers.
         hidden_channels: Hidden width.
         linear: Random linear function of each layer. Defaults to Gaussian
-            weights.
+            matrices.
         activation: Activation applied between layers and, by random
             choice, before the first and after the last layer. Defaults to
             tanh at a random center and scale.

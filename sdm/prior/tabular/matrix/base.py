@@ -7,8 +7,8 @@ import torch
 from torch import Tensor
 
 
-class WeightSampler(ABC):
-    """Base class for sampling weights."""
+class RandomMatrix(ABC):
+    """Base class for sampling random matrices with unit L2 norm per row."""
 
     @abstractmethod
     def _sample(
@@ -24,22 +24,23 @@ class WeightSampler(ABC):
         dtype: torch.dtype,
         generator: torch.Generator | None = None,
     ) -> Tensor:
-        """L2-normalize sampled weights over the last dimension.
+        """Sample random matrices with each row normalized to L2 norm 1.
 
         Args:
-            size: Output shape; the last dimension contains each weight vector.
+            size: Output shape ``[..., M, N]`` with ``M`` rows and ``N``
+                columns per matrix.
             dtype: Output dtype.
             generator: Pseudorandom generator.
 
         Returns:
-            Sampled weights with shape ``size``.
+            Random matrices with shape ``size``.
         """
-        weight = self._sample(size, dtype=dtype, generator=generator)
+        matrix = self._sample(size, dtype=dtype, generator=generator)
         noise = torch.randn(
             size=size, dtype=dtype, device="cpu", generator=generator
         )
-        weight.add_(noise, alpha=1e-6)
-        weight /= weight.norm(dim=-1, keepdim=True).clamp(
+        matrix.add_(noise, alpha=1e-6)
+        matrix /= matrix.norm(dim=-1, keepdim=True).clamp(
             min=torch.finfo(dtype).eps
         )
-        return weight
+        return matrix
