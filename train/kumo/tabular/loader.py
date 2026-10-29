@@ -141,8 +141,6 @@ class PriorDataset(IterableDataset[list[SamplingGroup]]):
             features = torch.cat((x.numerical, categorical), dim=-1)
             if y.categorical.size(-1):
                 target = y.categorical.code.squeeze(-1).long()
-                if (target < 0).any():
-                    continue
                 # Both splits must contain the same classes.
                 for permutation in range(11):
                     if permutation:
