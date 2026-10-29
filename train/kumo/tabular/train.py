@@ -4,7 +4,6 @@
 """Train KumoTabular on synthetic prior data."""
 
 import argparse
-import math
 import os
 from contextlib import nullcontext
 from pathlib import Path
@@ -16,91 +15,10 @@ from torch.nn.parallel import DistributedDataParallel as DDP
 from torch.utils.data import DataLoader
 from train.kumo.tabular.loader import PriorDataset
 from train.kumo.tabular.prior import make_prior
+from train.optim import configure_optimizers
 
 from sdm import Task
 from sdm.models.kumo.tabular.model import MODEL_KWARGS, _KumoTabular
-from sdm.nn import LogScale
-
-if not hasattr(torch.optim, "Muon"):
-    raise RuntimeError("This training script requires PyTorch >= 2.9.")
-
-
-def configure_optimizers(
-    model: _KumoTabular,
-    args: argparse.Namespace,
-) -> tuple[
-    list[torch.optim.Optimizer], list[torch.optim.lr_scheduler.LambdaLR]
-]:
-    # Output heads use AdamW; Muon is not well-suited for small matrices.
-    adamw = {
-        id(parameter)
-        for name, module in model.named_modules()
-        if name.endswith((".y_lin", ".head"))
-        for parameter in module.parameters()
-    }
-    # Log-scale modules use AdamW.
-    scales = {
-        id(parameter)
-        for module in model.modules()
-        if isinstance(module, LogScale)
-        for parameter in module.parameters()
-    }
-    # All other Linear weights go to Muon.
-    muon_ids = (
-        {
-            id(module.weight)
-            for module in model.modules()
-            if isinstance(module, torch.nn.Linear)
-        }
-        - adamw
-        - scales
-    )
-    muon, decay, no_decay = [], [], []
-    for name, parameter in model.named_parameters():
-        if not parameter.requires_grad:
-            continue
-        if id(parameter) in muon_ids:
-            muon.append(parameter)
-        elif id(parameter) in scales or (
-            parameter.ndim >= 2
-            and not name.endswith((".num_freq", ".cat_freq"))
-        ):
-            decay.append(parameter)
-        else:
-            no_decay.append(parameter)
-    optimizers: list[torch.optim.Optimizer] = [
-        torch.optim.Muon(
-            muon,
-            lr=args.lr,
-            weight_decay=0.01,
-            adjust_lr_fn="match_rms_adamw",
-        ),
-        torch.optim.AdamW(
-            [{"params": decay}, {"params": no_decay, "weight_decay": 0.0}],
-            lr=args.lr,
-            fused=next(model.parameters()).is_cuda,
-        ),
-    ]
-
-    warmup_steps = round(args.warmup_proportion * args.max_steps)
-
-    def lr_factor(step: int) -> float:
-        """Return the warmup and cosine learning-rate multiplier."""
-        if step < warmup_steps:
-            return step / max(1, warmup_steps)
-        progress = min(
-            1.0,
-            (step - warmup_steps) / max(1, args.max_steps - warmup_steps),
-        )
-        return args.lr_end_factor + (1 - args.lr_end_factor) * 0.5 * (
-            1 + math.cos(math.pi * progress)
-        )
-
-    schedulers = [
-        torch.optim.lr_scheduler.LambdaLR(optimizer, lr_lambda=lr_factor)
-        for optimizer in optimizers
-    ]
-    return optimizers, schedulers
 
 
 def main() -> None:
@@ -221,7 +139,10 @@ def main() -> None:
             model.load_state_dict(checkpoint["model"])
         optimizers, schedulers = configure_optimizers(
             model=model,
-            args=args,
+            lr=args.lr,
+            warmup_proportion=args.warmup_proportion,
+            max_steps=args.max_steps,
+            lr_end_factor=args.lr_end_factor,
         )
         # Select the training entry point before DDP wraps the module call.
         model.forward = model.forward_train  # ty: ignore[invalid-assignment]
