@@ -175,6 +175,7 @@ def main() -> None:
         # Select the training entry point before DDP wraps the module call.
         model.forward = model.forward_train  # ty: ignore[invalid-assignment]
         if args.compile:
+            column_buckets = (*range(8, 97, 8), 100)
             context_capacities = tuple(
                 round(args.max_rows * fraction)
                 for fraction in (577 / 1024, 921 / 1024)
@@ -187,7 +188,7 @@ def main() -> None:
                 )
             torch._dynamo.config.cache_size_limit = max(
                 torch._dynamo.config.cache_size_limit,
-                4 * len(context_capacities),
+                len(column_buckets) * len(context_capacities),
             )
             model.compile(fullgraph=True, dynamic=False)
         train_model = (
@@ -270,7 +271,7 @@ def main() -> None:
                     if args.compile:
                         columns = next(
                             width
-                            for width in (16, 32, 64, 100)
+                            for width in column_buckets
                             if width >= x.size(-1)
                         )
                         padding = columns - x.size(-1)
