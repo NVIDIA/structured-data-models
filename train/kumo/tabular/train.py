@@ -90,6 +90,13 @@ def main() -> None:
         action="store_true",
         help="Compile the training forward and backward (recommended for S1)",
     )
+    parser.add_argument(
+        "--train-context-buckets",
+        type=float,
+        nargs="+",
+        default=(577 / 1024, 921 / 1024),
+        help="Compiled context capacities as fractions of the sequence length",
+    )
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument(
         "--workers",
@@ -175,6 +182,20 @@ def main() -> None:
         # Select the training entry point before DDP wraps the module call.
         model.forward = model.forward_train  # ty: ignore[invalid-assignment]
         if args.compile:
+            context_capacities = tuple(
+                round(args.max_rows * fraction)
+                for fraction in args.train_context_buckets
+            )
+            if max(context_capacities) < int(
+                args.max_rows * args.max_train_size
+            ):
+                raise ValueError(
+                    "Context buckets must cover the largest train split"
+                )
+            torch._dynamo.config.cache_size_limit = max(
+                torch._dynamo.config.cache_size_limit,
+                4 * len(context_capacities),
+            )
             model.compile(fullgraph=True, dynamic=False)
         train_model = (
             DDP(
@@ -264,7 +285,12 @@ def main() -> None:
                         categorical_mask = F.pad(
                             categorical_mask, (0, padding)
                         )
-                        model_y = F.pad(y_context, (0, num_rows - train_size))
+                        capacity = next(
+                            value
+                            for value in context_capacities
+                            if value >= train_size
+                        )
+                        model_y = F.pad(y_context, (0, capacity - train_size))
                         context_lengths = torch.full(
                             (x.size(0),),
                             train_size,
