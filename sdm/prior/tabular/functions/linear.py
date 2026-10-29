@@ -25,8 +25,6 @@ class RandomLinear(RandomFunction):
         generator: torch.Generator | None = None,
     ) -> Tensor:
         _, in_channels = x.size()
-        # Random matrices need not be symmetric in their last two dimensions.
-        # Match TabICLv2 by sampling output rows before transposing.
         matrix = self.matrix.sample(
             size=(out_channels, in_channels),
             dtype=x.dtype,
