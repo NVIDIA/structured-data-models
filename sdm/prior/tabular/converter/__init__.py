@@ -7,5 +7,14 @@ from sdm.prior.tabular.converter.base import (
     NumericalConverter,
     CategoricalConverter,
 )
+from sdm.prior.tabular.converter.identity import IdentityConverter
+from sdm.prior.tabular.converter.nearest_neighbor import (
+    NearestNeighborConverter,
+)
 
-__all__ = ["NumericalConverter", "CategoricalConverter"]
+__all__ = [
+    "NumericalConverter",
+    "CategoricalConverter",
+    "IdentityConverter",
+    "NearestNeighborConverter",
+]
