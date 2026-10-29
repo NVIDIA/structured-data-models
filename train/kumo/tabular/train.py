@@ -30,20 +30,6 @@ class OneHotLinear(torch.nn.Linear):
         return super().forward(encoded.to(self.weight.dtype))
 
 
-def export_sdm_state_dict(
-    state: dict[str, torch.Tensor],
-) -> dict[str, torch.Tensor]:
-    """Fold training label projections into SDM inference lookup tables."""
-    state = state.copy()
-    for prefix in ("row_embedding.y_emb", "icl_block.y_emb"):
-        bias = state.pop(f"{prefix}.bias", None)
-        if bias is not None:
-            state[f"{prefix}.weight"] = (
-                state[f"{prefix}.weight"].T.contiguous() + bias
-            )
-    return state
-
-
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument(
@@ -347,8 +333,14 @@ def main() -> None:
                 },
                 args.output,
             )
+            for prefix in ("row_embedding.y_emb", "icl_block.y_emb"):
+                bias = state.pop(f"{prefix}.bias", None)
+                if bias is not None:
+                    state[f"{prefix}.weight"] = (
+                        state[f"{prefix}.weight"].T.contiguous() + bias
+                    )
             torch.save(
-                export_sdm_state_dict(state),
+                state,
                 args.output.with_stem(f"{args.output.stem}-sdm"),
             )
         if world_size > 1:
