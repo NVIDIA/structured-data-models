@@ -4,7 +4,7 @@
 import torch
 from torch import Tensor
 
-from sdm.prior import Correlated, CorrelatedContext, LogUniform, Uniform
+from sdm.prior import HP, Correlated, CorrelatedContext, LogUniform, Uniform
 from sdm.prior.transform.missing._base import _Mask
 
 
@@ -14,9 +14,14 @@ class MaskLatent(_Mask):
     Args:
         num_proxies: Inclusive range for the number of proxy columns.
         columns: Range for the fraction of non-proxy columns to mask.
-        prevalence: Range for the fraction of rows with the latent factor.
-        rate_off: Missing-rate range when the latent factor is inactive.
-        rate_on: Missing-rate range when the latent factor is active.
+        prevalence: Fixed or sampled fraction of rows with the latent factor.
+            Defaults to ``Uniform(0.1, 0.5)``.
+        rate_off: Sampled missing rate per column block when the latent
+            factor is inactive. The blocks share a correlated rate.
+            Defaults to ``Uniform(0.0, 0.1)``.
+        rate_on: Sampled missing rate per column block when the latent
+            factor is active. The blocks share a correlated rate.
+            Defaults to ``Uniform(0.3, 0.9)``.
     """
 
     def __init__(
@@ -24,15 +29,17 @@ class MaskLatent(_Mask):
         *,
         num_proxies: tuple[int, int] = (1, 3),
         columns: tuple[float, float] = (0.2, 0.6),
-        prevalence: tuple[float, float] = (0.1, 0.5),
-        rate_off: tuple[float, float] = (0.0, 0.1),
-        rate_on: tuple[float, float] = (0.3, 0.9),
+        prevalence: HP[float] | float | None = None,
+        rate_off: HP[float] | None = None,
+        rate_on: HP[float] | None = None,
     ) -> None:
         self.num_proxies = num_proxies
         self.columns = columns
-        self.prevalence = prevalence
-        self.rate_off = rate_off
-        self.rate_on = rate_on
+        self.prevalence = HP.from_value(
+            Uniform(0.1, 0.5) if prevalence is None else prevalence
+        )
+        self.rate_off = Uniform(0.0, 0.1) if rate_off is None else rate_off
+        self.rate_on = Uniform(0.3, 0.9) if rate_on is None else rate_on
 
     def _latent_regimes(
         self,
@@ -49,9 +56,9 @@ class MaskLatent(_Mask):
         device = dataset.device
         proxy_count = int(
             torch.randint(
-                self.num_proxies[0],
-                min(self.num_proxies[1], num_columns - 1) + 1,
-                (),
+                low=self.num_proxies[0],
+                high=min(self.num_proxies[1], num_columns - 1) + 1,
+                size=(),
                 device=device,
                 generator=generator,
             ).item()
@@ -62,8 +69,8 @@ class MaskLatent(_Mask):
             candidates = torch.arange(num_columns, device=device)
         proxies = candidates[
             self._sample_indices(
-                candidates.numel(),
-                proxy_count,
+                total=candidates.numel(),
+                count=proxy_count,
                 device=device,
                 generator=generator,
             )
@@ -72,15 +79,16 @@ class MaskLatent(_Mask):
         is_proxy[proxies] = True
         remaining = (~is_proxy).nonzero().flatten()
         column_count = self._sample_count(
-            remaining.numel(),
-            *self.columns,
+            total=remaining.numel(),
+            low=self.columns[0],
+            high=self.columns[1],
             device=device,
             generator=generator,
         )
         columns = remaining[
             self._sample_indices(
-                remaining.numel(),
-                column_count,
+                total=remaining.numel(),
+                count=column_count,
                 device=device,
                 generator=generator,
             )
@@ -94,19 +102,11 @@ class MaskLatent(_Mask):
         )
         score = dataset[:, proxies].nan_to_num(0.0) @ weight
         score = (score - score.mean()) / score.std().clamp_min(1e-6)
-        noise_scale = (
-            LogUniform(0.25, 1.0)
-            .sample(1, device=device, generator=generator)
-            .to(dataset.dtype)
-        )
+        noise_scale = LogUniform(0.25, 1.0).sample(generator=generator)
         score = score + noise_scale * torch.randn(
             num_rows, device=device, dtype=dataset.dtype, generator=generator
         )
-        prevalence = (
-            Uniform(*self.prevalence)
-            .sample(1, device=device, generator=generator)
-            .to(dataset.dtype)
-        )
+        prevalence = self.prevalence.sample(generator=generator)
         threshold = score.quantile(1.0 - prevalence)
         return score > threshold, columns
 
@@ -117,39 +117,46 @@ class MaskLatent(_Mask):
         cat_mask: Tensor,
         generator: torch.Generator | None,
     ) -> None:
-        if dataset.size(1) < 2:
+        if dataset.size(1) < max(2, self.num_proxies[0] + 1):
             return
         factor, columns = self._latent_regimes(dataset, generator)
         num_rows = dataset.size(0)
         device = dataset.device
         block_count = int(
             torch.randint(
-                1,
-                max(1, columns.numel() // 4) + 1,
-                (),
+                low=1,
+                high=max(1, columns.numel() // 4) + 1,
+                size=(),
                 device=device,
                 generator=generator,
             ).item()
         )
         block = torch.randint(
-            block_count, (columns.numel(),), device=device, generator=generator
+            high=block_count,
+            size=(columns.numel(),),
+            device=device,
+            generator=generator,
         )
-        with CorrelatedContext(generator=generator, device=device):
+        with CorrelatedContext(generator=generator):
             low = Correlated(
-                Uniform(*self.rate_off), key="Missingness.low_rate"
-            ).sample(block_count, device=device)
+                self.rate_off, key="Missingness.low_rate"
+            ).sample_batch(size=block_count)
             high = Correlated(
-                Uniform(*self.rate_on), key="Missingness.high_rate"
-            ).sample(block_count, device=device)
+                self.rate_on, key="Missingness.high_rate"
+            ).sample_batch(size=block_count)
         rate = torch.where(
-            factor.unsqueeze(0), high.unsqueeze(1), low.unsqueeze(1)
+            condition=factor.unsqueeze(0),
+            input=high.unsqueeze(1),
+            other=low.unsqueeze(1),
         )
         missing = (
             torch.rand(
-                block_count, num_rows, device=device, generator=generator
+                size=(block_count, num_rows),
+                device=device,
+                generator=generator,
             )
             < rate
         )
         dataset[:, columns] = dataset[:, columns].masked_fill(
-            missing[block].t(), torch.nan
+            mask=missing[block].t(), value=torch.nan
         )
