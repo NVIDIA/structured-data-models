@@ -64,7 +64,7 @@ def main() -> None:
         "--output",
         type=Path,
         default=Path("model.pt"),
-        help="Training checkpoint path (also writes <stem>-sdm<suffix>)",
+        help="Checkpoint path",
     )
     parser.add_argument("--lr", type=float, default=3e-4)
     parser.add_argument(
