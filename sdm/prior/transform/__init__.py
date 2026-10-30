@@ -4,6 +4,9 @@
 """Transform synthetic datasets."""
 
 from sdm.prior.transform.base import PriorTransform
+from sdm.prior.transform.identity import Identity
+from sdm.prior.transform.choice import Choice
+from sdm.prior.transform.reject_nonfinite import RejectNonfinite
 from sdm.prior.transform.coarsen import Coarsen
 from sdm.prior.transform.correlate import CorrelateColumns
 from sdm.prior.transform.missing import (
@@ -28,6 +31,9 @@ from sdm.prior.transform.warp import WarpTargetTails
 
 __all__ = [
     "PriorTransform",
+    "Identity",
+    "Choice",
+    "RejectNonfinite",
     "Coarsen",
     "CorrelateColumns",
     "MaskBlock",

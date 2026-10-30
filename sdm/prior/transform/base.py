@@ -27,6 +27,6 @@ class PriorTransform(ABC):
             generator: Pseudorandom generator on the tables' device.
 
         Returns:
-            Transformed tables, or None to reject the dataset.
+            Transformed tables, or ``None`` to reject the dataset.
         """
         ...
