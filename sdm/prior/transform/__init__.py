@@ -4,6 +4,7 @@
 """Transform synthetic datasets."""
 
 from sdm.prior.transform.base import PriorTransform
+from sdm.prior.transform.coarsen import Coarsen
 from sdm.prior.transform.correlate import CorrelateColumns
 from sdm.prior.transform.missing import (
     MaskBlock,
@@ -20,6 +21,7 @@ from sdm.prior.transform.missing import (
 
 __all__ = [
     "PriorTransform",
+    "Coarsen",
     "CorrelateColumns",
     "MaskBlock",
     "MaskByTarget",
