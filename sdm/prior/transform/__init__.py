@@ -17,6 +17,7 @@ from sdm.prior.transform.missing import (
     MaskRows,
     MaskStructured,
 )
+from sdm.prior.transform.recode import RecodeHighCardinality
 
 
 __all__ = [
@@ -32,4 +33,5 @@ __all__ = [
     "MaskRandom",
     "MaskRows",
     "MaskStructured",
+    "RecodeHighCardinality",
 ]
