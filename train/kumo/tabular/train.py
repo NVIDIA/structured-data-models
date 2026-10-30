@@ -176,16 +176,14 @@ def main() -> None:
         model.forward = model.forward_train  # ty: ignore[invalid-assignment]
         if args.compile:
             column_buckets = (*range(8, 97, 8), 100)
-            context_capacities = tuple(
-                round(args.max_rows * fraction)
-                for fraction in (577 / 1024, 921 / 1024)
+            max_context = min(
+                max(int(args.max_rows * args.max_train_size), 1),
+                args.max_rows - 1,
             )
-            if max(context_capacities) < int(
-                args.max_rows * args.max_train_size
-            ):
-                raise ValueError(
-                    "Context buckets must cover the largest train split"
-                )
+            context_capacities = (
+                min(round(args.max_rows * 577 / 1024), max_context),
+                max_context,
+            )
             torch._dynamo.config.cache_size_limit = max(
                 torch._dynamo.config.cache_size_limit,
                 len(column_buckets) * len(context_capacities),
