@@ -264,7 +264,7 @@ def main() -> None:
                     categorical_mask = group.categorical_mask[batch].to(
                         device, non_blocking=True
                     )
-                    model_y = y_context
+                    y_input = y_context
                     context_lengths = None
                     if args.compile:
                         columns = next(
@@ -282,7 +282,7 @@ def main() -> None:
                             for value in context_capacities
                             if value >= train_size
                         )
-                        model_y = F.pad(y_context, (0, capacity - train_size))
+                        y_input = F.pad(y_context, (0, capacity - train_size))
                         context_lengths = torch.full(
                             (x.size(0),),
                             train_size,
@@ -305,7 +305,7 @@ def main() -> None:
                         ):
                             out = train_model(
                                 x=x,
-                                y=model_y,
+                                y=y_input,
                                 categorical_mask=categorical_mask,
                                 train_size=context_lengths,
                                 num_columns=group.num_columns[batch].to(
