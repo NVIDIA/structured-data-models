@@ -181,7 +181,7 @@ def main() -> None:
                 args.max_rows - 1,
             )
             context_capacities = (
-                min(round(args.max_rows * 577 / 1024), max_context),
+                min(round(args.max_rows * 0.6), max_context),
                 max_context,
             )
             torch._dynamo.config.cache_size_limit = max(
