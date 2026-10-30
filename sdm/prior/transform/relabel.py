@@ -46,7 +46,6 @@ class Relabel(PriorTransform):
         random_function: Function used to score the selected features.
         exact_probability: Probability that classification uses exact score
             cuts rather than a noisy score rank.
-        probability: Probability of relabeling the task.
     """
 
     def __init__(
@@ -54,11 +53,9 @@ class Relabel(PriorTransform):
         random_function: RandomFunction,
         *,
         exact_probability: float = 0.5,
-        probability: float = 1.0,
     ) -> None:
         self.random_function = random_function
         self.exact_probability = exact_probability
-        self.probability = probability
         self.bias_floor = Correlated(
             LogUniform(0.5, 6.0), key="LabelRelabel.bias_floor"
         )
@@ -75,13 +72,6 @@ class Relabel(PriorTransform):
         generator: torch.Generator | None,
     ) -> Tensor:
         num_columns = x.size(-1)
-        if (
-            self.probability <= 0.0
-            or torch.rand((), device=x.device, generator=generator)
-            >= self.probability
-        ):
-            return y
-
         with CorrelatedContext(generator=generator):
             k = UniformInt(1, min(4, num_columns)).sample(generator=generator)
             # Categorical columns rank after every numerical one:

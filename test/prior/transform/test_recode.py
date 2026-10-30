@@ -1,7 +1,6 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-import pytest
 import torch
 
 from sdm import CategoricalTensor, Stype, TableTensor
@@ -46,20 +45,11 @@ def test_recode_high_cardinality_preserves_nonfinite_columns() -> None:
     assert output_y.numerical.equal(y.numerical)
 
 
-@pytest.mark.parametrize(("rows", "probability"), [(200, 1.0), (256, 0.0)])
-def test_recode_disabled_draws_preserve_task_and_rng(
-    rows: int,
-    probability: float,
-) -> None:
-    x = TableTensor.from_tensor(torch.randn(rows, 3))
-    y = TableTensor.from_tensor(torch.randn(rows, 1))
-    generator = torch.Generator()
-    state = generator.get_state()
-    output, target = RecodeHighCardinality(probability=probability)(
-        x=x,
-        y=y,
-        generator=generator,
-    )
+def test_recode_keeps_datasets_with_too_few_rows() -> None:
+    x = TableTensor.from_tensor(torch.randn(200, 3))
+    y = TableTensor.from_tensor(torch.randn(200, 1))
+
+    output, target = RecodeHighCardinality()(x, y)
+
     assert output.numerical.equal(x.numerical)
     assert target.numerical.equal(y.numerical)
-    assert generator.get_state().equal(state)

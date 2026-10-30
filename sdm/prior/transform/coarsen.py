@@ -39,7 +39,6 @@ class Coarsen(PriorTransform):
         grid_probability: Probability of using a regular grid.
         categorical: Whether categorical columns are eligible.
         standardize: Whether to standardize coarsened values.
-        probability: Probability of applying coarsening to the task.
     """
 
     def __init__(
@@ -51,7 +50,6 @@ class Coarsen(PriorTransform):
         grid_probability: float = 0.5,
         categorical: bool = False,
         standardize: bool = False,
-        probability: float = 1.0,
     ) -> None:
         self.columns = HP.from_value(
             Uniform(0.3, 1.3) if columns is None else columns
@@ -63,18 +61,10 @@ class Coarsen(PriorTransform):
         self.grid_probability = grid_probability
         self.categorical = categorical
         self.standardize = standardize
-        self.probability = probability
 
     def _apply(self, x: Tensor, generator: torch.Generator | None) -> Tensor:
         num_rows, num_cols = x.shape
         device = x.device
-        if (
-            self.probability <= 0.0
-            or torch.rand((), device=device, generator=generator)
-            >= self.probability
-        ):
-            return x
-
         with CorrelatedContext(generator=generator):
             # Stretched past one so a share of fires coarsens every column.
             frac = self.columns.sample_batch(size=(), generator=generator)

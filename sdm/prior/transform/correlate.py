@@ -102,7 +102,6 @@ class CorrelateColumns(PriorTransform):
             Defaults to ``Choice(1, 2, 3, 4)``.
         rho: Fixed or sampled correlation strength per block. Defaults to
             ``Uniform(0.2, 0.7)``.
-        probability: Probability of correlating the columns of a dataset.
     """
 
     def __init__(
@@ -110,13 +109,11 @@ class CorrelateColumns(PriorTransform):
         *,
         num_blocks: HP[int] | int | None = None,
         rho: HP[float] | float | None = None,
-        probability: float = 1.0,
     ) -> None:
         self.num_blocks = HP.from_value(
             Choice(1, 2, 3, 4) if num_blocks is None else num_blocks
         )
         self.rho = HP.from_value(Uniform(0.2, 0.7) if rho is None else rho)
-        self.probability = probability
 
     def __call__(
         self,
@@ -137,12 +134,7 @@ class CorrelateColumns(PriorTransform):
             dim=-1,
         )[..., feature_order(x)]
         num_columns = values.size(-1)
-        if num_columns < 2 or self.probability <= 0.0:
-            return x, y
-        if (
-            torch.rand((), device=x.device, generator=generator)
-            >= self.probability
-        ):
+        if num_columns < 2:
             return x, y
 
         num_numerical = x.numerical.size(-1)

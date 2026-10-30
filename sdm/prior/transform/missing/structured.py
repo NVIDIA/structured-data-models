@@ -4,7 +4,7 @@
 import torch
 
 from sdm import TableTensor
-from sdm.prior.transform import PriorTransform
+from sdm.prior.transform import Choice, Identity, PriorTransform
 from sdm.prior.transform._table import (
     categorical_mask,
     category_values,
@@ -344,11 +344,13 @@ class MaskStructured(PriorTransform):
     """
 
     def __init__(self) -> None:
-        self.masks = (
+        self.mask = Choice(
             MaskRows(),
             MaskBlock(),
             MaskByTarget(),
             MaskCategorical(),
+            Identity(),
+            weights=(1, 1, 1, 1, 4),
         )
         self.censoring = MaskCensoring()
 
@@ -366,16 +368,9 @@ class MaskStructured(PriorTransform):
             .isfinite()
             .sum()
         )
-        if torch.rand((), device=x.device, generator=generator) < 0.5:
-            index = int(
-                torch.randint(
-                    high=len(self.masks),
-                    size=(),
-                    device=x.device,
-                    generator=generator,
-                )
-            )
-            x, y = self.masks[index](x, y, generator=generator)
+        result = self.mask(x, y, generator=generator)
+        assert result is not None
+        x, y = result
         unchanged = (
             x.numerical.isfinite().sum()
             + category_values(x.categorical, x.numerical.dtype)

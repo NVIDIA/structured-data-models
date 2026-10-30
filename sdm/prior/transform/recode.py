@@ -27,7 +27,6 @@ class RecodeHighCardinality(PriorTransform):
         num_columns: Inclusive range for the number of columns to recode.
         categorical: Whether existing categorical columns are eligible.
         standardize: Whether category values use standardized numeric levels.
-        probability: Probability of recoding the task.
     """
 
     def __init__(
@@ -37,13 +36,11 @@ class RecodeHighCardinality(PriorTransform):
         num_columns: tuple[int, int] = (1, 3),
         categorical: bool = False,
         standardize: bool = False,
-        probability: float = 1.0,
     ) -> None:
         self.min_levels = min_levels
         self.num_columns = num_columns
         self.categorical = categorical
         self.standardize = standardize
-        self.probability = probability
 
     def _apply(
         self,
@@ -53,12 +50,6 @@ class RecodeHighCardinality(PriorTransform):
     ) -> tuple[Tensor, Tensor]:
         num_rows, num_cols = x.shape
         device = x.device
-        if (
-            self.probability <= 0.0
-            or torch.rand((), device=device, generator=generator)
-            >= self.probability
-        ):
-            return x, cat_mask
         num_recoded = min(self.num_columns[1], num_cols)
 
         with CorrelatedContext(generator=generator):

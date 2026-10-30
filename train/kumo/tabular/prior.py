@@ -5,8 +5,8 @@ from copy import deepcopy
 
 import torch.nn.functional as F
 from torch import Tensor
-from train.kumo.tabular.postprocessing import Postprocess
 
+import sdm.prior.transform as pt
 from sdm import Task
 from sdm.prior import (
     Choice,
@@ -328,31 +328,81 @@ def make_prior(
         ],
     )
     transforms = (
-        Postprocess(
-            MixtureFunction(
-                [
-                    (functions[0], 0.5),
-                    (
-                        RandomNN(
-                            num_layers=Correlated(LogUniformInt(1, 2)),
-                            hidden_channels=Correlated(LogUniformInt(1, 32)),
-                            activation=node_activation,
-                            linear=RandomLinear(matrix=deepcopy(matrix)),
+        pt.Choice(
+            pt.CorrelateColumns(),
+            pt.Identity(),
+            weights=(correlated_block_prob, 1 - correlated_block_prob),
+        ),
+        pt.ScaleFeatures(),
+        pt.ShuffleColumns(),
+        pt.Choice(
+            pt.Relabel(
+                MixtureFunction(
+                    [
+                        (functions[0], 0.5),
+                        (
+                            RandomNN(
+                                num_layers=Correlated(LogUniformInt(1, 2)),
+                                hidden_channels=Correlated(
+                                    LogUniformInt(1, 32)
+                                ),
+                                activation=node_activation,
+                                linear=RandomLinear(matrix=deepcopy(matrix)),
+                            ),
+                            0.3,
                         ),
-                        0.3,
-                    ),
-                    (functions[-1], 0.2),
-                ]
+                        (functions[-1], 0.2),
+                    ]
+                )
             ),
-            correlated_block_prob=correlated_block_prob,
-            relabel_prob=relabel_prob,
-            coarsen_prob=coarsen_prob,
-            high_cardinality_prob=high_cardinality_prob,
-            y_heavy_tail_prob=y_heavy_tail_prob,
-            structured_missingness_prob=structured_missingness_prob,
-            mcar_missingness_prob=mcar_missingness_prob,
-            near_empty_missingness_prob=near_empty_missingness_prob,
-            latent_driver_missingness_prob=latent_driver_missingness_prob,
+            pt.Identity(),
+            weights=(relabel_prob, 1 - relabel_prob),
+        ),
+        pt.Choice(
+            pt.Coarsen(categorical=True, standardize=True),
+            pt.Identity(),
+            weights=(coarsen_prob, 1 - coarsen_prob),
+        ),
+        pt.Choice(
+            pt.RecodeHighCardinality(categorical=True, standardize=True),
+            pt.Identity(),
+            weights=(high_cardinality_prob, 1 - high_cardinality_prob),
+        ),
+        pt.Choice(
+            pt.WarpTargetTails(),
+            pt.ScaleTarget(),
+            weights=(y_heavy_tail_prob, 1 - y_heavy_tail_prob),
+        )
+        if task_type == Task.regression
+        else pt.ShuffleClasses(),
+        pt.RejectNonfinite(),
+        pt.Choice(
+            pt.MaskNearEmpty(),
+            pt.Choice(
+                pt.MaskStructured(),
+                pt.Identity(),
+                weights=(
+                    structured_missingness_prob,
+                    1 - structured_missingness_prob,
+                ),
+            ),
+            weights=(
+                near_empty_missingness_prob,
+                1 - near_empty_missingness_prob,
+            ),
+        ),
+        pt.Choice(
+            pt.MaskRandom(Uniform(0.01, 0.08)),
+            pt.Identity(),
+            weights=(mcar_missingness_prob, 1 - mcar_missingness_prob),
+        ),
+        pt.Choice(
+            pt.MaskLatent(),
+            pt.Identity(),
+            weights=(
+                latent_driver_missingness_prob,
+                1 - latent_driver_missingness_prob,
+            ),
         ),
     )
     return SCMPrior(
