@@ -11,7 +11,15 @@ from sdm.prior.tabular.functions.discretization import (
     RandomDiscretization,
 )
 from sdm.prior.tabular.functions.concat import ConcatParentMerger
-from sdm.prior.tabular.functions.mixture import MixtureFunction
+from sdm.prior.tabular.functions.mixture import (
+    MixtureFunction,
+    MixtureParentMerger,
+)
+from sdm.prior.tabular.functions.tree import RandomTree
+from sdm.prior.tabular.functions.em import RandomEMAssignment
+from sdm.prior.tabular.functions.gp import RandomGP
+from sdm.prior.tabular.functions.product import RandomProduct
+from sdm.prior.tabular.functions.reduce import ReduceParentMerger
 
 __all__ = [
     "RandomFunction",
@@ -22,4 +30,10 @@ __all__ = [
     "RandomDiscretization",
     "ConcatParentMerger",
     "MixtureFunction",
+    "MixtureParentMerger",
+    "RandomTree",
+    "RandomEMAssignment",
+    "RandomGP",
+    "RandomProduct",
+    "ReduceParentMerger",
 ]

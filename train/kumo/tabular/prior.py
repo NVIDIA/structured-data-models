@@ -6,6 +6,7 @@ from torch import Tensor
 
 from sdm import Task
 from sdm.prior import (
+    Choice,
     Correlated,
     LogUniform,
     LogUniformInt,
@@ -39,10 +40,16 @@ from sdm.prior.tabular.converter import (
 from sdm.prior.tabular.functions import (
     ConcatParentMerger,
     MixtureFunction,
+    MixtureParentMerger,
     RandomDiscretization,
+    RandomEMAssignment,
+    RandomGP,
     RandomLinear,
     RandomNN,
+    RandomProduct,
     RandomQuadratic,
+    RandomTree,
+    ReduceParentMerger,
 )
 from sdm.prior.tabular.root import NormalRootSampler
 
@@ -111,22 +118,45 @@ def make_prior(task_type: Task) -> SCMPrior:
         ),
         scale=Correlated(LogUniform(1.0, 10.0)),
     )
+    functions = [
+        RandomLinear(),
+        RandomNN(
+            num_layers=Correlated(LogUniformInt(1, 3)),
+            hidden_channels=Correlated(LogUniformInt(1, 127)),
+            activation=node_activation,
+        ),
+        RandomTree(
+            num_trees=Correlated(LogUniformInt(1, 128)),
+            depth=Correlated(UniformInt(1, 7)),
+        ),
+        RandomDiscretization(
+            num_centers=Correlated(LogUniformInt(2, 255)),
+            p=Correlated(LogUniform(0.5, 4.0)),
+        ),
+        RandomQuadratic(),
+        RandomEMAssignment(
+            p=Choice(1.0, 2.0),
+            q=Correlated(Uniform(1.0, 2.0)),
+            bandwidth=Correlated(Uniform(0.0, 1.0)),
+        ),
+        RandomGP(
+            a=Correlated(LogUniform(2.0, 20.0)),
+            alpha=Correlated(LogUniform(0.5, 10.0)),
+            num_features=256,
+        ),
+    ]
     random_fn = MixtureFunction(
-        fns=[
-            RandomLinear(),
-            RandomNN(
-                num_layers=Correlated(LogUniformInt(1, 3)),
-                hidden_channels=Correlated(LogUniformInt(1, 127)),
-                activation=node_activation,
-            ),
-            RandomQuadratic(),
-            RandomDiscretization(
-                num_centers=Correlated(LogUniformInt(2, 255)),
-                p=Correlated(LogUniform(0.5, 4.0)),
-            ),
-        ],
+        [
+            *functions,
+            RandomProduct(MixtureFunction(functions)),
+        ]
     )
-    parent_merger = ConcatParentMerger()
+    parent_merger = MixtureParentMerger(
+        [
+            ConcatParentMerger(),
+            ReduceParentMerger(Choice("sum", "prod", "amax", "logsumexp")),
+        ]
+    )
     numerical_converter = DistributionalMixtureConverter()
     categorical_converter = MixtureConverter(
         converters=[
