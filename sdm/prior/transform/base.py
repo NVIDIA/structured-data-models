@@ -1,16 +1,17 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-from typing import Protocol
+from abc import ABC, abstractmethod
 
 import torch
 
 from sdm import TableTensor
 
 
-class PriorTransform(Protocol):
+class PriorTransform(ABC):
     """Transform one synthetic dataset."""
 
+    @abstractmethod
     def __call__(
         self,
         x: TableTensor,

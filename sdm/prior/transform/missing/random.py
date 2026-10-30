@@ -5,10 +5,11 @@ import torch
 
 from sdm import TableTensor
 from sdm.prior.hp import HP
+from sdm.prior.transform import PriorTransform
 from sdm.prior.transform._table import mask_cells
 
 
-class MaskRandom:
+class MaskRandom(PriorTransform):
     """Mask numerical and categorical cells independently at a random rate.
 
     Args:
