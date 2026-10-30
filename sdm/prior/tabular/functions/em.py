@@ -19,7 +19,7 @@ class RandomEMAssignment(RandomFunction):
         m: Number of cluster centers. Defaults to
             ``LogUniformInt(2, max(16, 2 * out_channels))``.
         linear: Random linear function applied after softmax. Defaults to
-            Gaussian weights.
+            :class:`RandomLinear`.
     """
 
     def __init__(

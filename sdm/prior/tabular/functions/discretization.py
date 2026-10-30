@@ -15,7 +15,7 @@ class RandomDiscretization(RandomFunction):
     Args:
         num_centers: Number of centers, capped at the row count.
         p: Minkowski distance exponent.
-        linear: Linear transformation. Defaults to Gaussian matrices.
+        linear: Linear transformation. Defaults to :class:`RandomLinear`.
     """
 
     def __init__(

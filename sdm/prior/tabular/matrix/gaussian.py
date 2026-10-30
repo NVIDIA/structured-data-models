@@ -4,21 +4,30 @@
 import torch
 from torch import Tensor
 
-from sdm.prior.tabular.matrix import RandomMatrix
+from sdm.prior.tabular.matrix import Matrix
+from sdm.prior.tabular.matrix._normalize import normalize
 
 
-class RandomGaussianMatrix(RandomMatrix):
-    """Sample random Gaussian matrices with unit L2 norm per row."""
+class GaussianMatrix(Matrix):
+    """Sample random Gaussian matrices.
 
-    def _sample(
+    Args:
+        normalize: Add small Gaussian noise and L2-normalize rows.
+    """
+
+    def __init__(self, normalize: bool = True) -> None:
+        self.normalize = normalize
+
+    def sample(  # noqa: D102
         self,
         size: torch.Size | tuple[int, ...],
         dtype: torch.dtype,
         generator: torch.Generator | None = None,
     ) -> Tensor:
-        return torch.randn(
+        W = torch.randn(
             size=size,
             dtype=dtype,
             device="cpu",
             generator=generator,
         )
+        return normalize(W, generator) if self.normalize else W

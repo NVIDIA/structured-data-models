@@ -17,8 +17,8 @@ class RandomNN(RandomFunction):
         hidden_channels: Hidden width.
         activation: Activation applied between layers and, by random
             choice, before the first and after the last layer.
-        linear: Random linear function of each layer. Defaults to Gaussian
-            matrices.
+        linear: Random linear function of each layer. Defaults to
+            :class:`RandomLinear`.
     """
 
     def __init__(

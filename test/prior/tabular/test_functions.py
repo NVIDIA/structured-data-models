@@ -5,7 +5,13 @@ import pytest
 import torch
 from torch import Tensor
 
-from sdm.prior import CorrelatedContext, Mixture
+from sdm.prior import (
+    Correlated,
+    CorrelatedContext,
+    LogUniform,
+    LogUniformInt,
+    Mixture,
+)
 from sdm.prior.tabular.activation import (
     CallableActivation,
     StandardizedActivation,
@@ -26,6 +32,7 @@ from sdm.prior.tabular.functions import (
     RandomTree,
     ReduceParentMerger,
 )
+from sdm.prior.tabular.matrix import KernelMatrix
 
 
 @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
@@ -237,3 +244,42 @@ def test_nn_with_standardized_activation() -> None:
     torch.testing.assert_close(
         actual.std(0, correction=0), torch.ones(3), atol=1e-3, rtol=0
     )
+
+
+def test_kernel_matrices_share_one_dataset_across_functions() -> None:
+    def make_kernel() -> KernelMatrix:
+        return KernelMatrix(
+            num_centers=Correlated(LogUniformInt(1, 15), key="num_centers"),
+            gamma=Correlated(LogUniform(0.1, 10.0), key="gamma"),
+        )
+
+    x = torch.randn(13, 4, dtype=torch.float64)
+    generator = torch.Generator()
+    functions = [
+        RandomLinear(matrix=make_kernel()),
+        RandomQuadratic(matrix=make_kernel()),
+        RandomDiscretization(
+            num_centers=3,
+            p=2.0,
+            linear=RandomLinear(matrix=make_kernel()),
+        ),
+        RandomEMAssignment(
+            p=2.0,
+            q=2.0,
+            m=4,
+            linear=RandomLinear(matrix=make_kernel()),
+        ),
+        RandomNN(
+            num_layers=2,
+            hidden_channels=7,
+            activation=StandardizedActivation(
+                CallableActivation(torch.Tensor.tanh)
+            ),
+            linear=RandomLinear(matrix=make_kernel()),
+        ),
+    ]
+    with CorrelatedContext(generator=generator):
+        for fn, channels in zip(functions, [3, 5, 4, 6, 2]):
+            actual = fn.forward(x, out_channels=channels, generator=generator)
+            assert actual.shape == (13, channels)
+            assert actual.isfinite().all()

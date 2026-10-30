@@ -1,6 +1,8 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+from copy import deepcopy
+
 import torch.nn.functional as F
 from torch import Tensor
 
@@ -16,6 +18,8 @@ from sdm.prior import (
 from sdm.prior.tabular import RandomCauchyDAGSampler, SchemaSampler, SCMPrior
 from sdm.prior.tabular.activation import (
     CallableActivation,
+    IntegerPowActivation,
+    InversePowActivation,
     MixtureActivation,
     ReLUPowActivation,
     SignPowActivation,
@@ -50,6 +54,14 @@ from sdm.prior.tabular.functions import (
     RandomQuadratic,
     RandomTree,
     ReduceParentMerger,
+)
+from sdm.prior.tabular.matrix import (
+    ActivationMatrix,
+    GaussianMatrix,
+    KernelMatrix,
+    MixtureMatrix,
+    PowerLawMatrix,
+    SingularValuesMatrix,
 )
 from sdm.prior.tabular.root import NormalRootSampler
 
@@ -107,6 +119,7 @@ def make_prior(task_type: Task) -> SCMPrior:
                 modulo,
             )
         ],
+        key="TorchActivation.kind",
     )
     node_activation = StandardizedActivation(
         MixtureActivation(
@@ -118,12 +131,73 @@ def make_prior(task_type: Task) -> SCMPrior:
         ),
         scale=Correlated(LogUniform(1.0, 10.0)),
     )
+
+    matrix = MixtureMatrix(
+        matrices=[
+            GaussianMatrix(),
+            PowerLawMatrix(),
+            SingularValuesMatrix(),
+            KernelMatrix(
+                num_centers=Correlated(
+                    LogUniformInt(1, 15),
+                    key="GaussianMixturePoints.num_centers",
+                ),
+                gamma=Correlated(
+                    LogUniform(0.1, 10.0), key="KernelMatrix.scale"
+                ),
+            ),
+            ActivationMatrix(
+                matrix=MixtureMatrix(
+                    matrices=[
+                        GaussianMatrix(normalize=False),
+                        PowerLawMatrix(normalize=False),
+                        SingularValuesMatrix(normalize=False),
+                        KernelMatrix(
+                            num_centers=Correlated(
+                                LogUniformInt(1, 15),
+                                key="GaussianMixturePoints.num_centers",
+                            ),
+                            gamma=Correlated(
+                                LogUniform(0.1, 10.0),
+                                key="KernelMatrix.scale",
+                            ),
+                            normalize=False,
+                        ),
+                    ],
+                    correlated=True,
+                    key="simple_matrix_type",
+                ),
+                activation=MixtureActivation(
+                    activations=[
+                        (fixed_activation, 8.0),
+                        ReLUPowActivation(
+                            exponent=Correlated(LogUniform(0.1, 10.0)),
+                        ),
+                        SignPowActivation(
+                            exponent=Correlated(LogUniform(0.1, 10.0)),
+                        ),
+                        InversePowActivation(
+                            exponent=Correlated(LogUniform(0.1, 10.0)),
+                        ),
+                        IntegerPowActivation(
+                            exponent=Correlated(UniformInt(2, 5)),
+                        ),
+                    ],
+                    key="matrix_activation_type",
+                ),
+            ),
+        ],
+        correlated=True,
+        key="matrix_type",
+    )
+
     functions = [
-        RandomLinear(),
+        RandomLinear(matrix=deepcopy(matrix)),
         RandomNN(
             num_layers=Correlated(LogUniformInt(1, 3)),
             hidden_channels=Correlated(LogUniformInt(1, 127)),
             activation=node_activation,
+            linear=RandomLinear(matrix=deepcopy(matrix)),
         ),
         RandomTree(
             num_trees=Correlated(LogUniformInt(1, 128)),
@@ -132,12 +206,14 @@ def make_prior(task_type: Task) -> SCMPrior:
         RandomDiscretization(
             num_centers=Correlated(LogUniformInt(2, 255)),
             p=Correlated(LogUniform(0.5, 4.0)),
+            linear=RandomLinear(matrix=deepcopy(matrix)),
         ),
-        RandomQuadratic(),
+        RandomQuadratic(matrix=deepcopy(matrix)),
         RandomEMAssignment(
             p=Choice(1.0, 2.0),
             q=Correlated(Uniform(1.0, 2.0)),
             bandwidth=Correlated(Uniform(0.0, 1.0)),
+            linear=RandomLinear(matrix=deepcopy(matrix)),
         ),
         RandomGP(
             a=Correlated(LogUniform(2.0, 20.0)),
