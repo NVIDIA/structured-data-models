@@ -13,7 +13,7 @@ import torch.distributed as dist
 import torch.nn.functional as F
 from torch.nn.parallel import DistributedDataParallel as DDP
 from torch.utils.data import DataLoader
-from train.kumo.tabular.loader import PriorDataset
+from train.kumo.tabular.loader import COLUMN_BUCKETS, PriorDataset
 from train.kumo.tabular.prior import make_prior
 from train.optim import configure_optimizers
 
@@ -175,18 +175,13 @@ def main() -> None:
         # Select the training entry point before DDP wraps the module call.
         model.forward = model.forward_train  # ty: ignore[invalid-assignment]
         if args.compile:
-            column_buckets = (*range(8, 97, 8), 100)
-            max_context = min(
+            max_context_length = min(
                 max(int(args.max_rows * args.max_train_size), 1),
                 args.max_rows - 1,
             )
-            context_capacities = (
-                min(round(args.max_rows * 0.6), max_context),
-                max_context,
-            )
             torch._dynamo.config.cache_size_limit = max(
                 torch._dynamo.config.cache_size_limit,
-                len(column_buckets) * len(context_capacities),
+                len(COLUMN_BUCKETS),
             )
             model.compile(fullgraph=True, dynamic=False)
         train_model = (
@@ -264,25 +259,16 @@ def main() -> None:
                     categorical_mask = group.categorical_mask[batch].to(
                         device, non_blocking=True
                     )
+                    padding = group.max_column_width - x.size(-1)
+                    x = F.pad(x, (0, padding))
+                    categorical_mask = F.pad(categorical_mask, (0, padding))
                     y_input = y_context
                     context_lengths = None
                     if args.compile:
-                        columns = next(
-                            width
-                            for width in column_buckets
-                            if width >= x.size(-1)
+                        y_input = F.pad(
+                            y_context,
+                            (0, max_context_length - train_size),
                         )
-                        padding = columns - x.size(-1)
-                        x = F.pad(x, (0, padding))
-                        categorical_mask = F.pad(
-                            categorical_mask, (0, padding)
-                        )
-                        capacity = next(
-                            value
-                            for value in context_capacities
-                            if value >= train_size
-                        )
-                        y_input = F.pad(y_context, (0, capacity - train_size))
                         context_lengths = torch.full(
                             (x.size(0),),
                             train_size,

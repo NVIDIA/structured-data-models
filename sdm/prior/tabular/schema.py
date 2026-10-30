@@ -76,14 +76,18 @@ class SchemaSampler:
     def sample(
         self,
         generator: torch.Generator | None = None,
+        *,
+        num_columns: int | None = None,
     ) -> Schema:
         """Sample a schema on CPU.
 
         Args:
             generator: CPU random generator. Defaults to the global CPU
                 generator.
+            num_columns: Override the feature count for this draw.
         """
-        num_columns = self.num_columns.sample(generator=generator)
+        if num_columns is None:
+            num_columns = self.num_columns.sample(generator=generator)
         cat_ratio = self.cat_ratio.sample(generator=generator)
         max_k = self.max_cardinality.sample(generator=generator)
         independent_cat_ratio = self.independent_cat_ratio.sample(

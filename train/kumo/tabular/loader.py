@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import random
+from bisect import bisect_left
 from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import NamedTuple
@@ -11,8 +12,11 @@ import torch
 from torch.utils.data import IterableDataset, get_worker_info
 
 from sdm import Stype, TableTensor, Task
+from sdm.prior import UniformInt
 from sdm.prior.tabular import SCMPrior, should_drop
 from sdm.processing import Standardize
+
+COLUMN_BUCKETS = (*range(8, 97, 8), 100)
 
 
 class SamplingGroup(NamedTuple):
@@ -21,6 +25,7 @@ class SamplingGroup(NamedTuple):
     train_size: int
     categorical_mask: torch.Tensor  # [B, padded_columns]
     num_columns: torch.Tensor  # [B]
+    max_column_width: int
 
 
 @dataclass
@@ -50,6 +55,14 @@ class PriorDataset(IterableDataset[list[SamplingGroup]]):
         torch.manual_seed(seed)
         generator = torch.Generator().manual_seed(seed)
         trivial_rng = np.random.default_rng(seed + 0x7E1)
+        columns = self.prior.schema_sampler.num_columns
+        assert isinstance(columns, UniformInt)
+        column_buckets = [
+            width
+            for width in COLUMN_BUCKETS
+            if columns.low <= width < columns.high
+        ]
+        column_buckets.append(columns.high)
         while True:
             low, high = self.min_rows, self.max_rows
             if self.replay_small:
@@ -65,12 +78,25 @@ class PriorDataset(IterableDataset[list[SamplingGroup]]):
             groups = []
             # Sample and pad each group; normalize on context rows only.
             for _ in range(self.batch_size // self.group_size):
-                fraction = rng.uniform(
-                    low=self.min_train_size, high=self.max_train_size
+                fraction = torch.rand(
+                    (), generator=generator, dtype=torch.float64
+                ).item()
+                fraction = self.min_train_size + fraction * (
+                    self.max_train_size - self.min_train_size
                 )
                 split = min(max(int(num_rows * fraction), 1), num_rows - 1)
+                column_draw = int(rng.integers(columns.low, columns.high + 1))
+                bucket = bisect_left(column_buckets, column_draw)
+                max_column_width = column_buckets[bucket]
+                column_sampler = UniformInt(
+                    low=column_buckets[bucket - 1] + 1
+                    if bucket
+                    else columns.low,
+                    high=max_column_width,
+                )
                 samples = [
                     self._sample_dataset(
+                        column_sampler=column_sampler,
                         num_rows=num_rows,
                         train_size=split,
                         generator=generator,
@@ -111,21 +137,29 @@ class PriorDataset(IterableDataset[list[SamplingGroup]]):
                         train_size=split,
                         categorical_mask=categorical_mask,
                         num_columns=num_columns,
+                        max_column_width=max_column_width,
                     )
                 )
             yield groups
 
     def _sample_dataset(
         self,
+        column_sampler: UniformInt,
         num_rows: int,
         train_size: int,
         generator: torch.Generator,
         trivial_rng: np.random.Generator,
     ) -> tuple[torch.Tensor, torch.Tensor, int]:
         """Sample features, target, and numerical width of a kept dataset."""
+        num_columns = column_sampler.sample(generator=generator)
         for attempt in range(100):
+            schema = self.prior.schema_sampler.sample(
+                num_columns=num_columns,
+                generator=generator,
+            )
             sample = self.prior.sample(
                 num_rows=num_rows,
+                schema=schema,
                 generator=generator,
             )
             if sample is None:

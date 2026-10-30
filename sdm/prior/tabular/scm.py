@@ -8,7 +8,7 @@ from torch import Tensor
 
 from sdm import CategoricalTensor, TableTensor, Task
 from sdm.prior import HP, Correlated, CorrelatedContext, LogUniform
-from sdm.prior.tabular import DAGSampler, SchemaSampler
+from sdm.prior.tabular import DAGSampler, Schema, SchemaSampler
 from sdm.prior.tabular.converter import (
     CategoricalConverter,
     MixtureConverter,
@@ -64,12 +64,14 @@ class SCMPrior:
         self,
         num_rows: int,
         *,
+        schema: Schema | None = None,
         generator: torch.Generator | None = None,
     ) -> tuple[TableTensor, TableTensor] | None:
         """Sample a synthetic dataset.
 
         Args:
             num_rows: Number of rows in the dataset.
+            schema: Schema to use instead of drawing from the schema sampler.
             generator: Pseudorandom generator.
 
         Returns:
@@ -78,7 +80,8 @@ class SCMPrior:
             Classification targets are categorical; regression targets are
             numerical. Return ``None`` for an expected rejected draw.
         """
-        schema = self.schema_sampler.sample(generator=generator)
+        if schema is None:
+            schema = self.schema_sampler.sample(generator=generator)
         dag = self.dag_sampler.sample(generator=generator)
         dag = dag.with_columns(schema, generator=generator)
 
