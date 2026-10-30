@@ -71,6 +71,23 @@ def main() -> None:
         default=0.5,
         help="Probability of allowing trivial datasets through quality checks",
     )
+    parser.add_argument("--correlated-block-prob", type=float, default=0.3)
+    parser.add_argument("--relabel-prob", type=float, default=0.1)
+    parser.add_argument("--coarsen-prob", type=float, default=0.1)
+    parser.add_argument("--high-cardinality-prob", type=float, default=0.05)
+    parser.add_argument("--y-heavy-tail-prob", type=float, default=0.2)
+    parser.add_argument(
+        "--structured-missingness-prob", type=float, default=0.2
+    )
+    parser.add_argument("--mcar-missingness-prob", type=float, default=0.01)
+    parser.add_argument(
+        "--near-empty-missingness-prob", type=float, default=0.05
+    )
+    parser.add_argument(
+        "--latent-driver-missingness-prob", type=float, default=0.03
+    )
+    parser.add_argument("--softmax-argmax-prob", type=float, default=0.15)
+    parser.add_argument("--min-regression-train-std", type=float, default=0.0)
     parser.add_argument(
         "--mem-preserve-threshold",
         type=int,
@@ -192,7 +209,19 @@ def main() -> None:
             if world_size > 1
             else model
         )
-        prior = make_prior(args.task)
+        prior = make_prior(
+            args.task,
+            correlated_block_prob=args.correlated_block_prob,
+            relabel_prob=args.relabel_prob,
+            coarsen_prob=args.coarsen_prob,
+            high_cardinality_prob=args.high_cardinality_prob,
+            y_heavy_tail_prob=args.y_heavy_tail_prob,
+            structured_missingness_prob=args.structured_missingness_prob,
+            mcar_missingness_prob=args.mcar_missingness_prob,
+            near_empty_missingness_prob=args.near_empty_missingness_prob,
+            latent_driver_missingness_prob=args.latent_driver_missingness_prob,
+            softmax_argmax_prob=args.softmax_argmax_prob,
+        )
         batches = iter(
             DataLoader(
                 PriorDataset(
@@ -208,6 +237,8 @@ def main() -> None:
                     rank=rank,
                     world_size=world_size,
                     keep_trivial_prob=args.keep_trivial_prob,
+                    min_regression_train_std=args.min_regression_train_std,
+                    robust_regression_probe=args.y_heavy_tail_prob > 0,
                 ),
                 batch_size=None,
                 num_workers=workers,

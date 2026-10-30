@@ -5,6 +5,7 @@ from copy import deepcopy
 
 import torch.nn.functional as F
 from torch import Tensor
+from train.kumo.tabular.postprocessing import Postprocess
 
 from sdm import Task
 from sdm.prior import (
@@ -70,19 +71,36 @@ from sdm.prior.tabular.root import (
     NormalRootSampler,
     UniformRootSampler,
 )
-from sdm.prior.transform import (
-    ScaleFeatures,
-    ScaleTarget,
-    ShuffleClasses,
-    ShuffleColumns,
-)
 
 
-def make_prior(task_type: Task) -> SCMPrior:
+def make_prior(
+    task_type: Task,
+    *,
+    correlated_block_prob: float = 0.3,
+    relabel_prob: float = 0.1,
+    coarsen_prob: float = 0.1,
+    high_cardinality_prob: float = 0.05,
+    y_heavy_tail_prob: float = 0.2,
+    structured_missingness_prob: float = 0.2,
+    mcar_missingness_prob: float = 0.01,
+    near_empty_missingness_prob: float = 0.05,
+    latent_driver_missingness_prob: float = 0.03,
+    softmax_argmax_prob: float = 0.15,
+) -> SCMPrior:
     """Build the Kumo tabular training prior.
 
     Args:
         task_type: Classification or regression task.
+        correlated_block_prob: Probability of correlated feature blocks.
+        relabel_prob: Probability of replacing the target.
+        coarsen_prob: Probability of coarsening features.
+        high_cardinality_prob: Probability of high-cardinality recoding.
+        y_heavy_tail_prob: Probability of regression target warping.
+        structured_missingness_prob: Structured masking probability.
+        mcar_missingness_prob: Probability of 1-8% random cell masking.
+        near_empty_missingness_prob: Probability of near-empty families.
+        latent_driver_missingness_prob: Probability of latent-factor masking.
+        softmax_argmax_prob: Probability of bounded-bias argmax categories.
     """
     schema_sampler = SchemaSampler(
         task_type=task_type,
@@ -293,21 +311,49 @@ def make_prior(task_type: Task) -> SCMPrior:
             SoftmaxCategoricalConverter(
                 output_mode="identity",
                 sample_categories=True,
-                argmax_prob=0.15,
+                argmax_prob=softmax_argmax_prob,
             ),
             SoftmaxCategoricalConverter(
                 output_mode="index",
                 sample_categories=True,
-                argmax_prob=0.15,
+                argmax_prob=softmax_argmax_prob,
             ),
             SoftmaxCategoricalConverter(
                 output_mode="embedding",
                 sample_categories=True,
-                argmax_prob=0.15,
+                argmax_prob=softmax_argmax_prob,
                 root_sampler=root_sampler,
                 random_fn=random_fn,
             ),
         ],
+    )
+    transforms = (
+        Postprocess(
+            MixtureFunction(
+                [
+                    (functions[0], 0.5),
+                    (
+                        RandomNN(
+                            num_layers=Correlated(LogUniformInt(1, 2)),
+                            hidden_channels=Correlated(LogUniformInt(1, 32)),
+                            activation=node_activation,
+                            linear=RandomLinear(matrix=deepcopy(matrix)),
+                        ),
+                        0.3,
+                    ),
+                    (functions[-1], 0.2),
+                ]
+            ),
+            correlated_block_prob=correlated_block_prob,
+            relabel_prob=relabel_prob,
+            coarsen_prob=coarsen_prob,
+            high_cardinality_prob=high_cardinality_prob,
+            y_heavy_tail_prob=y_heavy_tail_prob,
+            structured_missingness_prob=structured_missingness_prob,
+            mcar_missingness_prob=mcar_missingness_prob,
+            near_empty_missingness_prob=near_empty_missingness_prob,
+            latent_driver_missingness_prob=latent_driver_missingness_prob,
+        ),
     )
     return SCMPrior(
         schema_sampler=schema_sampler,
@@ -318,10 +364,5 @@ def make_prior(task_type: Task) -> SCMPrior:
         parent_merger=parent_merger,
         numerical_converter=numerical_converter,
         categorical_converter=categorical_converter,
-        transforms=(
-            ScaleFeatures(),
-            ShuffleColumns(),
-            ScaleTarget(),
-            ShuffleClasses(),
-        ),
+        transforms=transforms,
     )

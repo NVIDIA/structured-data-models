@@ -11,11 +11,14 @@ import numpy as np
 import torch
 from torch.utils.data import IterableDataset, get_worker_info
 
-from sdm import Stype, TableTensor, Task
+from sdm import Stype, Task
 from sdm.prior import UniformInt
 from sdm.prior.tabular import SCMPrior, should_drop
-from sdm.prior.transform._table import category_values, feature_order
-from sdm.processing import Standardize
+from sdm.prior.transform._table import (
+    categorical_mask,
+    category_values,
+    feature_order,
+)
 
 COLUMN_BUCKETS = (*range(8, 97, 8), 100)
 
@@ -43,6 +46,8 @@ class PriorDataset(IterableDataset[list[SamplingGroup]]):
     rank: int
     world_size: int
     keep_trivial_prob: float = 0.5
+    min_regression_train_std: float = 0.0
+    robust_regression_probe: bool = True
 
     def __iter__(self) -> Iterator[list[SamplingGroup]]:
         worker = get_worker_info()
@@ -123,14 +128,16 @@ class PriorDataset(IterableDataset[list[SamplingGroup]]):
                     x_pad[index, :, : x.size(-1)] = x
                     categorical_mask[index, : x.size(-1)] = categorical
                     targets.append(y)
-                features = TableTensor(numerical=x_pad)
-                normalize = Standardize().fit(features[:, :split])
-                x_pad = normalize.transform(features).numerical
+                x_pad = _standardize_features(x_pad, split)
                 target = torch.stack(targets)
                 if target.is_floating_point():
-                    table = TableTensor(numerical=target.unsqueeze(-1))
-                    normalize = Standardize().fit(table[:, :split])
-                    target = normalize.transform(table).numerical.squeeze(-1)
+                    context = target[:, :split]
+                    mean = context.mean(dim=-1, keepdim=True)
+                    scale = context.std(dim=-1, keepdim=True, correction=0)
+                    scale = torch.where(
+                        scale < 1e-8, torch.ones_like(scale), scale
+                    )
+                    target = (target - mean) / scale
                 groups.append(
                     SamplingGroup(
                         x=x_pad,
@@ -170,28 +177,27 @@ class PriorDataset(IterableDataset[list[SamplingGroup]]):
                 raise ValueError(
                     "Training features must be numerical or categorical"
                 )
-            columns = feature_order(x)
             features = torch.cat(
                 (
                     x.numerical,
                     category_values(x.categorical, x.numerical.dtype),
                 ),
                 dim=-1,
-            )[:, columns]
-            categorical = (
-                torch.arange(len(columns), device=features.device)
-                >= x.numerical.size(-1)
-            )[columns]
+            )[..., feature_order(x)]
+            categorical = categorical_mask(x)
             if y.categorical.size(-1):
                 target = y.categorical.code.squeeze(-1).long()
                 # Both splits must contain the same classes.
+                candidate = target
                 for permutation in range(11):
                     if permutation:
                         order = torch.randperm(num_rows, generator=generator)
-                        features, target = features[order], target[order]
-                    context = target[:train_size].unique()
-                    query = target[train_size:].unique()
+                        candidate = target[order]
+                    context = candidate[:train_size].unique()
+                    query = candidate[train_size:].unique()
                     if len(context) >= 2 and torch.equal(context, query):
+                        if permutation:
+                            features, target = features[order], candidate
                         break
                 else:
                     continue
@@ -200,6 +206,18 @@ class PriorDataset(IterableDataset[list[SamplingGroup]]):
             else:
                 target = y.numerical.squeeze(-1)
                 task_type = Task.regression
+                if (
+                    target.std(correction=0) < 1e-8
+                    or target[:train_size].std(correction=0)
+                    <= self.min_regression_train_std
+                ):
+                    continue
+            # NaN is a distinct value; entirely missing columns are constant.
+            keep = (features[:train_size] != features[:1]).any(dim=0)
+            keep &= ~features[:train_size].isnan().all(dim=0)
+            features, categorical = features[:, keep], categorical[keep]
+            if features.size(-1) == 0:
+                continue
             # Check only the first five attempts to bound probe fits.
             if attempt < 5:
                 keep_trivial = self.keep_trivial_prob > 0.0 and (
@@ -208,7 +226,12 @@ class PriorDataset(IterableDataset[list[SamplingGroup]]):
                 )
                 if should_drop(
                     x=features,
-                    y=target,
+                    y=(
+                        _robust_probe_target(target)
+                        if task_type == Task.regression
+                        and self.robust_regression_probe
+                        else target
+                    ),
                     task_type=task_type,
                     drop_trivial=not keep_trivial,
                     drop_unlearnable=True,
@@ -219,3 +242,23 @@ class PriorDataset(IterableDataset[list[SamplingGroup]]):
             "No valid dataset after 100 attempts "
             f"(rows={num_rows}, split={train_size})"
         )
+
+
+def _standardize_features(x: torch.Tensor, train_size: int) -> torch.Tensor:
+    values = x.double()
+    context = values[..., :train_size, :]
+    context = context.masked_fill(~context.isfinite(), torch.nan)
+    mean = context.nanmean(dim=-2, keepdim=True).nan_to_num(nan=0.0)
+    var = (context - mean).square().nanmean(dim=-2, keepdim=True)
+    scale = var.nan_to_num(nan=0.0).sqrt() + 1e-6
+    return ((values - mean) / scale).clamp(-100.0, 100.0).to(x.dtype)
+
+
+def _robust_probe_target(y: torch.Tensor) -> torch.Tensor:
+    centered = y - y.median()
+    mad = 1.4826 * centered.abs().median()
+    std = y.std(correction=0)
+    scale = torch.where(
+        mad > 0, mad, torch.where(std > 0, std, torch.ones_like(std))
+    )
+    return (centered / scale).clamp(-4.0, 4.0)
