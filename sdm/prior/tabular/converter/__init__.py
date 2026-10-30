@@ -12,9 +12,22 @@ from sdm.prior.tabular.converter.nearest_neighbor import (
     NearestNeighborConverter,
 )
 
+from sdm.prior.tabular.converter.kumaraswamy import (
+    KumaraswamyNumericalConverter,
+)
+from sdm.prior.tabular.converter.distributional import (
+    DistributionalMixtureConverter,
+)
+from sdm.prior.tabular.converter.softmax import SoftmaxCategoricalConverter
+from sdm.prior.tabular.converter.mixture import MixtureConverter
+
 __all__ = [
     "NumericalConverter",
     "CategoricalConverter",
     "IdentityConverter",
     "NearestNeighborConverter",
+    "KumaraswamyNumericalConverter",
+    "DistributionalMixtureConverter",
+    "SoftmaxCategoricalConverter",
+    "MixtureConverter",
 ]

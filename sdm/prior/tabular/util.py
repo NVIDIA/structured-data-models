@@ -9,6 +9,22 @@ from torch import Tensor
 from sdm.prior import LogUniform
 
 
+def standardize(x: Tensor, dim: int) -> tuple[Tensor, Tensor]:
+    """Center and scale values using population standard deviation plus 1e-4.
+
+    Args:
+        x: Floating-point tensor to standardize.
+        dim: Dimension over which to compute statistics.
+
+    Returns:
+        Standardized values and inverse standard deviation, with the
+        reduced dimension retained for broadcasting.
+    """
+    std, mean = torch.std_mean(x, dim=dim, keepdim=True, correction=0)
+    inv_std = 1.0 / (std + 1e-4)
+    return (x - mean) * inv_std, inv_std
+
+
 def random_weight(
     size: torch.Size | tuple[int, ...],
     dtype: torch.dtype | None = None,

@@ -11,11 +11,12 @@ from sdm.prior import HP, Correlated, CorrelatedContext, LogUniform
 from sdm.prior.tabular import DAGSampler, SchemaSampler
 from sdm.prior.tabular.converter import (
     CategoricalConverter,
+    MixtureConverter,
     NumericalConverter,
 )
 from sdm.prior.tabular.functions import ParentMerger, RandomFunction
 from sdm.prior.tabular.root import RootSampler
-from sdm.prior.tabular.util import random_weight
+from sdm.prior.tabular.util import random_weight, standardize
 
 
 class SCMPrior:
@@ -31,9 +32,9 @@ class SCMPrior:
             values.
         parent_merger: Merger computing node values from two or more parents.
         numerical_converter: Converter from column slices to numerical column
-            values.
+            values, or a mixture selecting a converter for each column.
         categorical_converter: Converter from column slices to category
-            indices.
+            indices, or a mixture selecting a converter for each column.
     """
 
     def __init__(
@@ -44,8 +45,10 @@ class SCMPrior:
         root_sampler: RootSampler,
         random_fn: RandomFunction,
         parent_merger: ParentMerger,
-        numerical_converter: NumericalConverter,
-        categorical_converter: CategoricalConverter,
+        numerical_converter: NumericalConverter
+        | MixtureConverter[NumericalConverter],
+        categorical_converter: CategoricalConverter
+        | MixtureConverter[CategoricalConverter],
     ) -> None:
         self.schema_sampler = schema_sampler
         self.dag_sampler = dag_sampler
@@ -96,26 +99,45 @@ class SCMPrior:
             numerical_columns = [
                 i for i, dim in enumerate(column_dims) if dim == 1
             ]
+            categorical_columns = [
+                i for i, dim in enumerate(column_dims) if dim > 1
+            ]
             feature_dims = column_dims.copy()
-            if numerical_columns:
-                sampled_dims = self.numerical_converter.sample_num_channels(
-                    num_columns=len(numerical_columns),
-                    generator=generator,
-                ).tolist()
-                for column, dim in zip(numerical_columns, sampled_dims):
-                    feature_dims[column] = dim
+            columns_per_node: list[
+                dict[NumericalConverter | CategoricalConverter, list[int]]
+            ] = [{} for _ in range(dag.num_nodes)]
+            # Resolve mixtures once, before allocating each column's channels.
+            for configured, columns in (
+                (self.numerical_converter, numerical_columns),
+                (self.categorical_converter, categorical_columns),
+            ):
+                if isinstance(configured, MixtureConverter):
+                    converters = configured.sample(
+                        num_columns=len(columns), generator=generator
+                    )
+                else:
+                    converters = [configured] * len(columns)
+                groups: dict[
+                    NumericalConverter | CategoricalConverter, list[int]
+                ] = {}
+                for column, converter in zip(columns, converters):
+                    groups.setdefault(converter, []).append(column)
+                for converter, columns in groups.items():
+                    if isinstance(converter, NumericalConverter):
+                        sampled_dims = converter.sample_num_channels(
+                            num_columns=len(columns), generator=generator
+                        ).tolist()
+                        for column, dim in zip(columns, sampled_dims):
+                            feature_dims[column] = dim
+                    for column in columns:
+                        columns_per_node[column_nodes[column]].setdefault(
+                            converter, []
+                        ).append(column)
 
             column_offset: list[int] = []
             for i, dim in zip(column_nodes, feature_dims):
                 column_offset.append(node_channels[i])
                 node_channels[i] += dim
-
-            # Group column indices by node:
-            columns_per_node: list[list[int]] = [
-                [] for _ in range(dag.num_nodes)
-            ]
-            for i, node in enumerate(column_nodes):
-                columns_per_node[node].append(i)
 
             node_values: list[Tensor | None] = [None] * dag.num_nodes
             column_values: list[Tensor | None] = [None] * len(column_nodes)
@@ -149,10 +171,7 @@ class SCMPrior:
                     )
 
                 # Standardize channels and sample their importance.
-                std, mean = torch.std_mean(
-                    x, dim=-2, keepdim=True, correction=0
-                )
-                x = (x - mean) / (std + 1e-4)
+                x, _ = standardize(x, dim=-2)
                 weights = random_weight(
                     size=(x.size(-1),),
                     dtype=x.dtype,
@@ -168,20 +187,7 @@ class SCMPrior:
                 )
                 x = x / (rms_norm.sqrt() + 1e-8)
 
-                num_cols = [
-                    c for c in columns_per_node[i] if column_dims[c] == 1
-                ]
-                cat_cols = [
-                    c for c in columns_per_node[i] if column_dims[c] > 1
-                ]
-
-                for columns, converter in (
-                    (num_cols, self.numerical_converter),
-                    (cat_cols, self.categorical_converter),
-                ):
-                    if not columns:
-                        continue
-
+                for converter, columns in columns_per_node[i].items():
                     slices = [
                         x[
                             ...,
@@ -190,11 +196,11 @@ class SCMPrior:
                         ].T.unsqueeze(1)
                         for c in columns
                     ]  # each: [channels, 1, num_rows]
+                    packed = torch.nested.as_nested_tensor(
+                        slices, layout=torch.jagged
+                    )
                     values, child_slices = converter.forward(
-                        slices=torch.nested.as_nested_tensor(
-                            slices, layout=torch.jagged
-                        ),
-                        generator=generator,
+                        slices=packed, generator=generator
                     )
 
                     # Store columns and update slices read by child nodes.

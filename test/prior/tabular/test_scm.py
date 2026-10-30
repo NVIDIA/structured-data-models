@@ -7,8 +7,12 @@ import torch
 from sdm import Stype, Task
 from sdm.prior.tabular import RandomCauchyDAGSampler, SchemaSampler, SCMPrior
 from sdm.prior.tabular.converter import (
+    DistributionalMixtureConverter,
     IdentityConverter,
+    KumaraswamyNumericalConverter,
+    MixtureConverter,
     NearestNeighborConverter,
+    SoftmaxCategoricalConverter,
 )
 from sdm.prior.tabular.functions import ConcatParentMerger, RandomLinear
 from sdm.prior.tabular.root import NormalRootSampler
@@ -70,3 +74,45 @@ def test_scm_rejects_nonfinite_output() -> None:
     prior.root_sampler = NormalRootSampler(mean=torch.nan)
 
     assert prior.sample(num_rows=64, generator=torch.Generator()) is None
+
+
+@pytest.mark.parametrize("mode", ["center", "function", "embedding"])
+def test_scm_converter_feedback(mode: str) -> None:
+    prior = _make_prior(Task.classification, cat_ratio=0.5)
+    # Mixtures retain the dependencies supplied to their converters.
+    prior = SCMPrior(
+        schema_sampler=prior.schema_sampler,
+        dag_sampler=RandomCauchyDAGSampler(num_nodes=8),
+        latent_channels=2,
+        root_sampler=prior.root_sampler,
+        random_fn=prior.random_fn,
+        parent_merger=prior.parent_merger,
+        numerical_converter=MixtureConverter(
+            [
+                DistributionalMixtureConverter(dist_num_conv_prob=1),
+                KumaraswamyNumericalConverter(a=1.0, b=2.0),
+            ]
+        ),
+        categorical_converter=MixtureConverter(
+            [
+                SoftmaxCategoricalConverter(
+                    output_mode=mode,
+                    root_sampler=prior.root_sampler,
+                    random_fn=prior.random_fn,
+                )
+                if mode == "embedding"
+                else NearestNeighborConverter(
+                    p=1.5, output_mode=mode, random_fn=prior.random_fn
+                ),
+            ]
+        ),
+    )
+    actual = prior.sample(64, generator=torch.Generator())
+    replay = prior.sample(64, generator=torch.Generator())
+    assert actual is not None
+    assert replay is not None
+    for table, repeated in zip(actual, replay):
+        torch.testing.assert_close(table.numerical, repeated.numerical)
+        torch.testing.assert_close(
+            table.categorical.code, repeated.categorical.code
+        )

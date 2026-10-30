@@ -6,6 +6,7 @@ from torch import Tensor
 
 from sdm.prior import HP, Correlated, LogUniform
 from sdm.prior.tabular.activation import Activation
+from sdm.prior.tabular.util import standardize
 
 
 class RandomAffineActivation(Activation):
@@ -42,8 +43,7 @@ class RandomAffineActivation(Activation):
         num_rows, channels = x.size()
 
         # Standardize each channel over rows:
-        std, mean = torch.std_mean(x, dim=0, keepdim=True, correction=0)
-        x = (x - mean) / (std + 1e-4)
+        x, _ = standardize(x, dim=0)
 
         # Center each channel on a random row and scale all channels:
         scale = self.scale.sample_batch(size=(), generator=generator).to(
@@ -61,5 +61,5 @@ class RandomAffineActivation(Activation):
         x = self.activation.forward(x, generator=generator)
 
         # Standardize each channel over rows:
-        std, mean = torch.std_mean(x, dim=0, keepdim=True, correction=0)
-        return (x - mean) / (std + 1e-4)
+        x, _ = standardize(x, dim=0)
+        return x

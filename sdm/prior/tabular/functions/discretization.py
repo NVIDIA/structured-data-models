@@ -5,6 +5,7 @@ import torch
 from torch import Tensor
 
 from sdm.prior import HP
+from sdm.prior.tabular._cdist import cdist_argmin
 from sdm.prior.tabular.functions import RandomFunction, RandomLinear
 
 
@@ -44,7 +45,7 @@ class RandomDiscretization(RandomFunction):
         ).argsort()[:num_centers]
         center = x[center_index]
         p = self.p.sample(generator=generator)
-        nearest = torch.cdist(x, center, p=p).argmin(dim=-1)
+        nearest = cdist_argmin(x, center, p=p)
 
         center = self.linear.forward(
             x=center,
