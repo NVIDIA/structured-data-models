@@ -15,7 +15,12 @@ from sdm.prior.tabular.converter import (
     SoftmaxCategoricalConverter,
 )
 from sdm.prior.tabular.functions import ConcatParentMerger, RandomLinear
-from sdm.prior.tabular.root import NormalRootSampler
+from sdm.prior.tabular.root import (
+    BallRootSampler,
+    MixtureRootSampler,
+    NormalRootSampler,
+    UniformRootSampler,
+)
 
 
 def _make_prior(task_type: Task, cat_ratio: float) -> SCMPrior:
@@ -29,7 +34,9 @@ def _make_prior(task_type: Task, cat_ratio: float) -> SCMPrior:
         ),
         dag_sampler=RandomCauchyDAGSampler(num_nodes=1),
         latent_channels=2,
-        root_sampler=NormalRootSampler(),
+        root_sampler=MixtureRootSampler(
+            [NormalRootSampler(), UniformRootSampler(), BallRootSampler()],
+        ),
         random_fn=RandomLinear(),
         parent_merger=ConcatParentMerger(),
         numerical_converter=IdentityConverter(),

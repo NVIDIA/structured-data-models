@@ -9,7 +9,7 @@ from sdm.prior.tabular.root import RootSampler
 
 
 class NormalRootSampler(RootSampler):
-    r"""Samples root values from a normal distribution.
+    r"""Samples random numbers from a normal distribution.
 
     Args:
         mean: Fixed or sampled normal mean.

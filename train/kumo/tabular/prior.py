@@ -63,7 +63,13 @@ from sdm.prior.tabular.matrix import (
     PowerLawMatrix,
     SingularValuesMatrix,
 )
-from sdm.prior.tabular.root import NormalRootSampler
+from sdm.prior.tabular.root import (
+    BallRootSampler,
+    CorrelatedRootSampler,
+    MixtureRootSampler,
+    NormalRootSampler,
+    UniformRootSampler,
+)
 
 
 def make_prior(task_type: Task) -> SCMPrior:
@@ -85,7 +91,24 @@ def make_prior(task_type: Task) -> SCMPrior:
     )
     dag_sampler = RandomCauchyDAGSampler(num_nodes=LogUniformInt(2, 32))
     latent_channels = Correlated(LogUniformInt(1, 32))
-    root_sampler = NormalRootSampler()
+    root_sampler = MixtureRootSampler(
+        samplers=[
+            (NormalRootSampler(mean=0.0, std=1.0), 0.25),
+            (UniformRootSampler(low=-1.0, high=1.0), 0.25),
+            (BallRootSampler(), 0.25),
+            (
+                CorrelatedRootSampler(
+                    MixtureRootSampler(
+                        samplers=[
+                            NormalRootSampler(mean=0.0, std=1.0),
+                            UniformRootSampler(low=-1.0, high=1.0),
+                        ],
+                    )
+                ),
+                0.25,
+            ),
+        ],
+    )
     fixed_activation = MixtureActivation(
         activations=[
             CallableActivation(function)
