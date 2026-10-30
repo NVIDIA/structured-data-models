@@ -88,7 +88,7 @@ def main() -> None:
     parser.add_argument(
         "--compile",
         action="store_true",
-        help="Compile the training forward and backward (recommended for S1)",
+        help="Compile the training forward and backward",
     )
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument(
