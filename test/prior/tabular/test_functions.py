@@ -3,8 +3,13 @@
 
 import pytest
 import torch
+from torch import Tensor
 
 from sdm.prior import CorrelatedContext
+from sdm.prior.tabular.activation import (
+    CallableActivation,
+    StandardizedActivation,
+)
 from sdm.prior.tabular.functions import (
     ConcatParentMerger,
     MixtureFunction,
@@ -22,8 +27,20 @@ from sdm.prior.tabular.functions import (
     [
         RandomLinear(),
         RandomQuadratic(max_channels=3),
-        RandomNN(num_layers=1, hidden_channels=7),
-        RandomNN(num_layers=3, hidden_channels=7),
+        RandomNN(
+            num_layers=1,
+            hidden_channels=7,
+            activation=StandardizedActivation(
+                CallableActivation(Tensor.tanh), scale=2.0
+            ),
+        ),
+        RandomNN(
+            num_layers=3,
+            hidden_channels=7,
+            activation=StandardizedActivation(
+                CallableActivation(Tensor.tanh), scale=2.0
+            ),
+        ),
         RandomDiscretization(num_centers=3, p=1.5),
         RandomDiscretization(num_centers=100, p=2.0),
         MixtureFunction(

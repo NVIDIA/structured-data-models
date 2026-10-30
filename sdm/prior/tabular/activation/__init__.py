@@ -4,11 +4,48 @@
 """Tabular prior activation components."""
 
 from sdm.prior.tabular.activation.base import Activation
-from sdm.prior.tabular.activation.fixed import TanhActivation
-from sdm.prior.tabular.activation.random_affine import RandomAffineActivation
+from sdm.prior.tabular.activation.callable import CallableActivation
+from sdm.prior.tabular.activation.standardized import StandardizedActivation
+from sdm.prior.tabular.activation.parametric import (
+    ReLUPowActivation,
+    SignPowActivation,
+    InversePowActivation,
+    IntegerPowActivation,
+)
+from sdm.prior.tabular.activation.mixture import MixtureActivation
+from sdm.prior.tabular.activation.fixed import (
+    identity,
+    heaviside,
+    gaussian,
+    unit_indicator,
+    softmax,
+    one_hot_argmax,
+    argsort,
+    log_abs,
+    rank,
+    modulo,
+)
 
 __all__ = [
     "Activation",
-    "TanhActivation",
-    "RandomAffineActivation",
+    "CallableActivation",
+    "StandardizedActivation",
+    # Parametric:
+    "ReLUPowActivation",
+    "SignPowActivation",
+    "InversePowActivation",
+    "IntegerPowActivation",
+    # Combos:
+    "MixtureActivation",
+    # Functions for CallableActivation:
+    "identity",
+    "heaviside",
+    "gaussian",
+    "unit_indicator",
+    "softmax",
+    "one_hot_argmax",
+    "argsort",
+    "log_abs",
+    "rank",
+    "modulo",
 ]

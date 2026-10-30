@@ -1,6 +1,9 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+import torch.nn.functional as F
+from torch import Tensor
+
 from sdm import Task
 from sdm.prior import (
     Correlated,
@@ -10,6 +13,23 @@ from sdm.prior import (
     UniformInt,
 )
 from sdm.prior.tabular import RandomCauchyDAGSampler, SchemaSampler, SCMPrior
+from sdm.prior.tabular.activation import (
+    CallableActivation,
+    MixtureActivation,
+    ReLUPowActivation,
+    SignPowActivation,
+    StandardizedActivation,
+    argsort,
+    gaussian,
+    heaviside,
+    identity,
+    log_abs,
+    modulo,
+    one_hot_argmax,
+    rank,
+    softmax,
+    unit_indicator,
+)
 from sdm.prior.tabular.converter import (
     DistributionalMixtureConverter,
     MixtureConverter,
@@ -47,12 +67,57 @@ def make_prior(task_type: Task) -> SCMPrior:
     dag_sampler = RandomCauchyDAGSampler(num_nodes=LogUniformInt(2, 32))
     latent_channels = Correlated(LogUniformInt(1, 32))
     root_sampler = NormalRootSampler()
+    fixed_activation = MixtureActivation(
+        activations=[
+            CallableActivation(function)
+            for function in (
+                Tensor.tanh,
+                F.leaky_relu,
+                F.elu,
+                identity,
+                F.selu,
+                F.silu,
+                Tensor.relu,
+                F.softplus,
+                F.relu6,
+                F.hardtanh,
+                Tensor.sign,
+                heaviside,
+                gaussian,
+                Tensor.exp,
+                unit_indicator,
+                Tensor.sin,
+                Tensor.square,
+                Tensor.abs,
+                softmax,
+                one_hot_argmax,
+                argsort,
+                F.logsigmoid,
+                log_abs,
+                rank,
+                Tensor.sigmoid,
+                Tensor.round,
+                modulo,
+            )
+        ],
+    )
+    node_activation = StandardizedActivation(
+        MixtureActivation(
+            activations=[
+                (fixed_activation, 4.0),
+                ReLUPowActivation(exponent=Correlated(LogUniform(0.1, 10.0))),
+                SignPowActivation(exponent=Correlated(LogUniform(0.1, 10.0))),
+            ],
+        ),
+        scale=Correlated(LogUniform(1.0, 10.0)),
+    )
     random_fn = MixtureFunction(
         fns=[
             RandomLinear(),
             RandomNN(
                 num_layers=Correlated(LogUniformInt(1, 3)),
                 hidden_channels=Correlated(LogUniformInt(1, 127)),
+                activation=node_activation,
             ),
             RandomQuadratic(),
             RandomDiscretization(
@@ -108,7 +173,6 @@ def make_prior(task_type: Task) -> SCMPrior:
                 random_fn=random_fn,
             ),
         ],
-        key="CategoricalConverter.mode",
     )
     return SCMPrior(
         schema_sampler=schema_sampler,

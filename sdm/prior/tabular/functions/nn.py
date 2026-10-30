@@ -5,11 +5,7 @@ import torch
 from torch import Tensor
 
 from sdm.prior import HP, Mixture
-from sdm.prior.tabular.activation import (
-    Activation,
-    RandomAffineActivation,
-    TanhActivation,
-)
+from sdm.prior.tabular.activation import Activation
 from sdm.prior.tabular.functions import RandomFunction, RandomLinear
 
 
@@ -19,26 +15,23 @@ class RandomNN(RandomFunction):
     Args:
         num_layers: Number of linear layers.
         hidden_channels: Hidden width.
+        activation: Activation applied between layers and, by random
+            choice, before the first and after the last layer.
         linear: Random linear function of each layer. Defaults to Gaussian
             matrices.
-        activation: Activation applied between layers and, by random
-            choice, before the first and after the last layer. Defaults to
-            tanh at a random center and scale.
     """
 
     def __init__(
         self,
         num_layers: HP[int] | int,
         hidden_channels: HP[int] | int,
+        activation: Activation,
         linear: RandomLinear | None = None,
-        activation: Activation | None = None,
     ) -> None:
         self.num_layers = HP.from_value(num_layers)
         self.hidden_channels = HP.from_value(hidden_channels)
+        self.activation = activation
         self.linear = linear or RandomLinear()
-        self.activation = activation or RandomAffineActivation(
-            TanhActivation()
-        )
         self.start_activation = Mixture(
             items=[False, True],
             correlated=True,

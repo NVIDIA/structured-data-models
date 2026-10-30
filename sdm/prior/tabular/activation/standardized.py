@@ -9,10 +9,8 @@ from sdm.prior.tabular.activation import Activation
 from sdm.prior.tabular.util import standardize
 
 
-class RandomAffineActivation(Activation):
+class StandardizedActivation(Activation):
     """Apply an activation at a random center and scale.
-
-    Input and output channels are standardized over rows.
 
     Args:
         activation: Activation applied to the centered and scaled values.
