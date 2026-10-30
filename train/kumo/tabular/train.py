@@ -85,6 +85,11 @@ def main() -> None:
         action="store_true",
         help="Mix shorter datasets into long-context training",
     )
+    parser.add_argument(
+        "--compile",
+        action="store_true",
+        help="Compile the training forward and backward",
+    )
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument(
         "--workers",
@@ -125,6 +130,10 @@ def main() -> None:
                 "global_batch_size must be divisible by "
                 "world_size * group_size"
             )
+        if args.compile and (
+            args.min_rows != args.max_rows or args.replay_small
+        ):
+            raise ValueError("--compile requires a fixed sequence length")
         batch_size = args.global_batch_size // world_size
         group_size = args.group_size
         if world_size > 1:
@@ -165,6 +174,21 @@ def main() -> None:
         )
         # Select the training entry point before DDP wraps the module call.
         model.forward = model.forward_train  # ty: ignore[invalid-assignment]
+        if args.compile:
+            column_buckets = (*range(8, 97, 8), 100)
+            max_context = min(
+                max(int(args.max_rows * args.max_train_size), 1),
+                args.max_rows - 1,
+            )
+            context_capacities = (
+                min(round(args.max_rows * 0.6), max_context),
+                max_context,
+            )
+            torch._dynamo.config.cache_size_limit = max(
+                torch._dynamo.config.cache_size_limit,
+                len(column_buckets) * len(context_capacities),
+            )
+            model.compile(fullgraph=True, dynamic=False)
         train_model = (
             DDP(
                 model,
@@ -237,6 +261,34 @@ def main() -> None:
                     x = group.x[batch].to(device, non_blocking=True)
                     y = group.y[batch].to(device, non_blocking=True)
                     y_context, y_query = y[:, :train_size], y[:, train_size:]
+                    categorical_mask = group.categorical_mask[batch].to(
+                        device, non_blocking=True
+                    )
+                    y_input = y_context
+                    context_lengths = None
+                    if args.compile:
+                        columns = next(
+                            width
+                            for width in column_buckets
+                            if width >= x.size(-1)
+                        )
+                        padding = columns - x.size(-1)
+                        x = F.pad(x, (0, padding))
+                        categorical_mask = F.pad(
+                            categorical_mask, (0, padding)
+                        )
+                        capacity = next(
+                            value
+                            for value in context_capacities
+                            if value >= train_size
+                        )
+                        y_input = F.pad(y_context, (0, capacity - train_size))
+                        context_lengths = torch.full(
+                            (x.size(0),),
+                            train_size,
+                            dtype=torch.int32,
+                            device=device,
+                        )
                     processed += x.size(0)
                     # Suppress gradient sync until the final microbatch.
                     sync = (
@@ -253,14 +305,15 @@ def main() -> None:
                         ):
                             out = train_model(
                                 x=x,
-                                y=y_context,
-                                categorical_mask=group.categorical_mask[
-                                    batch
-                                ].to(device, non_blocking=True),
+                                y=y_input,
+                                categorical_mask=categorical_mask,
+                                train_size=context_lengths,
                                 num_columns=group.num_columns[batch].to(
                                     device, non_blocking=True
                                 ),
                             )
+                        if args.compile:
+                            out = out[:, train_size:]
                         # Compute the loss in FP32, outside autocast.
                         out = out.float()
                         if args.task == Task.classification:
