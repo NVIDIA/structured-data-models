@@ -50,8 +50,32 @@ def category_values(
     return values[index].masked_fill(code < 0, torch.nan)
 
 
+def feature_order(table: TableTensor) -> list[int]:
+    """Return block positions in synthetic column order, or block order."""
+    # shortcut: the SCMPrior names x_{i} hold the column order across the
+    # blocks; read a column order of TableTensor when upstream adds one.
+    names = (*table.numerical_columns, *table.categorical_columns)
+    if all(name.startswith("x_") and name[2:].isdigit() for name in names):
+        return sorted(range(len(names)), key=lambda i: int(names[i][2:]))
+    return list(range(len(names)))
+
+
+def block_order(table: TableTensor) -> list[int]:
+    """Return the positions that restore numerical/categorical block order."""
+    order = feature_order(table)
+    return sorted(range(len(order)), key=order.__getitem__)
+
+
+def categorical_mask(table: TableTensor) -> torch.Tensor:
+    """Return categorical flags in the same order as decoded cell values."""
+    return torch.tensor(
+        feature_order(table), device=table.device
+    ) >= table.numerical.size(-1)
+
+
 def mask_cells(table: TableTensor, missing: torch.Tensor) -> TableTensor:
     """Mask numerical and categorical cells in a table."""
+    missing = missing[..., block_order(table)]
     num_numerical = table.numerical.size(-1)
     categorical = CategoricalTensor(
         code=table.categorical.code.masked_fill(

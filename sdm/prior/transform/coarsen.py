@@ -15,7 +15,12 @@ from sdm.prior import (
 )
 from sdm.prior.transform import PriorTransform
 from sdm.prior.transform._scale import _standardize
-from sdm.prior.transform._table import category_values, recode_columns
+from sdm.prior.transform._table import (
+    block_order,
+    category_values,
+    feature_order,
+    recode_columns,
+)
 
 
 class Coarsen(PriorTransform):
@@ -149,10 +154,13 @@ class Coarsen(PriorTransform):
             values = torch.cat(
                 (values, category_values(x.categorical, values.dtype)),
                 dim=-1,
-            )
+            )[..., feature_order(x)]
         if values.size(-1) == 0 or values.size(-2) < 2:
             return x, y
         output = self._apply(values, generator)
+        if self.categorical:
+            output = output[:, block_order(x)]
+            values = values[:, block_order(x)]
         num_numerical = x.numerical.size(-1)
         if not self.categorical or x.categorical.size(-1) == 0:
             return x.replace_blocks(numerical=output), y

@@ -5,7 +5,12 @@ import torch
 
 from sdm import TableTensor
 from sdm.prior.transform import PriorTransform
-from sdm.prior.transform._table import category_values, mask_cells
+from sdm.prior.transform._table import (
+    categorical_mask,
+    category_values,
+    feature_order,
+    mask_cells,
+)
 from sdm.prior.transform.missing._count import _sample_count
 
 
@@ -211,11 +216,9 @@ class MaskCategorical(PriorTransform):
         generator: torch.Generator | None = None,
     ) -> tuple[TableTensor, TableTensor]:
         """Mask cells in ``x`` and leave ``y`` unchanged."""
-        num_rows, num_columns = x.shape
+        num_rows = x.size(-2)
         missing = torch.zeros(x.shape, dtype=torch.bool, device=x.device)
-        categorical = torch.arange(
-            start=x.numerical.size(-1), end=num_columns, device=x.device
-        )
+        categorical = categorical_mask(x).nonzero().flatten()
         if categorical.numel() >= max(1, self.num_columns[0]):
             column_count = int(
                 torch.randint(
@@ -274,10 +277,11 @@ class MaskCensoring(PriorTransform):
         values = torch.cat(
             (x.numerical, category_values(x.categorical, x.numerical.dtype)),
             dim=-1,
-        )
+        )[..., feature_order(x)]
         num_columns = values.size(-1)
         num_numerical = x.numerical.size(-1)
-        numerical = torch.arange(num_numerical, device=x.device)
+        categorical = categorical_mask(x)
+        numerical = (~categorical).nonzero().flatten()
         if num_numerical > 0 and num_columns >= self.num_columns[0]:
             destination_count = int(
                 torch.randint(
@@ -297,7 +301,7 @@ class MaskCensoring(PriorTransform):
             for destination in destinations.tolist():
                 sources = numerical[numerical != destination]
                 source = destination
-                if destination >= num_numerical or (
+                if categorical[destination] or (
                     sources.numel() > 0
                     and torch.rand((), device=x.device, generator=generator)
                     < 0.5

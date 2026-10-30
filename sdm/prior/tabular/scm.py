@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+from collections.abc import Sequence
 from typing import cast
 
 import torch
@@ -17,6 +18,7 @@ from sdm.prior.tabular.converter import (
 from sdm.prior.tabular.functions import ParentMerger, RandomFunction
 from sdm.prior.tabular.root import RootSampler
 from sdm.prior.tabular.util import random_weight, standardize
+from sdm.prior.transform.base import PriorTransform
 
 
 class SCMPrior:
@@ -35,6 +37,8 @@ class SCMPrior:
             values, or a mixture selecting a converter for each column.
         categorical_converter: Converter from column slices to category
             indices, or a mixture selecting a converter for each column.
+        transforms: Transforms run in order after raw generation. A transform
+            may return None to reject the dataset.
     """
 
     def __init__(
@@ -49,6 +53,7 @@ class SCMPrior:
         | MixtureConverter[NumericalConverter],
         categorical_converter: CategoricalConverter
         | MixtureConverter[CategoricalConverter],
+        transforms: Sequence[PriorTransform] = (),
     ) -> None:
         self.schema_sampler = schema_sampler
         self.dag_sampler = dag_sampler
@@ -58,6 +63,7 @@ class SCMPrior:
         self.parent_merger = parent_merger
         self.numerical_converter = numerical_converter
         self.categorical_converter = categorical_converter
+        self.transforms = tuple(transforms)
 
     @torch.no_grad()
     def sample(
@@ -231,7 +237,6 @@ class SCMPrior:
             y = column_values[0]
             assert y is not None
 
-        # TODO: Apply column postprocessing before table construction.
         y = y.unsqueeze(-1)
         if not (x.isfinite().all() & y.isfinite().all()):
             return None
@@ -268,4 +273,9 @@ class SCMPrior:
                     ),
                 ),
             )
+        for transform in self.transforms:
+            result = transform(x=features, y=target, generator=generator)
+            if result is None:
+                return None
+            features, target = result
         return features, target

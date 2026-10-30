@@ -18,7 +18,7 @@ class PriorTransform(ABC):
         y: TableTensor,
         *,
         generator: torch.Generator | None = None,
-    ) -> tuple[TableTensor, TableTensor]:
+    ) -> tuple[TableTensor, TableTensor] | None:
         """Transform features and targets.
 
         Args:
@@ -27,6 +27,6 @@ class PriorTransform(ABC):
             generator: Pseudorandom generator on the tables' device.
 
         Returns:
-            Transformed feature and target tables.
+            Transformed tables, or None to reject the dataset.
         """
         ...

@@ -4,7 +4,7 @@
 import torch
 
 from sdm import TableTensor
-from sdm.prior.hp import HP
+from sdm.prior import HP, Uniform
 from sdm.prior.transform import PriorTransform
 from sdm.prior.transform._table import mask_cells
 
@@ -27,7 +27,13 @@ class MaskRandom(PriorTransform):
         generator: torch.Generator | None = None,
     ) -> tuple[TableTensor, TableTensor]:
         """Mask cells in ``x`` and leave ``y`` unchanged."""
-        rate = self.rate.sample(generator=generator)
+        rate = (
+            x.numerical.new_empty(()).uniform_(
+                self.rate.low, self.rate.high, generator=generator
+            )
+            if isinstance(self.rate, Uniform)
+            else self.rate.sample(generator=generator)
+        )
         num_columns = x.numerical.size(-1) + x.categorical.size(-1)
         missing = (
             torch.rand(

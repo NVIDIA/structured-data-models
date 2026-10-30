@@ -7,7 +7,12 @@ from torch import Tensor
 from sdm import CategoricalTensor, TableTensor
 from sdm.prior import HP, Choice, Uniform
 from sdm.prior.transform import PriorTransform
-from sdm.prior.transform._table import category_values
+from sdm.prior.transform._table import (
+    block_order,
+    categorical_mask,
+    category_values,
+    feature_order,
+)
 
 
 def _correlate_block(
@@ -130,7 +135,7 @@ class CorrelateColumns(PriorTransform):
         values = torch.cat(
             (x.numerical, category_values(x.categorical, x.numerical.dtype)),
             dim=-1,
-        )
+        )[..., feature_order(x)]
         num_columns = values.size(-1)
         if num_columns < 2 or self.probability <= 0.0:
             return x, y
@@ -141,7 +146,7 @@ class CorrelateColumns(PriorTransform):
             return x, y
 
         num_numerical = x.numerical.size(-1)
-        cat_mask = torch.arange(num_columns, device=x.device) >= num_numerical
+        cat_mask = categorical_mask(x)
         output = values.clone()
         k = int(
             torch.randint(
@@ -171,13 +176,20 @@ class CorrelateColumns(PriorTransform):
                     dataset=output,
                     cat_mask=cat_mask,
                     columns=block,
-                    rho=torch.tensor(
-                        self.rho.sample(generator=generator),
-                        dtype=output.dtype,
+                    rho=(
+                        output.new_empty(()).uniform_(
+                            self.rho.low, self.rho.high, generator=generator
+                        )
+                        if isinstance(self.rho, Uniform)
+                        else output.new_tensor(
+                            self.rho.sample(generator=generator)
+                        )
                     ),
                     generator=generator,
                 )
 
+        output = output[:, block_order(x)]
+        values = values[:, block_order(x)]
         if not x.categorical.size(-1):
             return x.replace_blocks(numerical=output), y
         order = values[:, num_numerical:].argsort(dim=0, stable=True)

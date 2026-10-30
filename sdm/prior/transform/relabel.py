@@ -10,7 +10,11 @@ from sdm.prior.tabular.functions import RandomFunction
 from sdm.prior.tabular.util import random_weight
 from sdm.prior.transform import PriorTransform
 from sdm.prior.transform._scale import _standardize
-from sdm.prior.transform._table import category_values
+from sdm.prior.transform._table import (
+    categorical_mask,
+    category_values,
+    feature_order,
+)
 
 
 def _tie_equal_rows(
@@ -181,10 +185,8 @@ class Relabel(PriorTransform):
         values = torch.cat(
             (x.numerical, category_values(x.categorical, x.numerical.dtype)),
             dim=-1,
-        )
-        cat_mask = torch.arange(
-            values.size(-1), device=x.device
-        ) >= x.numerical.size(-1)
+        )[..., feature_order(x)]
+        cat_mask = categorical_mask(x)
         if y.numerical.size(-1):
             target = self._apply(
                 x=values,

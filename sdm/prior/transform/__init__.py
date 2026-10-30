@@ -19,6 +19,10 @@ from sdm.prior.transform.missing import (
 )
 from sdm.prior.transform.recode import RecodeHighCardinality
 from sdm.prior.transform.relabel import Relabel
+from sdm.prior.transform.scale_features import ScaleFeatures
+from sdm.prior.transform.scale_target import ScaleTarget
+from sdm.prior.transform.shuffle_classes import ShuffleClasses
+from sdm.prior.transform.shuffle_columns import ShuffleColumns
 from sdm.prior.transform.warp import WarpTargetTails
 
 
@@ -37,5 +41,9 @@ __all__ = [
     "MaskStructured",
     "RecodeHighCardinality",
     "Relabel",
+    "ScaleFeatures",
+    "ScaleTarget",
+    "ShuffleClasses",
+    "ShuffleColumns",
     "WarpTargetTails",
 ]

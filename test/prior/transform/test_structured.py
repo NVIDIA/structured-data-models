@@ -119,7 +119,9 @@ def test_masks_keep_tables_with_too_few_columns(
     )
     y = TableTensor.from_tensor(torch.randn(8, 1))
 
-    output, _ = transform(x, y)
+    result = transform(x, y)
+    assert result is not None
+    output, _ = result
 
     assert output.numerical.equal(x.numerical)
     assert output.categorical.code.equal(x.categorical.code)

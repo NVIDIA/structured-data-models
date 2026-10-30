@@ -70,6 +70,12 @@ from sdm.prior.tabular.root import (
     NormalRootSampler,
     UniformRootSampler,
 )
+from sdm.prior.transform import (
+    ScaleFeatures,
+    ScaleTarget,
+    ShuffleClasses,
+    ShuffleColumns,
+)
 
 
 def make_prior(task_type: Task) -> SCMPrior:
@@ -312,4 +318,10 @@ def make_prior(task_type: Task) -> SCMPrior:
         parent_merger=parent_merger,
         numerical_converter=numerical_converter,
         categorical_converter=categorical_converter,
+        transforms=(
+            ScaleFeatures(),
+            ShuffleColumns(),
+            ScaleTarget(),
+            ShuffleClasses(),
+        ),
     )

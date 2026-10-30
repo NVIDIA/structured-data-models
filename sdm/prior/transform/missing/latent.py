@@ -6,7 +6,11 @@ import torch
 from sdm import TableTensor
 from sdm.prior import HP, Correlated, CorrelatedContext, LogUniform, Uniform
 from sdm.prior.transform import PriorTransform
-from sdm.prior.transform._table import category_values, mask_cells
+from sdm.prior.transform._table import (
+    category_values,
+    feature_order,
+    mask_cells,
+)
 from sdm.prior.transform.missing._count import _sample_count
 
 
@@ -54,7 +58,7 @@ class MaskLatent(PriorTransform):
         values = torch.cat(
             (x.numerical, category_values(x.categorical, x.numerical.dtype)),
             dim=-1,
-        )
+        )[..., feature_order(x)]
         num_rows, num_columns = values.shape
         device = x.device
         if num_columns >= max(2, self.num_proxies[0] + 1):

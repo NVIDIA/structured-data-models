@@ -14,6 +14,7 @@ from torch.utils.data import IterableDataset, get_worker_info
 from sdm import Stype, TableTensor, Task
 from sdm.prior import UniformInt
 from sdm.prior.tabular import SCMPrior, should_drop
+from sdm.prior.transform._table import category_values, feature_order
 from sdm.processing import Standardize
 
 COLUMN_BUCKETS = (*range(8, 97, 8), 100)
@@ -118,9 +119,9 @@ class PriorDataset(IterableDataset[list[SamplingGroup]]):
                     [x.size(-1) for x, _, _ in samples], device=x_pad.device
                 )
                 targets = []
-                for index, (x, y, num_numerical) in enumerate(samples):
+                for index, (x, y, categorical) in enumerate(samples):
                     x_pad[index, :, : x.size(-1)] = x
-                    categorical_mask[index, num_numerical : x.size(-1)] = True
+                    categorical_mask[index, : x.size(-1)] = categorical
                     targets.append(y)
                 features = TableTensor(numerical=x_pad)
                 normalize = Standardize().fit(features[:, :split])
@@ -149,8 +150,8 @@ class PriorDataset(IterableDataset[list[SamplingGroup]]):
         train_size: int,
         generator: torch.Generator,
         trivial_rng: np.random.Generator,
-    ) -> tuple[torch.Tensor, torch.Tensor, int]:
-        """Sample features, target, and numerical width of a kept dataset."""
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Sample features, target, and categorical mask of a kept dataset."""
         num_columns = column_sampler.sample(generator=generator)
         for attempt in range(100):
             schema = self.prior.schema_sampler.sample(
@@ -169,10 +170,18 @@ class PriorDataset(IterableDataset[list[SamplingGroup]]):
                 raise ValueError(
                     "Training features must be numerical or categorical"
                 )
-            categorical = x.categorical.code.to(x.numerical.dtype).masked_fill(
-                x.categorical.code < 0, torch.nan
-            )
-            features = torch.cat((x.numerical, categorical), dim=-1)
+            columns = feature_order(x)
+            features = torch.cat(
+                (
+                    x.numerical,
+                    category_values(x.categorical, x.numerical.dtype),
+                ),
+                dim=-1,
+            )[:, columns]
+            categorical = (
+                torch.arange(len(columns), device=features.device)
+                >= x.numerical.size(-1)
+            )[columns]
             if y.categorical.size(-1):
                 target = y.categorical.code.squeeze(-1).long()
                 # Both splits must contain the same classes.
@@ -205,7 +214,7 @@ class PriorDataset(IterableDataset[list[SamplingGroup]]):
                     drop_unlearnable=True,
                 ):
                     continue
-            return features, target, x.numerical.size(-1)
+            return features, target, categorical
         raise RuntimeError(
             "No valid dataset after 100 attempts "
             f"(rows={num_rows}, split={train_size})"

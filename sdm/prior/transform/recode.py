@@ -11,7 +11,12 @@ from sdm.prior import Correlated, CorrelatedContext, LogUniformInt, UniformInt
 from sdm.prior.tabular.util import random_weight
 from sdm.prior.transform import PriorTransform
 from sdm.prior.transform._scale import _standardize
-from sdm.prior.transform._table import _unique_values, category_values
+from sdm.prior.transform._table import (
+    _unique_values,
+    categorical_mask,
+    category_values,
+    feature_order,
+)
 
 
 class RecodeHighCardinality(PriorTransform):
@@ -151,18 +156,26 @@ class RecodeHighCardinality(PriorTransform):
         values = x.numerical
         if self.categorical:
             names = (*names, *x.columns[Stype.categorical])
+            names = tuple(names[i] for i in feature_order(x))
             values = torch.cat(
-                (values, category_values(x.categorical, values.dtype)),
+                (
+                    x.numerical,
+                    category_values(x.categorical, x.numerical.dtype),
+                ),
                 dim=-1,
-            )
+            )[..., feature_order(x)]
         if (
             values.size(-1) < self.num_columns[0]
             or values.size(-2) < self.min_levels
         ):
             return x, y
-        cat_mask = torch.arange(
-            values.size(-1), device=x.device
-        ) >= x.numerical.size(-1)
+        cat_mask = (
+            categorical_mask(x)
+            if self.categorical
+            else torch.zeros(
+                values.size(-1), dtype=torch.bool, device=x.device
+            )
+        )
         output, categorical = self._apply(
             x=values, cat_mask=cat_mask, generator=generator
         )

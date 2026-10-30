@@ -4,7 +4,7 @@
 import pytest
 import torch
 
-from sdm import Stype, Task
+from sdm import Stype, TableTensor, Task
 from sdm.prior.tabular import RandomCauchyDAGSampler, SchemaSampler, SCMPrior
 from sdm.prior.tabular.converter import (
     DistributionalMixtureConverter,
@@ -21,6 +21,7 @@ from sdm.prior.tabular.root import (
     NormalRootSampler,
     UniformRootSampler,
 )
+from sdm.prior.transform import PriorTransform, ScaleTarget
 
 
 def _make_prior(task_type: Task, cat_ratio: float) -> SCMPrior:
@@ -76,6 +77,16 @@ def test_scm_sample(task_type: Task, cat_ratio: float) -> None:
         assert target.numerical.isfinite().all()
 
 
+def test_scm_applies_transforms() -> None:
+    prior = _make_prior(Task.regression, cat_ratio=0.0)
+    prior.transforms = (ScaleTarget(),)
+
+    sample = prior.sample(num_rows=64, generator=torch.Generator())
+
+    assert sample is not None
+    torch.testing.assert_close(sample[1].numerical.std(), torch.tensor(1.0))
+
+
 def test_scm_rejects_nonfinite_output() -> None:
     prior = _make_prior(Task.regression, cat_ratio=0.0)
     prior.root_sampler = NormalRootSampler(mean=torch.nan)
@@ -123,3 +134,21 @@ def test_scm_converter_feedback(mode: str) -> None:
         torch.testing.assert_close(
             table.categorical.code, repeated.categorical.code
         )
+
+
+class _Reject(PriorTransform):
+    def __call__(
+        self,
+        x: TableTensor,
+        y: TableTensor,
+        *,
+        generator: torch.Generator | None = None,
+    ) -> None:
+        return None
+
+
+def test_scm_transform_can_reject_task() -> None:
+    prior = _make_prior(Task.regression, cat_ratio=0.5)
+    prior.transforms = (_Reject(), ScaleTarget())
+
+    assert prior.sample(num_rows=64, generator=torch.Generator()) is None
