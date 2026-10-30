@@ -4,8 +4,22 @@
 """Missingness transforms."""
 
 from sdm.prior.transform.missing.random import MaskRandom
+from sdm.prior.transform.missing.structured import (
+    MaskBlock,
+    MaskByTarget,
+    MaskCategorical,
+    MaskCensoring,
+    MaskRows,
+    MaskStructured,
+)
 
 
 __all__ = [
+    "MaskBlock",
+    "MaskByTarget",
+    "MaskCategorical",
+    "MaskCensoring",
     "MaskRandom",
+    "MaskRows",
+    "MaskStructured",
 ]
