@@ -18,6 +18,7 @@ from sdm.prior.transform.missing import (
     MaskStructured,
 )
 from sdm.prior.transform.recode import RecodeHighCardinality
+from sdm.prior.transform.warp import WarpTargetTails
 
 
 __all__ = [
@@ -34,4 +35,5 @@ __all__ = [
     "MaskRows",
     "MaskStructured",
     "RecodeHighCardinality",
+    "WarpTargetTails",
 ]
