@@ -3,6 +3,7 @@
 
 """Missingness transforms."""
 
+from sdm.prior.transform.missing.near_empty import MaskNearEmpty
 from sdm.prior.transform.missing.random import MaskRandom
 from sdm.prior.transform.missing.structured import (
     MaskBlock,
@@ -19,6 +20,7 @@ __all__ = [
     "MaskByTarget",
     "MaskCategorical",
     "MaskCensoring",
+    "MaskNearEmpty",
     "MaskRandom",
     "MaskRows",
     "MaskStructured",
