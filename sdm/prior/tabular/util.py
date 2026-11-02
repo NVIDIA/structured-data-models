@@ -72,8 +72,9 @@ def random_weight(
 
     m = torch.arange(1, size[-1] + 1, dtype=dtype, device="cpu")
     noise = torch.randn(size, dtype=dtype, device="cpu", generator=generator)
-    w = m.pow(-q) * (sigma * noise).exp()
-    w = w / w.norm(dim=-1, keepdim=True).clamp(min=torch.finfo(dtype).eps)
+    log_w = sigma * noise - q * m.log()
+    w = (log_w - log_w.amax(dim=-1, keepdim=True)).exp()
+    w = w / w.norm(dim=-1, keepdim=True)
 
     perm = torch.argsort(
         input=torch.rand(size, device="cpu", generator=generator),
