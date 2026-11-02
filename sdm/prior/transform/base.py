@@ -9,7 +9,11 @@ from sdm import TableTensor
 
 
 class PriorTransform(ABC):
-    """Transform one synthetic dataset."""
+    """Transform one synthetic dataset.
+
+    Transforms may modify features and targets or return ``None`` to reject
+    the dataset.
+    """
 
     @abstractmethod
     def __call__(

@@ -37,8 +37,7 @@ class SCMPrior:
             values, or a mixture selecting a converter for each column.
         categorical_converter: Converter from column slices to category
             indices, or a mixture selecting a converter for each column.
-        transforms: Transforms run in order after raw generation. A transform
-            may return None to reject the dataset.
+        transforms: Ordered transforms of generated features and targets.
     """
 
     def __init__(
@@ -238,13 +237,18 @@ class SCMPrior:
             assert y is not None
 
         y = y.unsqueeze(-1)
-        if not (x.isfinite().all() & y.isfinite().all()):
-            return None
-
         numerical = [i for i, dim in enumerate(schema.column_dims) if dim == 1]
         categorical = [
             i for i, dim in enumerate(schema.column_dims) if dim > 1
         ]
+        if not self.transforms:
+            if not (x.isfinite().all() & y.isfinite().all()):
+                return None
+        elif not x[:, categorical].isfinite().all() or (
+            schema.task_type == Task.classification and not y.isfinite().all()
+        ):
+            return None
+
         features = TableTensor(
             columns={
                 "numerical": tuple(f"x_{i}" for i in numerical),
@@ -278,4 +282,6 @@ class SCMPrior:
             if result is None:
                 return None
             features, target = result
+        if not target.numerical.isfinite().all():
+            return None
         return features, target

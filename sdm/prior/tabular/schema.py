@@ -78,6 +78,7 @@ class SchemaSampler:
         generator: torch.Generator | None = None,
         *,
         num_columns: int | None = None,
+        num_classes: int | None = None,
     ) -> Schema:
         """Sample a schema on CPU.
 
@@ -85,6 +86,7 @@ class SchemaSampler:
             generator: CPU random generator. Defaults to the global CPU
                 generator.
             num_columns: Override the feature count for this draw.
+            num_classes: Override the class count for a classification draw.
         """
         if num_columns is None:
             num_columns = self.num_columns.sample(generator=generator)
@@ -135,7 +137,11 @@ class SchemaSampler:
         target_dim = 1
         if self.task_type == Task.classification:
             assert self.num_classes is not None
-            target_dim = self.num_classes.sample(generator=generator)
+            target_dim = (
+                self.num_classes.sample(generator=generator)
+                if num_classes is None
+                else num_classes
+            )
             assert target_dim >= 2
 
         return Schema(

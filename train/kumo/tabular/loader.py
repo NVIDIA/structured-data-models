@@ -101,6 +101,7 @@ class PriorDataset(IterableDataset[list[SamplingGroup]]):
                     if cap is not None:
                         max_columns = min(max_columns, cap)
                     break
+            max_columns = max(columns.low, max_columns)
             groups = []
             # Sample and pad each group; normalize on context rows only.
             for _ in range(self.batch_size // self.group_size):
@@ -111,6 +112,12 @@ class PriorDataset(IterableDataset[list[SamplingGroup]]):
                     self.max_train_size - self.min_train_size
                 )
                 split = min(max(int(num_rows * fraction), 1), num_rows - 1)
+                classes = self.prior.schema_sampler.num_classes
+                num_classes = (
+                    classes.sample(generator=generator)
+                    if classes is not None
+                    else None
+                )
                 column_draw = int(rng.integers(columns.low, max_columns + 1))
                 bucket = bisect_left(column_buckets, column_draw)
                 max_column_width = min(column_buckets[bucket], max_columns)
@@ -123,6 +130,7 @@ class PriorDataset(IterableDataset[list[SamplingGroup]]):
                 samples = [
                     self._sample_dataset(
                         column_sampler=column_sampler,
+                        num_classes=num_classes,
                         num_rows=num_rows,
                         train_size=split,
                         generator=generator,
@@ -173,6 +181,7 @@ class PriorDataset(IterableDataset[list[SamplingGroup]]):
     def _sample_dataset(
         self,
         column_sampler: UniformInt,
+        num_classes: int | None,
         num_rows: int,
         train_size: int,
         generator: torch.Generator,
@@ -183,6 +192,7 @@ class PriorDataset(IterableDataset[list[SamplingGroup]]):
         for attempt in range(100):
             schema = self.prior.schema_sampler.sample(
                 num_columns=num_columns,
+                num_classes=num_classes,
                 generator=generator,
             )
             sample = self.prior.sample(

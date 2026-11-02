@@ -77,3 +77,21 @@ def test_generator_replay_and_cpu_sampling() -> None:
     assert torch.equal(generator.get_state(), final_state)
     assert not torch.equal(state, final_state)
     assert torch.equal(torch.get_rng_state(), global_state)
+
+
+def test_schema_size_overrides() -> None:
+    sampler = SchemaSampler(
+        task_type=Task.classification,
+        num_columns=UniformInt(2, 3),
+        cat_ratio=0.5,
+        max_cardinality=2,
+        num_classes=UniformInt(2, 3),
+    )
+
+    schema = sampler.sample(num_columns=17, num_classes=11)
+    assert schema.num_columns == 17
+    assert schema.target_dim == 11
+
+    schema = sampler.sample()
+    assert 2 <= schema.num_columns <= 3
+    assert 2 <= schema.target_dim <= 3
