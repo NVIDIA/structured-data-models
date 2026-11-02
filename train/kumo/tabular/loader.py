@@ -22,6 +22,17 @@ from sdm.prior.transform._table import (
 
 COLUMN_BUCKETS = (*range(8, 97, 8), 100)
 
+MAX_COLUMNS_LADDER = (
+    (10_240, None),
+    (20_000, 80),
+    (30_000, 60),
+    (40_000, 40),
+    (50_000, 30),
+    (60_000, 20),
+    (65_000, 15),
+    (None, 10),
+)
+
 
 class SamplingGroup(NamedTuple):
     x: torch.Tensor  # [B, R, padded_columns]
@@ -48,6 +59,9 @@ class PriorDataset(IterableDataset[list[SamplingGroup]]):
     keep_trivial_prob: float = 0.5
     min_regression_train_std: float = 0.0
     robust_regression_probe: bool = True
+    max_columns_ladder: tuple[tuple[int | None, int | None], ...] = (
+        MAX_COLUMNS_LADDER
+    )
 
     def __iter__(self) -> Iterator[list[SamplingGroup]]:
         worker = get_worker_info()
@@ -81,6 +95,12 @@ class PriorDataset(IterableDataset[list[SamplingGroup]]):
                 num_rows = low
             else:
                 num_rows = int(np.exp(rng.uniform(np.log(low), np.log(high))))
+            max_columns = columns.high
+            for limit, cap in self.max_columns_ladder:
+                if limit is None or num_rows <= limit:
+                    if cap is not None:
+                        max_columns = min(max_columns, cap)
+                    break
             groups = []
             # Sample and pad each group; normalize on context rows only.
             for _ in range(self.batch_size // self.group_size):
@@ -91,9 +111,9 @@ class PriorDataset(IterableDataset[list[SamplingGroup]]):
                     self.max_train_size - self.min_train_size
                 )
                 split = min(max(int(num_rows * fraction), 1), num_rows - 1)
-                column_draw = int(rng.integers(columns.low, columns.high + 1))
+                column_draw = int(rng.integers(columns.low, max_columns + 1))
                 bucket = bisect_left(column_buckets, column_draw)
-                max_column_width = column_buckets[bucket]
+                max_column_width = min(column_buckets[bucket], max_columns)
                 column_sampler = UniformInt(
                     low=column_buckets[bucket - 1] + 1
                     if bucket

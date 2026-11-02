@@ -4,20 +4,30 @@
 """Train KumoTabular on synthetic prior data."""
 
 import argparse
+import json
 import os
+from collections.abc import Callable
 from contextlib import nullcontext
+from functools import partial
 from pathlib import Path
+from typing import Any
 
 import torch
 import torch.distributed as dist
 import torch.nn.functional as F
 from torch.nn.parallel import DistributedDataParallel as DDP
+from torch.utils.checkpoint import checkpoint as activation_checkpoint
 from torch.utils.data import DataLoader
-from train.kumo.tabular.loader import COLUMN_BUCKETS, PriorDataset
+from train.kumo.tabular.loader import (
+    COLUMN_BUCKETS,
+    MAX_COLUMNS_LADDER,
+    PriorDataset,
+)
 from train.kumo.tabular.prior import make_prior
 from train.optim import configure_optimizers
 
 from sdm import Task
+from sdm.models.kumo.tabular.block import KumoTabularTransformerBlock
 from sdm.models.kumo.tabular.model import MODEL_KWARGS, _KumoTabular
 from sdm.nn import LogScale
 
@@ -61,6 +71,12 @@ def main() -> None:
     )
     parser.add_argument("--min-rows", type=int, default=1024)
     parser.add_argument("--max-rows", type=int, default=1024)
+    parser.add_argument(
+        "--max-columns-ladder",
+        type=json.loads,
+        default=MAX_COLUMNS_LADDER,
+        help="JSON [row upper bound, column cap] pairs; null means unbounded",
+    )
     parser.add_argument("--min-train-size", type=float, default=0.3)
     parser.add_argument("--max-train-size", type=float, default=0.9)
     parser.add_argument("--global-batch-size", type=int, default=64)
@@ -92,7 +108,8 @@ def main() -> None:
         "--mem-preserve-threshold",
         type=int,
         default=0,
-        help="Row-count heuristic for shrinking microbatches; 0 disables it",
+        help="Row threshold for activation checkpointing and smaller "
+        "microbatches; 0 disables both",
     )
     parser.add_argument("--warmup-proportion", type=float, default=0.02)
     parser.add_argument("--lr-end-factor", type=float, default=0.0)
@@ -189,6 +206,21 @@ def main() -> None:
             max_steps=args.max_steps,
             lr_end_factor=args.lr_end_factor,
         )
+        checkpoint_activations = False
+
+        def checkpoint_block(
+            function: Callable[..., Any], *args: Any, **kwargs: Any
+        ) -> Any:
+            if checkpoint_activations and torch.is_grad_enabled():
+                return activation_checkpoint(
+                    function, *args, use_reentrant=False, **kwargs
+                )
+            return function(*args, **kwargs)
+
+        if args.mem_preserve_threshold > 0:
+            for block in model.modules():
+                if isinstance(block, KumoTabularTransformerBlock):
+                    block.forward = partial(checkpoint_block, block.forward)
         # Select the training entry point before DDP wraps the module call.
         model.forward = model.forward_train  # ty: ignore[invalid-assignment]
         if args.compile:
@@ -239,6 +271,7 @@ def main() -> None:
                     keep_trivial_prob=args.keep_trivial_prob,
                     min_regression_train_std=args.min_regression_train_std,
                     robust_regression_probe=args.y_heavy_tail_prob > 0,
+                    max_columns_ladder=args.max_columns_ladder,
                 ),
                 batch_size=None,
                 num_workers=workers,
@@ -261,6 +294,7 @@ def main() -> None:
         while step < args.max_steps:
             groups = next(batches)
             num_rows = groups[0].x.size(1)
+            checkpoint_activations = num_rows > args.mem_preserve_threshold
 
             # Shrink microbatches for large datasets; gradients accumulate.
             microbatch_size = group_size
@@ -291,8 +325,11 @@ def main() -> None:
                         device, non_blocking=True
                     )
                     padding = group.max_column_width - x.size(-1)
-                    x = F.pad(x, (0, padding))
-                    categorical_mask = F.pad(categorical_mask, (0, padding))
+                    if args.compile and padding:
+                        x = F.pad(x, (0, padding))
+                        categorical_mask = F.pad(
+                            categorical_mask, (0, padding)
+                        )
                     y_input = y_context
                     context_lengths = None
                     if args.compile:
