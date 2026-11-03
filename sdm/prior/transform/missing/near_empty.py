@@ -32,7 +32,10 @@ class MaskNearEmpty(PriorTransform):
         min_observed: int = 4,
     ) -> None:
         self.columns = columns
-        self.observed = LogUniform(0.01, 0.1) if observed is None else observed
+        self.observed = Correlated(
+            LogUniform(0.01, 0.1) if observed is None else observed
+        )
+        self._exponent = Uniform(0.9, 1.6)
         self.min_observed = min_observed
 
     def __call__(  # noqa: D102
@@ -67,7 +70,7 @@ class MaskNearEmpty(PriorTransform):
                 generator=generator,
             ),
         )
-        exponent = Uniform(0.9, 1.6).sample(generator=generator)
+        exponent = self._exponent.sample(generator=generator)
         weights = torch.arange(
             start=1, end=group_count + 1, device=device, dtype=torch.float32
         ).pow(-exponent)
@@ -84,9 +87,7 @@ class MaskNearEmpty(PriorTransform):
         # entries gives every family at least one column.
         family[:group_count] = torch.arange(group_count, device=device)
         with CorrelatedContext(generator=generator):
-            rate = Correlated(
-                self.observed, key="Missingness.present_rate"
-            ).sample_batch(size=group_count)
+            rate = self.observed.sample_batch(size=group_count)
         observed_count = (
             (rate * num_rows)
             .ceil()

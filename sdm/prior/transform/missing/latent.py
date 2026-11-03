@@ -43,8 +43,13 @@ class MaskLatent(PriorTransform):
         self.prevalence = HP.from_value(
             Uniform(0.1, 0.5) if prevalence is None else prevalence
         )
-        self.rate_off = Uniform(0.0, 0.1) if rate_off is None else rate_off
-        self.rate_on = Uniform(0.3, 0.9) if rate_on is None else rate_on
+        self.rate_off = Correlated(
+            Uniform(0.0, 0.1) if rate_off is None else rate_off
+        )
+        self.rate_on = Correlated(
+            Uniform(0.3, 0.9) if rate_on is None else rate_on
+        )
+        self._noise_scale = LogUniform(0.25, 1.0)
 
     def __call__(  # noqa: D102
         self,
@@ -104,7 +109,7 @@ class MaskLatent(PriorTransform):
             )
             score = values[:, proxies].nan_to_num(0.0) @ weight
             score = (score - score.mean()) / score.std().clamp_min(1e-6)
-            noise_scale = LogUniform(0.25, 1.0).sample(generator=generator)
+            noise_scale = self._noise_scale.sample(generator=generator)
             score = score + noise_scale * torch.randn(
                 num_rows,
                 device=device,
@@ -130,12 +135,8 @@ class MaskLatent(PriorTransform):
                 generator=generator,
             )
             with CorrelatedContext(generator=generator):
-                low = Correlated(
-                    self.rate_off, key="Missingness.low_rate"
-                ).sample_batch(size=block_count)
-                high = Correlated(
-                    self.rate_on, key="Missingness.high_rate"
-                ).sample_batch(size=block_count)
+                low = self.rate_off.sample_batch(size=block_count)
+                high = self.rate_on.sample_batch(size=block_count)
             rate = torch.where(
                 condition=factor.unsqueeze(0),
                 input=high.unsqueeze(1),

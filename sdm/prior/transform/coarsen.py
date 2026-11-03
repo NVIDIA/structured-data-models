@@ -53,10 +53,11 @@ class Coarsen(PriorTransform):
         self.columns = HP.from_value(
             Uniform(0.3, 1.3) if columns is None else columns
         )
-        self.num_levels = (
+        self.num_levels = Correlated(
             LogUniformInt(2, 8) if num_levels is None else num_levels
         )
-        self.step = LogUniform(0.25, 2.0) if step is None else step
+        self.step = Correlated(LogUniform(0.25, 2.0) if step is None else step)
+        self._grid = Correlated(Uniform(0.0, 1.0))
         self.grid_probability = grid_probability
         self.categorical = categorical
         self.standardize = standardize
@@ -72,20 +73,9 @@ class Coarsen(PriorTransform):
                 torch.rand(num_cols, device=device, generator=generator)
             )
             selected = col_rank < count
-            bins = Correlated(
-                self.num_levels, key="FeatureCoarsening.bins"
-            ).sample_batch(size=num_cols)
-            grid = (
-                Correlated(
-                    Uniform(0.0, 1.0), key="FeatureCoarsening.mode"
-                ).sample_batch()
-                < self.grid_probability
-            )
-            step = (
-                Correlated(self.step, key="FeatureCoarsening.step")
-                .sample_batch(size=num_cols)
-                .to(x.dtype)
-            )
+            bins = self.num_levels.sample_batch(size=num_cols)
+            grid = self._grid.sample_batch() < self.grid_probability
+            step = self.step.sample_batch(size=num_cols).to(x.dtype)
         num_bins = int(bins.max())
 
         # Equal-frequency bins by rank, each replaced by its mean:
