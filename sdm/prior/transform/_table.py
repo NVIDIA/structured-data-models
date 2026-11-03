@@ -1,7 +1,6 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-from collections.abc import Sequence
 from itertools import accumulate
 
 import torch
@@ -99,34 +98,4 @@ def mask_cells(table: TableTensor, missing: torch.Tensor) -> TableTensor:
             mask=missing[..., :num_numerical], value=torch.nan
         ),
         categorical=categorical,
-    )
-
-
-def recode_columns(
-    categorical: CategoricalTensor,
-    values: torch.Tensor,
-    columns: Sequence[bool],
-) -> CategoricalTensor:
-    """Recode selected categorical columns from new cell values."""
-    categories, codes = zip(
-        *(_unique_values(column) for column in values.unbind(dim=-1)),
-        strict=True,
-    )
-    recoded = CategoricalTensor(
-        code=torch.stack(codes, dim=-1), categories=categories
-    )
-    selected = torch.tensor(columns, device=categorical.device)
-    return CategoricalTensor(
-        code=torch.where(selected, recoded.code, categorical.code).to(
-            categorical.code.dtype
-        ),
-        categories=tuple(
-            new if keep else old
-            for new, old, keep in zip(
-                recoded.categories,
-                categorical.categories,
-                columns,
-                strict=True,
-            )
-        ),
     )

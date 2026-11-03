@@ -4,7 +4,7 @@
 import torch
 from torch import Tensor
 
-from sdm import TableTensor
+from sdm import CategoricalTensor, TableTensor
 from sdm.prior import (
     HP,
     Correlated,
@@ -16,9 +16,9 @@ from sdm.prior import (
 from sdm.prior.transform import PriorTransform
 from sdm.prior.transform._scale import _standardize
 from sdm.prior.transform._table import (
+    _unique_values,
     block_order,
     feature_values,
-    recode_columns,
 )
 
 
@@ -135,12 +135,17 @@ class Coarsen(PriorTransform):
         if not self.categorical or x.categorical.size(-1) == 0:
             return x.replace_blocks(numerical=output), y
         changed = ((output != values) & values.isfinite()).any(dim=0)
-        categorical = recode_columns(
-            categorical=x.categorical,
-            values=output[:, num_numerical:],
-            columns=changed[num_numerical:].tolist(),
-        )
+        codes = x.categorical.code.clone()
+        categories = list(x.categorical.categories)
+        for index, selected in enumerate(changed[num_numerical:].tolist()):
+            if selected:
+                categories[index], code = _unique_values(
+                    output[:, num_numerical + index]
+                )
+                codes[..., index] = code
         return x.replace_blocks(
             numerical=output[:, :num_numerical],
-            categorical=categorical,
+            categorical=CategoricalTensor(
+                code=codes, categories=tuple(categories)
+            ),
         ), y
