@@ -8,7 +8,7 @@ import torch
 from sdm import CategoricalTensor, TableTensor
 from sdm.prior.transform import PriorTransform
 from sdm.prior.transform._scale import _clip_outliers, _standardize
-from sdm.prior.transform._table import category_values, feature_order
+from sdm.prior.transform._table import block_order, feature_values
 
 
 class ScaleFeatures(PriorTransform):
@@ -33,13 +33,8 @@ class ScaleFeatures(PriorTransform):
             generator: Generator on the tables' device.
         """
         # The statistics round by column position, as in kumo-scm.
-        order = feature_order(x)
-        inverse = sorted(range(len(order)), key=order.__getitem__)
-        values = torch.cat(
-            (x.numerical, category_values(x.categorical, x.numerical.dtype)),
-            dim=-1,
-        )[:, order]
-        values = _standardize(_clip_outliers(values))[:, inverse]
+        values = feature_values(x)
+        values = _standardize(_clip_outliers(values))[:, block_order(x)]
         num_numerical = x.numerical.size(-1)
         # Each column owns a slot for code -1, then one slot per category.
         code = x.categorical.code

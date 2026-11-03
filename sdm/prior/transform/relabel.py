@@ -12,8 +12,7 @@ from sdm.prior.transform import PriorTransform
 from sdm.prior.transform._scale import _standardize
 from sdm.prior.transform._table import (
     categorical_mask,
-    category_values,
-    feature_order,
+    feature_values,
 )
 
 
@@ -172,10 +171,7 @@ class Relabel(PriorTransform):
             y: Target table of shape ``[R, 1]``.
             generator: Generator on the tables' device.
         """
-        values = torch.cat(
-            (x.numerical, category_values(x.categorical, x.numerical.dtype)),
-            dim=-1,
-        )[..., feature_order(x)]
+        values = feature_values(x)
         cat_mask = categorical_mask(x)
         if y.numerical.size(-1):
             target = self._apply(

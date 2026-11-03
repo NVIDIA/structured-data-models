@@ -14,8 +14,8 @@ from sdm.prior.transform._scale import _standardize
 from sdm.prior.transform._table import (
     _unique_values,
     categorical_mask,
-    category_values,
     feature_order,
+    feature_values,
 )
 
 
@@ -148,13 +148,7 @@ class RecodeHighCardinality(PriorTransform):
         if self.categorical:
             names = (*names, *x.columns[Stype.categorical])
             names = tuple(names[i] for i in feature_order(x))
-            values = torch.cat(
-                (
-                    x.numerical,
-                    category_values(x.categorical, x.numerical.dtype),
-                ),
-                dim=-1,
-            )[..., feature_order(x)]
+            values = feature_values(x)
         if (
             values.size(-1) < self.num_columns[0]
             or values.size(-2) < self.min_levels

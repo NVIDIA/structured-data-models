@@ -60,6 +60,17 @@ def feature_order(table: TableTensor) -> list[int]:
     return list(range(len(names)))
 
 
+def feature_values(table: TableTensor) -> torch.Tensor:
+    """Decode numerical and categorical cells in synthetic column order."""
+    return torch.cat(
+        (
+            table.numerical,
+            category_values(table.categorical, table.numerical.dtype),
+        ),
+        dim=-1,
+    )[..., feature_order(table)]
+
+
 def block_order(table: TableTensor) -> list[int]:
     """Return the positions that restore numerical/categorical block order."""
     order = feature_order(table)

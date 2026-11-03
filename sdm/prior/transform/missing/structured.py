@@ -8,7 +8,7 @@ from sdm.prior.transform import Choice, Identity, PriorTransform
 from sdm.prior.transform._table import (
     categorical_mask,
     category_values,
-    feature_order,
+    feature_values,
     mask_cells,
 )
 from sdm.prior.transform.missing._count import _sample_count
@@ -274,10 +274,7 @@ class MaskCensoring(PriorTransform):
         generator: torch.Generator | None = None,
     ) -> tuple[TableTensor, TableTensor]:
         """Mask cells in ``x`` and leave ``y`` unchanged."""
-        values = torch.cat(
-            (x.numerical, category_values(x.categorical, x.numerical.dtype)),
-            dim=-1,
-        )[..., feature_order(x)]
+        values = feature_values(x)
         num_columns = values.size(-1)
         num_numerical = x.numerical.size(-1)
         categorical = categorical_mask(x)

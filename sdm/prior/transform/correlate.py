@@ -10,8 +10,7 @@ from sdm.prior.transform import PriorTransform
 from sdm.prior.transform._table import (
     block_order,
     categorical_mask,
-    category_values,
-    feature_order,
+    feature_values,
 )
 
 
@@ -129,10 +128,7 @@ class CorrelateColumns(PriorTransform):
             y: Target table of shape ``[R, 1]``.
             generator: Generator on the tables' device.
         """
-        values = torch.cat(
-            (x.numerical, category_values(x.categorical, x.numerical.dtype)),
-            dim=-1,
-        )[..., feature_order(x)]
+        values = feature_values(x)
         num_columns = values.size(-1)
         if num_columns < 2:
             return x, y
@@ -180,8 +176,9 @@ class CorrelateColumns(PriorTransform):
                     generator=generator,
                 )
 
-        output = output[:, block_order(x)]
-        values = values[:, block_order(x)]
+        order = block_order(x)
+        output = output[:, order]
+        values = values[:, order]
         if not x.categorical.size(-1):
             return x.replace_blocks(numerical=output), y
         order = values[:, num_numerical:].argsort(dim=0, stable=True)
