@@ -114,20 +114,13 @@ class CorrelateColumns(PriorTransform):
         )
         self.rho = HP.from_value(Uniform(0.2, 0.7) if rho is None else rho)
 
-    def __call__(
+    def __call__(  # noqa: D102
         self,
         x: TableTensor,
         y: TableTensor,
         *,
         generator: torch.Generator | None = None,
     ) -> tuple[TableTensor, TableTensor]:
-        """Correlate feature columns in one task.
-
-        Args:
-            x: Feature table of shape ``[R, C]``.
-            y: Target table of shape ``[R, 1]``.
-            generator: Generator on the tables' device.
-        """
         values = feature_values(x)
         num_columns = values.size(-1)
         if num_columns < 2:

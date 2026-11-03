@@ -10,20 +10,13 @@ from sdm.prior.transform import PriorTransform
 class ShuffleClasses(PriorTransform):
     """Permute the classes of a categorical target."""
 
-    def __call__(
+    def __call__(  # noqa: D102
         self,
         x: TableTensor,
         y: TableTensor,
         *,
         generator: torch.Generator | None = None,
     ) -> tuple[TableTensor, TableTensor]:
-        """Permute a categorical target and keep a regression target.
-
-        Args:
-            x: Feature table of shape ``[R, C]``.
-            y: Target table of shape ``[R, 1]``.
-            generator: Generator on the tables' device.
-        """
         if y.categorical.size(-1) == 0:
             return x, y
         code = y.categorical.code

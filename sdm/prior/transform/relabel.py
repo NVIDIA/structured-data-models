@@ -36,7 +36,7 @@ def _tie_equal_rows(
 
 
 class Relabel(PriorTransform):
-    """Recompute a target as a function of a few feature columns.
+    """Recompute the target from selected feature columns.
 
     Equal inputs receive equal scores. Classification retains the original
     target when the scores cannot separate the declared classes.
@@ -157,20 +157,13 @@ class Relabel(PriorTransform):
         labels = (score.unsqueeze(-1) > threshold).sum(dim=-1)
         return labels, bool(distinct >= num_classes)
 
-    def __call__(
+    def __call__(  # noqa: D102
         self,
         x: TableTensor,
         y: TableTensor,
         *,
         generator: torch.Generator | None = None,
     ) -> tuple[TableTensor, TableTensor]:
-        """Recompute one task's target.
-
-        Args:
-            x: Feature table of shape ``[R, C]``.
-            y: Target table of shape ``[R, 1]``.
-            generator: Generator on the tables' device.
-        """
         values = feature_values(x)
         cat_mask = categorical_mask(x)
         if y.numerical.size(-1):

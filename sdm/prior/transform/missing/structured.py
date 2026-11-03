@@ -31,14 +31,13 @@ class MaskRows(PriorTransform):
         self.rows = rows
         self.columns = columns
 
-    def __call__(
+    def __call__(  # noqa: D102
         self,
         x: TableTensor,
         y: TableTensor,
         *,
         generator: torch.Generator | None = None,
     ) -> tuple[TableTensor, TableTensor]:
-        """Mask cells in ``x`` and leave ``y`` unchanged."""
         num_rows, num_columns = x.shape
         missing = torch.zeros(x.shape, dtype=torch.bool, device=x.device)
         row_count = _sample_count(
@@ -82,14 +81,13 @@ class MaskBlock(PriorTransform):
         self.rows = rows
         self.num_columns = num_columns
 
-    def __call__(
+    def __call__(  # noqa: D102
         self,
         x: TableTensor,
         y: TableTensor,
         *,
         generator: torch.Generator | None = None,
     ) -> tuple[TableTensor, TableTensor]:
-        """Mask cells in ``x`` and leave ``y`` unchanged."""
         num_rows, num_columns = x.shape
         missing = torch.zeros(x.shape, dtype=torch.bool, device=x.device)
         if num_columns >= self.num_columns[0]:
@@ -136,14 +134,13 @@ class MaskByTarget(PriorTransform):
         self.rows = rows
         self.num_columns = num_columns
 
-    def __call__(
+    def __call__(  # noqa: D102
         self,
         x: TableTensor,
         y: TableTensor,
         *,
         generator: torch.Generator | None = None,
     ) -> tuple[TableTensor, TableTensor]:
-        """Mask cells in ``x`` and leave ``y`` unchanged."""
         num_rows, num_columns = x.shape
         missing = torch.zeros(x.shape, dtype=torch.bool, device=x.device)
         if num_columns >= self.num_columns[0]:
@@ -192,7 +189,7 @@ class MaskByTarget(PriorTransform):
 
 
 class MaskCategorical(PriorTransform):
-    """Mask independent random rows in selected categorical columns.
+    """Mask independent random rows in selected categorical feature columns.
 
     Args:
         rows: Range for the fraction of rows to mask per column.
@@ -208,14 +205,13 @@ class MaskCategorical(PriorTransform):
         self.rows = rows
         self.num_columns = num_columns
 
-    def __call__(
+    def __call__(  # noqa: D102
         self,
         x: TableTensor,
         y: TableTensor,
         *,
         generator: torch.Generator | None = None,
     ) -> tuple[TableTensor, TableTensor]:
-        """Mask cells in ``x`` and leave ``y`` unchanged."""
         num_rows = x.size(-2)
         missing = torch.zeros(x.shape, dtype=torch.bool, device=x.device)
         categorical = categorical_mask(x).nonzero().flatten()
@@ -250,7 +246,7 @@ class MaskCategorical(PriorTransform):
 
 
 class MaskCensoring(PriorTransform):
-    """Mask value tails under MAR or self-masking MNAR censoring.
+    """Mask feature tails under MAR or self-masking MNAR censoring.
 
     Args:
         rows: Range for the fraction selected from each value tail.
@@ -266,14 +262,13 @@ class MaskCensoring(PriorTransform):
         self.rows = rows
         self.num_columns = num_columns
 
-    def __call__(
+    def __call__(  # noqa: D102
         self,
         x: TableTensor,
         y: TableTensor,
         *,
         generator: torch.Generator | None = None,
     ) -> tuple[TableTensor, TableTensor]:
-        """Mask cells in ``x`` and leave ``y`` unchanged."""
         values = feature_values(x)
         num_columns = values.size(-1)
         num_numerical = x.numerical.size(-1)
@@ -335,10 +330,7 @@ class MaskCensoring(PriorTransform):
 
 
 class MaskStructured(PriorTransform):
-    """Apply one random structured mask, then censoring.
-
-    Censoring always runs when the first mask hides no observed cell.
-    """
+    """Combine structured feature masking with conditional censoring."""
 
     def __init__(self) -> None:
         self.mask = Choice(
@@ -351,14 +343,13 @@ class MaskStructured(PriorTransform):
         )
         self.censoring = MaskCensoring()
 
-    def __call__(
+    def __call__(  # noqa: D102
         self,
         x: TableTensor,
         y: TableTensor,
         *,
         generator: torch.Generator | None = None,
     ) -> tuple[TableTensor, TableTensor]:
-        """Mask cells in ``x`` and leave ``y`` unchanged."""
         observed = (
             x.numerical.isfinite().sum()
             + category_values(x.categorical, x.numerical.dtype)

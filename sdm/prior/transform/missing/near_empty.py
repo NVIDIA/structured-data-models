@@ -14,7 +14,7 @@ from sdm.prior.transform.missing._count import _sample_count
 
 
 class MaskNearEmpty(PriorTransform):
-    """Mask column families down to sparse, overlapping observed rows.
+    """Mask feature column families down to sparse, overlapping observed rows.
 
     Args:
         columns: Range for the fraction of feature columns to mask.
@@ -35,14 +35,13 @@ class MaskNearEmpty(PriorTransform):
         self.observed = LogUniform(0.01, 0.1) if observed is None else observed
         self.min_observed = min_observed
 
-    def __call__(
+    def __call__(  # noqa: D102
         self,
         x: TableTensor,
         y: TableTensor,
         *,
         generator: torch.Generator | None = None,
     ) -> tuple[TableTensor, TableTensor]:
-        """Mask cells in ``x`` and leave ``y`` unchanged."""
         values = feature_values(x)
         num_rows, num_columns = values.shape
         if num_columns == 0:

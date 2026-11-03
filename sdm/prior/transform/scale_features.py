@@ -18,20 +18,13 @@ class ScaleFeatures(PriorTransform):
     A category without a cell becomes NaN.
     """
 
-    def __call__(
+    def __call__(  # noqa: D102
         self,
         x: TableTensor,
         y: TableTensor,
         *,
         generator: torch.Generator | None = None,
     ) -> tuple[TableTensor, TableTensor]:
-        """Scale the feature columns and keep the target.
-
-        Args:
-            x: Feature table of shape ``[R, C]``.
-            y: Target table of shape ``[R, 1]``.
-            generator: Generator on the tables' device.
-        """
         # The statistics round by column position, as in kumo-scm.
         values = feature_values(x)
         values = _standardize(_clip_outliers(values))[:, block_order(x)]

@@ -10,7 +10,7 @@ from sdm.prior.transform._table import mask_cells
 
 
 class MaskRandom(PriorTransform):
-    """Mask numerical and categorical cells independently at a random rate.
+    """Independently mask numerical and categorical feature cells.
 
     Args:
         rate: Fixed or sampled masking rate per dataset.
@@ -19,14 +19,13 @@ class MaskRandom(PriorTransform):
     def __init__(self, rate: HP[float] | float) -> None:
         self.rate = HP.from_value(rate)
 
-    def __call__(
+    def __call__(  # noqa: D102
         self,
         x: TableTensor,
         y: TableTensor,
         *,
         generator: torch.Generator | None = None,
     ) -> tuple[TableTensor, TableTensor]:
-        """Mask cells in ``x`` and leave ``y`` unchanged."""
         rate = (
             x.numerical.new_empty(()).uniform_(
                 self.rate.low, self.rate.high, generator=generator

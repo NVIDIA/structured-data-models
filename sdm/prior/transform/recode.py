@@ -20,7 +20,7 @@ from sdm.prior.transform._table import (
 
 
 class RecodeHighCardinality(PriorTransform):
-    """Turn selected finite columns into categorical columns with many levels.
+    """Recode selected finite feature columns as high-cardinality categories.
 
     Args:
         min_levels: Minimum requested levels and required number of rows.
@@ -129,20 +129,13 @@ class RecodeHighCardinality(PriorTransform):
         )
         return x, cat_mask
 
-    def __call__(
+    def __call__(  # noqa: D102
         self,
         x: TableTensor,
         y: TableTensor,
         *,
         generator: torch.Generator | None = None,
     ) -> tuple[TableTensor, TableTensor]:
-        """Recode selected feature columns into categorical values.
-
-        Args:
-            x: Feature table of shape ``[R, C]``.
-            y: Target table of shape ``[R, 1]``.
-            generator: Generator on the tables' device.
-        """
         names = x.columns[Stype.numerical]
         values = x.numerical
         if self.categorical:

@@ -14,7 +14,7 @@ from sdm.prior.transform.missing._count import _sample_count
 
 
 class MaskLatent(PriorTransform):
-    """Mask column blocks under an unobserved row factor.
+    """Mask feature column blocks under an unobserved row factor.
 
     Args:
         num_proxies: Inclusive range for the number of proxy columns.
@@ -46,14 +46,13 @@ class MaskLatent(PriorTransform):
         self.rate_off = Uniform(0.0, 0.1) if rate_off is None else rate_off
         self.rate_on = Uniform(0.3, 0.9) if rate_on is None else rate_on
 
-    def __call__(
+    def __call__(  # noqa: D102
         self,
         x: TableTensor,
         y: TableTensor,
         *,
         generator: torch.Generator | None = None,
     ) -> tuple[TableTensor, TableTensor]:
-        """Mask cells in ``x`` and leave ``y`` unchanged."""
         values = feature_values(x)
         num_rows, num_columns = values.shape
         device = x.device

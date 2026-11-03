@@ -29,24 +29,16 @@ class WarpTargetTails(PriorTransform):
     """Standardize a numerical target and add skew or heavier tails.
 
     The target receives an asymmetric signed power map or a signed
-    exponential map, then is clipped to ``[-100, 100]``. The transformed
-    target is not standardized again.
+    exponential map, then is clipped to ``[-100, 100]``.
     """
 
-    def __call__(
+    def __call__(  # noqa: D102
         self,
         x: TableTensor,
         y: TableTensor,
         *,
         generator: torch.Generator | None = None,
     ) -> tuple[TableTensor, TableTensor]:
-        """Warp a regression target and keep a categorical target.
-
-        Args:
-            x: Feature table of shape ``[R, C]``.
-            y: Target table of shape ``[R, 1]``.
-            generator: Generator on the tables' device.
-        """
         if y.numerical.size(-1) == 0:
             return x, y
         values = _standardize(y.numerical)

@@ -124,20 +124,13 @@ class Coarsen(PriorTransform):
         apply = selected & x.isfinite().all(dim=0)
         return torch.where(apply, coarse, x)
 
-    def __call__(
+    def __call__(  # noqa: D102
         self,
         x: TableTensor,
         y: TableTensor,
         *,
         generator: torch.Generator | None = None,
     ) -> tuple[TableTensor, TableTensor]:
-        """Reduce selected feature columns to ordered levels.
-
-        Args:
-            x: Feature table of shape ``[R, C]``.
-            y: Target table of shape ``[R, 1]``.
-            generator: Generator on the tables' device.
-        """
         values = x.numerical
         if self.categorical:
             values = feature_values(x)

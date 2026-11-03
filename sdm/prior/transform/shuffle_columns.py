@@ -14,20 +14,13 @@ class ShuffleColumns(PriorTransform):
     The column at the new position ``k`` gets the name ``x_{k}``.
     """
 
-    def __call__(
+    def __call__(  # noqa: D102
         self,
         x: TableTensor,
         y: TableTensor,
         *,
         generator: torch.Generator | None = None,
     ) -> tuple[TableTensor, TableTensor]:
-        """Permute the feature columns and keep the target.
-
-        Args:
-            x: Feature table of shape ``[R, C]``.
-            y: Target table of shape ``[R, 1]``.
-            generator: Generator on the tables' device.
-        """
         order = feature_order(x)
         perm = torch.randperm(len(order), device=x.device, generator=generator)
         names = (*x.numerical_columns, *x.categorical_columns)

@@ -23,12 +23,13 @@ class PriorTransform(ABC):
         *,
         generator: torch.Generator | None = None,
     ) -> tuple[TableTensor, TableTensor] | None:
-        """Transform features and targets.
+        """Transform a synthetic dataset.
 
         Args:
-            x: Feature table of shape ``[R, C]``.
+            x: Feature table of shape ``[R, C]`` for ``R`` rows and ``C``
+                features.
             y: Target table of shape ``[R, 1]``.
-            generator: Pseudorandom generator on the tables' device.
+            generator: Pseudorandom generator.
 
         Returns:
             Transformed tables, or ``None`` to reject the dataset.
