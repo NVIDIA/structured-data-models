@@ -14,35 +14,6 @@ from sdm.prior.transform._table import (
 )
 
 
-def _correlate_block(
-    dataset: Tensor,
-    cat_mask: Tensor,
-    columns: Tensor,
-    rho: Tensor,
-    generator: torch.Generator | None,
-) -> None:
-    latent = torch.randn(
-        size=(dataset.size(-2), 1),
-        device=dataset.device,
-        dtype=dataset.dtype,
-        generator=generator,
-    )
-    categorical = cat_mask[columns]
-    numerical_columns = columns[~categorical]
-    if numerical_columns.numel() > 0:
-        dataset[:, numerical_columns] = (1 - rho) * dataset[
-            :, numerical_columns
-        ] + rho * latent
-    for column in columns[categorical].tolist():
-        observed = ~dataset[:, column].isnan()
-        dataset[observed, column] = _discretize_correlated_column(
-            column=dataset[observed, column],
-            latent=latent[observed, 0],
-            rho=rho,
-            generator=generator,
-        )
-
-
 def _discretize_correlated_column(
     column: Tensor,
     latent: Tensor,
@@ -153,21 +124,35 @@ class CorrelateColumns(PriorTransform):
         for block_id in range(num_blocks):
             block = columns[block_ids == block_id]
             if block.numel() >= 2:
-                _correlate_block(
-                    dataset=output,
-                    cat_mask=cat_mask,
-                    columns=block,
-                    rho=(
-                        output.new_empty(()).uniform_(
-                            self.rho.low, self.rho.high, generator=generator
-                        )
-                        if isinstance(self.rho, Uniform)
-                        else output.new_tensor(
-                            self.rho.sample(generator=generator)
-                        )
-                    ),
+                rho = (
+                    output.new_empty(()).uniform_(
+                        self.rho.low, self.rho.high, generator=generator
+                    )
+                    if isinstance(self.rho, Uniform)
+                    else output.new_tensor(
+                        self.rho.sample(generator=generator)
+                    )
+                )
+                latent = torch.randn(
+                    size=(output.size(-2), 1),
+                    device=output.device,
+                    dtype=output.dtype,
                     generator=generator,
                 )
+                categorical = cat_mask[block]
+                numerical_columns = block[~categorical]
+                if numerical_columns.numel() > 0:
+                    output[:, numerical_columns] = (1 - rho) * output[
+                        :, numerical_columns
+                    ] + rho * latent
+                for column in block[categorical].tolist():
+                    observed = ~output[:, column].isnan()
+                    output[observed, column] = _discretize_correlated_column(
+                        column=output[observed, column],
+                        latent=latent[observed, 0],
+                        rho=rho,
+                        generator=generator,
+                    )
 
         order = block_order(x)
         output = output[:, order]

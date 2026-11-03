@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import torch
-from torch import Tensor
 
 from sdm import CategoricalTensor, TableTensor
 from sdm.prior import (
@@ -62,58 +61,6 @@ class Coarsen(PriorTransform):
         self.categorical = categorical
         self.standardize = standardize
 
-    def _apply(self, x: Tensor, generator: torch.Generator | None) -> Tensor:
-        num_rows, num_cols = x.shape
-        device = x.device
-        with CorrelatedContext(generator=generator):
-            # Stretched past one so a share of fires coarsens every column.
-            frac = self.columns.sample_batch(size=(), generator=generator)
-            count = (frac.clamp(max=1.0) * num_cols).round().clamp(min=1)
-            col_rank = torch.argsort(
-                torch.rand(num_cols, device=device, generator=generator)
-            )
-            selected = col_rank < count
-            bins = self.num_levels.sample_batch(size=num_cols)
-            grid = self._grid.sample_batch() < self.grid_probability
-            step = self.step.sample_batch(size=num_cols).to(x.dtype)
-        num_bins = int(bins.max())
-
-        # Equal-frequency bins by rank, each replaced by its mean:
-        noise = torch.randn(
-            size=(num_cols, num_rows),
-            dtype=torch.float64,
-            device=device,
-            generator=generator,
-        )
-        order = (x.mT.double() + 1e-6 * noise).argsort(dim=-1)
-        rank = order.argsort(dim=-1).mT
-        bin_index = rank * bins // num_rows
-        flat = bin_index + num_bins * torch.arange(num_cols, device=device)
-        flat = flat.flatten()
-        values = x.flatten()
-        sums = torch.zeros(
-            num_bins * num_cols, dtype=x.dtype, device=device
-        ).scatter_add_(dim=0, index=flat, src=values)
-        counts = torch.zeros_like(sums).scatter_add_(
-            dim=0, index=flat, src=torch.ones_like(values)
-        )
-        quantile = (sums / counts.clamp(min=1)).gather(0, flat).view_as(x)
-
-        # Round to a step and censor to ``bins`` consecutive integers. Adding
-        # zero turns ``-0.0`` into ``0.0``, so zero gives one category:
-        low = -(bins // 2)
-        grid_values = (x / step).round()
-        grid_values = torch.maximum(grid_values, low)
-        grid_values = torch.minimum(grid_values, low + bins - 1) + 0.0
-
-        # Censoring can leave one value; that column keeps its quantiles.
-        single = (grid_values == grid_values[:1]).all(dim=0)
-        coarse = torch.where(grid & ~single, grid_values, quantile)
-        if self.standardize:
-            coarse = _standardize(coarse)
-        apply = selected & x.isfinite().all(dim=0)
-        return torch.where(apply, coarse, x)
-
     def __call__(  # noqa: D102
         self,
         x: TableTensor,
@@ -126,7 +73,56 @@ class Coarsen(PriorTransform):
             values = feature_values(x)
         if values.size(-1) == 0 or values.size(-2) < 2:
             return x, y
-        output = self._apply(values, generator)
+        num_rows, num_cols = values.shape
+        device = values.device
+        with CorrelatedContext(generator=generator):
+            # Stretched past one so a share of fires coarsens every column.
+            frac = self.columns.sample_batch(size=(), generator=generator)
+            count = (frac.clamp(max=1.0) * num_cols).round().clamp(min=1)
+            col_rank = torch.argsort(
+                torch.rand(num_cols, device=device, generator=generator)
+            )
+            selected = col_rank < count
+            bins = self.num_levels.sample_batch(size=num_cols)
+            grid = self._grid.sample_batch() < self.grid_probability
+            step = self.step.sample_batch(size=num_cols).to(values.dtype)
+        num_bins = int(bins.max())
+
+        # Equal-frequency bins by rank, each replaced by its mean:
+        noise = torch.randn(
+            size=(num_cols, num_rows),
+            dtype=torch.float64,
+            device=device,
+            generator=generator,
+        )
+        order = (values.mT.double() + 1e-6 * noise).argsort(dim=-1)
+        rank = order.argsort(dim=-1).mT
+        bin_index = rank * bins // num_rows
+        flat = bin_index + num_bins * torch.arange(num_cols, device=device)
+        flat = flat.flatten()
+        cells = values.flatten()
+        sums = torch.zeros(
+            num_bins * num_cols, dtype=values.dtype, device=device
+        ).scatter_add_(dim=0, index=flat, src=cells)
+        counts = torch.zeros_like(sums).scatter_add_(
+            dim=0, index=flat, src=torch.ones_like(cells)
+        )
+        quantile = (sums / counts.clamp(min=1)).gather(0, flat).view_as(values)
+
+        # Round to a step and censor to ``bins`` consecutive integers. Adding
+        # zero turns ``-0.0`` into ``0.0``, so zero gives one category:
+        low = -(bins // 2)
+        grid_values = (values / step).round()
+        grid_values = torch.maximum(grid_values, low)
+        grid_values = torch.minimum(grid_values, low + bins - 1) + 0.0
+
+        # Censoring can leave one value; that column keeps its quantiles.
+        single = (grid_values == grid_values[:1]).all(dim=0)
+        coarse = torch.where(grid & ~single, grid_values, quantile)
+        if self.standardize:
+            coarse = _standardize(coarse)
+        apply = selected & values.isfinite().all(dim=0)
+        output = torch.where(apply, coarse, values)
         if self.categorical:
             order = block_order(x)
             output = output[:, order]

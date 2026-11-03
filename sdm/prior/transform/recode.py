@@ -4,7 +4,6 @@
 from typing import cast
 
 import torch
-from torch import Tensor
 
 from sdm import CategoricalTensor, Stype, TableTensor
 from sdm.prior import Correlated, CorrelatedContext, LogUniformInt, UniformInt
@@ -42,14 +41,33 @@ class RecodeHighCardinality(PriorTransform):
         self.categorical = categorical
         self.standardize = standardize
 
-    def _apply(
+    def __call__(  # noqa: D102
         self,
-        x: Tensor,
-        cat_mask: Tensor,
-        generator: torch.Generator | None,
-    ) -> tuple[Tensor, Tensor]:
-        num_rows, num_cols = x.shape
-        device = x.device
+        x: TableTensor,
+        y: TableTensor,
+        *,
+        generator: torch.Generator | None = None,
+    ) -> tuple[TableTensor, TableTensor]:
+        names = x.columns[Stype.numerical]
+        values = x.numerical
+        if self.categorical:
+            names = (*names, *x.columns[Stype.categorical])
+            names = tuple(names[i] for i in feature_order(x))
+            values = feature_values(x)
+        if (
+            values.size(-1) < self.num_columns[0]
+            or values.size(-2) < self.min_levels
+        ):
+            return x, y
+        cat_mask = (
+            categorical_mask(x)
+            if self.categorical
+            else torch.zeros(
+                values.size(-1), dtype=torch.bool, device=x.device
+            )
+        )
+        num_rows, num_cols = values.shape
+        device = values.device
         num_recoded = min(self.num_columns[1], num_cols)
 
         with CorrelatedContext(generator=generator):
@@ -65,7 +83,7 @@ class RecodeHighCardinality(PriorTransform):
                 key="HighCardinalityRecode.cardinality",
             ).sample_batch(size=num_recoded)
 
-        source = x[:, col_index].mT  # [n, R]
+        source = values[:, col_index].mT  # [n, R]
         noise = torch.randn(
             source.shape,
             dtype=torch.float64,
@@ -119,43 +137,15 @@ class RecodeHighCardinality(PriorTransform):
         code = code.mT.float()
         if self.standardize:
             code = _standardize(code)
-        code = code.to(x.dtype)
+        code = code.to(values.dtype)
 
         apply = selected & source.isfinite().all(dim=-1)
-        values = torch.where(apply, code, source.mT)
-        x = x.index_copy(dim=1, index=col_index, source=values)
-        cat_mask = cat_mask.index_copy(
+        recoded_values = torch.where(apply, code, source.mT)
+        output = values.index_copy(
+            dim=1, index=col_index, source=recoded_values
+        )
+        categorical = cat_mask.index_copy(
             dim=0, index=col_index, source=cat_mask[col_index] | apply
-        )
-        return x, cat_mask
-
-    def __call__(  # noqa: D102
-        self,
-        x: TableTensor,
-        y: TableTensor,
-        *,
-        generator: torch.Generator | None = None,
-    ) -> tuple[TableTensor, TableTensor]:
-        names = x.columns[Stype.numerical]
-        values = x.numerical
-        if self.categorical:
-            names = (*names, *x.columns[Stype.categorical])
-            names = tuple(names[i] for i in feature_order(x))
-            values = feature_values(x)
-        if (
-            values.size(-1) < self.num_columns[0]
-            or values.size(-2) < self.min_levels
-        ):
-            return x, y
-        cat_mask = (
-            categorical_mask(x)
-            if self.categorical
-            else torch.zeros(
-                values.size(-1), dtype=torch.bool, device=x.device
-            )
-        )
-        output, categorical = self._apply(
-            x=values, cat_mask=cat_mask, generator=generator
         )
         changed = categorical & (
             ~cat_mask | ((output != values) & values.isfinite()).any(dim=0)

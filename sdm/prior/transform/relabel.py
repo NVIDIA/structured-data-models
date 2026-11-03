@@ -16,25 +16,6 @@ from sdm.prior.transform._table import (
 )
 
 
-def _tie_equal_rows(
-    inputs: Tensor,  # [num_rows, k]
-    score: Tensor,  # [num_rows]
-) -> Tensor:
-    """Give equal input rows the same score despite rounding differences."""
-    num_rows, k = inputs.shape
-    position = torch.arange(num_rows, device=inputs.device)
-    order = position
-    for j in reversed(range(k)):  # Lexicographic row order.
-        key = inputs[..., j].gather(-1, order)
-        order = order.gather(-1, key.sort(dim=-1, stable=True).indices)
-    rows = inputs[order]
-    starts = torch.ones_like(order, dtype=torch.bool)
-    starts[1:] = (rows[1:] != rows[:-1]).any(dim=-1)
-    first = torch.cummax(torch.where(starts, position, 0), dim=-1).values
-    tied = score.gather(-1, order).gather(-1, first)
-    return torch.empty_like(score).scatter_(-1, order, tied)
-
-
 class Relabel(PriorTransform):
     """Recompute the target from selected feature columns.
 
@@ -81,7 +62,21 @@ class Relabel(PriorTransform):
             score = self.random_function.forward(
                 x=inputs, out_channels=1, generator=generator
             )
-            score = _tie_equal_rows(inputs, _standardize(score)[:, 0])
+            score = _standardize(score)[:, 0]
+            # Give equal input rows the same score despite rounding.
+            position = torch.arange(inputs.size(0), device=inputs.device)
+            order = position
+            for j in reversed(range(k)):  # Lexicographic row order.
+                key = inputs[..., j].gather(-1, order)
+                order = order.gather(-1, key.sort(dim=-1, stable=True).indices)
+            rows = inputs[order]
+            starts = torch.ones_like(order, dtype=torch.bool)
+            starts[1:] = (rows[1:] != rows[:-1]).any(dim=-1)
+            first = torch.cummax(
+                torch.where(starts, position, 0), dim=-1
+            ).values
+            tied = score.gather(-1, order).gather(-1, first)
+            score = torch.empty_like(score).scatter_(-1, order, tied)
             if y.is_floating_point():
                 return score.to(y.dtype)
             labels, separable = self._classify(
