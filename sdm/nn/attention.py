@@ -900,10 +900,6 @@ class TransformerBlock(torch.nn.Module):
                 out=out,
             )
 
-        def allocate(tensor: Tensor) -> Tensor:
-            flat = _new_like(tensor.flatten(0, -4), batch_size)
-            return flat.unflatten(0, batch_shape)
-
         entries: KVCacheEntry | None = None
         for index in _batch_chunks(batch_shape, batch_size_limit):
             result = self._forward(
@@ -923,7 +919,7 @@ class TransformerBlock(torch.nn.Module):
             if isinstance(result, tuple):
                 chunk, chunk_kv = result
                 if entries is None:
-                    entries = chunk_kv._apply_tensor(allocate)
+                    entries = _new_entry_like(chunk_kv, batch_shape)
                 for full, part in zip(
                     entries._tensors(), chunk_kv._tensors(), strict=True
                 ):
@@ -1130,6 +1126,20 @@ class TransformerBlock(torch.nn.Module):
         return max(limit, 1)
 
 
+def _new_entry_like(
+    entry: KVCacheEntry, batch_shape: tuple[int, ...]
+) -> KVCacheEntry:
+    dense = isinstance(entry.key, Tensor) and isinstance(entry.value, Tensor)
+
+    def allocate(tensor: Tensor) -> Tensor:
+        if dense:
+            return tensor.new_empty(*batch_shape, *tensor.size()[-3:])
+        flat = _new_like(tensor.flatten(0, -4), math.prod(batch_shape))
+        return flat.unflatten(0, batch_shape)
+
+    return entry._apply_tensor(allocate)
+
+
 def _new_like(tensor: Tensor, batch_size: int) -> Tensor:
     if tensor.is_contiguous():
         return tensor.new_empty(batch_size, *tensor.size()[1:])
@@ -1231,9 +1241,7 @@ def _chunk(
         return None
 
     if isinstance(tensor, KVCacheEntry):
-        return tensor._apply_tensor(
-            lambda t: _chunk(t, batch_shape, 3, index)
-        )
+        return tensor._apply_tensor(lambda t: _chunk(t, batch_shape, 3, index))
 
     trailing_shape = tensor.size()[-trailing_dims:] if trailing_dims else ()
     return tensor.expand(batch_shape + trailing_shape)[index]

@@ -9,12 +9,9 @@ from typing import Any, Literal, Self, cast
 import torch
 from torch import Tensor
 
-from sdm._memory import (
-    chunk_memory_limit,
-    set_pinned_max_round_threshold,
-    set_pinned_register_threads,
-)
+from sdm._memory import chunk_memory_limit, set_pinned_max_round_threshold
 from sdm.cache import Cache, KVCacheEntry
+from sdm.nn.attention import _new_entry_like
 
 # Lets one chunk load, another compute, and a third store concurrently.
 _NUM_SLOTS = 3
@@ -58,10 +55,10 @@ class TokenBuffer:
         self.size = torch.Size(size)
         self.dtype = dtype
         self.device = device
-        self.offload = offload
         *B, R, T, D = self.size
+        self.offload = offload if R else None
 
-        if offload is None:
+        if self.offload is None:
             self.tensor = torch.empty(
                 (*B, T, R, D), dtype=dtype, device=device
             )
@@ -81,9 +78,8 @@ class TokenBuffer:
             )
         self._pitch = R * D * dtype.itemsize
         set_pinned_max_round_threshold(mb=1)
-        set_pinned_register_threads()
         self._host = torch.empty(
-            self.size.numel(), dtype=dtype, pin_memory=True
+            self.size.numel(), dtype=dtype, device="cpu", pin_memory=True
         )
         slot_bytes = max(
             chunk_memory_limit(device) // 2,
@@ -333,7 +329,8 @@ def run_column_layers(
     replaying = cache is not None and cache.is_replaying
     # Replayed entries span all token columns, so they need a single chunk.
     assert not replaying or buffer.offload is None
-    entries: dict[str, list[KVCacheEntry]] = {key: [] for key, _ in layers}
+    entries: dict[str, KVCacheEntry] = {}
+    batch_shape = (*buffer.size[:-3], tokens.stop - tokens.start)
 
     def compute(cells: Tensor, columns: slice) -> None:  # [..., N, R, D]
         if embed is not None:
@@ -349,7 +346,17 @@ def run_column_layers(
                 out=cells,
             )
             if recording:
-                entries[key].append(result[1])
+                entry = cast(KVCacheEntry, result[1])
+                if columns == tokens:
+                    entries[key] = entry
+                else:
+                    if key not in entries:
+                        entries[key] = _new_entry_like(entry, batch_shape)
+                    start = columns.start - tokens.start
+                    for full, part in zip(
+                        entries[key]._tensors(), entry._tensors(), strict=True
+                    ):
+                        full.narrow(-4, start, part.size(-4)).copy_(part)
             del result
         if epilogue is not None:
             epilogue(cells)
@@ -358,13 +365,5 @@ def run_column_layers(
 
     if recording:
         assert cache is not None
-        dim = len(buffer.size) - 3
-        for key, parts in entries.items():
-            cache[key] = (
-                parts[0]
-                if len(parts) == 1
-                else KVCacheEntry(
-                    key=torch.cat([part.key for part in parts], dim=dim),
-                    value=torch.cat([part.value for part in parts], dim=dim),
-                )
-            )
+        for key, entry in entries.items():
+            cache._record(key, entry, dims={-3: -5, -1: -4})
