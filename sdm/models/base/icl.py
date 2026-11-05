@@ -20,7 +20,10 @@ from sdm import (
     TaskLike,
 )
 from sdm._inference import inference_mode
-from sdm._memory import set_pinned_max_round_threshold
+from sdm._memory import (
+    set_pinned_max_round_threshold,
+    set_pinned_register_threads,
+)
 from sdm.cache import Cache
 from sdm.models.base import Callback, Model
 from sdm.models.base.compile import _call_compiled_model, _compile_kwargs
@@ -359,6 +362,7 @@ class ICLModel(Model):
         )
         if offload_cache:
             set_pinned_max_round_threshold(mb=1)
+            set_pinned_register_threads()
             # Creating a stream needs device memory, which the fit may use up.
             self._transfer_stream(x.device)
 
