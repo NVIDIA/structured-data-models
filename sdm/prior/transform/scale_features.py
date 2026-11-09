@@ -25,7 +25,7 @@ class ScaleFeatures(PriorTransform):
         *,
         generator: torch.Generator | None = None,
     ) -> tuple[TableTensor, TableTensor]:
-        # The statistics round by column position, as in kumo-scm.
+        # The statistics round by column position.
         values = feature_values(x)
         values = _standardize(_clip_outliers(values))[:, block_order(x)]
         num_numerical = x.numerical.size(-1)
