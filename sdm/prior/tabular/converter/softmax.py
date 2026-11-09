@@ -61,14 +61,16 @@ class SoftmaxCategoricalConverter(CategoricalConverter):
             argmax_bias_floor
             if argmax_bias_floor is not None
             else Correlated(
-                LogUniform(0.5, 6.0), key="SoftmaxDiscretizer.bias_floor"
+                LogUniform(0.5, 6.0),
+                key="SoftmaxCategoricalConverter.bias_floor",
             )
         )
         self.temperature = HP.from_value(
             temperature
             if temperature is not None
             else Correlated(
-                LogUniform(0.1, 10.0), key="SoftmaxDiscretizer.temperature"
+                LogUniform(0.1, 10.0),
+                key="SoftmaxCategoricalConverter.temperature",
             )
         )
         self._root_sampler = root_sampler

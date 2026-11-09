@@ -96,8 +96,12 @@ class DistributionalMixtureConverter(NumericalConverter):
             key="num_conv_mode",
         )
         self.kumaraswamy = KumaraswamyNumericalConverter(
-            a=Correlated(LogUniform(0.2, 5.0), key="KumaraswamyWarp.a"),
-            b=Correlated(LogUniform(0.2, 5.0), key="KumaraswamyWarp.b"),
+            a=Correlated(
+                LogUniform(0.2, 5.0), key="KumaraswamyNumericalConverter.a"
+            ),
+            b=Correlated(
+                LogUniform(0.2, 5.0), key="KumaraswamyNumericalConverter.b"
+            ),
         )
 
     def sample_num_channels(  # noqa: D102

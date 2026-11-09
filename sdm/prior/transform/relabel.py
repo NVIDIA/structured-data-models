@@ -37,10 +37,10 @@ class Relabel(PriorTransform):
         self.random_function = random_function
         self.exact_probability = exact_probability
         self.bias_floor = Correlated(
-            LogUniform(0.5, 6.0), key="LabelRelabel.bias_floor"
+            LogUniform(0.5, 6.0), key="Relabel.bias_floor"
         )
         self.temperature = Correlated(
-            LogUniform(20.0, 200.0), key="LabelRelabel.temperature"
+            LogUniform(20.0, 200.0), key="Relabel.temperature"
         )
 
     def _apply(

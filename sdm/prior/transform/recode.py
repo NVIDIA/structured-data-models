@@ -80,7 +80,7 @@ class RecodeHighCardinality(PriorTransform):
             selected = torch.arange(num_recoded, device=device) < count
             cardinality = Correlated(
                 LogUniformInt(self.min_levels, num_rows),
-                key="HighCardinalityRecode.cardinality",
+                key="RecodeHighCardinality.cardinality",
             ).sample_batch(size=num_recoded)
 
         source = values[:, col_index].mT  # [n, R]
