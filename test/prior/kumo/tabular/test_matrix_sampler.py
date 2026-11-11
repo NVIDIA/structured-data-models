@@ -6,20 +6,20 @@ import torch
 
 from sdm.prior import Correlated, CorrelatedContext, LogUniform, LogUniformInt
 from sdm.prior.kumo.tabular.activation import CallableActivation, softmax
-from sdm.prior.kumo.tabular.matrix import (
-    ActivationMatrix,
-    GaussianMatrix,
-    KernelMatrix,
-    Matrix,
-    MixtureMatrix,
-    PowerLawMatrix,
-    SingularValuesMatrix,
+from sdm.prior.kumo.tabular.matrix_sampler import (
+    ActivationMatrixSampler,
+    GaussianMatrixSampler,
+    KernelMatrixSampler,
+    MatrixSampler,
+    MixtureMatrixSampler,
+    PowerLawMatrixSampler,
+    SingularValuesMatrixSampler,
 )
 
 
 @pytest.mark.parametrize("size", [(4, 7), (3, 4, 7)])
 def test_random_gaussian_matrix(size: tuple[int, ...]) -> None:
-    actual = GaussianMatrix().sample(
+    actual = GaussianMatrixSampler().sample(
         size=size, dtype=torch.float64, generator=torch.Generator()
     )
 
@@ -39,21 +39,24 @@ def test_random_gaussian_matrix(size: tuple[int, ...]) -> None:
 @pytest.mark.parametrize(
     "sampler",
     [
-        GaussianMatrix(),
-        PowerLawMatrix(),
-        SingularValuesMatrix(),
-        KernelMatrix(num_centers=3, gamma=1.0),
-        ActivationMatrix(
-            matrix=GaussianMatrix(normalize=False),
+        GaussianMatrixSampler(),
+        PowerLawMatrixSampler(),
+        SingularValuesMatrixSampler(),
+        KernelMatrixSampler(num_centers=3, gamma=1.0),
+        ActivationMatrixSampler(
+            matrix_sampler=GaussianMatrixSampler(normalize=False),
             activation=CallableActivation(torch.Tensor.tanh),
         ),
-        MixtureMatrix(
-            [GaussianMatrix(), KernelMatrix(num_centers=3, gamma=1.0)]
+        MixtureMatrixSampler(
+            [
+                GaussianMatrixSampler(),
+                KernelMatrixSampler(num_centers=3, gamma=1.0),
+            ]
         ),
     ],
 )
 def test_matrix_shape_norm_and_replay(
-    sampler: Matrix, size: tuple[int, ...], dtype: torch.dtype
+    sampler: MatrixSampler, size: tuple[int, ...], dtype: torch.dtype
 ) -> None:
     generator = torch.Generator()
     state = generator.get_state()
@@ -78,8 +81,8 @@ def test_activation_matrix_uses_raw_flattened_entries(
     size: tuple[int, ...],
 ) -> None:
     actual_generator = torch.Generator()
-    actual = ActivationMatrix(
-        matrix=GaussianMatrix(normalize=False),
+    actual = ActivationMatrixSampler(
+        matrix_sampler=GaussianMatrixSampler(normalize=False),
         activation=CallableActivation(softmax),
     ).sample(size, dtype=torch.float64, generator=actual_generator)
 
@@ -100,9 +103,9 @@ def test_activation_matrix_uses_raw_flattened_entries(
 @pytest.mark.parametrize("normalize", [False, True])
 def test_nested_matrix_mixture_preserves_component(normalize: bool) -> None:
     actual_generator = torch.Generator()
-    inner = MixtureMatrix([GaussianMatrix(normalize=normalize)])
-    sampler = MixtureMatrix(
-        [(KernelMatrix(num_centers=3, gamma=1.0), 0), (inner, 1)]
+    inner = MixtureMatrixSampler([GaussianMatrixSampler(normalize=normalize)])
+    sampler = MixtureMatrixSampler(
+        [(KernelMatrixSampler(num_centers=3, gamma=1.0), 0), (inner, 1)]
     )
     actual = sampler.sample(
         size=(4, 7), dtype=torch.float32, generator=actual_generator
@@ -118,7 +121,7 @@ def test_nested_matrix_mixture_preserves_component(normalize: bool) -> None:
 
 
 def test_kernel_zero_gamma() -> None:
-    actual = KernelMatrix(num_centers=3, gamma=0.0, channels=7).sample(
+    actual = KernelMatrixSampler(num_centers=3, gamma=0.0, channels=7).sample(
         size=(4, 7), dtype=torch.float64
     )
     torch.testing.assert_close(
@@ -127,8 +130,8 @@ def test_kernel_zero_gamma() -> None:
 
 
 def test_kernel_instances_share_correlation() -> None:
-    def make_kernel() -> KernelMatrix:
-        return KernelMatrix(
+    def make_kernel() -> KernelMatrixSampler:
+        return KernelMatrixSampler(
             num_centers=Correlated(LogUniformInt(1, 15), key="num_centers"),
             gamma=Correlated(LogUniform(0.1, 10.0), key="gamma"),
         )

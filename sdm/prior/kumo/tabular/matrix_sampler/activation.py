@@ -5,29 +5,30 @@ import torch
 from torch import Tensor
 
 from sdm.prior.kumo.tabular.activation import Activation
-from sdm.prior.kumo.tabular.matrix import Matrix
-from sdm.prior.kumo.tabular.matrix._normalize import normalize
+from sdm.prior.kumo.tabular.matrix_sampler import MatrixSampler
+from sdm.prior.kumo.tabular.matrix_sampler._normalize import normalize
 
 
-class ActivationMatrix(Matrix):
-    r"""Samples a base matrix and applies a random activation.
+class ActivationMatrixSampler(MatrixSampler):
+    """Sample a base matrix and apply a random activation.
 
     Activation operates on flattened matrix entries before adding Gaussian
     noise of scale ``1e-3``.
 
     Args:
-        matrix: Base matrix sampler; use ``normalize=False`` for raw inputs.
+        matrix_sampler: Base matrix sampler; use ``normalize=False`` for
+            raw inputs.
         activation: Activation applied to flattened matrix entries.
         normalize: Add small Gaussian noise and L2-normalize output rows.
     """
 
     def __init__(
         self,
-        matrix: Matrix,
+        matrix_sampler: MatrixSampler,
         activation: Activation,
         normalize: bool = True,
     ) -> None:
-        self.matrix = matrix
+        self.matrix_sampler = matrix_sampler
         self.activation = activation
         self.normalize = normalize
 
@@ -37,7 +38,7 @@ class ActivationMatrix(Matrix):
         dtype: torch.dtype,
         generator: torch.Generator | None = None,
     ) -> Tensor:
-        W = self.matrix.sample(
+        W = self.matrix_sampler.sample(
             size,
             dtype=dtype,
             generator=generator,

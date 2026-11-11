@@ -4,13 +4,13 @@
 import torch
 from torch import Tensor
 
-from sdm.prior.kumo.tabular.matrix import Matrix
-from sdm.prior.kumo.tabular.matrix._normalize import normalize
+from sdm.prior.kumo.tabular.matrix_sampler import MatrixSampler
+from sdm.prior.kumo.tabular.matrix_sampler._normalize import normalize
 from sdm.prior.kumo.tabular.util import random_weight
 
 
-class SingularValuesMatrix(Matrix):
-    r"""Matrix factored as ``U diag(w) V^T``.
+class SingularValuesMatrixSampler(MatrixSampler):
+    """Sample matrices factored as ``U diag(w) V^T``.
 
     Uses Gaussian ``U``, ``V`` and random power-law weights ``w``.
 

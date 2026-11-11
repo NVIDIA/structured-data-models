@@ -32,7 +32,7 @@ from sdm.prior.kumo.tabular.functions import (
     RandomTree,
     ReduceParentMerger,
 )
-from sdm.prior.kumo.tabular.matrix import KernelMatrix
+from sdm.prior.kumo.tabular.matrix_sampler import KernelMatrixSampler
 
 
 @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
@@ -247,8 +247,8 @@ def test_nn_with_standardized_activation() -> None:
 
 
 def test_kernel_matrices_share_one_dataset_across_functions() -> None:
-    def make_kernel() -> KernelMatrix:
-        return KernelMatrix(
+    def make_kernel() -> KernelMatrixSampler:
+        return KernelMatrixSampler(
             num_centers=Correlated(LogUniformInt(1, 15), key="num_centers"),
             gamma=Correlated(LogUniform(0.1, 10.0), key="gamma"),
         )
@@ -256,18 +256,18 @@ def test_kernel_matrices_share_one_dataset_across_functions() -> None:
     x = torch.randn(13, 4, dtype=torch.float64)
     generator = torch.Generator()
     functions = [
-        RandomLinear(matrix=make_kernel()),
-        RandomQuadratic(matrix=make_kernel()),
+        RandomLinear(matrix_sampler=make_kernel()),
+        RandomQuadratic(matrix_sampler=make_kernel()),
         RandomDiscretization(
             num_centers=3,
             p=2.0,
-            linear=RandomLinear(matrix=make_kernel()),
+            linear=RandomLinear(matrix_sampler=make_kernel()),
         ),
         RandomEMAssignment(
             p=2.0,
             q=2.0,
             m=4,
-            linear=RandomLinear(matrix=make_kernel()),
+            linear=RandomLinear(matrix_sampler=make_kernel()),
         ),
         RandomNN(
             num_layers=2,
@@ -275,7 +275,7 @@ def test_kernel_matrices_share_one_dataset_across_functions() -> None:
             activation=StandardizedActivation(
                 CallableActivation(torch.Tensor.tanh)
             ),
-            linear=RandomLinear(matrix=make_kernel()),
+            linear=RandomLinear(matrix_sampler=make_kernel()),
         ),
     ]
     with CorrelatedContext(generator=generator):

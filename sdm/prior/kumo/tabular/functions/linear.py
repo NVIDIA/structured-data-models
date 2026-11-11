@@ -5,19 +5,22 @@ import torch
 from torch import Tensor
 
 from sdm.prior.kumo.tabular.functions import RandomFunction
-from sdm.prior.kumo.tabular.matrix import GaussianMatrix, Matrix
+from sdm.prior.kumo.tabular.matrix_sampler import (
+    GaussianMatrixSampler,
+    MatrixSampler,
+)
 
 
 class RandomLinear(RandomFunction):
     """Apply a random linear function.
 
     Args:
-        matrix: Random matrix. Defaults to
-            :class:`~sdm.prior.kumo.tabular.matrix.GaussianMatrix`.
+        matrix_sampler: Random matrix sampler. Defaults to
+            :class:`~sdm.prior.kumo.tabular.matrix_sampler.GaussianMatrixSampler`.
     """
 
-    def __init__(self, matrix: Matrix | None = None) -> None:
-        self.matrix = matrix or GaussianMatrix()
+    def __init__(self, matrix_sampler: MatrixSampler | None = None) -> None:
+        self.matrix_sampler = matrix_sampler or GaussianMatrixSampler()
 
     def forward(  # noqa: D102
         self,
@@ -26,7 +29,7 @@ class RandomLinear(RandomFunction):
         generator: torch.Generator | None = None,
     ) -> Tensor:
         _, in_channels = x.size()
-        matrix = self.matrix.sample(
+        matrix = self.matrix_sampler.sample(
             size=(1, out_channels, in_channels),
             dtype=x.dtype,
             generator=generator,

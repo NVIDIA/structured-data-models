@@ -60,13 +60,13 @@ from sdm.prior.kumo.tabular.functions import (
     RandomTree,
     ReduceParentMerger,
 )
-from sdm.prior.kumo.tabular.matrix import (
-    ActivationMatrix,
-    GaussianMatrix,
-    KernelMatrix,
-    MixtureMatrix,
-    PowerLawMatrix,
-    SingularValuesMatrix,
+from sdm.prior.kumo.tabular.matrix_sampler import (
+    ActivationMatrixSampler,
+    GaussianMatrixSampler,
+    KernelMatrixSampler,
+    MixtureMatrixSampler,
+    PowerLawMatrixSampler,
+    SingularValuesMatrixSampler,
 )
 from sdm.prior.kumo.tabular.root import (
     BallRootSampler,
@@ -183,12 +183,12 @@ def make_prior(
         scale=Correlated(LogUniform(1.0, 10.0)),
     )
 
-    matrix = MixtureMatrix(
-        matrices=[
-            GaussianMatrix(),
-            PowerLawMatrix(),
-            SingularValuesMatrix(),
-            KernelMatrix(
+    matrix_sampler = MixtureMatrixSampler(
+        samplers=[
+            GaussianMatrixSampler(),
+            PowerLawMatrixSampler(),
+            SingularValuesMatrixSampler(),
+            KernelMatrixSampler(
                 num_centers=Correlated(
                     LogUniformInt(1, 15),
                     key="GaussianMixturePoints.num_centers",
@@ -197,13 +197,13 @@ def make_prior(
                     LogUniform(0.1, 10.0), key="KernelMatrix.scale"
                 ),
             ),
-            ActivationMatrix(
-                matrix=MixtureMatrix(
-                    matrices=[
-                        GaussianMatrix(normalize=False),
-                        PowerLawMatrix(normalize=False),
-                        SingularValuesMatrix(normalize=False),
-                        KernelMatrix(
+            ActivationMatrixSampler(
+                matrix_sampler=MixtureMatrixSampler(
+                    samplers=[
+                        GaussianMatrixSampler(normalize=False),
+                        PowerLawMatrixSampler(normalize=False),
+                        SingularValuesMatrixSampler(normalize=False),
+                        KernelMatrixSampler(
                             num_centers=Correlated(
                                 LogUniformInt(1, 15),
                                 key="GaussianMixturePoints.num_centers",
@@ -243,12 +243,12 @@ def make_prior(
     )
 
     functions = [
-        RandomLinear(matrix=deepcopy(matrix)),
+        RandomLinear(matrix_sampler=deepcopy(matrix_sampler)),
         RandomNN(
             num_layers=Correlated(LogUniformInt(1, 3)),
             hidden_channels=Correlated(LogUniformInt(1, 127)),
             activation=node_activation,
-            linear=RandomLinear(matrix=deepcopy(matrix)),
+            linear=RandomLinear(matrix_sampler=deepcopy(matrix_sampler)),
         ),
         RandomTree(
             num_trees=Correlated(LogUniformInt(1, 128)),
@@ -257,14 +257,14 @@ def make_prior(
         RandomDiscretization(
             num_centers=Correlated(LogUniformInt(2, 255)),
             p=Correlated(LogUniform(0.5, 4.0)),
-            linear=RandomLinear(matrix=deepcopy(matrix)),
+            linear=RandomLinear(matrix_sampler=deepcopy(matrix_sampler)),
         ),
-        RandomQuadratic(matrix=deepcopy(matrix)),
+        RandomQuadratic(matrix_sampler=deepcopy(matrix_sampler)),
         RandomEMAssignment(
             p=Choice(1.0, 2.0),
             q=Correlated(Uniform(1.0, 2.0)),
             bandwidth=Correlated(Uniform(0.0, 1.0)),
-            linear=RandomLinear(matrix=deepcopy(matrix)),
+            linear=RandomLinear(matrix_sampler=deepcopy(matrix_sampler)),
         ),
         RandomGP(
             a=Correlated(LogUniform(2.0, 20.0)),
@@ -351,7 +351,9 @@ def make_prior(
                                     LogUniformInt(1, 32)
                                 ),
                                 activation=node_activation,
-                                linear=RandomLinear(matrix=deepcopy(matrix)),
+                                linear=RandomLinear(
+                                    matrix_sampler=deepcopy(matrix_sampler)
+                                ),
                             ),
                             0.3,
                         ),

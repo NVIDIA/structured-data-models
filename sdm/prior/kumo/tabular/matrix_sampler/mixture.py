@@ -7,25 +7,25 @@ import torch
 from torch import Tensor
 
 from sdm.prior import Mixture
-from sdm.prior.kumo.tabular.matrix import Matrix
+from sdm.prior.kumo.tabular.matrix_sampler import MatrixSampler
 
 
-class MixtureMatrix(Matrix, Mixture[Matrix]):
-    r"""Picks one :class:`Matrix` per call from a weighted pool.
+class MixtureMatrixSampler(MatrixSampler, Mixture[MatrixSampler]):
+    """Pick one matrix sampler per call from a weighted pool.
 
     Args:
-        matrices: Weight samplers or weighted sampler pairs.
+        samplers: Matrix samplers or ``(sampler, weight)`` pairs.
         correlated: Share selection probabilities within a correlated context.
         key: Key for shared probabilities; defaults to this mixture.
     """
 
     def __init__(
         self,
-        matrices: Sequence[Matrix | tuple[Matrix, float]],
+        samplers: Sequence[MatrixSampler | tuple[MatrixSampler, float]],
         correlated: bool = False,
         key: Hashable | None = None,
     ) -> None:
-        Mixture.__init__(self, matrices, correlated, key)
+        Mixture.__init__(self, samplers, correlated, key)
 
     def sample(  # noqa: D102
         self,

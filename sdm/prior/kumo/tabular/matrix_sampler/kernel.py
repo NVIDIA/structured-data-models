@@ -7,13 +7,13 @@ import torch
 from torch import Tensor
 
 from sdm.prior import HP
-from sdm.prior.kumo.tabular.matrix import Matrix
-from sdm.prior.kumo.tabular.matrix._normalize import normalize
+from sdm.prior.kumo.tabular.matrix_sampler import MatrixSampler
+from sdm.prior.kumo.tabular.matrix_sampler._normalize import normalize
 from sdm.prior.kumo.tabular.util import random_weight
 
 
-class KernelMatrix(Matrix):
-    r"""Laplace-kernel matrix between random Gaussian-mixture anchor points.
+class KernelMatrixSampler(MatrixSampler):
+    """Sample Laplace-kernel matrices between Gaussian-mixture anchor points.
 
     Uses entries ``exp(-gamma * distance)`` with random signs.
 

@@ -7,7 +7,7 @@ import torch
 from torch import Tensor
 
 
-class Matrix(ABC):
+class MatrixSampler(ABC):
     """Base class for sampling random matrices."""
 
     @abstractmethod

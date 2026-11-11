@@ -5,7 +5,10 @@ import torch
 from torch import Tensor
 
 from sdm.prior.kumo.tabular.functions import RandomFunction
-from sdm.prior.kumo.tabular.matrix import GaussianMatrix, Matrix
+from sdm.prior.kumo.tabular.matrix_sampler import (
+    GaussianMatrixSampler,
+    MatrixSampler,
+)
 
 
 class RandomQuadratic(RandomFunction):
@@ -14,17 +17,17 @@ class RandomQuadratic(RandomFunction):
     Args:
         max_channels: Maximum number of input channels used in the quadratic
             form.
-        matrix: Random matrix. Defaults to
-            :class:`~sdm.prior.kumo.tabular.matrix.GaussianMatrix`.
+        matrix_sampler: Random matrix sampler. Defaults to
+            :class:`~sdm.prior.kumo.tabular.matrix_sampler.GaussianMatrixSampler`.
     """
 
     def __init__(
         self,
         max_channels: int = 20,
-        matrix: Matrix | None = None,
+        matrix_sampler: MatrixSampler | None = None,
     ) -> None:
         self.max_channels = max_channels
-        self.matrix = matrix or GaussianMatrix()
+        self.matrix_sampler = matrix_sampler or GaussianMatrixSampler()
 
     def forward(  # noqa: D102
         self,
@@ -47,7 +50,7 @@ class RandomQuadratic(RandomFunction):
         x = torch.cat([x, ones], dim=-1)
 
         # Output matrices share one dataset's kernel geometry.
-        matrix = self.matrix.sample(
+        matrix = self.matrix_sampler.sample(
             size=(1, out_channels, x.size(-1), x.size(-1)),
             dtype=x.dtype,
             generator=generator,

@@ -4,15 +4,12 @@
 import torch
 from torch import Tensor
 
-from sdm.prior.kumo.tabular.matrix import Matrix
-from sdm.prior.kumo.tabular.matrix._normalize import normalize
-from sdm.prior.kumo.tabular.util import random_weight
+from sdm.prior.kumo.tabular.matrix_sampler import MatrixSampler
+from sdm.prior.kumo.tabular.matrix_sampler._normalize import normalize
 
 
-class PowerLawMatrix(Matrix):
-    r"""Matrix with i.i.d. standard normal entries and power-law weights.
-
-    Each row is multiplied by an independent random power-law weight vector.
+class GaussianMatrixSampler(MatrixSampler):
+    """Sample random Gaussian matrices.
 
     Args:
         normalize: Add small Gaussian noise and L2-normalize rows.
@@ -27,10 +24,10 @@ class PowerLawMatrix(Matrix):
         dtype: torch.dtype,
         generator: torch.Generator | None = None,
     ) -> Tensor:
-        W = torch.randn(size, dtype=dtype, device="cpu", generator=generator)
-        W *= random_weight(
-            size,
+        W = torch.randn(
+            size=size,
             dtype=dtype,
+            device="cpu",
             generator=generator,
         )
         return normalize(W, generator) if self.normalize else W
