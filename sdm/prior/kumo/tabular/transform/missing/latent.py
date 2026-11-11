@@ -19,7 +19,7 @@ class MaskLatent(PriorTransform):
     Args:
         num_proxies: Inclusive range for the number of proxy columns.
         columns: Range for the fraction of non-proxy columns to mask.
-        prevalence: Fixed or sampled fraction of rows with the latent factor.
+        prevalence: Fraction of rows with the latent factor.
             Defaults to ``Uniform(0.1, 0.5)``.
         rate_off: Sampled missing rate per column block when the latent
             factor is inactive. The blocks share a correlated rate.

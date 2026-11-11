@@ -12,18 +12,17 @@ from sdm.prior.kumo.tabular.functions import RandomFunction
 
 
 class NearestNeighborConverter(CategoricalConverter):
-    r"""Assign each row to its nearest sampled center using Minkowski distance.
+    """Assign each row to its nearest sampled center using Minkowski distance.
 
     Args:
-        p: Fixed or sampled Minkowski distance exponent.
-        output_mode: Feedback mode; defaults to identity.
-            - ``'identity'``: return the input unchanged.
-            - ``'index'``: return the repeated category index.
-            - ``'center'``: return the closest center vector.
-            - ``'function'``: return a random function applied to the closest
-              center.
-        random_fn: Function applied to selected centers. Required when
-            ``output_mode`` selects ``'function'``.
+        p: Minkowski distance exponent.
+        output_mode: Representation passed to child nodes. ``"identity"``
+            keeps input slices, ``"index"`` repeats category indices across
+            channels,
+            ``"center"`` returns the nearest center, and ``"function"``
+            applies ``random_fn`` to that center.
+        random_fn: Random function applied to selected centers. Required
+            for ``"function"`` output mode.
     """
 
     def __init__(
@@ -78,7 +77,7 @@ class NearestNeighborConverter(CategoricalConverter):
                 ]
                 x_distance = x_c[..., dims]
 
-            # One randperm per dataset: category centers are distinct rows.
+            # Sample distinct center rows independently for each dataset.
             center_index = torch.rand(
                 (batch_size, num_rows), device=x.device, generator=generator
             ).argsort(dim=-1)[:, :k]

@@ -14,8 +14,8 @@ class StandardizedActivation(Activation):
 
     Args:
         activation: Activation applied to the centered and scaled values.
-        scale: Fixed or sampled scale. Defaults to correlated sampling
-            using ``LogUniform(1.0, 10.0)``.
+        scale: Scale after random centering. Defaults to
+            ``Correlated(LogUniform(1.0, 10.0))``.
     """
 
     def __init__(
@@ -40,10 +40,8 @@ class StandardizedActivation(Activation):
     ) -> Tensor:
         num_rows, channels = x.size()
 
-        # Standardize each channel over rows:
         x, _ = standardize(x, dim=0)
 
-        # Center each channel on a random row and scale all channels:
         scale = self.scale.sample_batch(size=(), generator=generator).to(
             x.dtype
         )
@@ -58,6 +56,5 @@ class StandardizedActivation(Activation):
 
         x = self.activation.forward(x, generator=generator)
 
-        # Standardize each channel over rows:
         x, _ = standardize(x, dim=0)
         return x

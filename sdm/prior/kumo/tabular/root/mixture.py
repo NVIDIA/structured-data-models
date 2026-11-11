@@ -11,12 +11,14 @@ from sdm.prior.kumo.tabular.root import RootSampler
 
 
 class MixtureRootSampler(RootSampler, Mixture[RootSampler]):
-    r"""Picks one root initialization per call from a weighted pool.
+    r"""Pick one root sampler per call from a weighted pool.
 
     Args:
         samplers: Root samplers or ``(sampler, weight)`` pairs.
-        correlated: Share selection probabilities within a correlated context.
-        key: Key for shared probabilities; defaults to this mixture.
+        correlated: Share selection probabilities within an active
+            :class:`~sdm.prior.CorrelatedContext`.
+        key: Key for shared probabilities. Defaults to this mixture's
+            identity.
     """
 
     def __init__(

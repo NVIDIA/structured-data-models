@@ -51,8 +51,7 @@ class RandomGP(RandomFunction):
         ).to(x.dtype)
 
         if self.product_kernel.pick(generator=generator):
-            # Each frequency coordinate is sampled independently from
-            # one-sided H_a, matching TabICLv2's product_kernel branch.
+            # Sample each frequency coordinate from a one-sided power law.
             u = torch.rand(
                 size=(batch_size, self.num_features, in_channels),
                 dtype=x.dtype,
@@ -63,7 +62,7 @@ class RandomGP(RandomFunction):
             r = r.pow(1.0 / (1.0 - a.view(-1, 1, 1))) - 1.0
             W = r
         else:
-            # Radial magnitude from H_a, direction uniform on unit sphere:
+            # Sample a power-law magnitude and a uniform unit-sphere direction.
             u = torch.rand(
                 size=(batch_size, self.num_features, 1),
                 dtype=x.dtype,

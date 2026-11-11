@@ -23,16 +23,20 @@ from sdm.prior.kumo.tabular.util import standardize
 
 
 class DistributionalMixtureConverter(NumericalConverter):
-    r"""Draw numerical columns from a scaled-logistic GLM.
+    """Convert latent channels to numerical column values.
+
+    Sample values using a signal, noise scale, and subgroup probability.
+    Values may be rounded or warped; sampled values may also replace
+    the first channel passed to child nodes.
 
     Args:
-        dist_num_conv_prob: Threshold for the correlated three-channel gate.
-            A draw equal to one remains single-channel even at threshold one,
-            matching the upstream strict comparison.
-        dist_count_prob: Probability of rounding GLM values.
-        dist_warp_prob: Probability of applying numerical warping.
-        dist_feedback_gain: Upper bound on log-uniform feedback
-            gain; the lower bound is its reciprocal.
+        dist_num_conv_prob: Threshold for selecting three channels rather
+            than one. Equality selects one channel.
+        dist_count_prob: Probability of rounding three-channel values.
+        dist_warp_prob: Probability of selecting from the column-warping
+            pool, which includes the identity transform.
+        dist_feedback_gain: Upper bound on the log-uniform scale for values
+            passed to child nodes; the lower bound is its reciprocal.
         allow_kumaraswamy_warping: Include Kumaraswamy warping in the pool.
     """
 

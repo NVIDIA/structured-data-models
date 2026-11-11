@@ -9,11 +9,7 @@ from sdm import TableTensor
 
 
 class PriorTransform(ABC):
-    """Transform one synthetic dataset.
-
-    Transforms may modify features and targets or return ``None`` to reject
-    the dataset.
-    """
+    """Base class for transforming synthetic feature and target tables."""
 
     @abstractmethod
     def __call__(
@@ -32,6 +28,7 @@ class PriorTransform(ABC):
             generator: Pseudorandom generator.
 
         Returns:
-            Transformed tables, or ``None`` to reject the dataset.
+            Transformed feature and target tables, or ``None`` if the dataset
+            is rejected.
         """
         ...

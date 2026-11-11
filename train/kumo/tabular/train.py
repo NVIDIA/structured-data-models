@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Train KumoTabular on synthetic prior data."""
+"""Train Kumo Tabular on datasets sampled from its SCM prior."""
 
 import argparse
 import json

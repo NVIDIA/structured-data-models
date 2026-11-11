@@ -13,7 +13,7 @@ class MaskRandom(PriorTransform):
     """Independently mask numerical and categorical feature cells.
 
     Args:
-        rate: Fixed or sampled masking rate per dataset.
+        rate: Masking rate per dataset.
     """
 
     def __init__(self, rate: HP[float] | float) -> None:

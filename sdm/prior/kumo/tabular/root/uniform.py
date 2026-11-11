@@ -9,11 +9,11 @@ from sdm.prior.kumo.tabular.root import RootSampler
 
 
 class UniformRootSampler(RootSampler):
-    r"""Samples random numbers from a uniform distribution.
+    """Sample root values from a uniform distribution.
 
     Args:
-        low: Fixed or sampled lower bound.
-        high: Fixed or sampled upper bound.
+        low: Lower bound.
+        high: Upper bound.
     """
 
     def __init__(

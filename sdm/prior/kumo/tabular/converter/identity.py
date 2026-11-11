@@ -8,7 +8,7 @@ from sdm.prior.kumo.tabular.converter import NumericalConverter
 
 
 class IdentityConverter(NumericalConverter):
-    """Returns numerical columns unchanged."""
+    """Return single-channel values as numerical columns."""
 
     def forward(  # noqa: D102
         self,

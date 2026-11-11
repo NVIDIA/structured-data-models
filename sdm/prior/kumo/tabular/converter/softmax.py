@@ -13,32 +13,29 @@ from sdm.prior.kumo.tabular.util import random_weight, standardize
 
 
 class SoftmaxCategoricalConverter(CategoricalConverter):
-    r"""Softmax-based categorical converter.
+    """Convert latent channels to category indices with softmax or argmax.
 
-    Computes ``logits = a * standardize(x) + log(w + 1e-4)`` per column
-    with ``a ~ LogUniform(0.1, 10)`` controlling class separation and
-    ``log(w + 1e-4)`` encoding per-class imbalance via a random weight
-    vector ``w``. By default the output class is sampled from the softmax
-    distribution; ``sample_categories=False`` instead takes
-    ``argmax(logits)`` along ``k``.
+    Each channel is standardized over rows, scaled, and given a random
+    category bias. Categories are sampled from softmax probabilities or
+    selected by argmax.
 
     Args:
-        output_mode: Feedback mode.
-            - ``'identity'``: return the input unchanged.
-            - ``'index'``: return the repeated category index.
-            - ``'embedding'``: return random category embedding.
-        sample_categories: Whether to sample rather than take the argmax.
-        temperature: Fixed or sampled logit multiplier; defaults to the
-            correlated LogUniform distribution above.
+        output_mode: Representation passed to child nodes. ``"identity"``
+            keeps input slices, ``"index"`` repeats category indices across
+            channels,
+            and ``"embedding"`` supplies random category embeddings.
+        sample_categories: Whether to sample categories rather than take
+            the argmax.
+        temperature: Logit multiplier. Defaults to
+            ``Correlated(LogUniform(0.1, 10.0))``.
         argmax_prob: Probability of overriding ``sample_categories`` with
-            the argmax under a class bias floored at ``-argmax_bias_floor``.
-        argmax_bias_floor: Magnitude of the bias floor; ``None`` draws
-            ``LogUniform(0.5, 6.0)`` per batch under its own Correlated
-            regime shared across columns.
-        root_sampler: Sampler for category embeddings. Required when
-            ``output_mode`` selects ``'embedding'``.
-        random_fn: Function applied to category embeddings. Required when
-            ``output_mode`` selects ``'embedding'``.
+            argmax using category biases floored at ``-argmax_bias_floor``.
+        argmax_bias_floor: Sampler for the magnitude of the negative bias
+            floor. Defaults to ``Correlated(LogUniform(0.5, 6.0))``.
+        root_sampler: Initial values for category embeddings. Required for
+            ``"embedding"`` output mode.
+        random_fn: Random function applied to category embeddings.
+            Required for ``"embedding"`` output mode.
     """
 
     def __init__(
@@ -125,8 +122,7 @@ class SoftmaxCategoricalConverter(CategoricalConverter):
             torch.rand((), device=x.device, generator=generator)
             < self.argmax_prob
         ):
-            # Deterministic labels; the floor keeps every class reachable
-            # instead of letting a large negative bias starve it.
+            # Bound negative category biases before taking the argmax.
             sample_categories = False
             floor = (
                 self.argmax_bias_floor.sample_batch(
@@ -141,13 +137,8 @@ class SoftmaxCategoricalConverter(CategoricalConverter):
 
         logits = a * x + b
         if sample_categories:
-            # Upstream random functions deliberately explore numerically
-            # extreme regimes. Argmax happens to tolerate a non-finite logit,
-            # but softmax propagates it across the whole row and multinomial
-            # rejects the probabilities. Keep only the sampling path total;
-            # the explicit argmax path remains unchanged for compatibility.
-            # Apply the ragged mask afterwards so padded categories remain
-            # truly impossible to sample.
+            # Sampling requires finite logits. Mask padded categories after
+            # sanitizing so they cannot receive probability mass.
             logits = torch.nan_to_num(logits, nan=0.0)
 
         if mask is not None:

@@ -19,7 +19,7 @@ from sdm.prior.kumo.tabular.util import random_weight
 class Relabel(PriorTransform):
     """Recompute the target from selected feature columns.
 
-    Equal inputs receive equal scores. Classification retains the original
+    Equal inputs receive equal scores. Classification retains the input
     target when the scores cannot separate the declared classes.
 
     Args:

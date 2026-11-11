@@ -9,10 +9,10 @@ from sdm.prior.kumo.tabular.util import random_weight
 
 
 class CorrelatedRootSampler(RootSampler):
-    r"""Mixes a base point cloud to create correlated latent channels.
+    r"""Mix sampled root values to create correlated channels.
 
     Args:
-        base: Sampler for the base point cloud.
+        base: Sampler for the initial root values.
     """
 
     def __init__(self, base: RootSampler) -> None:

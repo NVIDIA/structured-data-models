@@ -22,22 +22,27 @@ from sdm.prior.kumo.tabular.util import random_weight, standardize
 
 
 class SCMPrior:
-    """Sample synthetic tables from structural causal models.
+    """Sample datasets from random structural causal models (SCMs).
+
+    Sample a directed acyclic graph and evaluate random functions from
+    root to leaf. Nodes carry latent channels; converters map selected
+    channels to feature and target columns and may update the values
+    passed to child nodes. Apply dataset transforms to the resulting tables.
 
     Args:
-        schema_sampler: Feature and target schema sampler.
-        dag_sampler: Latent DAG sampler.
-        latent_channels: Fixed or sampled number of channels per node that
-            no column reads.
-        root_sampler: Sampler for root values.
-        random_fn: Random function computing node values from root or parent
-            values.
-        parent_merger: Merger computing node values from two or more parents.
-        numerical_converter: Converter from column slices to numerical column
-            values, or a mixture selecting a converter for each column.
-        categorical_converter: Converter from column slices to category
-            indices, or a mixture selecting a converter for each column.
-        transforms: Ordered transforms of generated features and targets.
+        schema_sampler: Dataset schema sampler.
+        dag_sampler: DAG sampler.
+        latent_channels: Number of unobserved channels per node, in addition
+            to channels assigned to feature and target columns.
+        root_sampler: Sampler for initial values at nodes without parents.
+        random_fn: Random function for computing node values.
+        parent_merger: Rule for computing node values from multiple parents
+            using ``random_fn``.
+        numerical_converter: Converter to numerical column values, including
+            regression targets. A mixture selects a converter per column.
+        categorical_converter: Converter to category indices, including
+            classification targets. A mixture selects a converter per column.
+        transforms: Ordered dataset transforms after column conversion.
     """
 
     def __init__(
@@ -83,7 +88,8 @@ class SCMPrior:
             Features of shape ``[R, C]`` and targets of shape ``[R, 1]``,
             where ``R`` is the row count and ``C`` is the feature count.
             Classification targets are categorical; regression targets are
-            numerical. Return ``None`` for an expected rejected draw.
+            numerical. Return ``None`` if generation or a transform rejects
+            the dataset.
         """
         if schema is None:
             schema = self.schema_sampler.sample(generator=generator)
@@ -92,7 +98,6 @@ class SCMPrior:
 
         # Propagate node values through the DAG.
         with CorrelatedContext(generator=generator):
-            # Sample the latent channel count for each node.
             node_channels = self.latent_channels.sample_batch(
                 size=dag.num_nodes,
                 generator=generator,
@@ -178,7 +183,7 @@ class SCMPrior:
                         generator=generator,
                     )
 
-                # Standardize channels and sample their importance.
+                # Standardize channels and scale each by a random weight.
                 x, _ = standardize(x, dim=-2)
                 weights = random_weight(
                     size=(x.size(-1),),
@@ -187,7 +192,7 @@ class SCMPrior:
                 )
                 x = x * weights
 
-                # Normalize by the RMS row norm to control scale.
+                # Normalize by the RMS row norm.
                 rms_norm = (
                     x.square()
                     .sum(dim=-1, keepdim=True)
@@ -211,7 +216,7 @@ class SCMPrior:
                         slices=packed, generator=generator
                     )
 
-                    # Store columns and update slices read by child nodes.
+                    # Store columns and update slices passed to child nodes.
                     for c, value, column in zip(
                         columns, values, child_slices.unbind()
                     ):

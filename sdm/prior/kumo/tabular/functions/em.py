@@ -12,7 +12,7 @@ class RandomEMAssignment(RandomFunction):
     """Compute random soft cluster assignments and project them.
 
     Args:
-        p: Lp-norm order.
+        p: Minkowski distance exponent.
         q: Exponent applied to the normalized distance.
         bandwidth: Log-scale spread of cluster widths; defaults to a
             correlated uniform draw between zero and one.

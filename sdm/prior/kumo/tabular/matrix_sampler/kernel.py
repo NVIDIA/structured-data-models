@@ -18,8 +18,8 @@ class KernelMatrixSampler(MatrixSampler):
     Uses entries ``exp(-gamma * distance)`` with random signs.
 
     Args:
-        num_centers: Fixed or sampled number of Gaussian-mixture centers.
-        gamma: Fixed or sampled inverse distance scale.
+        num_centers: Number of Gaussian-mixture centers.
+        gamma: Inverse distance scale.
         channels: Dimensionality of the anchor points.
         normalize: Add small Gaussian noise and L2-normalize rows.
     """

@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Missingness transforms."""
+"""Transforms that add missing feature values."""
 
 from sdm.prior.kumo.tabular.transform.missing.latent import MaskLatent
 from sdm.prior.kumo.tabular.transform.missing.near_empty import MaskNearEmpty

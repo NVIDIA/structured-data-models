@@ -35,6 +35,12 @@ MAX_COLUMNS_LADDER = (
 
 
 class SamplingGroup(NamedTuple):
+    """Dense batch of sampled tables with a shared row count and context size.
+
+    Feature columns are padded; ``num_columns`` records each table's valid
+    width and ``categorical_mask`` identifies categorical columns.
+    """
+
     x: torch.Tensor  # [B, R, padded_columns]
     y: torch.Tensor  # [B, R]
     train_size: int
@@ -70,7 +76,6 @@ class PriorDataset(IterableDataset[list[SamplingGroup]]):
         rng = np.random.default_rng([self.seed, worker_id])
         seed = self.seed + self.rank + worker_id * self.world_size
         random.seed(seed)
-        # Some prior implementations call NumPy's process-global RNG.
         np.random.seed(seed % 2**32)  # noqa: NPY002
         torch.manual_seed(seed)
         generator = torch.Generator().manual_seed(seed)
@@ -187,7 +192,7 @@ class PriorDataset(IterableDataset[list[SamplingGroup]]):
         generator: torch.Generator,
         trivial_rng: np.random.Generator,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-        """Sample features, target, and categorical mask of a kept dataset."""
+        """Sample features, targets, and a categorical mask."""
         num_columns = column_sampler.sample(generator=generator)
         for attempt in range(100):
             schema = self.prior.schema_sampler.sample(

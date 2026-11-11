@@ -30,7 +30,7 @@ def random_weight(
     dtype: torch.dtype | None = None,
     generator: torch.Generator | None = None,
 ) -> Tensor:
-    r"""Sample independent random channel-importance vectors.
+    r"""Sample independent random weight vectors.
 
         w_i = i^(-q) * exp(sigma * N(0, 1)),   1 <= i <= channels
 

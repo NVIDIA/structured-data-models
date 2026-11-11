@@ -9,11 +9,11 @@ from sdm.prior.kumo.tabular.converter import NumericalConverter
 
 
 class KumaraswamyNumericalConverter(NumericalConverter):
-    r"""Apply Kumaraswamy warping after min-max scaling each column.
+    """Apply Kumaraswamy warping after min-max scaling each column.
 
     Args:
-        a: Fixed or sampled first shape parameter.
-        b: Fixed or sampled second shape parameter.
+        a: First shape parameter.
+        b: Second shape parameter.
     """
 
     def __init__(

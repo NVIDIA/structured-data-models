@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Root-value samplers for tabular priors."""
+"""Samplers for initial values at nodes without parents."""
 
 from sdm.prior.kumo.tabular.root.base import RootSampler
 from sdm.prior.kumo.tabular.root.normal import NormalRootSampler

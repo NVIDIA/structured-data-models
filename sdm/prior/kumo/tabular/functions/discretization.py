@@ -15,7 +15,7 @@ class RandomDiscretization(RandomFunction):
     Args:
         num_centers: Number of centers, capped at the row count.
         p: Minkowski distance exponent.
-        linear: Linear transformation. Defaults to :class:`RandomLinear`.
+        linear: Random linear function. Defaults to :class:`RandomLinear`.
     """
 
     def __init__(
@@ -39,7 +39,7 @@ class RandomDiscretization(RandomFunction):
             self.num_centers.sample(generator=generator), num_rows
         )
 
-        # Pick center rows without replacement using the reference RNG order.
+        # Pick distinct center rows without replacement.
         center_index = torch.rand(
             size=(num_rows,), device=x.device, generator=generator
         ).argsort()[:num_centers]

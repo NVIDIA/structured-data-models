@@ -85,7 +85,7 @@ class Mixture(Generic[T]):
         """Select one item.
 
         Args:
-            generator: CPU random generator. For correlated selection in
-                a context, omit it or pass the context's generator.
+            generator: Pseudorandom generator. In a correlated context, omit it
+                or pass the context's generator.
         """
         return self.items[int(self._draw(1, generator=generator))]

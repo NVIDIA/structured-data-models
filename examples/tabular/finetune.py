@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Full fine-tuning of KumoTabular ("kumo-small") or TabICLv2."""
+"""Fine-tune Kumo Tabular or TabICLv2 on a real dataset."""
 
 import argparse
 from pathlib import Path

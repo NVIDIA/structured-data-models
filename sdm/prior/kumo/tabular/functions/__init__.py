@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Random functions and parent merging."""
+"""Random functions for node computations and parent mergers."""
 
 from sdm.prior.kumo.tabular.functions.base import RandomFunction, ParentMerger
 from sdm.prior.kumo.tabular.functions.linear import RandomLinear

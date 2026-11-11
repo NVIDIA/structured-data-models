@@ -84,8 +84,7 @@ class DAG:
 
         Args:
             schema: Feature and target schema.
-            generator: CPU random generator. Defaults to the global CPU
-                generator.
+            generator: Pseudorandom generator.
         """
         target_nodes = _sample_columns(
             num_columns=1,
@@ -104,7 +103,7 @@ class DAG:
         )
 
     def is_valid(self) -> bool:
-        """Check for an undirected path between the target and an input.
+        """Check for an undirected path between target and feature nodes.
 
         Unassigned graphs are accepted.
         """
@@ -135,24 +134,23 @@ class DAG:
 
 
 class DAGSampler(ABC):
-    """Base class for DAG samplers."""
+    """Base class for sampling directed acyclic graphs."""
 
     @abstractmethod
     def sample(
         self,
         generator: torch.Generator | None = None,
     ) -> DAG:
-        """Sample a CPU graph without feature or target assignments.
+        """Sample a graph without feature or target assignments.
 
         Args:
-            generator: CPU random generator. Defaults to the global CPU
-                generator.
+            generator: Pseudorandom generator.
         """
         ...
 
 
 class RandomCauchyDAGSampler(DAGSampler):
-    """Samples random Cauchy DAGs.
+    """Sample DAGs with Cauchy-distributed connectivity parameters.
 
     For node indices i < j, the edge i -> j is placed with probability
 
@@ -164,7 +162,7 @@ class RandomCauchyDAGSampler(DAGSampler):
     outgoing tendency; C_j controls node j's incoming tendency.
 
     Args:
-        num_nodes: Fixed or sampled node count.
+        num_nodes: Node count.
     """
 
     def __init__(self, num_nodes: HP[int] | int) -> None:
@@ -204,7 +202,7 @@ class RandomCauchyDAGSampler(DAGSampler):
 
 
 class MixtureDAGSampler(DAGSampler, Mixture[DAGSampler]):
-    """Picks one DAG sampler per call from a weighted pool.
+    """Pick one DAG sampler per call from a weighted pool.
 
     Args:
         samplers: Samplers or ``(sampler, weight)`` pairs. Bare samplers have

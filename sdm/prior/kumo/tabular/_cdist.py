@@ -8,17 +8,18 @@ from torch import Tensor
 
 
 def cdist_argmin(x: Tensor, y: Tensor, p: float) -> Tensor:
-    r"""Returns ``torch.cdist(x, y, p).argmin(-1)``.
+    """Return nearest-center indices using Minkowski distance.
 
-    For a ``p`` other than 1 or 2, ``torch.cdist`` runs a slow scalar loop.
-    This function compares ``sum_d |x_d - y_d|^p`` as ``exp2(p * log2|t|)``
-    in chunks of rows instead. A row with a near tie goes to
-    ``torch.cdist``, so that float rounding cannot change the result.
+    General exponents are evaluated in row chunks. Near ties use
+    :func:`torch.cdist` to resolve the nearest center.
 
     Args:
-        x: The rows, shaped ``[..., num_rows, dims]``.
-        y: The rows to compare against, shaped ``[..., num_y, dims]``.
-        p: The exponent of the Minkowski distance.
+        x: Input rows with shape ``[..., R, H]`` for rows and channels.
+        y: Center values with shape ``[..., K, H]`` for centers and channels.
+        p: Minkowski distance exponent.
+
+    Returns:
+        Center indices with shape ``[..., R]``.
     """
     # Only `torch.cdist` broadcasts batch dimensions of different sizes.
     if (

@@ -9,11 +9,11 @@ from sdm.prior.kumo.tabular.root import RootSampler
 
 
 class NormalRootSampler(RootSampler):
-    r"""Samples random numbers from a normal distribution.
+    """Sample root values from a normal distribution.
 
     Args:
-        mean: Fixed or sampled normal mean.
-        std: Fixed or sampled normal standard deviation.
+        mean: Normal mean.
+        std: Normal standard deviation.
     """
 
     def __init__(

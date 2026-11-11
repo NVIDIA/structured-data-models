@@ -8,7 +8,7 @@ from torch import Tensor
 
 
 class RootSampler(ABC):
-    """Base class for sampling root values."""
+    """Base class for sampling values at nodes without parents."""
 
     @abstractmethod
     def sample(

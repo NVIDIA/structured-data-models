@@ -23,8 +23,10 @@ class MixtureConverter(Mixture["T | MixtureConverter[T]"], Generic[T]):
     Args:
         converters: Converters of one kind, nested mixtures of that kind,
             or weighted pairs.
-        correlated: Share selection probabilities within a correlated context.
-        key: Key for shared probabilities; defaults to this mixture.
+        correlated: Share selection probabilities within an active
+            :class:`~sdm.prior.CorrelatedContext`.
+        key: Key for shared probabilities. Defaults to this mixture's
+            identity.
     """
 
     def __init__(

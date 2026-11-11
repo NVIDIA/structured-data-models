@@ -91,7 +91,7 @@ def make_prior(
     latent_driver_missingness_prob: float = 0.03,
     softmax_argmax_prob: float = 0.15,
 ) -> SCMPrior:
-    """Build the Kumo tabular training prior.
+    """Build the prior used to train Kumo Tabular models.
 
     Args:
         task_type: Classification or regression task.
@@ -102,9 +102,12 @@ def make_prior(
         y_heavy_tail_prob: Probability of regression target warping.
         structured_missingness_prob: Structured masking probability.
         mcar_missingness_prob: Probability of 1-8% random cell masking.
-        near_empty_missingness_prob: Probability of near-empty families.
-        latent_driver_missingness_prob: Probability of latent-factor masking.
-        softmax_argmax_prob: Probability of bounded-bias argmax categories.
+        near_empty_missingness_prob: Probability of masking column groups
+            to few observed rows.
+        latent_driver_missingness_prob: Probability of masking driven by
+            an unobserved row factor.
+        softmax_argmax_prob: Probability of a softmax-converter call using
+            bounded-bias argmax.
     """
     schema_sampler = SchemaSampler(
         task_type=task_type,

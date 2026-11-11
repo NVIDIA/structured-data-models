@@ -8,18 +8,22 @@ from torch import Tensor
 
 
 class NumericalConverter(ABC):
-    """Convert latent channels to numerical column values."""
+    """Base class for converting latent channels to numerical columns."""
 
     def sample_num_channels(
         self,
         num_columns: int,
         generator: torch.Generator | None = None,
     ) -> Tensor:
-        """Sample how many node channels each column reads.
+        """Sample how many latent channels each numerical column reads.
 
         Args:
             num_columns: Number of columns.
             generator: Pseudorandom generator.
+
+        Returns:
+            Integer channel counts with shape ``[C]`` for ``C`` columns.
+            The default is one channel per column.
         """
         return torch.ones(num_columns, dtype=torch.long, device="cpu")
 
@@ -29,22 +33,24 @@ class NumericalConverter(ABC):
         slices: Tensor,  # [num_cols, channels, batch_size, num_rows]
         generator: torch.Generator | None = None,
     ) -> tuple[Tensor, Tensor]:
-        """Return column values and the slices read by child nodes.
+        """Return numerical column values and slices passed to child nodes.
 
         Args:
-            slices: Column slices with shape ``[C, H, B, R]`` for columns,
-                channels, datasets, and rows; ``H`` may be ragged.
+            slices: Node-channel slices per column with shape
+                ``[C, H, B, R]`` for columns, channels, batch size, and rows.
+                The channel count
+                ``H`` may be ragged across columns.
             generator: Pseudorandom generator.
 
         Returns:
-            Column values with shape ``[C, B, R]`` and the slices read
-            by child nodes with shape ``[C, H, B, R]``; ``H`` may be ragged.
+            Column values with shape ``[C, B, R]`` and updated node-channel
+            slices with the input shape for use by child nodes.
         """
         ...
 
 
 class CategoricalConverter(ABC):
-    """Convert latent channels to category indices."""
+    """Base class for converting latent channels to categorical columns."""
 
     @abstractmethod
     def forward(
@@ -52,15 +58,17 @@ class CategoricalConverter(ABC):
         slices: Tensor,  # [num_cols, num_categories, batch_size, num_rows]
         generator: torch.Generator | None = None,
     ) -> tuple[Tensor, Tensor]:
-        """Return category indices and the slices read by child nodes.
+        """Return category indices and slices passed to child nodes.
 
         Args:
-            slices: Column slices with shape ``[C, K, B, R]`` for columns,
-                categories, datasets, and rows; ``K`` may be ragged.
+            slices: Node-channel slices per column with shape
+                ``[C, K, B, R]`` for columns, categories, batch size, and rows.
+                The category count
+                ``K`` may be ragged across columns.
             generator: Pseudorandom generator.
 
         Returns:
-            Category indices with shape ``[C, B, R]`` and the slices read
-            by child nodes with shape ``[C, K, B, R]``; ``K`` may be ragged.
+            Category indices with shape ``[C, B, R]`` and updated node-channel
+            slices with the input shape for use by child nodes.
         """
         ...

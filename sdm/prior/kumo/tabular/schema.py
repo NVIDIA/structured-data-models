@@ -11,12 +11,13 @@ from sdm.prior import HP, Correlated, LogUniformInt
 
 @dataclass(frozen=True)
 class Schema:
-    """Specification of a synthetic dataset.
+    """Specification of a dataset.
 
     Args:
-        column_dims: One entry per feature: one for numerical features,
-            otherwise the category count.
-        target_dim: One for regression, or the class count for classification.
+        column_dims: One entry per feature: ``1`` for numerical features,
+            otherwise the number of possible categories.
+        target_dim: ``1`` for regression, or the number of possible classes
+            for classification.
     """
 
     column_dims: tuple[int, ...]
@@ -34,16 +35,16 @@ class Schema:
 
 
 class SchemaSampler:
-    """Samples :class:`Schema` instances.
+    """Sample :class:`Schema` instances.
 
     Args:
         task_type: Prediction task.
-        num_columns: Fixed or sampled feature count.
-        cat_ratio: Fixed or sampled categorical fraction, clipped to
+        num_columns: Feature count.
+        cat_ratio: Categorical fraction, clipped to
             ``[0, 1]``.
-        max_cardinality: Fixed or sampled upper limit on category counts.
-        num_classes: Fixed or sampled class count, required for classification.
-        independent_cat_ratio: Fixed or sampled fraction of categorical
+        max_cardinality: Upper limit on category counts.
+        num_classes: Class count, required for classification.
+        independent_cat_ratio: Fraction of categorical
             features with independent cardinalities, clipped to ``[0, 1]``.
         max_correlated_cardinality: Additional cap on correlated cardinalities.
     """
@@ -80,11 +81,10 @@ class SchemaSampler:
         num_columns: int | None = None,
         num_classes: int | None = None,
     ) -> Schema:
-        """Sample a schema on CPU.
+        """Sample a schema.
 
         Args:
-            generator: CPU random generator. Defaults to the global CPU
-                generator.
+            generator: Pseudorandom generator.
             num_columns: Override the feature count for this draw.
             num_classes: Override the class count for a classification draw.
         """

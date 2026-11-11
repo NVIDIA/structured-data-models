@@ -18,14 +18,13 @@ def _check_bounds(low: float, high: float) -> None:
 
 
 class HP(ABC, Generic[T]):
-    """Hyperparameter sampled on CPU."""
+    """Base class for sampling hyperparameters."""
 
     def sample(self, generator: torch.Generator | None = None) -> T:
         """Sample one Python value.
 
         Args:
-            generator: CPU random generator. Defaults to the global CPU
-                generator.
+            generator: Pseudorandom generator.
         """
         return cast(T, self.sample_batch(size=1, generator=generator).item())
 
@@ -35,12 +34,11 @@ class HP(ABC, Generic[T]):
         size: int | torch.Size | tuple[int, ...],
         generator: torch.Generator | None = None,
     ) -> Tensor:
-        """Sample a tensor on CPU.
+        """Sample a tensor.
 
         Args:
             size: Sample shape or vector length.
-            generator: CPU random generator. Defaults to the global CPU
-                generator.
+            generator: Pseudorandom generator.
         """
         ...
 

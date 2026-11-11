@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Tabular prior activation components."""
+"""Activations for neural networks and matrix generation."""
 
 from sdm.prior.kumo.tabular.activation.base import Activation
 from sdm.prior.kumo.tabular.activation.callable import CallableActivation

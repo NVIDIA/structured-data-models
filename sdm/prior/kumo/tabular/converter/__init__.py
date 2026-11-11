@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Tabular prior converter components."""
+"""Converters from latent channels to column values."""
 
 from sdm.prior.kumo.tabular.converter.base import (
     NumericalConverter,

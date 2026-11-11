@@ -23,7 +23,7 @@ def _discretize_correlated_column(
     r"""Blend a categorical column in latent space and restore its levels.
 
     Randomly rank nominal levels, mix with the shared latent, then map score
-    quantiles back to the original levels and counts.
+    quantiles back to the input levels and counts.
     """
     values, inverse, counts = torch.unique(
         column,
@@ -68,9 +68,9 @@ class CorrelateColumns(PriorTransform):
     Categorical columns retain their values, counts, and missing cells.
 
     Args:
-        num_blocks: Fixed or sampled number of latent blocks per dataset.
+        num_blocks: Number of latent blocks per dataset.
             Defaults to ``Choice(1, 2, 3, 4)``.
-        rho: Fixed or sampled correlation strength per block. Defaults to
+        rho: Correlation strength per block. Defaults to
             ``Uniform(0.2, 0.7)``.
     """
 

@@ -26,10 +26,10 @@ def _log_uniform(
 
 
 class WarpTargetTails(PriorTransform):
-    """Standardize a numerical target and add skew or heavier tails.
+    """Apply a random power or exponential warp to a numerical target.
 
-    The target receives an asymmetric signed power map or a signed
-    exponential map, then is clipped to ``[-100, 100]``.
+    Standardize the target, apply an asymmetric signed power or signed
+    exponential map, and clip the result to ``[-100, 100]``.
     """
 
     def __call__(  # noqa: D102
@@ -45,7 +45,6 @@ class WarpTargetTails(PriorTransform):
         num_columns = values.size(-1)
         device, dtype = values.device, values.dtype
 
-        # Preserve the reference RNG draw before sampling warp parameters.
         torch.rand(num_columns, device=device, generator=generator)
 
         p_pos = _log_uniform(

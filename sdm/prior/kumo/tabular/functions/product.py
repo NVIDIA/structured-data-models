@@ -9,7 +9,7 @@ from sdm.prior.kumo.tabular.functions.mixture import MixtureFunction
 
 
 class RandomProduct(RandomFunction):
-    """Multiply the outputs of two independently sampled random functions.
+    """Multiply the outputs of two sampled random functions.
 
     Args:
         functions: Mixture from which both functions are selected.

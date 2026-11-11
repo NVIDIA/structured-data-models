@@ -17,7 +17,8 @@ class MixtureActivation(Activation, Mixture[Activation]):
         activations: Activations or ``(activation, weight)`` pairs.
         correlated: Share selection probabilities within an active
             :class:`~sdm.prior.CorrelatedContext`.
-        key: Key for shared probabilities; defaults to this mixture.
+        key: Key for shared probabilities. Defaults to this mixture's
+            identity.
     """
 
     def __init__(

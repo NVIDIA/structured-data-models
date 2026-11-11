@@ -40,7 +40,7 @@ def one_hot_argmax(x: Tensor) -> Tensor:
 
 
 def argsort(x: Tensor) -> Tensor:
-    """Return the indices that sort the last dimension, as floats."""
+    """Return sorting indices along the last dimension."""
     return x.argsort(dim=-1).to(x.dtype)
 
 
@@ -50,7 +50,7 @@ def log_abs(x: Tensor) -> Tensor:
 
 
 def rank(x: Tensor) -> Tensor:
-    """Return the zero-based rank along the last dimension, as floats."""
+    """Return zero-based ranks along the last dimension."""
     return x.argsort(dim=-1).argsort(dim=-1).to(x.dtype)
 
 

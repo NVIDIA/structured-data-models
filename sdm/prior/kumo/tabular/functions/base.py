@@ -9,7 +9,7 @@ from torch import Tensor
 
 
 class RandomFunction(ABC):
-    """Base class for random functions."""
+    """Base class for random functions on node values."""
 
     @abstractmethod
     def forward(
@@ -32,7 +32,7 @@ class RandomFunction(ABC):
 
 
 class ParentMerger(ABC):
-    """Base class for merging the values of two or more parents."""
+    """Base class for combining parent values into node values."""
 
     @abstractmethod
     def forward(

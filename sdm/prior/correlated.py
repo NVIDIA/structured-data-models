@@ -30,16 +30,16 @@ def _sample_alpha_beta(
 
 
 class CorrelatedContext:
-    """Context manager holding correlation state.
+    """Share sampling parameters within a scope.
 
     Numerical samplers reuse Beta parameters. Correlated mixtures reuse
-    selection probabilities. Keys share parameters only within the same
-    kind of sampling operation.
+    selection probabilities. Values and selected items can still differ
+    between draws. Keys share parameters only within the same kind of
+    sampling operation.
 
     Args:
-        generator: CPU generator for correlated draws in this scope. Calls may
-            omit it or pass the same object. If omitted here, use the
-            global CPU generator.
+        generator: Pseudorandom generator. Calls within the scope may omit
+            it or pass the same object.
     """
 
     def __init__(
@@ -94,7 +94,7 @@ class CorrelatedContext:
 
         Args:
             key: Identity of the shared mixture probabilities.
-            weights: CPU tensor of relative weights with shape ``[K]`` for
+            weights: Tensor of relative weights with shape ``[K]`` for
                 ``K`` options.
                 Shared keys must keep their option order and weights.
         """
@@ -167,16 +167,15 @@ class Correlated(HP[T]):
         size: int | torch.Size | tuple[int, ...] = (),
         generator: torch.Generator | None = None,
     ) -> Tensor:
-        """Sample a CPU tensor, sharing parameters along its final dimension.
+        """Sample a tensor, sharing parameters along its final dimension.
 
         Args:
             size: Output shape ``[..., N]`` or vector length. Leading
                 dimensions identify independent parameter sets; ``N``
                 samples share each set. A scalar uses one parameter set.
                 Shared keys must retain their leading shape in a scope.
-            generator: CPU generator for the sample. In a context, omit it or
-                pass the context's generator. An omitted generator uses the
-                global CPU RNG.
+            generator: Pseudorandom generator. In a context, omit it or pass
+                the context's generator.
         """
         size = (size,) if isinstance(size, int) else tuple(size)
         shape = size or (1,)

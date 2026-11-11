@@ -9,7 +9,7 @@ from sdm.prior.kumo.tabular.root import RootSampler
 
 
 class BallRootSampler(RootSampler):
-    r"""Samples points uniformly within the unit ball."""
+    r"""Sample root values uniformly within the unit ball."""
 
     def sample(  # noqa: D102
         self,

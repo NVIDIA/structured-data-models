@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Synthetic tabular data generation."""
+"""Synthetic data generation for Kumo Tabular."""
 
 from sdm.prior.kumo.tabular.schema import Schema, SchemaSampler
 from sdm.prior.kumo.tabular.dag import (

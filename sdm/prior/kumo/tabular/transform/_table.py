@@ -51,8 +51,7 @@ def category_values(
 
 def feature_order(table: TableTensor) -> list[int]:
     """Return block positions in synthetic column order, or block order."""
-    # shortcut: the SCMPrior names x_{i} hold the column order across the
-    # blocks; read a column order of TableTensor when upstream adds one.
+    # SCMPrior column names encode feature order across semantic blocks.
     names = (*table.numerical_columns, *table.categorical_columns)
     if all(name.startswith("x_") and name[2:].isdigit() for name in names):
         return sorted(range(len(names)), key=lambda i: int(names[i][2:]))

@@ -25,7 +25,7 @@ class Coarsen(PriorTransform):
     """Reduce selected feature columns to a few ordered levels.
 
     Args:
-        columns: Fixed or sampled fraction of eligible columns to coarsen
+        columns: Fraction of eligible columns to coarsen
             per dataset. A value above one selects all columns. Defaults to
             ``Uniform(0.3, 1.3)``.
         num_levels: Sampled number of output levels per column. The columns
@@ -76,7 +76,6 @@ class Coarsen(PriorTransform):
         num_rows, num_cols = values.shape
         device = values.device
         with CorrelatedContext(generator=generator):
-            # Stretched past one so a share of fires coarsens every column.
             frac = self.columns.sample_batch(size=(), generator=generator)
             count = (frac.clamp(max=1.0) * num_cols).round().clamp(min=1)
             col_rank = torch.argsort(

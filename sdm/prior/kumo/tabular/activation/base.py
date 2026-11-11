@@ -8,7 +8,7 @@ from torch import Tensor
 
 
 class Activation(ABC):
-    """Base class for activations."""
+    """Base class for activation functions."""
 
     @abstractmethod
     def forward(
@@ -16,10 +16,10 @@ class Activation(ABC):
         x: Tensor,
         generator: torch.Generator | None = None,
     ) -> Tensor:
-        """Apply the activation to ``x``.
+        """Apply the activation to input values.
 
         Args:
-            x: Input values with shape ``[R, H]`` for rows and channels.
+            x: Input values.
             generator: Pseudorandom generator.
         """
         ...

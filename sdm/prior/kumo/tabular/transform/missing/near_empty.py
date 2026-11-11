@@ -14,14 +14,15 @@ from sdm.prior.kumo.tabular.transform.missing._count import _sample_count
 
 
 class MaskNearEmpty(PriorTransform):
-    """Mask feature column families down to sparse, overlapping observed rows.
+    """Mask column groups to sparse, overlapping sets of observed rows.
 
     Args:
         columns: Range for the fraction of feature columns to mask.
-        observed: Sampled fraction of rows retained per family. The families
-            of one dataset share a correlated rate. Defaults to
+        observed: Sampled fraction of rows retained per column group.
+            Groups in one dataset share a correlated rate. Defaults to
             ``LogUniform(0.01, 0.1)``.
-        min_observed: Minimum retained rows per family, capped by row count.
+        min_observed: Minimum retained rows per column group, capped by
+            the row count.
     """
 
     def __init__(
@@ -84,7 +85,7 @@ class MaskNearEmpty(PriorTransform):
             generator=generator,
         )
         # ``columns`` is already a random permutation, so pinning its first
-        # entries gives every family at least one column.
+        # entries gives every group at least one column.
         family[:group_count] = torch.arange(group_count, device=device)
         with CorrelatedContext(generator=generator):
             rate = self.observed.sample_batch(size=group_count)

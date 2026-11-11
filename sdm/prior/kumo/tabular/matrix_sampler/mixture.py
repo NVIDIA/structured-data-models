@@ -15,8 +15,10 @@ class MixtureMatrixSampler(MatrixSampler, Mixture[MatrixSampler]):
 
     Args:
         samplers: Matrix samplers or ``(sampler, weight)`` pairs.
-        correlated: Share selection probabilities within a correlated context.
-        key: Key for shared probabilities; defaults to this mixture.
+        correlated: Share selection probabilities within an active
+            :class:`~sdm.prior.CorrelatedContext`.
+        key: Key for shared probabilities. Defaults to this mixture's
+            identity.
     """
 
     def __init__(
