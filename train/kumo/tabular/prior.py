@@ -6,7 +6,7 @@ from copy import deepcopy
 import torch.nn.functional as F
 from torch import Tensor
 
-import sdm.prior.transform as pt
+import sdm.prior.kumo.tabular.transform as pt
 from sdm import Task
 from sdm.prior import (
     Choice,
@@ -16,8 +16,12 @@ from sdm.prior import (
     Uniform,
     UniformInt,
 )
-from sdm.prior.tabular import RandomCauchyDAGSampler, SchemaSampler, SCMPrior
-from sdm.prior.tabular.activation import (
+from sdm.prior.kumo.tabular import (
+    RandomCauchyDAGSampler,
+    SchemaSampler,
+    SCMPrior,
+)
+from sdm.prior.kumo.tabular.activation import (
     CallableActivation,
     IntegerPowActivation,
     InversePowActivation,
@@ -36,13 +40,13 @@ from sdm.prior.tabular.activation import (
     softmax,
     unit_indicator,
 )
-from sdm.prior.tabular.converter import (
+from sdm.prior.kumo.tabular.converter import (
     DistributionalMixtureConverter,
     MixtureConverter,
     NearestNeighborConverter,
     SoftmaxCategoricalConverter,
 )
-from sdm.prior.tabular.functions import (
+from sdm.prior.kumo.tabular.functions import (
     ConcatParentMerger,
     MixtureFunction,
     MixtureParentMerger,
@@ -56,7 +60,7 @@ from sdm.prior.tabular.functions import (
     RandomTree,
     ReduceParentMerger,
 )
-from sdm.prior.tabular.matrix import (
+from sdm.prior.kumo.tabular.matrix import (
     ActivationMatrix,
     GaussianMatrix,
     KernelMatrix,
@@ -64,7 +68,7 @@ from sdm.prior.tabular.matrix import (
     PowerLawMatrix,
     SingularValuesMatrix,
 )
-from sdm.prior.tabular.root import (
+from sdm.prior.kumo.tabular.root import (
     BallRootSampler,
     CorrelatedRootSampler,
     MixtureRootSampler,

@@ -13,8 +13,8 @@ from torch.utils.data import IterableDataset, get_worker_info
 
 from sdm import Stype, Task
 from sdm.prior import UniformInt
-from sdm.prior.tabular import SCMPrior, should_drop
-from sdm.prior.transform._table import (
+from sdm.prior.kumo.tabular import SCMPrior, should_drop
+from sdm.prior.kumo.tabular.transform._table import (
     categorical_mask,
     category_values,
     feature_order,
