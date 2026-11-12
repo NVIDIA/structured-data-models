@@ -40,6 +40,14 @@ class OneHotLinear(torch.nn.Linear):
         return super().forward(encoded.to(self.weight.dtype))
 
 
+def save_checkpoint(path: Path, state: dict[str, Any]) -> None:
+    """Atomically replace a checkpoint after writing it in full."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".tmp")
+    torch.save(state, temporary)
+    temporary.replace(path)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument(
@@ -51,10 +59,22 @@ def main() -> None:
     parser.add_argument(
         "--size", choices=("small", "medium", "large"), default="small"
     )
-    parser.add_argument(
+    initialization = parser.add_mutually_exclusive_group()
+    initialization.add_argument(
         "--init-checkpoint",
         type=Path,
         help="Initialize model weights; optimizer and schedule start fresh",
+    )
+    initialization.add_argument(
+        "--resume",
+        type=Path,
+        help="Resume model and training state from this recovery checkpoint",
+    )
+    parser.add_argument(
+        "--checkpoint-dir",
+        type=Path,
+        default=Path("checkpoints"),
+        help="Directory for recovery checkpoints, saved every 1000 updates",
     )
     parser.add_argument(
         "--output",
@@ -175,6 +195,23 @@ def main() -> None:
             dist.all_gather_object(counts, workers)
             if len(set(counts)) != 1:
                 raise ValueError("Use equal worker counts on all ranks")
+        # Retention keeps the newest files, so runs must not share a directory.
+        if args.resume is None and any(args.checkpoint_dir.glob("step-*.pt")):
+            raise FileExistsError(
+                f"{args.checkpoint_dir} already contains recovery "
+                "checkpoints; pass --resume or choose another --checkpoint-dir"
+            )
+        checkpoint = {}
+        step = skipped = 0
+        if args.resume is not None:
+            checkpoint = torch.load(
+                args.resume, map_location="cpu", weights_only=True
+            )
+            step, skipped = checkpoint["step"], checkpoint["skipped_steps"]
+            if rank == 0:
+                print(  # noqa: T201
+                    f"Resuming {args.resume} at step {step}", flush=True
+                )
         torch.manual_seed(args.seed + rank)
         model = _KumoTabular(
             num_classes=10 if args.task == Task.classification else 0,
@@ -195,9 +232,10 @@ def main() -> None:
         if args.init_checkpoint is not None:
             checkpoint = torch.load(
                 args.init_checkpoint,
-                map_location=device,
+                map_location="cpu",
                 weights_only=True,
             )
+        if args.resume is not None or args.init_checkpoint is not None:
             model.load_state_dict(checkpoint["model"])
         optimizers, schedulers = configure_optimizers(
             model=model,
@@ -206,6 +244,15 @@ def main() -> None:
             max_steps=args.max_steps,
             lr_end_factor=args.lr_end_factor,
         )
+        if args.resume is not None:
+            for optimizer, state in zip(
+                optimizers, checkpoint["optimizers"], strict=True
+            ):
+                optimizer.load_state_dict(state)
+            for scheduler, state in zip(
+                schedulers, checkpoint["schedulers"], strict=True
+            ):
+                scheduler.load_state_dict(state)
         checkpoint_activations = False
 
         def checkpoint_block(
@@ -265,7 +312,8 @@ def main() -> None:
                     min_train_size=args.min_train_size,
                     max_train_size=args.max_train_size,
                     replay_small=args.replay_small,
-                    seed=args.seed,
+                    # Restart sampling without replaying the initial stream.
+                    seed=args.seed + step * world_size,
                     rank=rank,
                     world_size=world_size,
                     keep_trivial_prob=args.keep_trivial_prob,
@@ -289,8 +337,12 @@ def main() -> None:
             device.type, enabled=args.precision == "fp16"
         )
 
+        if args.resume is not None and checkpoint["scaler"]:
+            scaler.load_state_dict(checkpoint["scaler"])
+        del checkpoint
+
         # Training loop:
-        step = skipped = consecutive_skips = 0
+        consecutive_skips = 0
         while step < args.max_steps:
             groups = next(batches)
             num_rows = groups[0].x.size(1)
@@ -429,16 +481,40 @@ def main() -> None:
                     f"skipped={skipped}"
                 )
 
+            if step % 1000 == 0 or step == args.max_steps:
+                if rank == 0:
+                    save_checkpoint(
+                        path=args.checkpoint_dir / f"step-{step:012d}.pt",
+                        state={
+                            "model": model.state_dict(),
+                            "optimizers": [
+                                opt.state_dict() for opt in optimizers
+                            ],
+                            "schedulers": [
+                                sch.state_dict() for sch in schedulers
+                            ],
+                            "scaler": scaler.state_dict(),
+                            "step": step,
+                            "skipped_steps": skipped,
+                        },
+                    )
+                    for path in sorted(args.checkpoint_dir.glob("step-*.pt"))[
+                        :-5
+                    ]:
+                        path.unlink()
+                if world_size > 1:
+                    dist.barrier()
+
         if rank == 0:
             state = model.state_dict()
-            torch.save(
-                {
+            save_checkpoint(
+                path=args.output,
+                state={
                     "model": state,
                     "task": args.task.value,
                     "size": args.size,
                     "precision": args.precision,
                 },
-                args.output,
             )
             for prefix in ("row_embedding.y_emb", "icl_block.y_emb"):
                 bias = state.pop(f"{prefix}.bias", None)
@@ -446,9 +522,9 @@ def main() -> None:
                     state[f"{prefix}.weight"] = (
                         state[f"{prefix}.weight"].T.contiguous() + bias
                     )
-            torch.save(
-                state,
-                args.output.with_stem(f"{args.output.stem}-sdm"),
+            save_checkpoint(
+                path=args.output.with_stem(f"{args.output.stem}-sdm"),
+                state=state,
             )
         if world_size > 1:
             dist.barrier()
