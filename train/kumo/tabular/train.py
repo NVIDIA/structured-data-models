@@ -123,7 +123,7 @@ def main() -> None:
         "--latent-driver-missingness-prob", type=float, default=0.03
     )
     parser.add_argument("--softmax-argmax-prob", type=float, default=0.15)
-    parser.add_argument("--min-regression-train-std", type=float, default=0.0)
+    parser.add_argument("--min-regression-train-std", type=float, default=0.1)
     parser.add_argument(
         "--mem-preserve-threshold",
         type=int,

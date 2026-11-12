@@ -63,7 +63,7 @@ class PriorDataset(IterableDataset[list[SamplingGroup]]):
     rank: int
     world_size: int
     keep_trivial_prob: float = 0.5
-    min_regression_train_std: float = 0.0
+    min_regression_train_std: float = 0.1
     robust_regression_probe: bool = True
     max_columns_ladder: tuple[tuple[int | None, int | None], ...] = (
         MAX_COLUMNS_LADDER
