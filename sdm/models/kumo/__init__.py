@@ -7,11 +7,13 @@ __lazy_modules__ = {
     "sdm.models.kumo.tabular",
     "sdm.models.kumo.relational",
     "sdm.models.kumo.timeseries",
+    "sdm.models.kumo.tlp",
 }
 
 from sdm.models.kumo.tabular import KumoTabular
 from sdm.models.kumo.relational import KumoRelational
 from sdm.models.kumo.timeseries import KumoForecast, KumoAnomaly
+from sdm.models.kumo.tlp import KumoLabsTLP
 
 
 __all__ = [
@@ -19,4 +21,5 @@ __all__ = [
     "KumoRelational",
     "KumoForecast",
     "KumoAnomaly",
+    "KumoLabsTLP",
 ]

@@ -54,6 +54,7 @@ dependencies = [
     "pyarrow",
     "huggingface_hub",
     "safetensors",
+    "jinja2",
     "typing_extensions",
 ]
 
@@ -74,6 +75,8 @@ test-cpu = [
     "pytest-cov",
     "pandas",
     "pyg-lib; sys_platform == 'linux'",
+    "transformers>=5.15",
+    "accelerate",
     "sentence-transformers>=5.4",
     "shapiq>=1.8; python_version >= '3.12'",
 ]
