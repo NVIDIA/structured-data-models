@@ -718,7 +718,9 @@ def test_transformer_block_batch_size_limit(
 def test_transformer_block_batch_above_kernel_limit(
     device: torch.device,
     batch_size_limit: Literal["auto"] | None,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.delenv("SDM_CHUNK_MEMORY_BYTES", raising=False)
     module = TransformerBlock(
         channels=16,
         num_query_heads=2,
@@ -738,11 +740,7 @@ def test_transformer_block_batch_above_kernel_limit(
         out = module(query=query, batch_size_limit=batch_size_limit)
     handle.remove()
 
-    assert batch_sizes == (
-        [65_535, 1]
-        if batch_size_limit == "auto" and device.type != "cuda"
-        else [65_536]
-    )
+    assert batch_sizes == [65_536]
     with torch.no_grad():
         expected = module(query=query, batch_size_limit=65_535)
     torch.testing.assert_close(out, expected)
