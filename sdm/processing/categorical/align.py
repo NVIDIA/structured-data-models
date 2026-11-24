@@ -118,6 +118,10 @@ class AlignCategories(EnsembleProcessor):
                     key = key.bitwise_xor(torch.iinfo(torch.int64).min)
                 perm = key.argsort()
                 ordered_categories = input_categories.index_select(0, perm)
+            elif (
+                perm := _host_string_order(input_categories, codes.device)
+            ) is not None:
+                ordered_categories = input_categories.index_select(0, perm)
             else:
                 ordered_categories, perm = input_categories.sort()
             order = perm.expand(batch_size, -1)
@@ -507,6 +511,26 @@ class AlignCategories(EnsembleProcessor):
         return (
             f"{' ' * indent}{self.__class__.__name__}({', '.join(arguments)})"
         )
+
+
+_HOST_SORT_LIMIT = 4096
+
+
+def _host_string_order(
+    categories: Tensor, device: torch.device
+) -> Tensor | None:
+    """Sort small string vocabularies on the host (code point = byte order)."""
+    if (
+        not isinstance(categories, StringTensor)
+        or categories.numel() > _HOST_SORT_LIMIT
+        or torch.compiler.is_compiling()
+    ):
+        return None
+    values = categories.tolist()
+    if any(value is None for value in values):
+        return None
+    order = sorted(range(len(values)), key=values.__getitem__)
+    return torch.tensor(order, dtype=torch.long, device=device)
 
 
 def _flatten_strings(
