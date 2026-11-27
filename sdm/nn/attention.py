@@ -184,19 +184,15 @@ class SDPA(torch.nn.Module):
                 out = out.masked_fill(~attn_mask.transpose(-3, -2), 0.0)
             return out
 
-        def flatten(tensor: Tensor) -> Tensor:
+        def flatten(tensor: Tensor | QuantizedTensor) -> Any:
+            if isinstance(tensor, QuantizedTensor):
+                return tensor._apply_tensor(flatten)
             size = tensor.size()[-3:]
             return tensor.expand(batch_shape + size).reshape(-1, *size)
 
         query = flatten(query)
-        if isinstance(key, QuantizedTensor):
-            key = key._apply_tensor(flatten)
-        else:
-            key = flatten(key)
-        if isinstance(value, QuantizedTensor):
-            value = value._apply_tensor(flatten)
-        else:
-            value = flatten(value)
+        key = flatten(key)
+        value = flatten(value)
         if attn_mask is not None:
             attn_mask = attn_mask.expand(batch_shape + attn_mask.size()[-3:])
             attn_mask = attn_mask.reshape(-1, *attn_mask.size()[-3:])
