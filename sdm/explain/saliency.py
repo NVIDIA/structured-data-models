@@ -19,6 +19,45 @@ class SaliencyExplainer:
     `"Deep Inside Convolutional Networks: Visualising Image Classification
     Models and Saliency Maps" <https://arxiv.org/abs/1312.6034>`_ paper.
 
+    .. testcode::
+
+        import sdm
+        import torch
+
+        x_context = sdm.TableTensor.from_tensor(
+            torch.tensor([
+                [-3., 0.],
+                [-2., 1.],
+                [-1., 2.],
+                [ 1., 0.],
+                [ 2., 1.],
+                [ 3., 2.],
+            ], device="cuda"),
+            columns=["signal", "noise"]
+        )
+        y_context = sdm.TableTensor.from_tensor(
+            2 * x_context["signal"].numerical,
+            columns=["target"],
+        )
+        x_query = sdm.TableTensor.from_tensor(
+            torch.tensor([[-0.5, 1.], [0., 1.], [0.5, 1.]], device="cuda"),
+            columns=["signal", "noise"],
+        )
+
+        model = sdm.models.TabICLv2(device="cuda")
+        model.fit(x_context, y_context)
+
+        explainer = sdm.explain.SaliencyExplainer()
+        out = explainer(model, x_query, output="q500")
+
+        # "signal" attributions:
+        out["signal"].numerical.squeeze()
+        # [5.7793, 4.3657, 7.9020]
+
+        # "noise" attributions:
+        out["noise"].numerical.squeeze()
+        # [0.1103, 0.0828, 0.1884]
+
     Args:
         signed: Whether to return signed gradients.
     """
