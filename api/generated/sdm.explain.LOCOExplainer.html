@@ -286,6 +286,7 @@ data-aria-dark="Switch to auto color mode">
 <li class="toctree-l2"><a class="reference internal" href="sdm.explain.ICLExplainer.html">ICLExplainer</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sdm.explain.GradientExplainer.html">GradientExplainer</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sdm.explain.ShapleyExplainer.html">ShapleyExplainer</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sdm.explain.RecontextualizedShapleyExplainer.html">RecontextualizedShapleyExplainer</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sdm.explain.ICEExplainer.html">ICEExplainer</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sdm.explain.PartialDependenceExplainer.html">PartialDependenceExplainer</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sdm.explain.PermutationExplainer.html">PermutationExplainer</a></li>
@@ -382,12 +383,12 @@ numerical targets.</p>
 <code class="docutils literal notranslate"><span class="pre">[...,</span> <span class="pre">R_context,</span> <span class="pre">D]</span></code> with <code class="docutils literal notranslate"><span class="pre">R_context</span></code> rows and <code class="docutils literal notranslate"><span class="pre">D</span></code>
 columns.</p></li>
 <li><p><strong>y_context</strong> (<a class="reference internal" href="sdm.tensor.TableTensor.html#sdm.tensor.TableTensor" title="sdm.tensor.table.TableTensor"><em>TableTensor</em></a>) – The targets of in-context examples with shape
-<code class="docutils literal notranslate"><span class="pre">[R_context,</span> <span class="pre">1]</span></code>.</p></li>
+<code class="docutils literal notranslate"><span class="pre">[...,</span> <span class="pre">R_context,</span> <span class="pre">1]</span></code>.</p></li>
 <li><p><strong>x_query</strong> (<a class="reference internal" href="sdm.tensor.TableTensor.html#sdm.tensor.TableTensor" title="sdm.tensor.table.TableTensor"><em>TableTensor</em></a>) – The feature tensor of query examples with shape
 <code class="docutils literal notranslate"><span class="pre">[...,</span> <span class="pre">R_query,</span> <span class="pre">D]</span></code> with <code class="docutils literal notranslate"><span class="pre">R_query</span></code> rows and <code class="docutils literal notranslate"><span class="pre">D</span></code> columns.</p></li>
 <li><p><strong>y_query</strong> (<a class="reference internal" href="sdm.tensor.TableTensor.html#sdm.tensor.TableTensor" title="sdm.tensor.table.TableTensor"><em>TableTensor</em></a>) – The targets of query examples with shape
 <code class="docutils literal notranslate"><span class="pre">[R_query,</span> <span class="pre">1]</span></code>.</p></li>
-<li><p><strong>kwargs</strong> (<a class="reference external" href="https://docs.python.org/3/library/typing.html#typing.Any" title="(in Python v3.15)"><em>Any</em></a>) – Additional keyword arguments passed to the model call.</p></li>
+<li><p><strong>kwargs</strong> (<a class="reference external" href="https://docs.python.org/3/library/typing.html#typing.Any" title="(in Python v3.15)"><em>Any</em></a>) – Additional keyword arguments passed to the model.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
@@ -427,7 +428,7 @@ columns.</p></li>
   </main>
 </div>
 
-      <script src="../../_static/documentation_options.js?v=f06395f7"></script>
+      <script src="../../_static/documentation_options.js?v=fbdb672c"></script>
       <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
       <script src="../../_static/clipboard.min.js?v=a7894cd8"></script>

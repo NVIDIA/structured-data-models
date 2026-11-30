@@ -286,6 +286,7 @@ data-aria-dark="Switch to auto color mode">
 <li class="toctree-l2"><a class="reference internal" href="sdm.explain.ICLExplainer.html">ICLExplainer</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sdm.explain.GradientExplainer.html">GradientExplainer</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sdm.explain.ShapleyExplainer.html">ShapleyExplainer</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sdm.explain.RecontextualizedShapleyExplainer.html">RecontextualizedShapleyExplainer</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sdm.explain.ICEExplainer.html">ICEExplainer</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sdm.explain.PartialDependenceExplainer.html">PartialDependenceExplainer</a></li>
 <li class="toctree-l2 current"><a class="current reference internal" href="#">PermutationExplainer</a></li>
@@ -379,7 +380,7 @@ numerical targets.</p></li>
 <li><p><strong>model</strong> (<a class="reference internal" href="sdm.models.ICLModel.html#sdm.models.ICLModel" title="sdm.models.base.icl.ICLModel"><em>ICLModel</em></a>) – The fitted model.</p></li>
 <li><p><strong>x</strong> (<a class="reference internal" href="sdm.tensor.TableTensor.html#sdm.tensor.TableTensor" title="sdm.tensor.table.TableTensor"><em>TableTensor</em></a>) – The feature tensor of query examples with shape <code class="docutils literal notranslate"><span class="pre">[...,</span> <span class="pre">R,</span> <span class="pre">D]</span></code>
 with <code class="docutils literal notranslate"><span class="pre">R</span></code> rows and <code class="docutils literal notranslate"><span class="pre">D</span></code> columns.</p></li>
-<li><p><strong>y</strong> (<a class="reference internal" href="sdm.tensor.TableTensor.html#sdm.tensor.TableTensor" title="sdm.tensor.table.TableTensor"><em>TableTensor</em></a>) – The targets of query examples with shape <code class="docutils literal notranslate"><span class="pre">[R,</span> <span class="pre">1]</span></code>.</p></li>
+<li><p><strong>y</strong> (<a class="reference internal" href="sdm.tensor.TableTensor.html#sdm.tensor.TableTensor" title="sdm.tensor.table.TableTensor"><em>TableTensor</em></a>) – The targets of query examples with shape <code class="docutils literal notranslate"><span class="pre">[...,</span> <span class="pre">R,</span> <span class="pre">1]</span></code>.</p></li>
 <li><p><strong>generator</strong> (<a class="reference external" href="https://docs.pytorch.org/docs/stable/generated/torch.Generator.html#torch.Generator" title="(in PyTorch v2.15)"><em>Generator</em></a><em> | </em><em>None</em>) – Pseudorandom number generator used for shuffling.</p></li>
 </ul>
 </dd>
@@ -420,7 +421,7 @@ with <code class="docutils literal notranslate"><span class="pre">R</span></code
   </main>
 </div>
 
-      <script src="../../_static/documentation_options.js?v=f06395f7"></script>
+      <script src="../../_static/documentation_options.js?v=fbdb672c"></script>
       <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
       <script src="../../_static/clipboard.min.js?v=a7894cd8"></script>

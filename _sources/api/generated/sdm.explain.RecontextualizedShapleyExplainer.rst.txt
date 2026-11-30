@@ -1,0 +1,8 @@
+﻿RecontextualizedShapleyExplainer
+================================
+
+.. currentmodule:: sdm.explain
+
+.. autoclass:: RecontextualizedShapleyExplainer
+   :members:
+   :show-inheritance:
