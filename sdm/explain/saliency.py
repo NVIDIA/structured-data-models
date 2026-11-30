@@ -15,7 +15,7 @@ from sdm.models import Callback, ICLModel
 
 
 class SaliencyExplainer:
-    r"""Compute gradients with respect to preprocessed feature cells from the
+    r"""Compute raw output gradients of preprocessed feature cells from the
     `"Deep Inside Convolutional Networks: Visualising Image Classification
     Models and Saliency Maps" <https://arxiv.org/abs/1312.6034>`_ paper.
 
@@ -52,11 +52,11 @@ class SaliencyExplainer:
 
         # "signal" attributions:
         out["signal"].numerical.squeeze()
-        # [5.7793, 4.3657, 7.9020]
+        # [1.2706, 1.1697, 1.8769]
 
         # "noise" attributions:
         out["noise"].numerical.squeeze()
-        # [0.1103, 0.0828, 0.1884]
+        # [0.0041, 0.0297, 0.0934]
 
     Args:
         signed: Whether to return signed gradients.
@@ -100,13 +100,14 @@ class SaliencyExplainer:
                 with ``R`` rows and ``D`` columns.
             related_tables: Optional related context in case the model
                 :attr:`~sdm.models.ICLModel.supports_related_tables`.
-            output: The name of the predicted column to explain.
+            output: The name of the raw model output column to explain, before
+                target inversion and output postprocessing.
 
         Returns:
             The gradients of shape ``[..., R, D]``.
         """
         callback = TrackInputGradients()
-        out = model.predict(
+        model.predict(
             x=x,
             related_tables=related_tables,
             callbacks=[callback],
@@ -118,7 +119,7 @@ class SaliencyExplainer:
 
         x, related_tables = callback.inputs[0]
         x_grad, *related_tables_grad = torch.autograd.grad(
-            outputs=out[output].numerical.sum(),
+            outputs=callback.out[output].numerical.sum(),
             inputs=[x.numerical]
             + (
                 [table.numerical for table in related_tables.tables.values()]
@@ -164,9 +165,21 @@ class SaliencyExplainer:
         return f"{self.__class__.__name__}(signed={self.signed})"
 
 
-class TrackInputGradients(Callback):  # noqa: D101
+class TrackOutputGradients(Callback):  # noqa: D101
     requires_grad = True
+    out: TableTensor
 
+    def on_model_forward_end(  # noqa: D102
+        self,
+        model: torch.nn.Module,
+        out: TableTensor,
+    ) -> TableTensor:
+        self.out = out
+        # Postprocessing must not mutate the raw values or their graph.
+        return out.replace_blocks(numerical=out.numerical.detach().clone())
+
+
+class TrackInputGradients(TrackOutputGradients):  # noqa: D101
     def __init__(self) -> None:
         self.inputs: list[
             tuple[TableTensor, RelatedTables[TableTensor] | None]
