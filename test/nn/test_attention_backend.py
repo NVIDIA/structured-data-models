@@ -176,6 +176,7 @@ def test_fp8_attention_backend(channels: int, context: int) -> None:
             value=quantized_value.dequantize(query.dtype),
             **options,
         )
+
     # Relative errors per batch element and head:
     error = (out.float() - expected.float()).square().mean(dim=(1, 3)).sqrt()
     norm = expected.float().square().mean(dim=(1, 3)).sqrt()

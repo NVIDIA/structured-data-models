@@ -787,6 +787,7 @@ def test_attention_fp8_backend() -> None:
     module = Attention(channels=128, num_query_heads=2, device="cuda")
     with torch.no_grad():
         module.out_lin.weight.copy_(torch.eye(128))
+
     query = torch.randn(2, 33, 128, device="cuda")
     key_value = torch.randn(2, 600, 128, device="cuda")
 
