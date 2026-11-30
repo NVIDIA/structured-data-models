@@ -35,6 +35,49 @@ class ShapleyExplainer:
         :class:`ShapleyExplainer` requires ``shapiq>=1.8``.
         See `here <https://shapiq.readthedocs.io>`_ on how to install.
 
+    .. code:: python
+
+        import sdm
+        import torch
+        import numpy as np
+
+        x_context = sdm.TableTensor.from_tensor(
+            torch.tensor([
+                [-3., 0.],
+                [-2., 1.],
+                [-1., 2.],
+                [ 1., 0.],
+                [ 2., 1.],
+                [ 3., 2.],
+            ], device="cuda"),
+            columns=["signal", "noise"],
+        )
+        y_context = sdm.TableTensor.from_tensor(
+            2 * x_context["signal"].numerical,
+            columns=["target"],
+        )
+        x_query = sdm.TableTensor.from_tensor(
+            torch.tensor([[-0.5, 1.], [0., 1.], [0.5, 1.]], device="cuda"),
+            columns=["signal", "noise"],
+        )
+
+        model = sdm.models.TabICLv2(device="cuda")
+        model.fit(x_context, y_context)
+
+        explainer = sdm.explain.ShapleyExplainer()
+        out = explainer(
+            model,
+            x_query,
+            output="q500",
+            background=x_context,
+            budget=4,
+        )
+
+        # Feature attributions for the first query row:
+        dict(zip(out[0].feature_names, out[0].get_n_order_values(1)))
+        # {"signal": -1.7216, "noise": -0.0402}
+        out[0].plot_waterfall(np.asarray(out[0].feature_names))
+
     Args:
         kwargs: Additional keyword arguments passed to
             :class:`shapiq.explainer.TabularExplainer`, *e.g.*, ``imputer``,
@@ -140,8 +183,11 @@ class ShapleyExplainer:
             random_state=random_state,
             **self.kwargs,
         )
-        values = x.numerical.cpu().numpy()
-        return list(explainer.explain_X(values, budget=budget))
+        inputs = x.numerical.cpu().numpy()
+        values = list(explainer.explain_X(inputs, budget=budget))
+        for value in values:
+            value.feature_names = x.numerical_columns  # type: ignore
+        return values
 
     def __repr__(self) -> str:
         args = ", ".join(
@@ -162,6 +208,49 @@ class RecontextualizedShapleyExplainer:
     .. note::
         :class:`ShapleyExplainer` requires ``shapiq>=1.8``.
         See `here <https://shapiq.readthedocs.io>`_ on how to install.
+
+    .. code:: python
+
+        import sdm
+        import torch
+        import numpy as np
+
+        x_context = sdm.TableTensor.from_tensor(
+            torch.tensor([
+                [-3., 0.],
+                [-2., 1.],
+                [-1., 2.],
+                [ 1., 0.],
+                [ 2., 1.],
+                [ 3., 2.],
+            ], device="cuda"),
+            columns=["signal", "noise"],
+        )
+        y_context = sdm.TableTensor.from_tensor(
+            2 * x_context["signal"].numerical,
+            columns=["target"],
+        )
+        x_query = sdm.TableTensor.from_tensor(
+            torch.tensor([[-0.5, 1.], [0., 1.], [0.5, 1.]], device="cuda"),
+            columns=["signal", "noise"],
+        )
+
+        model = sdm.models.TabICLv2(device="cuda")
+
+        explainer = sdm.explain.RecontextualizedShapleyExplainer()
+        out = explainer(
+            model,
+            x_context,
+            y_context,
+            x_query,
+            output="q500",
+            budget=4,
+        )
+
+        # Feature attributions for the first query row:
+        dict(zip(out[0].feature_names, out[0].get_n_order_values(1)))
+        # {"signal": -1.6604, "noise": -0.5296}
+        out[0].plot_waterfall(np.asarray(out[0].feature_names))
 
     Args:
         kwargs: Additional keyword arguments passed to
@@ -257,6 +346,8 @@ class RecontextualizedShapleyExplainer:
                 **self.kwargs,
             )
             values.append(explainer.explain(budget=budget))
+        for value in values:
+            value.feature_names = tuple(names)  # type: ignore
         return values
 
     def __repr__(self) -> str:
