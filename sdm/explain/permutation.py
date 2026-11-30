@@ -106,3 +106,6 @@ class PermutationExplainer:
             tensor=torch.stack(list(decreases.values()), dim=-1),
             columns=list(decreases),
         )
+
+    def __repr__(self) -> str:
+        return f"{self.__class__.__name__}(num_repeats={self.num_repeats})"

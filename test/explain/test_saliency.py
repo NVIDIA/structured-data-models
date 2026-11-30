@@ -75,6 +75,8 @@ def test_saliency_explainer(signed: bool) -> None:
     model.fit(x_context, y_context, related_tables)
 
     explainer = SaliencyExplainer(signed)
+    assert repr(explainer) == f"SaliencyExplainer(signed={signed})"
+
     x_attributions, related_attributions = explainer.explain(
         model, x_query, related_tables, output="0"
     )

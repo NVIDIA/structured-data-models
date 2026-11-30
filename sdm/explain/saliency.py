@@ -121,6 +121,9 @@ class SaliencyExplainer:
         )
         return x, related_tables
 
+    def __repr__(self) -> str:
+        return f"{self.__class__.__name__}(signed={self.signed})"
+
 
 class TrackInputGradients(Callback):  # noqa: D101
     requires_grad = True
