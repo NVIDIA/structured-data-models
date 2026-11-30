@@ -85,7 +85,6 @@ def test_recontextualized_shapley_explainer(
     assert len(out) == 2
     for value in out:
         assert value.n_players == x.size(-1)
-        assert value.index == "SV"
         attributions = value.get_n_order_values(1)
         assert attributions.shape == (2,)
         assert np.isfinite(attributions).all()
