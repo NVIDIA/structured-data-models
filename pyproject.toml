@@ -70,6 +70,7 @@ prior = [
 
 [dependency-groups]
 test-cpu = [
+    "captum>=0.9",
     "pytest",
     "pytest-cov",
     "pandas",
@@ -215,6 +216,7 @@ ignorelist = ["id"]
 [tool.ruff.lint.flake8-tidy-imports]
 ban-relative-imports = "all"
 banned-module-level-imports = [
+    "captum",
     "cudf",
     "cupy",
     "graphviz",
@@ -262,6 +264,7 @@ banned-module-level-imports = [
 
 [tool.ty.analysis]
 allowed-unresolved-imports = [
+    "captum.**",
     "cudf.**",
     "cupy.**",
     "pyg_lib.**",

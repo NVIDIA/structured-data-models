@@ -1,0 +1,181 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+from typing import Any
+
+import pytest
+import torch
+
+import sdm
+import sdm.processing as sp
+from sdm import Recipe, RelatedTables, Stype, TableTensor
+from sdm.cache import Cache
+from sdm.explain import CaptumExplainer
+from sdm.models import ICLModel
+from sdm.testing import withCUDA
+
+captum = pytest.importorskip("captum.attr")
+
+
+class _PolynomialModel(ICLModel):
+    supported_feature_stypes = frozenset({Stype.numerical})
+    supported_target_stypes = frozenset({Stype.numerical})
+    supports_multi_target = False
+    supports_context_only_columns = False
+    supports_related_tables = False
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.eval()
+
+    def default_recipe(self) -> Recipe:
+        return Recipe(
+            features=sp.Standardize().with_state(mean=1.0, scale=2.0),
+            output=sp.AverageEstimators(),
+        )
+
+    def _forward(
+        self,
+        x_context: TableTensor | None,
+        y_context: TableTensor | None,
+        x_query: TableTensor | None,
+        x_context_only: TableTensor | None,
+        related_context_tables: RelatedTables | None,
+        related_query_tables: RelatedTables | None,
+        cache: Cache | None,
+        generator: torch.Generator | None,
+        **kwargs: Any,
+    ) -> TableTensor:
+        table = x_context if x_query is None else x_query
+        assert table is not None
+        x = table.numerical
+        return TableTensor(
+            columns={Stype.numerical: ["score"]},
+            numerical=2 * x[..., :1].square() - 3 * x[..., 1:2],
+        )
+
+
+@withCUDA
+@pytest.mark.parametrize("method", ["IntegratedGradients", "FeatureAblation"])
+def test_captum_explainer(method: str, device: torch.device) -> None:
+    x = TableTensor.from_tensor(
+        torch.tensor([[3.0, 5.0], [5.0, -1.0]], device=device),
+        columns=["A", "B"],
+    )
+    model = _PolynomialModel().to(device)
+    model.fit(x, x["A"])
+    prediction = model.predict(x)
+    explainer = CaptumExplainer(getattr(captum, method))
+    assert repr(explainer) == f"CaptumExplainer({method})"
+
+    # Baselines are specified *after* standardization.
+    baseline = torch.tensor([[0.5, -0.5]], device=device)
+    kwargs = (
+        {"n_steps": 8, "internal_batch_size": 2}
+        if method == ("IntegratedGradients")
+        else {"perturbations_per_eval": 2}
+    )
+    out = explainer(model, x, output="score", baselines=baseline, **kwargs)
+    assert isinstance(out, TableTensor)
+    assert out.columns == x.columns
+    torch.testing.assert_close(
+        out.numerical,
+        torch.tensor([[1.5, -7.5], [7.5, 1.5]], device=device),
+    )
+    # Explanations must leave fitted preprocessing and predictions intact.
+    torch.testing.assert_close(
+        model.predict(x).numerical, prediction.numerical
+    )
+
+
+def test_captum_convergence_delta() -> None:
+    x = torch.tensor([[3.0, 5.0], [5.0, -1.0]])
+    model = _PolynomialModel()
+    model.fit(x, x[:, :1])
+    explainer = CaptumExplainer(captum.IntegratedGradients)
+    out, delta = explainer(
+        model,
+        x,
+        output="score",
+        n_steps=8,
+        return_convergence_delta=True,
+    )
+    torch.testing.assert_close(
+        out.numerical,
+        torch.tensor([[2.0, -6.0], [8.0, 3.0]]),
+    )
+    torch.testing.assert_close(delta, torch.zeros(2), atol=1e-5, rtol=0)
+
+
+def test_captum_constructor_options() -> None:
+    x = torch.tensor([[3.0, 5.0]])
+    model = _PolynomialModel()
+    model.fit(x, x[:, :1])
+    explainer = CaptumExplainer(
+        captum.IntegratedGradients,
+        multiply_by_inputs=False,
+    )
+    assert repr(explainer) == (
+        "CaptumExplainer(IntegratedGradients, multiply_by_inputs=False)"
+    )
+    out = explainer(model, x, output="score", n_steps=8)
+    assert isinstance(out, TableTensor)
+    torch.testing.assert_close(out.numerical, torch.tensor([[2.0, -3.0]]))
+
+
+def test_captum_invalid_model() -> None:
+    model = _PolynomialModel()
+    x = torch.ones(2, 2)
+    explainer = CaptumExplainer(captum.FeatureAblation)
+    with pytest.raises(RuntimeError, match="not yet fitted"):
+        explainer(model, x, output="score")
+    model.fit(x, x[:, :1], num_estimators=2)
+    with pytest.raises(RuntimeError, match="requires exactly one estimator"):
+        explainer(model, x, output="score")
+
+
+def test_captum_restores_recipe_after_error() -> None:
+    model = _PolynomialModel()
+    x = torch.tensor([[3.0, 5.0]])
+    model.fit(x, x[:, :1])
+    prediction = model.predict(x)
+    explainer = CaptumExplainer(captum.FeatureAblation)
+    with pytest.raises((KeyError, ValueError)):
+        explainer(model, x, output="missing")
+    torch.testing.assert_close(
+        model.predict(x).numerical, prediction.numerical
+    )
+
+
+@withCUDA
+@pytest.mark.parametrize("classification", [False, True])
+def test_captum_tabiclv2(classification: bool, device: torch.device) -> None:
+    x = TableTensor(
+        columns={"numerical": ["A"], "categorical": ["B"]},
+        numerical=torch.randn(16, 1, device=device),
+        categorical=sdm.CategoricalTensor(
+            code=torch.arange(16, device=device).remainder(2).unsqueeze(-1),
+            categories=(torch.arange(2, device=device),),
+        ),
+    )
+    model = sdm.models.TabICLv2(pretrained=False, device=device)
+    model.fit(x, x["B"] if classification else x["A"])
+    output = "0" if classification else "q500"
+    prediction = model.predict(x[:2])[output].numerical.squeeze(-1)
+
+    explainer = CaptumExplainer(captum.IntegratedGradients)
+    attrs, delta = explainer(
+        model,
+        x[:2],
+        output=output,
+        n_steps=4,
+        internal_batch_size=2,
+        return_convergence_delta=True,
+    )
+    assert attrs.shape == (2, 2)
+    assert attrs.numerical.isfinite().all()
+    assert delta.shape == (2,)
+    assert delta.isfinite().all()
+    torch.testing.assert_close(
+        model.predict(x[:2])[output].numerical.squeeze(-1), prediction
+    )
