@@ -25,6 +25,56 @@ class LOCOExplainer:
     model is called once with all columns and once without each column, and
     the importance of a column is the score decrease without it.
 
+    .. testcode::
+
+        import sdm
+        import torch
+
+        x_context = sdm.TableTensor.from_tensor(
+            torch.tensor([
+                [-3., 0.],
+                [-2., 1.],
+                [-1., 2.],
+                [ 1., 0.],
+                [ 2., 1.],
+                [ 3., 2.],
+            ], device="cuda"),
+            columns=["signal", "noise"],
+        )
+        y_context = sdm.TableTensor.from_tensor(
+            2 * x_context["signal"].numerical,
+            columns=["target"],
+        )
+        x_query = sdm.TableTensor.from_tensor(
+            torch.tensor([[-0.5, 1.], [0., 1.], [0.5, 1.]], device="cuda"),
+            columns=["signal", "noise"],
+        )
+        model = sdm.models.TabICLv2(device="cuda")
+
+        y_query = sdm.TableTensor.from_tensor(
+            2 * x_query["signal"].numerical,
+            columns=["target"],
+        )
+
+        explainer = sdm.explain.LOCOExplainer()
+        out = explainer(
+            model=model,
+            x_context=x_context,
+            y_context=y_context,
+            x_query=x_query,
+            y_query=y_query,
+        )
+
+        out.numerical  # [1, 2]: one score decrease per feature.
+        out["signal"].numerical  # [1, 1]: decrease after dropping signal.
+        out["noise"].numerical  # [1, 1]: decrease after dropping noise.
+
+    Positive values mean dropping the feature worsened the score;
+    negative values mean it improved the score. With default regression
+    scoring, values measure increases in mean squared error. Features are
+    dropped from both context and query tables, and the single result row
+    summarizes all query examples.
+
     Args:
         scoring: A function ``scoring(pred, target)`` that maps the predictions
             and the targets of the query rows to one number, for which
@@ -32,30 +82,6 @@ class LOCOExplainer:
             error. If ``None``, will use the negative log loss for
             categorical targets, and the negative mean squared error for
             numerical targets.
-
-    Example:
-        For unbatched query features and numerical targets:
-
-        .. code-block:: python
-
-            from sdm.explain import LOCOExplainer
-
-            explainer = LOCOExplainer()
-            decreases = explainer(
-                model=model,
-                x_context=x_context,
-                y_context=y_context,
-                x_query=x_query,
-                y_query=y_query,
-            )
-            decreases.numerical  # [1, D]: one score decrease per feature.
-            decreases["age"].numerical  # [1, 1]: decrease without age.
-
-        Columns retain the input feature names. With the default regression
-        scoring, a positive value is the increase in mean squared error
-        after dropping that feature from both context and query tables.
-        Negative values mean dropping it improved the score. The single
-        result row summarizes all query examples.
     """
 
     def __init__(

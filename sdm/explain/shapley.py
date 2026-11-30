@@ -35,37 +35,57 @@ class ShapleyExplainer:
         :class:`ShapleyExplainer` requires ``shapiq>=1.8``.
         See `here <https://shapiq.readthedocs.io>`_ on how to install.
 
-    Example:
-        For an unbatched query table and a single-estimator model predicting
-        ``q500``:
+    .. testcode::
 
-        .. code-block:: python
+        import sdm
+        import torch
 
-            from sdm.explain import ShapleyExplainer
+        x_context = sdm.TableTensor.from_tensor(
+            torch.tensor([
+                [-3., 0.],
+                [-2., 1.],
+                [-1., 2.],
+                [ 1., 0.],
+                [ 2., 1.],
+                [ 3., 2.],
+            ], device="cuda"),
+            columns=["signal", "noise"],
+        )
+        y_context = sdm.TableTensor.from_tensor(
+            2 * x_context["signal"].numerical,
+            columns=["target"],
+        )
+        x_query = sdm.TableTensor.from_tensor(
+            torch.tensor([[-0.5, 1.], [0., 1.], [0.5, 1.]], device="cuda"),
+            columns=["signal", "noise"],
+        )
+        model = sdm.models.TabICLv2(device="cuda")
 
-            model.fit(x_context, y_context)
-            explainer = ShapleyExplainer(index="SV", max_order=1)
-            values = explainer(
-                model=model,
-                x=x_query,
-                output="q500",
-                background=x_context,
-                budget=128,
-            )
-            row = values[0]  # Explanation for the first query row.
-            contributions = row.get_n_order_values(1)  # [D].
-            row.baseline_value + contributions.sum()  # Approx. prediction.
+        model.fit(x_context, y_context)
 
-        The list has one entry per query row. Contributions follow the
-        preprocessed numerical feature order. Positive values raise the
-        selected prediction relative to the background baseline; negative
-        values lower it. Values are in the selected output's units.
+        explainer = sdm.explain.ShapleyExplainer(index="SV", max_order=1)
+        out = explainer(
+            model,
+            x_query,
+            output="q500",
+            background=x_context,
+            budget=4,
+        )
+
+        len(out)  # 3: one InteractionValues object per query row.
+        row = out[0]
+        contributions = row.get_n_order_values(1)  # [2]: preprocessed columns.
+        row.baseline_value + contributions.sum()  # Approx. first prediction.
+
+    Contributions follow preprocessed numerical feature order. Positive
+    values raise the selected prediction relative to the background
+    baseline; negative values lower it. Their sum plus the baseline
+    approximately reconstructs the row's prediction, in output units.
 
     Args:
         kwargs: Additional keyword arguments passed to
             :class:`shapiq.explainer.TabularExplainer`, *e.g.*, ``imputer``,
             ``index`` or ``max_order``.
-
     """
 
     def __init__(self, **kwargs: Any) -> None:
@@ -190,40 +210,60 @@ class RecontextualizedShapleyExplainer:
         :class:`ShapleyExplainer` requires ``shapiq>=1.8``.
         See `here <https://shapiq.readthedocs.io>`_ on how to install.
 
+    .. testcode::
+
+        import sdm
+        import torch
+
+        x_context = sdm.TableTensor.from_tensor(
+            torch.tensor([
+                [-3., 0.],
+                [-2., 1.],
+                [-1., 2.],
+                [ 1., 0.],
+                [ 2., 1.],
+                [ 3., 2.],
+            ], device="cuda"),
+            columns=["signal", "noise"],
+        )
+        y_context = sdm.TableTensor.from_tensor(
+            2 * x_context["signal"].numerical,
+            columns=["target"],
+        )
+        x_query = sdm.TableTensor.from_tensor(
+            torch.tensor([[-0.5, 1.], [0., 1.], [0.5, 1.]], device="cuda"),
+            columns=["signal", "noise"],
+        )
+        model = sdm.models.TabICLv2(device="cuda")
+
+        explainer = sdm.explain.RecontextualizedShapleyExplainer(
+            index="SV",
+            max_order=1,
+        )
+        out = explainer(
+            model=model,
+            x_context=x_context,
+            y_context=y_context,
+            x_query=x_query,
+            output="q500",
+            budget=4,
+        )
+
+        len(out)  # 3: one InteractionValues object per query row.
+        row = out[0]
+        contributions = row.get_n_order_values(1)  # [2]: signal, then noise.
+        row.baseline_value + contributions.sum()  # Approx. first prediction.
+
+    Positive contributions raise the selected prediction relative to the
+    no-feature baseline; negative contributions lower it. Features are
+    added to both context and query tables. Contributions follow input
+    column order across semantic type blocks, here ``signal`` then
+    ``noise``.
+
     Args:
         kwargs: Additional keyword arguments passed to
             :class:`shapiq.explainer.AgnosticExplainer`, *e.g.*, ``index`` or
             ``max_order``.
-
-    Example:
-        For an unbatched query table and a model predicting ``q500``:
-
-        .. code-block:: python
-
-            from sdm.explain import RecontextualizedShapleyExplainer
-
-            explainer = RecontextualizedShapleyExplainer(
-                index="SV",
-                max_order=1,
-            )
-            values = explainer(
-                model=model,
-                x_context=x_context,
-                y_context=y_context,
-                x_query=x_query,
-                output="q500",
-                budget=128,
-            )
-            row = values[0]  # Explanation for the first query row.
-            contributions = row.get_n_order_values(1)  # [D].
-            row.baseline_value + contributions.sum()  # Approx. prediction.
-
-        The list has one entry per query row. Contributions follow input
-        column order across the table's semantic type blocks. Positive
-        values raise the prediction relative to the no-feature baseline;
-        negative values lower it. Unlike imputation-based Shapley values,
-        these contributions measure adding features to both the context
-        and query tables.
     """
 
     def __init__(self, **kwargs: Any) -> None:

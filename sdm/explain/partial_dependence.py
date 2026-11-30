@@ -24,27 +24,49 @@ class ICEExplainer:
     Numerical and datetime grids are evenly spaced between the 5% and 95%
     quantiles of the column, and categorical grids hold its vocabulary.
 
+    .. testcode::
+
+        import sdm
+        import torch
+
+        x_context = sdm.TableTensor.from_tensor(
+            torch.tensor([
+                [-3., 0.],
+                [-2., 1.],
+                [-1., 2.],
+                [ 1., 0.],
+                [ 2., 1.],
+                [ 3., 2.],
+            ], device="cuda"),
+            columns=["signal", "noise"],
+        )
+        y_context = sdm.TableTensor.from_tensor(
+            2 * x_context["signal"].numerical,
+            columns=["target"],
+        )
+        x_query = sdm.TableTensor.from_tensor(
+            torch.tensor([[-0.5, 1.], [0., 1.], [0.5, 1.]], device="cuda"),
+            columns=["signal", "noise"],
+        )
+        model = sdm.models.TabICLv2(device="cuda")
+
+        model.fit(x_context, y_context)
+
+        explainer = sdm.explain.ICEExplainer(grid_resolution=3)
+        out = explainer(model, x_query, output="q500", inputs="signal")
+        grid, curves = out["signal"]
+
+        grid  # [3]: signal values evaluated.
+        curves  # [3, 3]: query rows by grid values.
+        curves[0]  # Predictions for the first query row at each signal value.
+
+    Each curve contains predictions in the selected output's units.
+    ``curves[r, g]`` is query row ``r``'s prediction with signal set to
+    ``grid[g]``. The curves coincide here because all other query features
+    are identical.
+
     Args:
         grid_resolution: The number of grid values ``G`` of numerical columns.
-
-    Example:
-        For an unbatched query table with an ``age`` column and a model
-        predicting ``q500``:
-
-        .. code-block:: python
-
-            from sdm.explain import ICEExplainer
-
-            model.fit(x_context, y_context)
-            explainer = ICEExplainer(grid_resolution=20)
-            curves = explainer(model, x_query, output="q500", inputs="age")
-            grid, predictions = curves["age"]
-            grid  # [20]: age values evaluated.
-            predictions[0]  # [20]: predictions for the first query row.
-
-        ``predictions[r, g]`` is the prediction for query row ``r`` when its
-        age is set to ``grid[g]``. Each row has its own curve; values are
-        predictions in output units, rather than feature importance scores.
     """
 
     def __init__(self, grid_resolution: int = 20) -> None:
@@ -166,27 +188,47 @@ class PartialDependenceExplainer(ICEExplainer):
     The partial dependence of a column is the mean of its curves of
     :class:`~sdm.explain.ICEExplainer` over all query rows.
 
+    .. testcode::
+
+        import sdm
+        import torch
+
+        x_context = sdm.TableTensor.from_tensor(
+            torch.tensor([
+                [-3., 0.],
+                [-2., 1.],
+                [-1., 2.],
+                [ 1., 0.],
+                [ 2., 1.],
+                [ 3., 2.],
+            ], device="cuda"),
+            columns=["signal", "noise"],
+        )
+        y_context = sdm.TableTensor.from_tensor(
+            2 * x_context["signal"].numerical,
+            columns=["target"],
+        )
+        x_query = sdm.TableTensor.from_tensor(
+            torch.tensor([[-0.5, 1.], [0., 1.], [0.5, 1.]], device="cuda"),
+            columns=["signal", "noise"],
+        )
+        model = sdm.models.TabICLv2(device="cuda")
+
+        model.fit(x_context, y_context)
+
+        explainer = sdm.explain.PartialDependenceExplainer(grid_resolution=3)
+        out = explainer(model, x_query, output="q500", inputs="signal")
+        grid, curve = out["signal"]
+
+        grid  # [3]: signal values evaluated.
+        curve  # [3]: mean query prediction at each signal value.
+
+    ``curve[g]`` averages predictions over the query rows after setting
+    signal to ``grid[g]``. Unlike ICE, this returns one average curve rather
+    than a separate curve per query row.
+
     Args:
         grid_resolution: The number of grid values ``G`` of numerical columns.
-
-    Example:
-        For an unbatched query table with an ``age`` column and a model
-        predicting ``q500``:
-
-        .. code-block:: python
-
-            from sdm.explain import PartialDependenceExplainer
-
-            model.fit(x_context, y_context)
-            explainer = PartialDependenceExplainer(grid_resolution=20)
-            curves = explainer(model, x_query, output="q500", inputs="age")
-            grid, mean_predictions = curves["age"]
-            grid  # [20]: age values evaluated.
-            mean_predictions  # [20]: mean prediction at each age value.
-
-        ``mean_predictions[g]`` averages predictions over all query rows
-        after setting age to ``grid[g]``. This is one average curve, whereas
-        ICE returns a separate curve for each query row.
     """
 
     def __call__(

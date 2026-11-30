@@ -32,6 +32,51 @@ class PermutationExplainer:
 
     Each column is in turn shuffled across the query rows of a fitted model.
 
+    .. testcode::
+
+        import sdm
+        import torch
+
+        x_context = sdm.TableTensor.from_tensor(
+            torch.tensor([
+                [-3., 0.],
+                [-2., 1.],
+                [-1., 2.],
+                [ 1., 0.],
+                [ 2., 1.],
+                [ 3., 2.],
+            ], device="cuda"),
+            columns=["signal", "noise"],
+        )
+        y_context = sdm.TableTensor.from_tensor(
+            2 * x_context["signal"].numerical,
+            columns=["target"],
+        )
+        x_query = sdm.TableTensor.from_tensor(
+            torch.tensor([[-0.5, 1.], [0., 1.], [0.5, 1.]], device="cuda"),
+            columns=["signal", "noise"],
+        )
+        model = sdm.models.TabICLv2(device="cuda")
+
+        model.fit(x_context, y_context)
+
+        y_query = sdm.TableTensor.from_tensor(
+            2 * x_query["signal"].numerical,
+            columns=["target"],
+        )
+
+        explainer = sdm.explain.PermutationExplainer(num_repeats=3)
+        out = explainer(model, x_query, y_query)
+
+        out.numerical  # [3, 2]: shuffle repeats by feature columns.
+        out["signal"].numerical.mean()  # Mean score decrease for signal.
+        out["noise"].numerical  # [3, 1]: zero; query noise is constant.
+
+    Positive values mean shuffling worsened the score; negative values
+    mean it improved the score. With default regression scoring, values
+    measure increases in mean squared error. Each result row summarizes
+    all query examples for one shuffle repeat.
+
     Args:
         num_repeats: The number of shuffles ``N`` per column.
         scoring: A function ``scoring(pred, target)`` that maps the predictions
@@ -40,25 +85,6 @@ class PermutationExplainer:
             error. If ``None``, will use the negative log loss for
             categorical targets, and the negative mean squared error for
             numerical targets.
-
-    Example:
-        For unbatched query features and numerical targets:
-
-        .. code-block:: python
-
-            from sdm.explain import PermutationExplainer
-
-            model.fit(x_context, y_context)
-            explainer = PermutationExplainer(num_repeats=5)
-            decreases = explainer(model, x_query, y_query)
-            decreases.numerical  # [5, D]: one row per shuffle repeat.
-            decreases["age"].numerical.mean()  # Mean decrease for age.
-
-        Columns retain the input feature names. With the default regression
-        scoring, a positive value is the increase in mean squared error
-        caused by shuffling that feature. Zero means no score change;
-        negative values mean shuffling improved the score. These are global
-        scores over query rows, rather than per-row attributions.
     """
 
     def __init__(
