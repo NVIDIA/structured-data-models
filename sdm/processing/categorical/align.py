@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+import importlib.util
 from collections.abc import Iterator, Mapping, Sequence
 from typing import Literal, cast
 
@@ -118,19 +119,30 @@ class AlignCategories(EnsembleProcessor):
                     key = key.bitwise_xor(torch.iinfo(torch.int64).min)
                 perm = key.argsort()
                 ordered_categories = input_categories.index_select(0, perm)
-            elif (
-                isinstance(input_categories, StringTensor)
-                and input_categories.numel() <= _HOST_SORT_LIMIT
-                and not torch.compiler.is_compiling()
+            elif isinstance(input_categories, StringTensor) and not (
+                torch.compiler.is_compiling()
             ):
-                values = input_categories.tolist()
-                string_order = sorted(
-                    range(len(values)), key=values.__getitem__
-                )
-                perm = torch.tensor(
-                    string_order, dtype=torch.long, device=codes.device
-                )
-                ordered_categories = input_categories.index_select(0, perm)
+                # Bound host copies; Arrow sorting crosses over earlier.
+                max_categories, max_bytes = 128, 64 * 1024
+                if (
+                    input_categories.is_cuda
+                    and importlib.util.find_spec("cudf") is not None
+                ):
+                    max_categories, max_bytes = 4096, 2 * 1024 * 1024
+                if (
+                    input_categories.numel() <= max_categories
+                    and input_categories._data.numel() <= max_bytes
+                ):
+                    values = input_categories.tolist()
+                    string_order = sorted(
+                        range(len(values)), key=values.__getitem__
+                    )
+                    perm = torch.tensor(
+                        string_order, dtype=torch.long, device=codes.device
+                    )
+                    ordered_categories = input_categories.index_select(0, perm)
+                else:
+                    ordered_categories, perm = input_categories.sort()
             else:
                 ordered_categories, perm = input_categories.sort()
             order = perm.expand(batch_size, -1)
@@ -520,9 +532,6 @@ class AlignCategories(EnsembleProcessor):
         return (
             f"{' ' * indent}{self.__class__.__name__}({', '.join(arguments)})"
         )
-
-
-_HOST_SORT_LIMIT = 4096
 
 
 def _flatten_strings(
