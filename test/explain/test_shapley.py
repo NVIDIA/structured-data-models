@@ -39,7 +39,7 @@ def test_shapley_explainer(
     explainer = ShapleyExplainer(imputer=imputer)
     assert repr(explainer) == f"ShapleyExplainer(imputer={imputer!r})"
 
-    out = explainer.explain(
+    out = explainer(
         model,
         x[:2],
         output=output,
@@ -80,7 +80,7 @@ def test_recontextualized_shapley_explainer(
     explainer = RecontextualizedShapleyExplainer()
     assert repr(explainer) == "RecontextualizedShapleyExplainer()"
 
-    out = explainer.explain(
+    out = explainer(
         model,
         x_context=x,
         y_context=x["A"] if dtype.is_floating_point else x["B"],

@@ -31,7 +31,7 @@ def test_permutation_explainer(
     explainer = PermutationExplainer(num_repeats=3)
     assert repr(explainer) == "PermutationExplainer(num_repeats=3)"
 
-    out = explainer.explain(model, x, y)
+    out = explainer(model, x, y)
     assert out.size() == (3, 2)
     assert out.device == device
     assert out.numerical_columns == ("A", "B")

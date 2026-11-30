@@ -30,7 +30,7 @@ def test_loco_explainer(
     explainer = LOCOExplainer()
     assert repr(explainer) == "LOCOExplainer()"
 
-    out = explainer.explain(
+    out = explainer(
         model,
         x_context=x,
         y_context=y,

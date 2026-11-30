@@ -44,11 +44,11 @@ class ShapleyExplainer:
     def __init__(self, **kwargs: Any) -> None:
         if "model" in kwargs:
             raise ValueError(
-                "'model' should be supplied by 'explain(model=...)'"
+                "'model' should be supplied by 'explainer(model=...)'"
             )
         if "data" in kwargs:
             raise ValueError(
-                "'data' should be supplied by 'explain(background=...)'"
+                "'data' should be supplied by 'explainer(background=...)'"
             )
         if "categorical_features" in kwargs:
             raise ValueError(
@@ -56,11 +56,12 @@ class ShapleyExplainer:
             )
         if "random_state" in kwargs:
             raise ValueError(
-                "'random_state' should be supplied by 'explain(generator=...)'"
+                "'random_state' should be supplied by "
+                "'explainer(generator=...)'"
             )
         self.kwargs = kwargs
 
-    def explain(
+    def __call__(
         self,
         model: ICLModel,
         x: TableTensor,
@@ -175,11 +176,12 @@ class RecontextualizedShapleyExplainer:
             raise ValueError("'n_players' is supplied automatically")
         if "random_state" in kwargs:
             raise ValueError(
-                "'random_state' should be supplied by 'explain(generator=...)'"
+                "'random_state' should be supplied by "
+                "'explainer(generator=...)'"
             )
         self.kwargs = kwargs
 
-    def explain(
+    def __call__(
         self,
         model: ICLModel,
         x_context: TableTensor,
