@@ -77,10 +77,9 @@ class TabICLv2(ICLModel):
 
     .. testcode::
 
-        from sdm import TableTensor
-        from sdm.models import TabICLv2
+        import sdm
 
-        table = TableTensor.from_columns(
+        table = sdm.TableTensor.from_columns(
             {
                 "col0": [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0],
                 "col1": [1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0],
@@ -93,7 +92,7 @@ class TabICLv2(ICLModel):
             },
             device="cuda",
         )
-        model = TabICLv2(device="cuda")
+        model = sdm.models.TabICLv2(device="cuda")
 
         # Default in-context learning forward pass:
         out = model(

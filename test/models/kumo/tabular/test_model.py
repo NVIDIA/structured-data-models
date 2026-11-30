@@ -12,12 +12,12 @@ import sdm.processing as sp
 from sdm import (
     CategoricalTensor,
     ColumnarTensor,
+    RelatedTables,
     StringTensor,
     Stype,
     TableTensor,
 )
-from sdm.explain.gradient import CaptureInputs
-from sdm.models import KumoTabular
+from sdm.models import Callback, KumoTabular
 from sdm.testing import onlyMPS
 
 
@@ -98,6 +98,20 @@ def _recipe() -> sp.Recipe:
         target=sp.StypeDispatch(numerical=sp.Standardize()),
         output=[sp.AverageEstimators()],
     )
+
+
+class CaptureInputs(Callback):
+    def __init__(self) -> None:
+        self.inputs: list[TableTensor] = []
+
+    def on_query_preprocessing_end(
+        self,
+        model: torch.nn.Module,
+        x: TableTensor,
+        related_tables: RelatedTables[TableTensor] | None,
+    ) -> tuple[TableTensor, RelatedTables[TableTensor] | None]:
+        self.inputs.append(x)
+        return x, related_tables
 
 
 def test_forward(
@@ -447,7 +461,7 @@ def test_compile_predict(
     # Callbacks see a single row as it is.
     capture = CaptureInputs()
     predict(x[42:43], callbacks=[capture])
-    assert capture.inputs[0][0].size(-2) == 1
+    assert capture.inputs[0].size(-2) == 1
 
     # The caller chooses the dynamic dimensions. Queries of 8, 3 and 1 rows
     # compile 3 graphs without dynamic rows, and 1 graph with them.
