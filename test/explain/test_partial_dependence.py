@@ -31,7 +31,7 @@ def test_partial_dependence(
     explainer = ICEExplainer(grid_resolution=5)
     assert repr(explainer) == "ICEExplainer(grid_resolution=5)"
 
-    out = explainer.explain(
+    out = explainer(
         model,
         x,
         output="q500" if dtype.is_floating_point else "0",
@@ -51,7 +51,7 @@ def test_partial_dependence(
     explainer = PartialDependenceExplainer(grid_resolution=5)
     assert repr(explainer) == "PartialDependenceExplainer(grid_resolution=5)"
 
-    out = explainer.explain(
+    out = explainer(
         model,
         x,
         output="q500" if dtype.is_floating_point else "0",

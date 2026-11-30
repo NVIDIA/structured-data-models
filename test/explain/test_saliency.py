@@ -77,7 +77,7 @@ def test_saliency_explainer(signed: bool) -> None:
     explainer = SaliencyExplainer(signed)
     assert repr(explainer) == f"SaliencyExplainer(signed={signed})"
 
-    x_attributions, related_attributions = explainer.explain(
+    x_attributions, related_attributions = explainer(
         model, x_query, related_tables, output="0"
     )
 

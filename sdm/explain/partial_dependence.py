@@ -31,7 +31,7 @@ class ICEExplainer:
     def __init__(self, grid_resolution: int = 20) -> None:
         self.grid_resolution = grid_resolution
 
-    def explain(
+    def __call__(
         self,
         model: ICLModel,
         x: TableTensor,
@@ -151,7 +151,7 @@ class PartialDependenceExplainer(ICEExplainer):
         grid_resolution: The number of grid values ``G`` of numerical columns.
     """
 
-    def explain(
+    def __call__(
         self,
         model: ICLModel,
         x: TableTensor,
@@ -172,7 +172,7 @@ class PartialDependenceExplainer(ICEExplainer):
             A dictionary from each column name to its grid table with shape
             ``[..., G]`` and its partial dependence with shape ``[..., G]``.
         """
-        result = super().explain(model, x, output, inputs)
+        result = super().__call__(model, x, output, inputs)
         return {
             name: (grid, curve.mean(dim=-2))
             for name, (grid, curve) in result.items()

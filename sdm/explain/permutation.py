@@ -51,7 +51,7 @@ class PermutationExplainer:
         self.num_repeats = num_repeats
         self.scoring = default_scoring if scoring is None else scoring
 
-    def explain(
+    def __call__(
         self,
         model: ICLModel,
         x: TableTensor,

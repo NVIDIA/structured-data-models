@@ -5,7 +5,7 @@
 .. autoclass:: {{ objname }}
    :members:
    :show-inheritance:
-{%- if objname == "PriorTransform" %}
+{%- if objname == "PriorTransform" or objname.endswith("Explainer") %}
    :special-members: __call__
 {%- endif %}
 {%- if objname == "ICLModel" %}

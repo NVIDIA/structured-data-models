@@ -27,7 +27,7 @@ class SaliencyExplainer:
         self.signed = signed
 
     @overload
-    def explain(
+    def __call__(
         self,
         model: ICLModel,
         x: Tensor | TableTensor,
@@ -36,7 +36,7 @@ class SaliencyExplainer:
     ) -> TableTensor: ...
 
     @overload
-    def explain(
+    def __call__(
         self,
         model: ICLModel,
         x: Tensor | TableTensor,
@@ -45,7 +45,7 @@ class SaliencyExplainer:
         output: str,
     ) -> tuple[TableTensor, RelatedTables[TableTensor]]: ...
 
-    def explain(
+    def __call__(
         self,
         model: ICLModel,
         x: Tensor | TableTensor,
