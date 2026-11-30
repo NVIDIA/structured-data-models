@@ -31,7 +31,6 @@ class SaliencyExplainer:
         self,
         model: ICLModel,
         x: Tensor | TableTensor,
-        related_tables: None = None,
         *,
         output: str,
     ) -> TableTensor: ...
