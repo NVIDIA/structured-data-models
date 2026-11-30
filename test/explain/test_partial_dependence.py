@@ -28,7 +28,10 @@ def test_partial_dependence(
     model = sdm.models.TabICLv2(pretrained=False, device=device)
     model.fit(x, y)
 
-    out = ICEExplainer(grid_resolution=5).explain(
+    explainer = ICEExplainer(grid_resolution=5)
+    assert repr(explainer) == "ICEExplainer(grid_resolution=5)"
+
+    out = explainer(
         model,
         x,
         output="q500" if dtype.is_floating_point else "0",
@@ -45,7 +48,10 @@ def test_partial_dependence(
     assert curve.device == device
     assert curve.size() == (32, 2)
 
-    out = PartialDependenceExplainer(grid_resolution=5).explain(
+    explainer = PartialDependenceExplainer(grid_resolution=5)
+    assert repr(explainer) == "PartialDependenceExplainer(grid_resolution=5)"
+
+    out = explainer(
         model,
         x,
         output="q500" if dtype.is_floating_point else "0",

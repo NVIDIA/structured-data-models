@@ -28,7 +28,10 @@ def test_permutation_explainer(
     model = sdm.models.TabICLv2(pretrained=False, device=device)
     model.fit(x, y)
 
-    out = PermutationExplainer(num_repeats=3).explain(model, x, y)
+    explainer = PermutationExplainer(num_repeats=3)
+    assert repr(explainer) == "PermutationExplainer(num_repeats=3)"
+
+    out = explainer(model, x, y)
     assert out.size() == (3, 2)
     assert out.device == device
     assert out.numerical_columns == ("A", "B")

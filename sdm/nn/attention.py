@@ -43,8 +43,6 @@ class SDPA(torch.nn.Module):
         dropout: Attention dropout probability.
         backend: ``"torch"`` (default) or ``"fa3"`` for FlashAttention-3 on
             Hopper with FP16/BF16 inputs.
-            Calls with quantized keys or values are retried with dequantized
-            tensors if the backend declines them.
     """
 
     def __init__(
@@ -96,12 +94,10 @@ class SDPA(torch.nn.Module):
                 ``Q`` is the query sequence length, ``Hq`` is the number of
                 query attention heads (``num_query_heads``), and ``C`` is the
                 channels per head.
-            key: The key tensor with shape ``[..., KV, Hkv, C]``, possibly
-                as a ``QuantizedTensor``.
+            key: The key tensor with shape ``[..., KV, Hkv, C]``.
                 ``KV`` is the key/value sequence length and ``Hkv`` is the
                 number of key/value heads (``num_key_value_heads``).
-            value: The value tensor with shape ``[..., KV, Hkv, C]``, possibly
-                as a ``QuantizedTensor``.
+            value: The value tensor with shape ``[..., KV, Hkv, C]``.
             seqused_key_value: Valid key/value lengths with shape ``[...]`` and
                 :external+torch:ref:`torch.int32 <dtype-doc>` dtype.
             attn_mask: Attention mask with shape ``[..., Hq, Q, KV]``.
@@ -161,21 +157,17 @@ class SDPA(torch.nn.Module):
                 batch_shape + query_size[:-1] + value_size[-1:]
             )
             if torch.is_grad_enabled():
+                assert isinstance(key, Tensor), "Quantization not supported"
+                assert isinstance(value, Tensor), "Quantization not supported"
                 # Summing an empty slice gives zero and keeps backward working.
                 for tensor in (query, key, value, attn_mask):
-                    parts = (
-                        tensor._tensors()
-                        if isinstance(tensor, QuantizedTensor)
-                        else (tensor,)
-                    )
-                    for part in parts:
-                        if isinstance(part, Tensor) and part.requires_grad:
-                            out = out + part[..., :0, :, :].sum()
+                    if tensor is not None and tensor.requires_grad:
+                        out = out + tensor[..., :0, :, :].sum()
             return out
 
         if (  # Softmax over a single key is one, so skip SDPA:
             key_size[0] == 1
-            and isinstance(value, Tensor)
+            and not isinstance(value, QuantizedTensor)
             and (attn_mask is None or attn_mask.dtype == torch.bool)
             and seqused_key_value is None
             and not torch.is_grad_enabled()
@@ -192,19 +184,9 @@ class SDPA(torch.nn.Module):
                 out = out.masked_fill(~attn_mask.transpose(-3, -2), 0.0)
             return out
 
-        def flatten(tensor: Tensor) -> Tensor:
-            size = tensor.size()[-3:]
-            return tensor.expand(batch_shape + size).reshape(-1, *size)
-
-        query = flatten(query)
-        if isinstance(key, QuantizedTensor):
-            key = key._apply_tensor(flatten)
-        else:
-            key = flatten(key)
-        if isinstance(value, QuantizedTensor):
-            value = value._apply_tensor(flatten)
-        else:
-            value = flatten(value)
+        query = _flatten(query, batch_shape)
+        key = _flatten(key, batch_shape)
+        value = _flatten(value, batch_shape)
         if attn_mask is not None:
             attn_mask = attn_mask.expand(batch_shape + attn_mask.size()[-3:])
             attn_mask = attn_mask.reshape(-1, *attn_mask.size()[-3:])
@@ -926,6 +908,13 @@ class TransformerBlock(torch.nn.Module):
         )
         limit = chunk_memory_limit(device) // max(bytes_per_example, 1)
         return min(max(limit, 1), 65_535)
+
+
+def _flatten(tensor: Tensor | QuantizedTensor, batch_shape: torch.Size) -> Any:
+    if isinstance(tensor, QuantizedTensor):
+        return tensor._apply_tensor(lambda t: _flatten(t, batch_shape))
+    size = tensor.size()[-3:]
+    return tensor.expand(batch_shape + size).reshape(-1, *size)
 
 
 def _batch_shape(

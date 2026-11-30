@@ -24,6 +24,53 @@ class ICEExplainer:
     Numerical and datetime grids are evenly spaced between the 5% and 95%
     quantiles of the column, and categorical grids hold its vocabulary.
 
+    .. testcode::
+
+        import sdm
+        import torch
+
+        x_context = sdm.TableTensor.from_tensor(
+            torch.tensor([
+                [-3., 0.],
+                [-2., 1.],
+                [-1., 2.],
+                [ 1., 0.],
+                [ 2., 1.],
+                [ 3., 2.],
+            ], device="cuda"),
+            columns=["signal", "noise"],
+        )
+        y_context = sdm.TableTensor.from_tensor(
+            2 * x_context["signal"].numerical,
+            columns=["target"],
+        )
+        x_query = sdm.TableTensor.from_tensor(
+            torch.tensor([[-0.5, 1.], [0., 1.], [0.5, 1.]], device="cuda"),
+            columns=["signal", "noise"],
+        )
+
+        model = sdm.models.TabICLv2(device="cuda")
+        model.fit(x_context, y_context)
+
+        explainer = sdm.explain.ICEExplainer(grid_resolution=3)
+        out = explainer(model, x_query, output="q500")
+
+        # "signal" grid and predictions, one curve per query row:
+        grid, curves = out["signal"]
+        grid  # [-0.45, 0.0, 0.45]
+        curves
+        # [[-1.6152, -0.4790, 0.5849],
+        #  [-1.6152, -0.4790, 0.5849],
+        #  [-1.6152, -0.4790, 0.5849]]
+
+        # "noise" grid and predictions:
+        grid, curves = out["noise"]
+        grid  # [1.0, 1.0, 1.0]
+        curves
+        # [[-1.7281, -1.7281, -1.7281],
+        #  [-0.4790, -0.4790, -0.4790],
+        #  [ 0.7589,  0.7589,  0.7589]]
+
     Args:
         grid_resolution: The number of grid values ``G`` of numerical columns.
     """
@@ -31,7 +78,7 @@ class ICEExplainer:
     def __init__(self, grid_resolution: int = 20) -> None:
         self.grid_resolution = grid_resolution
 
-    def explain(
+    def __call__(
         self,
         model: ICLModel,
         x: TableTensor,
@@ -132,6 +179,12 @@ class ICEExplainer:
 
         return result
 
+    def __repr__(self) -> str:
+        return (
+            f"{self.__class__.__name__}"
+            f"(grid_resolution={self.grid_resolution})"
+        )
+
 
 class PartialDependenceExplainer(ICEExplainer):
     r"""Compute the partial dependence of feature columns from the `"Greedy
@@ -141,11 +194,52 @@ class PartialDependenceExplainer(ICEExplainer):
     The partial dependence of a column is the mean of its curves of
     :class:`~sdm.explain.ICEExplainer` over all query rows.
 
+    .. testcode::
+
+        import sdm
+        import torch
+
+        x_context = sdm.TableTensor.from_tensor(
+            torch.tensor([
+                [-3., 0.],
+                [-2., 1.],
+                [-1., 2.],
+                [ 1., 0.],
+                [ 2., 1.],
+                [ 3., 2.],
+            ], device="cuda"),
+            columns=["signal", "noise"],
+        )
+        y_context = sdm.TableTensor.from_tensor(
+            2 * x_context["signal"].numerical,
+            columns=["target"],
+        )
+        x_query = sdm.TableTensor.from_tensor(
+            torch.tensor([[-0.5, 1.], [0., 1.], [0.5, 1.]], device="cuda"),
+            columns=["signal", "noise"],
+        )
+
+        model = sdm.models.TabICLv2(device="cuda")
+        model.fit(x_context, y_context)
+
+        explainer = sdm.explain.PartialDependenceExplainer(grid_resolution=3)
+        out = explainer(model, x_query, output="q500")
+
+        # "signal" grid and mean predictions:
+        grid, curve = out["signal"]
+        grid  # [-0.45, 0.0, 0.45]
+        curve  # [-1.6152, -0.4790, 0.5849]
+
+        # "noise" grid and mean predictions:
+        grid, curve = out["noise"]
+        grid  # [1.0, 1.0, 1.0]
+        curve  # [-0.4827, -0.4827, -0.4827]
+
     Args:
         grid_resolution: The number of grid values ``G`` of numerical columns.
     """
 
-    def explain(
+    def __call__(
         self,
         model: ICLModel,
         x: TableTensor,
@@ -166,7 +260,7 @@ class PartialDependenceExplainer(ICEExplainer):
             A dictionary from each column name to its grid table with shape
             ``[..., G]`` and its partial dependence with shape ``[..., G]``.
         """
-        result = super().explain(model, x, output, inputs)
+        result = super().__call__(model, x, output, inputs)
         return {
             name: (grid, curve.mean(dim=-2))
             for name, (grid, curve) in result.items()
