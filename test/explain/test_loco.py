@@ -40,4 +40,4 @@ def test_loco_explainer(
 
 
 def test_repr() -> None:
-    assert repr(LOCOExplainer()) == "LOCOExplainer(scoring=default_scoring)"
+    assert repr(LOCOExplainer()) == "LOCOExplainer()"

@@ -36,5 +36,5 @@ def test_permutation_explainer(
 
 def test_repr() -> None:
     assert repr(PermutationExplainer(num_repeats=3)) == (
-        "PermutationExplainer(num_repeats=3, scoring=default_scoring)"
+        "PermutationExplainer(num_repeats=3)"
     )

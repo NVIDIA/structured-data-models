@@ -108,12 +108,4 @@ class PermutationExplainer:
         )
 
     def __repr__(self) -> str:
-        scoring = getattr(
-            self.scoring,
-            "__name__",
-            self.scoring.__class__.__name__,
-        )
-        return (
-            f"{self.__class__.__name__}"
-            f"(num_repeats={self.num_repeats!r}, scoring={scoring})"
-        )
+        return f"{self.__class__.__name__}(num_repeats={self.num_repeats})"

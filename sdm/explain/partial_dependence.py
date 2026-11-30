@@ -135,7 +135,7 @@ class ICEExplainer:
     def __repr__(self) -> str:
         return (
             f"{self.__class__.__name__}"
-            f"(grid_resolution={self.grid_resolution!r})"
+            f"(grid_resolution={self.grid_resolution})"
         )
 
 
