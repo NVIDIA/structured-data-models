@@ -25,8 +25,6 @@ class CaptumExplainer:
     The fitted context is held fixed.
 
     Only one estimator and numerical preprocessed features are supported.
-    Query rows must be independent because Captum batches their evaluations.
-    Related tables and methods requiring a module or layer are not supported.
 
     .. note::
         :class:`CaptumExplainer` requires ``captum>=0.9``.
@@ -57,7 +55,7 @@ class CaptumExplainer:
 
         Args:
             model: The fitted model.
-            x: The feature tensor of independent query examples with shape
+            x: The feature tensor of query examples with shape
                 ``[R, D]`` with ``R`` rows and ``D`` columns.
             output: The name of the raw model output column for gradient
                 methods, or the processed prediction column for perturbation

@@ -23,8 +23,7 @@ model.fit(x[:300], table[:300, "target"], num_estimators=1)
 # Limit the example to two held-out rows to keep attribution runtime small.
 x_query = x[300:302]
 
-# Explain the raw logit of class 1 in preprocessed feature coordinates.
-# Zero is the reference in that space; the fitted context stays unchanged.
+# Explain the raw class 1 logit with respect to preprocessed feature cells.
 explainer = sdm.explain.CaptumExplainer(IntegratedGradients)
 attributions, delta = explainer(
     model,
