@@ -56,14 +56,13 @@ class PermutationExplainer:
             torch.tensor([[-0.5, 1.], [0., 1.], [0.5, 1.]], device="cuda"),
             columns=["signal", "noise"],
         )
-        model = sdm.models.TabICLv2(device="cuda")
-
-        model.fit(x_context, y_context)
-
         y_query = sdm.TableTensor.from_tensor(
             2 * x_query["signal"].numerical,
             columns=["target"],
         )
+
+        model = sdm.models.TabICLv2(device="cuda")
+        model.fit(x_context, y_context)
 
         explainer = sdm.explain.PermutationExplainer(num_repeats=3)
         out = explainer(model, x_query, y_query)
@@ -75,11 +74,6 @@ class PermutationExplainer:
         # "noise" attributions:
         out["noise"].numerical.squeeze()
         # [0.0, 0.0, 0.0]
-
-    Positive values mean shuffling worsened the score; negative values
-    mean it improved the score. With default regression scoring, values
-    measure increases in mean squared error. Each result row summarizes
-    all query examples for one shuffle repeat.
 
     Args:
         num_repeats: The number of shuffles ``N`` per column.
