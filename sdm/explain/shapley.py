@@ -142,6 +142,12 @@ class ShapleyExplainer:
         values = x.numerical.cpu().numpy()
         return list(explainer.explain_X(values, budget=budget))
 
+    def __repr__(self) -> str:
+        args = ", ".join(
+            f"{key}={value!r}" for key, value in self.kwargs.items()
+        )
+        return f"{self.__class__.__name__}({args})"
+
 
 class RecontextualizedShapleyExplainer:
     r"""Compute Shapley values of feature columns via recontextualization from
@@ -249,3 +255,9 @@ class RecontextualizedShapleyExplainer:
             )
             values.append(explainer.explain(budget=budget))
         return values
+
+    def __repr__(self) -> str:
+        args = ", ".join(
+            f"{key}={value!r}" for key, value in self.kwargs.items()
+        )
+        return f"{self.__class__.__name__}({args})"

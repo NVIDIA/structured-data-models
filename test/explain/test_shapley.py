@@ -89,3 +89,12 @@ def test_recontextualized_shapley_explainer(
         assert attributions.shape == (2,)
         assert np.isfinite(attributions).all()
         assert np.isfinite(value.baseline_value)
+
+
+def test_repr() -> None:
+    assert repr(ShapleyExplainer(imputer="marginal")) == (
+        "ShapleyExplainer(imputer='marginal')"
+    )
+    assert repr(RecontextualizedShapleyExplainer(index="SV")) == (
+        "RecontextualizedShapleyExplainer(index='SV')"
+    )

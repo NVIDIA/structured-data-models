@@ -97,3 +97,11 @@ class LOCOExplainer:
             tensor=torch.stack(list(decreases.values()), dim=-1).unsqueeze(-2),
             columns=list(decreases),
         )
+
+    def __repr__(self) -> str:
+        scoring = getattr(
+            self.scoring,
+            "__name__",
+            self.scoring.__class__.__name__,
+        )
+        return f"{self.__class__.__name__}(scoring={scoring})"

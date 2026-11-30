@@ -37,3 +37,7 @@ def test_loco_explainer(
     assert out.size() == (1, 2)
     assert out.device == device
     assert out.numerical_columns == ("A", "B")
+
+
+def test_repr() -> None:
+    assert repr(LOCOExplainer()) == "LOCOExplainer(scoring=default_scoring)"

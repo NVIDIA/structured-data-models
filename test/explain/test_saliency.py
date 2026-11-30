@@ -91,3 +91,10 @@ def test_saliency_explainer(signed: bool) -> None:
         related_attributions.tables["unused"].numerical,
         torch.zeros(1, 2),
     )
+
+
+def test_repr() -> None:
+    assert (
+        repr(SaliencyExplainer(signed=True))
+        == "SaliencyExplainer(signed=True)"
+    )

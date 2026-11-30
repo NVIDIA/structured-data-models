@@ -61,3 +61,10 @@ def test_partial_dependence(
     assert grid.size() == (2,)
     assert curve.device == device
     assert curve.size() == (2,)
+
+
+def test_repr() -> None:
+    assert repr(ICEExplainer(5)) == "ICEExplainer(grid_resolution=5)"
+    assert repr(PartialDependenceExplainer(5)) == (
+        "PartialDependenceExplainer(grid_resolution=5)"
+    )
