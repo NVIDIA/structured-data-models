@@ -16,7 +16,6 @@ from sdm import (
     RelatedTables,
     Stype,
     StypeLike,
-    TableLike,
     TableTensor,
     Task,
     TaskLike,
@@ -145,7 +144,16 @@ class ICLModel(Model):
         for tables in (related_context_tables, related_query_tables):
             if tables is not None:
                 inputs.extend(tables.tables.values())
-        input_requires_grad = _requires_grad(inputs)
+        input_requires_grad = any(
+            any(
+                group.numerical.requires_grad for group in value._iter_groups()
+            )
+            if isinstance(value, EnsembleTable)
+            else value.numerical.requires_grad
+            if isinstance(value, TableTensor)
+            else value.requires_grad
+            for value in inputs
+        )
         requires_grad = self.training or input_requires_grad
         requires_grad |= any(callback.requires_grad for callback in callbacks)
 
@@ -399,9 +407,6 @@ class ICLModel(Model):
     ) -> TableTensor:  # Recipe-defined output shape.
         r"""Predict unseen query examples.
 
-        Runs :meth:`preprocess`, :meth:`predict_preprocessed` and
-        :meth:`postprocess` in sequence.
-
         .. note::
 
             This method requires a prior call to :meth:`fit`.
@@ -474,7 +479,12 @@ class ICLModel(Model):
             The preprocessed query examples with one table per estimator, and
             the preprocessed related tables if ``related_tables`` is given.
         """  # noqa: D205
-        cache = self._fitted_cache()
+        cache = self._cache
+        if cache is None:
+            raise RuntimeError(
+                f"{self.__class__.__name__!r} not yet fitted. Make sure to "
+                f"call '{self.__class__.__name__}.fit()' before."
+            )
         callbacks = () if callbacks is None else callbacks
 
         if related_tables is not None:
@@ -487,10 +497,14 @@ class ICLModel(Model):
                 tables=cast(RelatedTablesSchema, schema).tables,
             )
 
-        input_requires_grad = _requires_grad(
-            [x]
-            if related_tables is None
-            else [x, *related_tables.tables.values()]
+        inputs = [x]
+        if related_tables is not None:
+            inputs.extend(related_tables.tables.values())
+        input_requires_grad = any(
+            value.numerical.requires_grad
+            if isinstance(value, TableTensor)
+            else value.requires_grad
+            for value in inputs
         )
         requires_grad = input_requires_grad or any(
             callback.requires_grad for callback in callbacks
@@ -514,16 +528,29 @@ class ICLModel(Model):
                     *callback.on_query_preprocessing_end(self, *queries[i])
                 )
 
-        x_query = _members([query.x for query in queries])
+        # One group per estimator keeps each table as is, without stacking:
+        locations = [(member_id, 0) for member_id in range(len(queries))]
+        x_query = EnsembleTable(
+            groups=[
+                cast(TableTensor, query.x.unsqueeze(0)) for query in queries
+            ],
+            locations=locations,
+        )
         if related_tables is None:
             return x_query
         return x_query, RelatedTables(
             tables={
-                name: _members(
-                    [
-                        cast(RelatedTables, query.related_tables).tables[name]
+                name: EnsembleTable(
+                    groups=[
+                        cast(
+                            TableTensor,
+                            cast(RelatedTables, query.related_tables)
+                            .tables[name]
+                            .unsqueeze(0),
+                        )
                         for query in queries
-                    ]
+                    ],
+                    locations=locations,
                 )
                 for name in related_tables.tables
             },
@@ -561,7 +588,12 @@ class ICLModel(Model):
                 "To fix, call `model.eval()`."
             )
 
-        cache = self._fitted_cache()
+        cache = self._cache
+        if cache is None:
+            raise RuntimeError(
+                f"{self.__class__.__name__!r} not yet fitted. Make sure to "
+                f"call '{self.__class__.__name__}.fit()' before."
+            )
         callbacks = () if callbacks is None else callbacks
         batch_caches = [
             cast(Cache, cache[i])
@@ -580,10 +612,13 @@ class ICLModel(Model):
                 f"({num_members}) (got {len(x)})"
             )
 
-        requires_grad = _requires_grad(
-            [x]
-            if related_tables is None
-            else [x, *related_tables.tables.values()]
+        inputs = [x]
+        if related_tables is not None:
+            inputs.extend(related_tables.tables.values())
+        requires_grad = any(
+            group.numerical.requires_grad
+            for table in inputs
+            for group in table._iter_groups()
         ) or any(callback.requires_grad for callback in callbacks)
         queries = [
             MemberQuery(
@@ -645,7 +680,10 @@ class ICLModel(Model):
                     **cast(dict[str, Any], cache["kwargs"]),
                 )
 
-        return _members(outs)
+        return EnsembleTable(
+            groups=[cast(TableTensor, out.unsqueeze(0)) for out in outs],
+            locations=[(member_id, 0) for member_id in range(len(outs))],
+        )
 
     def postprocess(self, out: EnsembleTable) -> TableTensor:
         r"""Postprocess the estimator outputs of :meth:`predict_preprocessed`.
@@ -664,12 +702,21 @@ class ICLModel(Model):
             The processed prediction after applying ``recipe.output`` to the
             stacked estimator outputs with shape ``[E, ..., R, *]``.
         """
-        cache = self._fitted_cache()
+        cache = self._cache
+        if cache is None:
+            raise RuntimeError(
+                f"{self.__class__.__name__!r} not yet fitted. Make sure to "
+                f"call '{self.__class__.__name__}.fit()' before."
+            )
         recipe_execution = cast(RecipeExecution, cache["recipe_execution"])
         outs = [out[member_id] for member_id in range(len(out))]
         with (
             torch.amp.autocast(outs[0].device.type, enabled=False),
-            inference_mode("grad" if _requires_grad(outs) else "inference"),
+            inference_mode(
+                "grad"
+                if any(out.numerical.requires_grad for out in outs)
+                else "inference"
+            ),
         ):
             # Regression: invert target before stacking estimator outputs.
             if cast(Cache, cache[0])["classes"] is None:
@@ -696,14 +743,6 @@ class ICLModel(Model):
     def _dynamic_compile_patches(self) -> list[ContextDecorator]:
         r"""Return the compiler settings for dynamic dimensions."""
         return []
-
-    def _fitted_cache(self) -> Cache:
-        if self._cache is None:
-            raise RuntimeError(
-                f"{self.__class__.__name__!r} not yet fitted. Make sure to "
-                f"call '{self.__class__.__name__}.fit()' before."
-            )
-        return self._cache
 
     # Abstract Methods ########################################################
 
@@ -1000,25 +1039,6 @@ class ICLModel(Model):
                     "Expected related context and query tables to share the "
                     "same schema"
                 )
-
-
-def _requires_grad(values: Iterable[Tensor | TableLike]) -> bool:
-    return any(
-        any(group.numerical.requires_grad for group in value._iter_groups())
-        if isinstance(value, EnsembleTable)
-        else value.numerical.requires_grad
-        if isinstance(value, TableTensor)
-        else value.requires_grad
-        for value in values
-    )
-
-
-def _members(tables: Sequence[TableTensor]) -> EnsembleTable:
-    # One group per estimator keeps each table as is, without stacking.
-    return EnsembleTable(
-        groups=[cast(TableTensor, table.unsqueeze(0)) for table in tables],
-        locations=[(member_id, 0) for member_id in range(len(tables))],
-    )
 
 
 def _stack(tables: Sequence[TableTensor]) -> TableTensor:

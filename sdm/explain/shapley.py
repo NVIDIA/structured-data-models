@@ -6,12 +6,14 @@
 from __future__ import annotations
 
 from functools import cache, partial
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 import torch
+from torch import Tensor
 
 from sdm import Stype, TableTensor
+from sdm.cache import Cache
 from sdm.models import ICLModel
 
 if TYPE_CHECKING:
@@ -136,12 +138,6 @@ class ShapleyExplainer:
                 f"{self.__class__.__name__!r} requires exactly one estimator "
                 f"in {model.__class__.__name__!r}"
             )
-        # Preprocessed columns derived from categorical input columns:
-        categorical_features = [
-            i
-            for i, column in enumerate(x_query[0].numerical_columns)
-            if x.stypes.get(column) == Stype.categorical
-        ]
         x = x_query[0]
         background = model.preprocess(background)[0]
 
@@ -149,6 +145,8 @@ class ShapleyExplainer:
         if len(data) == 1:
             data = data.repeat(2, axis=0)
 
+        assert model._cache is not None
+        mask = cast(Tensor, cast(Cache, model._cache[0])["categorical_mask"])
         random_state: int | None = None
         if generator is not None:
             random_state = int(
@@ -167,7 +165,7 @@ class ShapleyExplainer:
         explainer = TabularExplainer(
             model=predict,
             data=data,
-            categorical_features=categorical_features,
+            categorical_features=mask.nonzero().view(-1).tolist(),
             random_state=random_state,
             **self.kwargs,
         )
