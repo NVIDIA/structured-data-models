@@ -15,9 +15,9 @@ from sdm.models import Callback, ICLModel
 
 
 class SaliencyExplainer:
-    r"""Compute gradients with respect to inputs from the `"Deep Inside
-    Convolutional Networks: Visualising Image Classification Models and
-    Saliency Maps" <https://arxiv.org/abs/1312.6034>`_ paper.
+    r"""Compute gradients with respect to preprocessed feature cells from the
+    `"Deep Inside Convolutional Networks: Visualising Image Classification
+    Models and Saliency Maps" <https://arxiv.org/abs/1312.6034>`_ paper.
 
     .. testcode::
 

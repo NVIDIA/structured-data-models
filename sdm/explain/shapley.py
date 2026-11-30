@@ -22,8 +22,8 @@ if TYPE_CHECKING:
 
 
 class ShapleyExplainer:
-    r"""Compute Shapley values of feature columns from the `"A Unified
-    Approach to Interpreting Model Predictions"
+    r"""Compute Shapley values of preprocessed feature columns from the `"A
+    Unified Approach to Interpreting Model Predictions"
     <https://arxiv.org/abs/1705.07874>`_ paper.
 
     A fitted model is evaluated on subsets of the columns of each query row,
@@ -198,8 +198,8 @@ class ShapleyExplainer:
 
 
 class RecontextualizedShapleyExplainer:
-    r"""Compute Shapley values of feature columns via recontextualization from
-    the `"Interpretable Machine Learning for TabPFN"
+    r"""Compute Shapley values of preprocessed feature columns via
+    recontextualization from the `"Interpretable Machine Learning for TabPFN"
     <https://arxiv.org/abs/2403.10923>`_ paper.
 
     The columns outside a subset are dropped from both the in-context and the
