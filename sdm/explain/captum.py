@@ -3,14 +3,12 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal
 
-import torch
 from torch import Tensor
 
 from sdm import TableTensor
-from sdm.models import Callback, ICLModel
-from sdm.processing.execution import RecipeExecution
+from sdm.models import ICLModel
 
 if TYPE_CHECKING:
     from captum.attr import Attribution
@@ -83,60 +81,41 @@ class CaptumExplainer:
             ``[R, D_processed]``. If ``return_convergence_delta=True`` is
             passed, also returns Captum's convergence delta for each row.
         """
-        if model._cache is None:
-            raise RuntimeError(
-                f"{model.__class__.__name__!r} not yet fitted. Make sure to "
-                f"call '{model.__class__.__name__}.fit()' before."
-            )
-        recipe_execution = cast(
-            RecipeExecution,
-            model._cache["recipe_execution"],
-        )
-        if recipe_execution.num_members != 1:
+        x_query = model.preprocess(x)
+        if len(x_query) != 1:
             raise RuntimeError(
                 f"{self.__class__.__name__!r} requires exactly one estimator "
                 f"in {model.__class__.__name__!r}"
             )
-
-        with torch.no_grad():
-            x = recipe_execution.transform(x, related_tables=None)[0].x
-            if baselines is not None:
-                kwargs["baselines"] = recipe_execution.transform(
-                    baselines, related_tables=None
-                )[0].x.numerical
+        x = x_query[0]
+        if baselines is not None:
+            baselines = model.preprocess(baselines)[0]
+            # Copy out of inference mode so Captum can track gradients:
+            kwargs["baselines"] = baselines.numerical.clone()
         if x.ndim != 2 or x.size(-1) != x.numerical.size(-1):
             raise ValueError(
                 f"{self.__class__.__name__!r} requires two-dimensional "
                 "numerical preprocessed features"
             )
 
-        if self.output_mode == "raw":
-            callback = TrackModelOutput()
-        elif self.output_mode == "prediction":
-            callback = None
-        else:
-            raise ValueError(f"Unknown output mode: {self.output_mode!r}")
-
         def predict(values: Tensor) -> Tensor:
             table = TableTensor.from_tensor(
                 values, columns=x.numerical_columns
             )
-            processor = recipe_execution.recipe.features
-            try:
-                recipe_execution.recipe.features = None
-                out = model.predict(
-                    table,
-                    callbacks=[] if callback is None else [callback],
-                )
-            finally:
-                recipe_execution.recipe.features = processor
-            out = (out if callback is None else callback.out)[output].numerical
+            out = model.predict_preprocessed(table)
+            if self.output_mode == "raw":
+                out = out[0]
+            elif self.output_mode == "prediction":
+                out = model.postprocess(out)
+            else:
+                raise ValueError(f"Unknown output mode: {self.output_mode!r}")
+            out = out[output].numerical
             if out.shape != (values.size(0), 1):
                 raise ValueError("Expected one scalar output per query row")
             return out.squeeze(-1)
 
         attribution = self.method(predict, **self.kwargs)
-        values = attribution.attribute(x.numerical, **kwargs)
+        values = attribution.attribute(x.numerical.clone(), **kwargs)
         if isinstance(values, tuple):
             values, delta = values
             return x.replace_blocks(numerical=values), delta
@@ -153,15 +132,3 @@ class CaptumExplainer:
             + [f"{key}={value!r}" for key, value in self.kwargs.items()]
         )
         return f"{self.__class__.__name__}({args})"
-
-
-class TrackModelOutput(Callback):  # noqa: D101
-    out: TableTensor
-
-    def on_model_forward_end(  # noqa: D102
-        self,
-        model: torch.nn.Module,
-        out: TableTensor,
-    ) -> TableTensor:
-        self.out = out
-        return out.replace_blocks(numerical=out.numerical.detach().clone())
