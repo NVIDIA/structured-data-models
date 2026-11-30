@@ -37,6 +37,7 @@ class ShapleyExplainer:
 
     .. testcode::
 
+        import numpy as np
         import sdm
         import torch
 
@@ -59,8 +60,8 @@ class ShapleyExplainer:
             torch.tensor([[-0.5, 1.], [0., 1.], [0.5, 1.]], device="cuda"),
             columns=["signal", "noise"],
         )
-        model = sdm.models.TabICLv2(device="cuda")
 
+        model = sdm.models.TabICLv2(device="cuda")
         model.fit(x_context, y_context)
 
         explainer = sdm.explain.ShapleyExplainer(index="SV", max_order=1)
@@ -73,16 +74,9 @@ class ShapleyExplainer:
         )
 
         # Feature attributions for the first query row:
-        out[0].get_n_order_values(1)
-        # [-0.0402, -1.7216] (preprocessed feature order)
-
-        # Baseline prediction:
-        float(out[0].baseline_value)  # 0.0337
-
-    Contributions follow preprocessed numerical feature order. Positive
-    values raise the selected prediction relative to the background
-    baseline; negative values lower it. Their sum plus the baseline
-    approximately reconstructs the row's prediction, in output units.
+        dict(zip(out[0].feature_names, out[0].get_n_order_values(1)))
+        # {"signal": -1.7216, "noise": -0.0402}
+        out[0].plot_waterfall(np.asarray(out[0].feature_names))
 
     Args:
         kwargs: Additional keyword arguments passed to
@@ -189,8 +183,11 @@ class ShapleyExplainer:
             random_state=random_state,
             **self.kwargs,
         )
-        values = x.numerical.cpu().numpy()
-        return list(explainer.explain_X(values, budget=budget))
+        inputs = x.numerical.cpu().numpy()
+        values = list(explainer.explain_X(inputs, budget=budget))
+        for value in values:
+            value.feature_names = x.numerical_columns  # type: ignore
+        return values
 
     def __repr__(self) -> str:
         args = ", ".join(
@@ -214,6 +211,7 @@ class RecontextualizedShapleyExplainer:
 
     .. testcode::
 
+        import numpy as np
         import sdm
         import torch
 
@@ -236,37 +234,23 @@ class RecontextualizedShapleyExplainer:
             torch.tensor([[-0.5, 1.], [0., 1.], [0.5, 1.]], device="cuda"),
             columns=["signal", "noise"],
         )
+
         model = sdm.models.TabICLv2(device="cuda")
 
-        explainer = sdm.explain.RecontextualizedShapleyExplainer(
-            index="SV",
-            max_order=1,
-        )
+        explainer = sdm.explain.RecontextualizedShapleyExplainer()
         out = explainer(
-            model=model,
-            x_context=x_context,
-            y_context=y_context,
-            x_query=x_query,
+            model,
+            x_context,
+            y_context,
+            x_query,
             output="q500",
             budget=4,
         )
 
-        # "signal" attributions, one per query row:
-        [row[(0,)] for row in out]
-        # [-1.6604, -0.4799, 0.4542]
-
-        # "noise" attributions:
-        [row[(1,)] for row in out]
-        # [-0.5296, -0.4610, -0.1573]
-
-        # Baseline prediction:
-        float(out[0].baseline_value)  # 0.4619
-
-    Positive contributions raise the selected prediction relative to the
-    no-feature baseline; negative contributions lower it. Features are
-    added to both context and query tables. Contributions follow input
-    column order across semantic type blocks, here ``signal`` then
-    ``noise``.
+        # Feature attributions for the first query row:
+        dict(zip(out[0].feature_names, out[0].get_n_order_values(1)))
+        # {"signal": -1.6604, "noise": -0.5296}
+        out[0].plot_waterfall(np.asarray(out[0].feature_names))
 
     Args:
         kwargs: Additional keyword arguments passed to
@@ -362,6 +346,8 @@ class RecontextualizedShapleyExplainer:
                 **self.kwargs,
             )
             values.append(explainer.explain(budget=budget))
+        for value in values:
+            value.feature_names = tuple(names)  # type: ignore
         return values
 
     def __repr__(self) -> str:
