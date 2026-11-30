@@ -1,7 +1,6 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-
 import numpy as np
 import pytest
 import torch
@@ -9,8 +8,6 @@ import torch
 import sdm
 from sdm.explain import RecontextualizedShapleyExplainer, ShapleyExplainer
 from sdm.testing import withCUDA
-
-pytest.importorskip("shapiq")
 
 
 @withCUDA
