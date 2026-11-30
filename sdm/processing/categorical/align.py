@@ -24,6 +24,10 @@ from sdm.tensor.var_len import _cat, _contiguous
 
 _UNSIGNED_DTYPES = frozenset({torch.uint16, torch.uint32, torch.uint64})
 
+# Maximum category count and UTF-8 backing bytes for host sorting.
+_ARROW_HOST_SORT_LIMITS = (128, 64 * 1024)
+_CUDF_HOST_SORT_LIMITS = (4096, 2 * 1024 * 1024)
+
 
 class AlignCategories(EnsembleProcessor):
     """Align categorical columns to categories observed during fitting.
@@ -123,12 +127,12 @@ class AlignCategories(EnsembleProcessor):
                 torch.compiler.is_compiling()
             ):
                 # Bound host copies; Arrow sorting crosses over earlier.
-                max_categories, max_bytes = 128, 64 * 1024
+                max_categories, max_bytes = _ARROW_HOST_SORT_LIMITS
                 if (
                     input_categories.is_cuda
                     and importlib.util.find_spec("cudf") is not None
                 ):
-                    max_categories, max_bytes = 4096, 2 * 1024 * 1024
+                    max_categories, max_bytes = _CUDF_HOST_SORT_LIMITS
                 if (
                     input_categories.numel() <= max_categories
                     and input_categories._data.numel() <= max_bytes
