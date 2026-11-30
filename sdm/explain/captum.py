@@ -9,8 +9,7 @@ import torch
 from torch import Tensor
 
 from sdm import TableTensor
-from sdm.explain.saliency import TrackOutputGradients
-from sdm.models import ICLModel
+from sdm.models import Callback, ICLModel
 from sdm.processing.execution import RecipeExecution
 
 if TYPE_CHECKING:
@@ -112,7 +111,7 @@ class CaptumExplainer:
             )
 
         if self.output_mode == "raw":
-            callback = TrackOutputGradients()
+            callback = TrackModelOutput()
         elif self.output_mode == "prediction":
             callback = None
         else:
@@ -154,3 +153,15 @@ class CaptumExplainer:
             + [f"{key}={value!r}" for key, value in self.kwargs.items()]
         )
         return f"{self.__class__.__name__}({args})"
+
+
+class TrackModelOutput(Callback):  # noqa: D101
+    out: TableTensor
+
+    def on_model_forward_end(  # noqa: D102
+        self,
+        model: torch.nn.Module,
+        out: TableTensor,
+    ) -> TableTensor:
+        self.out = out
+        return out.replace_blocks(numerical=out.numerical.detach().clone())
