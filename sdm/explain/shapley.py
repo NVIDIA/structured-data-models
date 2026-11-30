@@ -35,7 +35,7 @@ class ShapleyExplainer:
         :class:`ShapleyExplainer` requires ``shapiq>=1.8``.
         See `here <https://shapiq.readthedocs.io>`_ on how to install.
 
-    .. testcode::
+    .. code:: python
 
         import sdm
         import torch
@@ -209,7 +209,7 @@ class RecontextualizedShapleyExplainer:
         :class:`ShapleyExplainer` requires ``shapiq>=1.8``.
         See `here <https://shapiq.readthedocs.io>`_ on how to install.
 
-    .. testcode::
+    .. code:: python
 
         import sdm
         import torch
