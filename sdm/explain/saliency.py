@@ -1,6 +1,8 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+# ruff: noqa: D205
+
 from __future__ import annotations
 
 from typing import overload
@@ -120,7 +122,7 @@ class SaliencyExplainer:
         return x, related_tables
 
 
-class TrackInputGradients(Callback):
+class TrackInputGradients(Callback):  # noqa: D101
     requires_grad = True
 
     def __init__(self) -> None:
