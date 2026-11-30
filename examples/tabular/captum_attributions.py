@@ -22,6 +22,7 @@ model.fit(x[:300], table[:300, "target"], num_estimators=1)
 
 # Limit the example to two held-out rows to keep attribution runtime small.
 x_query = x[300:302]
+baseline = x[:1]
 
 # Explain the raw class 1 logit with respect to preprocessed feature cells.
 explainer = sdm.explain.CaptumExplainer(IntegratedGradients)
@@ -29,7 +30,7 @@ attributions, delta = explainer(
     model,
     x_query,
     output="1",
-    baselines=0.0,
+    baselines=baseline,
     n_steps=32,
     internal_batch_size=2,
     return_convergence_delta=True,
@@ -41,5 +42,5 @@ print("Convergence delta:", delta)
 explainer = sdm.explain.CaptumExplainer(
     FeatureAblation, output_mode="prediction"
 )
-attributions = explainer(model, x_query, output="1", baselines=0.0)
+attributions = explainer(model, x_query, output="1", baselines=baseline)
 print("Feature ablation:", attributions)

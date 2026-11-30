@@ -59,6 +59,7 @@ class CaptumExplainer:
         x: Tensor | TableTensor,
         *,
         output: str,
+        baselines: Tensor | TableTensor | None = None,
         **kwargs: Any,
     ) -> TableTensor | tuple[TableTensor, Tensor]:
         """Explain a named prediction column with the chosen Captum method.
@@ -69,10 +70,14 @@ class CaptumExplainer:
                 ``[R, D]`` with ``R`` rows and ``D`` columns.
             output: The name of the output column in the selected
                 ``output_mode``.
+            baselines: Reference rows in the original feature space with shape
+                ``[R_baseline, D]``. Transformed with the fitted feature recipe,
+                like ``x``. The number of rows must satisfy the chosen Captum
+                method. If omitted, methods accepting baselines use zero in
+                preprocessed feature space.
             kwargs: Additional keyword arguments passed to ``attribute``,
-                *e.g.*, ``baselines``, ``n_steps`` or ``internal_batch_size``.
-                Baselines and feature masks refer to preprocessed features.
-                The baseline defaults to zero for methods that accept one.
+                *e.g.*, ``n_steps`` or ``internal_batch_size``. Feature masks
+                and noise scales refer to preprocessed features.
 
         Returns:
             Attributions with the preprocessed feature names and shape
@@ -96,6 +101,10 @@ class CaptumExplainer:
 
         with torch.no_grad():
             x = recipe_execution.transform(x, related_tables=None)[0].x
+            if baselines is not None:
+                kwargs["baselines"] = recipe_execution.transform(
+                    baselines, related_tables=None
+                )[0].x.numerical
         if x.ndim != 2 or x.size(-1) != x.numerical.size(-1):
             raise ValueError(
                 f"{self.__class__.__name__!r} requires two-dimensional "

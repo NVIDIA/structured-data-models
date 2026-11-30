@@ -67,7 +67,10 @@ class _InplaceClip(sp.Processor):
 
 @withCUDA
 @pytest.mark.parametrize("method", ["IntegratedGradients", "FeatureAblation"])
-def test_captum_explainer(method: str, device: torch.device) -> None:
+@pytest.mark.parametrize("table_baseline", [False, True])
+def test_captum_explainer(
+    method: str, table_baseline: bool, device: torch.device
+) -> None:
     x = TableTensor.from_tensor(
         torch.tensor([[3.0, 5.0], [5.0, -1.0]], device=device),
         columns=["A", "B"],
@@ -78,8 +81,12 @@ def test_captum_explainer(method: str, device: torch.device) -> None:
     explainer = CaptumExplainer(getattr(captum, method))
     assert repr(explainer) == f"CaptumExplainer({method})"
 
-    # Baselines are specified *after* standardization.
-    baseline = torch.tensor([[0.5, -0.5]], device=device)
+    # The original reference [2, 0] becomes [0.5, -0.5] after standardization.
+    baseline: torch.Tensor | TableTensor = torch.tensor(
+        [[2.0, 0.0]], device=device
+    )
+    if table_baseline:
+        baseline = TableTensor.from_tensor(baseline, columns=["A", "B"])
     kwargs = (
         {"n_steps": 8, "internal_batch_size": 2}
         if method == ("IntegratedGradients")
@@ -98,6 +105,41 @@ def test_captum_explainer(method: str, device: torch.device) -> None:
     )
 
 
+@withCUDA
+@pytest.mark.parametrize("method", ["IntegratedGradients", "FeatureAblation"])
+def test_captum_baselines_use_fitted_recipe(
+    method: str, device: torch.device
+) -> None:
+    context = TableTensor.from_tensor(
+        torch.tensor([[1.0, 10.0, 7.0], [5.0, 14.0, 7.0]], device=device),
+        columns=["A", "B", "constant"],
+    )
+    x = TableTensor.from_tensor(
+        torch.tensor([[5.0, 16.0, 7.0], [7.0, 10.0, 7.0]], device=device),
+        columns=context.numerical_columns,
+    )
+    baseline = TableTensor.from_tensor(
+        torch.tensor([[4.0, 11.0, 999.0]], device=device),
+        columns=context.numerical_columns,
+    )
+    model = _PolynomialModel().to(device)
+    recipe = model.default_recipe()
+    recipe.features = [sp.DropConstantColumns(), sp.Standardize()]
+    model.fit(context, context["A"], recipe=recipe)
+    prediction = model.predict(x).numerical.clone()
+
+    explainer = CaptumExplainer(getattr(captum, method))
+    kwargs = {"n_steps": 8} if method == "IntegratedGradients" else {}
+    attrs = explainer(model, x, output="score", baselines=baseline, **kwargs)
+    assert isinstance(attrs, TableTensor)
+    assert attrs.numerical_columns == ("A", "B")
+    torch.testing.assert_close(
+        attrs.numerical,
+        torch.tensor([[1.5, -7.5], [7.5, 1.5]], device=device),
+    )
+    torch.testing.assert_close(model.predict(x).numerical, prediction)
+
+
 def test_captum_convergence_delta() -> None:
     x = torch.tensor([[3.0, 5.0], [5.0, -1.0]])
     model = _PolynomialModel()
@@ -107,12 +149,13 @@ def test_captum_convergence_delta() -> None:
         model,
         x,
         output="score",
+        baselines=torch.tensor([[2.0, 0.0]]),
         n_steps=8,
         return_convergence_delta=True,
     )
     torch.testing.assert_close(
         out.numerical,
-        torch.tensor([[2.0, -6.0], [8.0, 3.0]]),
+        torch.tensor([[1.5, -7.5], [7.5, 1.5]]),
     )
     torch.testing.assert_close(delta, torch.zeros(2), atol=1e-5, rtol=0)
 
@@ -282,6 +325,7 @@ def test_captum_tabiclv2(classification: bool, device: torch.device) -> None:
         model,
         x[:2],
         output=output,
+        baselines=x[2:3],
         n_steps=4,
         internal_batch_size=2,
         return_convergence_delta=True,
