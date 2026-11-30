@@ -59,7 +59,8 @@ class SaliencyExplainer:
             model: The fitted model.
             x: The feature tensor of query examples with shape ``[..., R, D]``
                 with ``R`` rows and ``D`` columns.
-            related_tables: Related context for query examples.
+            related_tables: Optional related context in case the model
+                :attr:`~sdm.models.ICLModel.supports_related_tables`.
             output: The name of the predicted column to explain.
 
         Returns:
