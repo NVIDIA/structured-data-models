@@ -52,9 +52,11 @@ class SaliencyExplainer:
 
         # "signal" attributions:
         out["signal"].numerical.squeeze()
+        # [1.2706, 1.1697, 1.8769]
 
         # "noise" attributions:
         out["noise"].numerical.squeeze()
+        # [0.0041, 0.0297, 0.0934]
 
     Args:
         signed: Whether to return signed gradients.
