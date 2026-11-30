@@ -1,8 +1,8 @@
-﻿GradientExplainer
+﻿SaliencyExplainer
 =================
 
 .. currentmodule:: sdm.explain
 
-.. autoclass:: GradientExplainer
+.. autoclass:: SaliencyExplainer
    :members:
    :show-inheritance:

@@ -2,7 +2,7 @@
 <html lang="en" data-accent-color="green" data-content_root="../">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0"><title>sdm.explain - Structured Data Models</title><link rel="shortcut icon" href="../_static/nvidia.svg"/><link rel="index" title="Index" href="../genindex.html" /><link rel="search" title="Search" href="../search.html" /><link rel="next" title="ICLExplainer" href="generated/sdm.explain.ICLExplainer.html" /><link rel="prev" title="TimesFM3" href="generated/sdm.models.TimesFM3.html" /><script>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"><title>sdm.explain - Structured Data Models</title><link rel="shortcut icon" href="../_static/nvidia.svg"/><link rel="index" title="Index" href="../genindex.html" /><link rel="search" title="Search" href="../search.html" /><link rel="next" title="SaliencyExplainer" href="generated/sdm.explain.SaliencyExplainer.html" /><link rel="prev" title="TimesFM3" href="generated/sdm.models.TimesFM3.html" /><script>
     function setColorMode(t){let e=document.documentElement;e.setAttribute("data-color-mode",t);let a=window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches,s=t;"auto"===t&&(s=a?"dark":"light"),"light"===s?(e.classList.remove("dark"),e.classList.add("light")):(e.classList.remove("light"),e.classList.add("dark"))}
     setColorMode(localStorage._theme||"auto");
   </script><link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=e1a1ceaf" />
@@ -283,8 +283,7 @@ data-aria-dark="Switch to auto color mode">
 </ul>
 </li>
 <li class="toctree-l1 current"><a class="current reference internal" href="#">sdm.explain</a><ul>
-<li class="toctree-l2"><a class="reference internal" href="generated/sdm.explain.ICLExplainer.html">ICLExplainer</a></li>
-<li class="toctree-l2"><a class="reference internal" href="generated/sdm.explain.GradientExplainer.html">GradientExplainer</a></li>
+<li class="toctree-l2"><a class="reference internal" href="generated/sdm.explain.SaliencyExplainer.html">SaliencyExplainer</a></li>
 <li class="toctree-l2"><a class="reference internal" href="generated/sdm.explain.ShapleyExplainer.html">ShapleyExplainer</a></li>
 <li class="toctree-l2"><a class="reference internal" href="generated/sdm.explain.RecontextualizedShapleyExplainer.html">RecontextualizedShapleyExplainer</a></li>
 <li class="toctree-l2"><a class="reference internal" href="generated/sdm.explain.ICEExplainer.html">ICEExplainer</a></li>
@@ -343,28 +342,25 @@ data-aria-dark="Switch to auto color mode">
 <div class="table-wrapper autosummary longtable docutils container">
 <table class="autosummary longtable docutils align-default">
 <tbody>
-<tr class="row-odd"><td><p><a class="reference internal" href="generated/sdm.explain.ICLExplainer.html#sdm.explain.ICLExplainer" title="sdm.explain.ICLExplainer"><code class="xref py py-obj docutils literal notranslate"><span class="pre">ICLExplainer</span></code></a></p></td>
-<td><p></p></td>
+<tr class="row-odd"><td><p><a class="reference internal" href="generated/sdm.explain.SaliencyExplainer.html#sdm.explain.SaliencyExplainer" title="sdm.explain.SaliencyExplainer"><code class="xref py py-obj docutils literal notranslate"><span class="pre">SaliencyExplainer</span></code></a></p></td>
+<td><p>Compute gradients with respect to preprocessed feature cells from the <a class="reference external" href="https://arxiv.org/abs/1312.6034">&quot;Deep Inside Convolutional Networks: Visualising Image Classification Models and Saliency Maps&quot;</a> paper.</p></td>
 </tr>
-<tr class="row-even"><td><p><a class="reference internal" href="generated/sdm.explain.GradientExplainer.html#sdm.explain.GradientExplainer" title="sdm.explain.GradientExplainer"><code class="xref py py-obj docutils literal notranslate"><span class="pre">GradientExplainer</span></code></a></p></td>
-<td><p>Return gradients showing how small input changes affect predictions.</p></td>
+<tr class="row-even"><td><p><a class="reference internal" href="generated/sdm.explain.ShapleyExplainer.html#sdm.explain.ShapleyExplainer" title="sdm.explain.ShapleyExplainer"><code class="xref py py-obj docutils literal notranslate"><span class="pre">ShapleyExplainer</span></code></a></p></td>
+<td><p>Compute Shapley values of preprocessed feature columns from the <a class="reference external" href="https://arxiv.org/abs/1705.07874">&quot;A Unified Approach to Interpreting Model Predictions&quot;</a> paper.</p></td>
 </tr>
-<tr class="row-odd"><td><p><a class="reference internal" href="generated/sdm.explain.ShapleyExplainer.html#sdm.explain.ShapleyExplainer" title="sdm.explain.ShapleyExplainer"><code class="xref py py-obj docutils literal notranslate"><span class="pre">ShapleyExplainer</span></code></a></p></td>
-<td><p>Compute Shapley values of feature columns from the <a class="reference external" href="https://arxiv.org/abs/1705.07874">&quot;A Unified Approach to Interpreting Model Predictions&quot;</a> paper.</p></td>
+<tr class="row-odd"><td><p><a class="reference internal" href="generated/sdm.explain.RecontextualizedShapleyExplainer.html#sdm.explain.RecontextualizedShapleyExplainer" title="sdm.explain.RecontextualizedShapleyExplainer"><code class="xref py py-obj docutils literal notranslate"><span class="pre">RecontextualizedShapleyExplainer</span></code></a></p></td>
+<td><p>Compute Shapley values of preprocessed feature columns via recontextualization from the <a class="reference external" href="https://arxiv.org/abs/2403.10923">&quot;Interpretable Machine Learning for TabPFN&quot;</a> paper.</p></td>
 </tr>
-<tr class="row-even"><td><p><a class="reference internal" href="generated/sdm.explain.RecontextualizedShapleyExplainer.html#sdm.explain.RecontextualizedShapleyExplainer" title="sdm.explain.RecontextualizedShapleyExplainer"><code class="xref py py-obj docutils literal notranslate"><span class="pre">RecontextualizedShapleyExplainer</span></code></a></p></td>
-<td><p>Compute Shapley values of feature columns via recontextualization from the <a class="reference external" href="https://arxiv.org/abs/2403.10923">&quot;Interpretable Machine Learning for TabPFN&quot;</a> paper.</p></td>
-</tr>
-<tr class="row-odd"><td><p><a class="reference internal" href="generated/sdm.explain.ICEExplainer.html#sdm.explain.ICEExplainer" title="sdm.explain.ICEExplainer"><code class="xref py py-obj docutils literal notranslate"><span class="pre">ICEExplainer</span></code></a></p></td>
+<tr class="row-even"><td><p><a class="reference internal" href="generated/sdm.explain.ICEExplainer.html#sdm.explain.ICEExplainer" title="sdm.explain.ICEExplainer"><code class="xref py py-obj docutils literal notranslate"><span class="pre">ICEExplainer</span></code></a></p></td>
 <td><p>Compute individual conditional expectation (ICE) curves of feature columns from the <a class="reference external" href="https://arxiv.org/abs/1309.6392">&quot;Peeking Inside the Black Box: Visualizing Statistical Learning with Plots of Individual Conditional Expectation&quot;</a> paper.</p></td>
 </tr>
-<tr class="row-even"><td><p><a class="reference internal" href="generated/sdm.explain.PartialDependenceExplainer.html#sdm.explain.PartialDependenceExplainer" title="sdm.explain.PartialDependenceExplainer"><code class="xref py py-obj docutils literal notranslate"><span class="pre">PartialDependenceExplainer</span></code></a></p></td>
+<tr class="row-odd"><td><p><a class="reference internal" href="generated/sdm.explain.PartialDependenceExplainer.html#sdm.explain.PartialDependenceExplainer" title="sdm.explain.PartialDependenceExplainer"><code class="xref py py-obj docutils literal notranslate"><span class="pre">PartialDependenceExplainer</span></code></a></p></td>
 <td><p>Compute the partial dependence of feature columns from the <a class="reference external" href="https://doi.org/10.1214/aos/1013203451">&quot;Greedy Function Approximation: A Gradient Boosting Machine&quot;</a> paper.</p></td>
 </tr>
-<tr class="row-odd"><td><p><a class="reference internal" href="generated/sdm.explain.PermutationExplainer.html#sdm.explain.PermutationExplainer" title="sdm.explain.PermutationExplainer"><code class="xref py py-obj docutils literal notranslate"><span class="pre">PermutationExplainer</span></code></a></p></td>
+<tr class="row-even"><td><p><a class="reference internal" href="generated/sdm.explain.PermutationExplainer.html#sdm.explain.PermutationExplainer" title="sdm.explain.PermutationExplainer"><code class="xref py py-obj docutils literal notranslate"><span class="pre">PermutationExplainer</span></code></a></p></td>
 <td><p>Compute the score decrease from shuffling feature columns from the <a class="reference external" href="https://doi.org/10.1023/A:1010933404324">&quot;Random Forests&quot;</a> paper.</p></td>
 </tr>
-<tr class="row-even"><td><p><a class="reference internal" href="generated/sdm.explain.LOCOExplainer.html#sdm.explain.LOCOExplainer" title="sdm.explain.LOCOExplainer"><code class="xref py py-obj docutils literal notranslate"><span class="pre">LOCOExplainer</span></code></a></p></td>
+<tr class="row-odd"><td><p><a class="reference internal" href="generated/sdm.explain.LOCOExplainer.html#sdm.explain.LOCOExplainer" title="sdm.explain.LOCOExplainer"><code class="xref py py-obj docutils literal notranslate"><span class="pre">LOCOExplainer</span></code></a></p></td>
 <td><p>Compute the leave-one-covariate-out (LOCO) importance of feature columns, also known as leave-one-feature-out (LOFO) importance, from the <a class="reference external" href="https://arxiv.org/abs/1604.04173">&quot;Distribution-Free Predictive Inference For Regression&quot;</a> paper.</p></td>
 </tr>
 </tbody>
@@ -384,10 +380,10 @@ data-aria-dark="Switch to auto color mode">
         <span>Previous</span><div class="title">TimesFM3</div></div>
     </a>
   </div><div class="navigation-next">
-    <a href="generated/sdm.explain.ICLExplainer.html">
+    <a href="generated/sdm.explain.SaliencyExplainer.html">
       <div class="page-info">
         <span>Next</span>
-        <div class="title">ICLExplainer</div>
+        <div class="title">SaliencyExplainer</div>
       </div>
       <i class="i-lucide chevron-right"></i>
     </a>
@@ -396,7 +392,7 @@ data-aria-dark="Switch to auto color mode">
   </main>
 </div>
 
-      <script src="../_static/documentation_options.js?v=fbdb672c"></script>
+      <script src="../_static/documentation_options.js?v=0c61d612"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
       <script src="../_static/clipboard.min.js?v=a7894cd8"></script>

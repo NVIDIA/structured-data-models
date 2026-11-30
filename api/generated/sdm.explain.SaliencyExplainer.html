@@ -2,7 +2,7 @@
 <html lang="en" data-accent-color="green" data-content_root="../../">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0"><title>GradientExplainer - Structured Data Models</title><link rel="shortcut icon" href="../../_static/nvidia.svg"/><link rel="index" title="Index" href="../../genindex.html" /><link rel="search" title="Search" href="../../search.html" /><link rel="next" title="ShapleyExplainer" href="sdm.explain.ShapleyExplainer.html" /><link rel="prev" title="ICLExplainer" href="sdm.explain.ICLExplainer.html" /><script>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"><title>SaliencyExplainer - Structured Data Models</title><link rel="shortcut icon" href="../../_static/nvidia.svg"/><link rel="index" title="Index" href="../../genindex.html" /><link rel="search" title="Search" href="../../search.html" /><link rel="next" title="ShapleyExplainer" href="sdm.explain.ShapleyExplainer.html" /><link rel="prev" title="sdm.explain" href="../explain.html" /><script>
     function setColorMode(t){let e=document.documentElement;e.setAttribute("data-color-mode",t);let a=window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches,s=t;"auto"===t&&(s=a?"dark":"light"),"light"===s?(e.classList.remove("dark"),e.classList.add("light")):(e.classList.remove("light"),e.classList.add("dark"))}
     setColorMode(localStorage._theme||"auto");
   </script><link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=e1a1ceaf" />
@@ -20,7 +20,7 @@
 }
 </style>
     
-  <meta property="og:type" content="website"/><meta property="og:title" content="GradientExplainer"/>
+  <meta property="og:type" content="website"/><meta property="og:title" content="SaliencyExplainer"/>
     <meta name="twitter:card" content="summary"/>
   </head>
 <body><div class="sy-head">
@@ -283,8 +283,7 @@ data-aria-dark="Switch to auto color mode">
 </ul>
 </li>
 <li class="toctree-l1 current"><a class="reference internal" href="../explain.html">sdm.explain</a><ul class="current">
-<li class="toctree-l2"><a class="reference internal" href="sdm.explain.ICLExplainer.html">ICLExplainer</a></li>
-<li class="toctree-l2 current"><a class="current reference internal" href="#">GradientExplainer</a></li>
+<li class="toctree-l2 current"><a class="current reference internal" href="#">SaliencyExplainer</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sdm.explain.ShapleyExplainer.html">ShapleyExplainer</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sdm.explain.RecontextualizedShapleyExplainer.html">RecontextualizedShapleyExplainer</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sdm.explain.ICEExplainer.html">ICEExplainer</a></li>
@@ -310,7 +309,10 @@ data-aria-dark="Switch to auto color mode">
       <i class="i-lucide close"></i>
     </button>
     <div class="sy-scrollbar sy-rside-inner px-6 xl:top-16 xl:sticky xl:pl-0 pt-6 pb-4"><div class="localtoc"><h3>On this page</h3><ul>
-<li><a class="reference internal" href="#sdm.explain.GradientExplainer"><code class="docutils literal notranslate"><span class="pre">GradientExplainer</span></code></a></li>
+<li><a class="reference internal" href="#sdm.explain.SaliencyExplainer"><code class="docutils literal notranslate"><span class="pre">SaliencyExplainer</span></code></a><ul>
+<li><a class="reference internal" href="#sdm.explain.SaliencyExplainer.explain"><code class="docutils literal notranslate"><span class="pre">SaliencyExplainer.explain()</span></code></a></li>
+</ul>
+</li>
 </ul>
 </div><div id="ethical-ad-placement" data-ea-publisher="readthedocs"></div></div>
   </aside>
@@ -332,7 +334,7 @@ data-aria-dark="Switch to auto color mode">
         <span>/</span>
         <meta itemprop="position" content="2" />
       </li><li itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">
-        <strong itemprop="name">GradientExplainer</strong>
+        <strong itemprop="name">SaliencyExplainer</strong>
         <meta itemprop="position" content="3" />
       </li></ol>
     <div class="xl:hidden ml-1">
@@ -345,19 +347,43 @@ data-aria-dark="Switch to auto color mode">
 </div><div class="flex flex-col break-words justify-between">
       <div class="relative min-w-0 max-w-6xl px-6 pb-6 pt-8 xl:px-12">
   <article class="yue" role="main">
-          <section id="gradientexplainer">
-<h1>GradientExplainer<a class="headerlink" href="#gradientexplainer" title="Link to this heading">#</a></h1>
+          <section id="saliencyexplainer">
+<h1>SaliencyExplainer<a class="headerlink" href="#saliencyexplainer" title="Link to this heading">#</a></h1>
 <dl class="py class">
-<dt class="sig sig-object py" id="sdm.explain.GradientExplainer">
-<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">sdm.explain.</span></span><span class="sig-name descname"><span class="pre">GradientExplainer</span></span><a class="headerlink" href="#sdm.explain.GradientExplainer" title="Link to this definition">#</a></dt>
-<dd><p>Bases: <a class="reference internal" href="sdm.explain.ICLExplainer.html#sdm.explain.ICLExplainer" title="sdm.explain.base.ICLExplainer"><code class="xref py py-class docutils literal notranslate"><span class="pre">ICLExplainer</span></code></a>[<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#tuple" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">tuple</span></code></a>[<a class="reference internal" href="sdm.tensor.TableTensor.html#sdm.tensor.TableTensor" title="sdm.tensor.table.TableTensor"><code class="xref py py-class docutils literal notranslate"><span class="pre">TableTensor</span></code></a>, <a class="reference internal" href="sdm.relational.RelatedTables.html#sdm.relational.RelatedTables" title="sdm.relational.task.RelatedTables"><code class="xref py py-class docutils literal notranslate"><span class="pre">RelatedTables</span></code></a>[<a class="reference internal" href="sdm.tensor.TableTensor.html#sdm.tensor.TableTensor" title="sdm.tensor.table.TableTensor"><code class="xref py py-class docutils literal notranslate"><span class="pre">TableTensor</span></code></a>] | <a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">None</span></code></a>]]</p>
-<p>Return gradients showing how small input changes affect predictions.</p>
-<p>Gradients describe model predictions with respect to preprocessed
-numerical query inputs, not the original input data.</p>
-<p>For each output column, differentiate the sum of predictions over query
-rows and batch dimensions. Requires exactly one estimator.</p>
-<p>Attribution tables have shape <code class="docutils literal notranslate"><span class="pre">[C,</span> <span class="pre">...,</span> <span class="pre">R,</span> <span class="pre">D]</span></code>, where <code class="docutils literal notranslate"><span class="pre">C</span></code> is the output
-count, <code class="docutils literal notranslate"><span class="pre">R</span></code> the query rows, and <code class="docutils literal notranslate"><span class="pre">D</span></code> the preprocessed input columns.</p>
+<dt class="sig sig-object py" id="sdm.explain.SaliencyExplainer">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">sdm.explain.</span></span><span class="sig-name descname"><span class="pre">SaliencyExplainer</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">signed</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><span class="pre">bool</span></a></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#sdm.explain.SaliencyExplainer" title="Link to this definition">#</a></dt>
+<dd><p>Bases: <a class="reference external" href="https://docs.python.org/3/builtins/functions.html#object" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">object</span></code></a></p>
+<p>Compute gradients with respect to preprocessed feature cells from the
+<a class="reference external" href="https://arxiv.org/abs/1312.6034">“Deep Inside Convolutional Networks: Visualising Image Classification
+Models and Saliency Maps”</a> paper.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>signed</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><em>bool</em></a>) – Whether to return signed gradients.</p>
+</dd>
+</dl>
+<dl class="py method">
+<dt class="sig sig-object py" id="sdm.explain.SaliencyExplainer.explain">
+<span class="sig-name descname"><span class="pre">explain</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">model</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference internal" href="sdm.models.ICLModel.html#sdm.models.ICLModel" title="sdm.models.base.icl.ICLModel"><span class="pre">ICLModel</span></a></span></em>, <em class="sig-param"><span class="n"><span class="pre">x</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.pytorch.org/docs/stable/tensors.html#torch.Tensor" title="(in PyTorch v2.15)"><span class="pre">Tensor</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><a class="reference internal" href="sdm.tensor.TableTensor.html#sdm.tensor.TableTensor" title="sdm.tensor.table.TableTensor"><span class="pre">TableTensor</span></a></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">output</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><span class="pre">str</span></a></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><a class="reference internal" href="sdm.tensor.TableTensor.html#sdm.tensor.TableTensor" title="sdm.tensor.table.TableTensor"><span class="pre">TableTensor</span></a></span></span><a class="headerlink" href="#sdm.explain.SaliencyExplainer.explain" title="Link to this definition">#</a></dt>
+<dt class="sig sig-object py">
+<span class="sig-name descname"><span class="pre">explain</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">model</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference internal" href="sdm.models.ICLModel.html#sdm.models.ICLModel" title="sdm.models.base.icl.ICLModel"><span class="pre">ICLModel</span></a></span></em>, <em class="sig-param"><span class="n"><span class="pre">x</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.pytorch.org/docs/stable/tensors.html#torch.Tensor" title="(in PyTorch v2.15)"><span class="pre">Tensor</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><a class="reference internal" href="sdm.tensor.TableTensor.html#sdm.tensor.TableTensor" title="sdm.tensor.table.TableTensor"><span class="pre">TableTensor</span></a></span></em>, <em class="sig-param"><span class="n"><span class="pre">related_tables</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference internal" href="sdm.relational.RelatedTables.html#sdm.relational.RelatedTables" title="sdm.relational.task.RelatedTables"><span class="pre">RelatedTables</span></a><span class="p"><span class="pre">[</span></span><a class="reference internal" href="sdm.tensor.TableTensor.html#sdm.tensor.TableTensor" title="sdm.tensor.table.TableTensor"><span class="pre">TableTensor</span></a><span class="p"><span class="pre">]</span></span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">output</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><span class="pre">str</span></a></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#tuple" title="(in Python v3.15)"><span class="pre">tuple</span></a><span class="p"><span class="pre">[</span></span><a class="reference internal" href="sdm.tensor.TableTensor.html#sdm.tensor.TableTensor" title="sdm.tensor.table.TableTensor"><span class="pre">TableTensor</span></a><span class="p"><span class="pre">,</span></span><span class="w"> </span><a class="reference internal" href="sdm.relational.RelatedTables.html#sdm.relational.RelatedTables" title="sdm.relational.task.RelatedTables"><span class="pre">RelatedTables</span></a><span class="p"><span class="pre">[</span></span><a class="reference internal" href="sdm.tensor.TableTensor.html#sdm.tensor.TableTensor" title="sdm.tensor.table.TableTensor"><span class="pre">TableTensor</span></a><span class="p"><span class="pre">]</span></span><span class="p"><span class="pre">]</span></span></span></span></dt>
+<dd><p>Explain the attributions of preprocessed feature cells.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>model</strong> – The fitted model.</p></li>
+<li><p><strong>x</strong> – The feature tensor of query examples with shape <code class="docutils literal notranslate"><span class="pre">[...,</span> <span class="pre">R,</span> <span class="pre">D]</span></code>
+with <code class="docutils literal notranslate"><span class="pre">R</span></code> rows and <code class="docutils literal notranslate"><span class="pre">D</span></code> columns.</p></li>
+<li><p><strong>related_tables</strong> – Optional related context in case the model
+<a class="reference internal" href="sdm.models.ICLModel.html#sdm.models.ICLModel.supports_related_tables" title="sdm.models.ICLModel.supports_related_tables"><code class="xref py py-attr docutils literal notranslate"><span class="pre">supports_related_tables</span></code></a>.</p></li>
+<li><p><strong>output</strong> – The name of the predicted column to explain.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>The gradients of shape <code class="docutils literal notranslate"><span class="pre">[...,</span> <span class="pre">R,</span> <span class="pre">D]</span></code>.</p>
+</dd>
+</dl>
+</dd></dl>
+
 </dd></dl>
 
 </section>
@@ -368,10 +394,10 @@ count, <code class="docutils literal notranslate"><span class="pre">R</span></co
   </svg>
   <span>Back to top</span>
 </button><div class="navigation flex print:hidden"><div class="navigation-prev">
-    <a href="sdm.explain.ICLExplainer.html">
+    <a href="../explain.html">
       <i class="i-lucide chevron-left"></i>
       <div class="page-info">
-        <span>Previous</span><div class="title">ICLExplainer</div></div>
+        <span>Previous</span><div class="title">sdm.explain</div></div>
     </a>
   </div><div class="navigation-next">
     <a href="sdm.explain.ShapleyExplainer.html">
@@ -386,7 +412,7 @@ count, <code class="docutils literal notranslate"><span class="pre">R</span></co
   </main>
 </div>
 
-      <script src="../../_static/documentation_options.js?v=fbdb672c"></script>
+      <script src="../../_static/documentation_options.js?v=0c61d612"></script>
       <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
       <script src="../../_static/clipboard.min.js?v=a7894cd8"></script>
