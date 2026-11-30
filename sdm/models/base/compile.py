@@ -89,7 +89,7 @@ def repeat_single_rows(
         if rows > 1 or related_tables is not None or callbacks:
             return predict(x, related_tables, callbacks=callbacks)
         out = predict(torch.cat([x, x], dim=-2), callbacks=callbacks)
-        return cast(TableTensor, out[..., :1, :])
+        return out[..., :1, :]
 
     return wrapper
 
@@ -111,7 +111,7 @@ class _FeaturePlan(NamedTuple):
     # routes of `dispatch` run as tables, the tensor steps of a route of all
     # members in one call, then `steps`, those of each member's concatenated
     # routes, in one call.
-    columns: tuple[tuple[Stype, tuple[str, ...]], ...]
+    columns: tuple[tuple[tuple[Stype, tuple[str, ...]], ...], ...]
     eager: tuple[sp.EnsembleProcessor, ...]
     routes: tuple[_Route, ...]
     steps: tuple[tuple[TensorStep, ...], ...]
@@ -233,7 +233,7 @@ def transform_members(
 
 def _columns(
     ensemble_table: EnsembleTable,
-) -> tuple[tuple[Stype, tuple[str, ...]], ...]:
+) -> tuple[tuple[tuple[Stype, tuple[str, ...]], ...], ...]:
     return tuple(
         tuple(group.column_groups) for group in ensemble_table._iter_groups()
     )
