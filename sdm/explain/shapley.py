@@ -52,7 +52,7 @@ class ShapleyExplainer:
             )
         if "categorical_features" in kwargs:
             raise ValueError(
-                "'categorical_features' are supplied automatically"
+                "'categorical_features' is supplied automatically"
             )
         if "random_state" in kwargs:
             raise ValueError(
@@ -158,6 +158,14 @@ class RecontextualizedShapleyExplainer:
     """
 
     def __init__(self, **kwargs: Any) -> None:
+        if "game" in kwargs:
+            raise ValueError("'game' is supplied automatically")
+        if "n_players" in kwargs:
+            raise ValueError("'n_players' is supplied automatically")
+        if "random_state" in kwargs:
+            raise ValueError(
+                "'random_state' should be supplied by 'explain(generator=...)'"
+            )
         self.kwargs = kwargs
 
     def explain(
