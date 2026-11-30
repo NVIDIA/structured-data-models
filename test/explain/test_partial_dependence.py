@@ -49,7 +49,7 @@ def test_partial_dependence(
     assert curve.size() == (32, 2)
 
     explainer = PartialDependenceExplainer(grid_resolution=5)
-    assert repr(explainer) == ("PartialDependenceExplainer(grid_resolution=5)")
+    assert repr(explainer) == "PartialDependenceExplainer(grid_resolution=5)"
 
     out = explainer.explain(
         model,
