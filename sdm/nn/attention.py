@@ -184,15 +184,9 @@ class SDPA(torch.nn.Module):
                 out = out.masked_fill(~attn_mask.transpose(-3, -2), 0.0)
             return out
 
-        def flatten(tensor: Tensor | QuantizedTensor) -> Any:
-            if isinstance(tensor, QuantizedTensor):
-                return tensor._apply_tensor(flatten)
-            size = tensor.size()[-3:]
-            return tensor.expand(batch_shape + size).reshape(-1, *size)
-
-        query = flatten(query)
-        key = flatten(key)
-        value = flatten(value)
+        query = _flatten(query, batch_shape)
+        key = _flatten(key, batch_shape)
+        value = _flatten(value, batch_shape)
         if attn_mask is not None:
             attn_mask = attn_mask.expand(batch_shape + attn_mask.size()[-3:])
             attn_mask = attn_mask.reshape(-1, *attn_mask.size()[-3:])
@@ -914,6 +908,13 @@ class TransformerBlock(torch.nn.Module):
         )
         limit = chunk_memory_limit(device) // max(bytes_per_example, 1)
         return min(max(limit, 1), 65_535)
+
+
+def _flatten(tensor: Tensor | QuantizedTensor, batch_shape: torch.Size) -> Any:
+    if isinstance(tensor, QuantizedTensor):
+        return tensor._apply_tensor(lambda t: _flatten(t, batch_shape))
+    size = tensor.size()[-3:]
+    return tensor.expand(batch_shape + size).reshape(-1, *size)
 
 
 def _batch_shape(
