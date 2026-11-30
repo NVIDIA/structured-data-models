@@ -9,7 +9,7 @@ from torch import Tensor
 from sdm import EnsembleTable, Stype, TableTensor
 from sdm.nn._buffer import BufferList
 from sdm.processing import EnsembleInvertibleMixin, EnsembleProcessor
-from sdm.processing.base import TensorTransform, _select_columns
+from sdm.processing.base import TensorOp, _select_columns
 
 
 class ShuffleColumns(EnsembleProcessor, EnsembleInvertibleMixin):
@@ -147,16 +147,14 @@ class ShuffleColumns(EnsembleProcessor, EnsembleInvertibleMixin):
             member_table_ids=range(len(tables)),
         )
 
-    def _member_tensor_transforms(
+    def _member_tensor_ops(
         self,
         member_id: int,
         columns: tuple[str, ...],
-    ) -> tuple[tuple[TensorTransform, ...], tuple[str, ...]]:
+    ) -> tuple[tuple[TensorOp, ...], tuple[str, ...]]:
         permutation = self._host_permutations[member_id]
-        transform = TensorTransform(
-            _select_columns, (self._permutations[member_id],)
-        )
-        return (transform,), tuple(columns[i] for i in permutation)
+        op = TensorOp(_select_columns, (self._permutations[member_id],))
+        return (op,), tuple(columns[i] for i in permutation)
 
     def _inverse_transform_ensemble(
         self,

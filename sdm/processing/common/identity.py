@@ -5,7 +5,7 @@ from torch import Tensor
 
 from sdm import Stype, TableTensor
 from sdm.processing import InvertibleMixin, Processor
-from sdm.processing.base import TensorTransform
+from sdm.processing.base import TensorOp
 
 
 class Identity(Processor, InvertibleMixin):
@@ -17,8 +17,8 @@ class Identity(Processor, InvertibleMixin):
     def _transform(self, table: TableTensor) -> TableTensor:
         return table
 
-    def _tensor_transform(self) -> TensorTransform:
-        return TensorTransform(_identity)
+    def _tensor_op(self) -> TensorOp:
+        return TensorOp(_identity)
 
     def _inverse_transform(self, table: TableTensor) -> TableTensor:
         return table

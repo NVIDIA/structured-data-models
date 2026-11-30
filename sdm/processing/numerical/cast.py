@@ -6,7 +6,7 @@ from torch import Tensor
 
 from sdm import Stype, TableTensor
 from sdm.processing import Processor
-from sdm.processing.base import TensorTransform
+from sdm.processing.base import TensorOp
 
 
 class Cast(Processor):
@@ -30,8 +30,8 @@ class Cast(Processor):
             numerical=_cast(table.numerical, self.dtype)
         )
 
-    def _tensor_transform(self) -> TensorTransform:
-        return TensorTransform(_cast, (self.dtype,))
+    def _tensor_op(self) -> TensorOp:
+        return TensorOp(_cast, (self.dtype,))
 
     def __repr__(self, *, indent: int = 0) -> str:
         return f"{' ' * indent}{self.__class__.__name__}({self.dtype})"

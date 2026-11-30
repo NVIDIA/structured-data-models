@@ -8,7 +8,7 @@ from torch import Tensor
 
 from sdm import Stype, TableTensor
 from sdm.processing import InvertibleMixin, Processor
-from sdm.processing.base import TensorTransform
+from sdm.processing.base import TensorOp
 from sdm.processing.numerical._stats import (
     _constant_feature_mask,
     _isfinite,
@@ -86,8 +86,8 @@ class Standardize(Processor, InvertibleMixin):
             numerical=_standardize(table.numerical, self.mean, self.scale)
         )
 
-    def _tensor_transform(self) -> TensorTransform:
-        return TensorTransform(_standardize, (self.mean, self.scale))
+    def _tensor_op(self) -> TensorOp:
+        return TensorOp(_standardize, (self.mean, self.scale))
 
     def _inverse_transform(self, table: TableTensor) -> TableTensor:
         numerical = table.numerical.unflatten(-1, (self.scale.size(-1), -1))

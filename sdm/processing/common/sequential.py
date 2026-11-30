@@ -11,7 +11,7 @@ from sdm.processing import (
     EnsembleInvertibleMixin,
     EnsembleProcessor,
 )
-from sdm.processing.base import TensorTransform
+from sdm.processing.base import TensorOp
 
 
 class Sequential(EnsembleProcessor, EnsembleInvertibleMixin):
@@ -122,12 +122,12 @@ class Sequential(EnsembleProcessor, EnsembleInvertibleMixin):
             out = child.transform_ensemble(out)
         return out
 
-    def _member_tensor_transforms(
+    def _member_tensor_ops(
         self,
         member_id: int,
         columns: tuple[str, ...],
-    ) -> tuple[tuple[TensorTransform, ...], tuple[str, ...]] | None:
-        return _chain_tensor_transforms(self, member_id, columns)
+    ) -> tuple[tuple[TensorOp, ...], tuple[str, ...]] | None:
+        return _chain_tensor_ops(self, member_id, columns)
 
     def _inverse_transform_ensemble(
         self,
@@ -164,21 +164,21 @@ class Sequential(EnsembleProcessor, EnsembleInvertibleMixin):
         )
 
 
-def _chain_tensor_transforms(
+def _chain_tensor_ops(
     processors: Iterable[EnsembleProcessor],
     member_id: int,
     columns: tuple[str, ...],
-) -> tuple[tuple[TensorTransform, ...], tuple[str, ...]] | None:
-    # The tensor transforms of `processors` in turn. None for a member without
+) -> tuple[tuple[TensorOp, ...], tuple[str, ...]] | None:
+    # The tensor ops of `processors` in turn. None for a member without
     # columns, for which `transform_ensemble` may skip a processor unfitted
     # or run it to transform other members.
-    transforms: list[TensorTransform] = []
+    ops: list[TensorOp] = []
     for processor in processors:
         if not columns:
             return None
-        out = processor._member_tensor_transforms(member_id, columns)
+        out = processor._member_tensor_ops(member_id, columns)
         if out is None:
             return None
-        member_transforms, columns = out
-        transforms.extend(member_transforms)
-    return tuple(transforms), columns
+        member_ops, columns = out
+        ops.extend(member_ops)
+    return tuple(ops), columns

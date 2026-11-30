@@ -8,7 +8,7 @@ from torch import Tensor
 
 from sdm import Stype, TableTensor
 from sdm.processing import InvertibleMixin, Processor
-from sdm.processing.base import TensorTransform
+from sdm.processing.base import TensorOp
 from sdm.processing.numerical._stats import (
     _constant_feature_mask,
     _isfinite,
@@ -318,9 +318,9 @@ class PowerTransform(Processor, InvertibleMixin):
             )
         )
 
-    def _tensor_transform(self) -> TensorTransform:
+    def _tensor_op(self) -> TensorOp:
         args = (self.lambdas, self.mean, self.scale)
-        return TensorTransform(_power_transform, args)
+        return TensorOp(_power_transform, args)
 
     def _inverse_transform(self, table: TableTensor) -> TableTensor:
         unscaled = table.numerical * self.scale + self.mean

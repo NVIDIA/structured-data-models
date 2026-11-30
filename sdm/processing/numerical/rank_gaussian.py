@@ -8,7 +8,7 @@ from torch import Tensor
 from sdm import Stype, TableTensor
 from sdm._memory import _split_tensor, split_size
 from sdm.processing import Processor
-from sdm.processing.base import TensorTransform
+from sdm.processing.base import TensorOp
 from sdm.processing.numerical._stats import _isfinite, _ndtri
 from sdm.processing.numerical.quantile import _batched_interp
 
@@ -161,9 +161,9 @@ class RankGaussian(Processor):
             out.copy_(_rank_gaussian(rows, values, probabilities))
         return table.replace_blocks(numerical=output)
 
-    def _tensor_transform(self) -> TensorTransform:
+    def _tensor_op(self) -> TensorOp:
         args = (self._values, self._probabilities)
-        return TensorTransform(_rank_gaussian_block, args)
+        return TensorOp(_rank_gaussian_block, args)
 
     def __repr__(self, *, indent: int = 0) -> str:
         return (

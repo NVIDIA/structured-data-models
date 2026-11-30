@@ -9,7 +9,7 @@ from torch.nn import ModuleList
 
 from sdm import EnsembleTable
 from sdm.processing import EnsembleInvertibleMixin, EnsembleProcessor
-from sdm.processing.base import TensorTransform
+from sdm.processing.base import TensorOp
 
 
 class Choice(EnsembleProcessor, EnsembleInvertibleMixin):
@@ -156,15 +156,15 @@ class Choice(EnsembleProcessor, EnsembleInvertibleMixin):
         }
         return self._gather_outputs(ensemble_table, outputs)
 
-    def _member_tensor_transforms(
+    def _member_tensor_ops(
         self,
         member_id: int,
         columns: tuple[str, ...],
-    ) -> tuple[tuple[TensorTransform, ...], tuple[str, ...]] | None:
+    ) -> tuple[tuple[TensorOp, ...], tuple[str, ...]] | None:
         # The members of an option are numbered among its own members.
         option_id = self._option_ids[member_id]
         option_member_id = self._option_ids[:member_id].count(option_id)
-        return self.options[option_id]._member_tensor_transforms(
+        return self.options[option_id]._member_tensor_ops(
             option_member_id, columns
         )
 

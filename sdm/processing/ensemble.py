@@ -11,7 +11,7 @@ import torch
 
 from sdm import EnsembleTable, Stype, TableTensor
 from sdm.processing import InvertibleMixin, Processor
-from sdm.processing.base import TensorTransform
+from sdm.processing.base import TensorOp
 
 
 class EnsembleProcessor(Processor):
@@ -98,17 +98,17 @@ class EnsembleProcessor(Processor):
     ) -> None:
         raise NotImplementedError
 
-    def _member_tensor_transforms(
+    def _member_tensor_ops(
         self,
         member_id: int,
         columns: tuple[str, ...],
-    ) -> tuple[tuple[TensorTransform, ...], tuple[str, ...]] | None:
+    ) -> tuple[tuple[TensorOp, ...], tuple[str, ...]] | None:
         r"""The transform of a member of numerical columns on plain tensors.
 
-        Returns the tensor transforms that, applied in turn, transform the
+        Returns the tensor ops that, applied in turn, transform the
         numerical block of member ``member_id``, whose columns are
         ``columns``, and the columns of the output, or ``None`` if the
-        transform is no such function. No transforms, ``()``, keep the block
+        transform is no such function. No ops, ``()``, keep the block
         unchanged. Their tensors belong to the member alone.
         """
         return None

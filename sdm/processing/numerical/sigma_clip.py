@@ -10,7 +10,7 @@ from torch import Tensor
 from sdm import Stype, TableTensor
 from sdm._memory import _split_tensor, split_size
 from sdm.processing import Processor
-from sdm.processing.base import TensorTransform
+from sdm.processing.base import TensorOp
 from sdm.processing.numerical._stats import _isfinite
 
 
@@ -126,9 +126,9 @@ class ClipSigma(Processor):
             clipped.copy_(_log_clip(inp, self.lower_bound, self.upper_bound))
         return table.replace_blocks(numerical=out)
 
-    def _tensor_transform(self) -> TensorTransform:
+    def _tensor_op(self) -> TensorOp:
         fn = _hard_clip if self.method == "hard" else _log_clip
-        return TensorTransform(fn, (self.lower_bound, self.upper_bound))
+        return TensorOp(fn, (self.lower_bound, self.upper_bound))
 
     def __repr__(self, *, indent: int = 0) -> str:
         extra = "" if self.method == "hard" else f", method={self.method!r}"

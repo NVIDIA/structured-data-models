@@ -9,7 +9,7 @@ from torch import Tensor
 
 from sdm import Stype, TableTensor
 from sdm.processing import InvertibleMixin, Processor
-from sdm.processing.base import TensorTransform
+from sdm.processing.base import TensorOp
 from sdm.processing.numerical._stats import _isfinite
 
 
@@ -66,14 +66,14 @@ class Clip(Processor, InvertibleMixin):
         self.method = method
 
     def _transform(self, table: TableTensor) -> TableTensor:
-        fn, args = self._tensor_transform()
+        fn, args = self._tensor_op()
         return table.replace_blocks(numerical=fn(table.numerical, *args))
 
-    def _tensor_transform(self) -> TensorTransform:
+    def _tensor_op(self) -> TensorOp:
         if self.method == "hard":
-            return TensorTransform(_clamp, (self.min_value, self.max_value))
+            return TensorOp(_clamp, (self.min_value, self.max_value))
         assert self.method == "saturate"
-        return TensorTransform(_saturate, (self.max_value,))
+        return TensorOp(_saturate, (self.max_value,))
 
     def _inverse_transform(self, table: TableTensor) -> TableTensor:
         return table
