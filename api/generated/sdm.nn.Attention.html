@@ -415,9 +415,11 @@ attention. Floating-point masks act as additive bias.</p></li>
 <li><p><strong>key_pos</strong> – Key positions with shape <code class="docutils literal notranslate"><span class="pre">[...,</span> <span class="pre">KV]</span></code> passed to
 <code class="docutils literal notranslate"><span class="pre">key_transform</span></code>.</p></li>
 <li><p><strong>is_causal</strong> – Apply an upper-left causal attention mask.</p></li>
-<li><p><strong>return_key_value</strong> – Whether to return the computed key and value
-projections alongside the attention output.</p></li>
-<li><p><strong>kv_cache_dtype</strong> – The storage dtype of the returned key and value
+<li><p><strong>return_key_value</strong> – Whether to return the key and value projections
+alongside the attention output. A
+<a class="reference internal" href="../internal/kv_cache_entry.html#sdm.cache.KVCacheEntry" title="sdm.cache.KVCacheEntry"><code class="xref py py-class docutils literal notranslate"><span class="pre">KVCacheEntry</span></code></a> <code class="docutils literal notranslate"><span class="pre">key_value</span></code> is returned as
+is.</p></li>
+<li><p><strong>kv_cache_dtype</strong> – The storage dtype of the computed key and value
 projections. Attention uses the stored values, as when
 replaying them.</p></li>
 </ul>
@@ -459,7 +461,7 @@ Otherwise, a tuple of the output tensor and a
   </main>
 </div>
 
-      <script src="../../_static/documentation_options.js?v=50bff7b2"></script>
+      <script src="../../_static/documentation_options.js?v=7771e377"></script>
       <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
       <script src="../../_static/clipboard.min.js?v=a7894cd8"></script>
