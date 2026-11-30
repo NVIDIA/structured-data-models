@@ -64,10 +64,10 @@ class ShapleyExplainer:
         self,
         model: ICLModel,
         x: TableTensor,
+        *,
         output: str,
         background: TableTensor,
         budget: int,
-        *,
         generator: torch.Generator | None = None,
     ) -> list[InteractionValues]:
         r"""Explain the contributions of preprocessed features.
@@ -84,7 +84,7 @@ class ShapleyExplainer:
                 subsets and reference rows.
 
         Returns:
-            The :class:`shapiq.interaction_values.InteractionValues` of each
+            The :class:`~shapiq.interaction_values.InteractionValues` of each
             query row.
         """
         from shapiq import TabularExplainer
@@ -151,6 +151,10 @@ class RecontextualizedShapleyExplainer:
     The columns outside a subset are dropped from both the in-context and the
     query examples, so that the model predicts as if it had never seen them.
 
+    .. note::
+        :class:`ShapleyExplainer` requires ``shapiq>=1.8``.
+        See `here <https://shapiq.readthedocs.io>`_ on how to install.
+
     Args:
         kwargs: Additional keyword arguments passed to
             :class:`shapiq.explainer.AgnosticExplainer`, *e.g.*, ``index`` or
@@ -174,6 +178,7 @@ class RecontextualizedShapleyExplainer:
         x_context: TableTensor,
         y_context: TableTensor,
         x_query: TableTensor,
+        *,
         output: str,
         budget: int,
         **kwargs: Any,
@@ -194,7 +199,7 @@ class RecontextualizedShapleyExplainer:
             kwargs: Additional keyword arguments passed to the model.
 
         Returns:
-            The :class:`shapiq.interaction_values.InteractionValues` of each
+            The :class:`~shapiq.interaction_values.InteractionValues` of each
             query row.
         """
         from shapiq import AgnosticExplainer
