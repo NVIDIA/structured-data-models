@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import weakref
 from collections.abc import Callable, Sequence
+from functools import partial
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 import torch
@@ -31,6 +32,7 @@ from sdm.processing.common.sequential import _chain_tensor_steps
 
 if TYPE_CHECKING:
     from sdm.models.base import Callback
+    from sdm.processing.execution import MemberQuery, RecipeExecution
 
 
 def compile_component(
@@ -118,6 +120,31 @@ class _FeaturePlan(NamedTuple):
 
 _plans: weakref.WeakKeyDictionary[sp.EnsembleProcessor, _FeaturePlan | None]
 _plans = weakref.WeakKeyDictionary()
+
+
+def transform_query(
+    members: Callable[..., list[Tensor]],
+    recipe_execution: RecipeExecution,
+    x: Tensor | TableTensor,
+    related_tables: RelatedTables | None,
+) -> tuple[MemberQuery, ...]:
+    r"""Transform a query by a fitted recipe, with :func:`transform_features`.
+
+    With ``members`` bound, *e.g.*, by :func:`functools.partial`, it
+    replaces :meth:`~sdm.processing.execution.RecipeExecution.transform` in
+    :meth:`~sdm.models.ICLModel._predict`.
+
+    Args:
+        members: Runs the tensor steps, see :func:`transform_features`.
+        recipe_execution: The fitted recipe.
+        x: The query.
+        related_tables: The related tables of the query.
+    """
+    return recipe_execution.transform(
+        x,
+        related_tables,
+        features=partial(transform_features, members),
+    )
 
 
 def transform_features(

@@ -14,7 +14,6 @@ from torch import Tensor
 from torch.nn import Identity, Linear, ModuleDict
 
 from sdm import (
-    EnsembleTable,
     Recipe,
     RelatedTables,
     Stype,
@@ -28,14 +27,14 @@ from sdm.models._huggingface import download_checkpoint
 from sdm.models.base.compile import (
     compile_component,
     repeat_single_rows,
-    transform_features,
     transform_members,
+    transform_query,
 )
 from sdm.models.base.icl import _transform_output
 from sdm.models.kumo.tabular.icl import ICLBlock
 from sdm.models.kumo.tabular.recipe import default_recipe
 from sdm.models.kumo.tabular.row_embedding import RowEmbedding
-from sdm.processing.execution import MemberQuery, RecipeExecution
+from sdm.processing.execution import RecipeExecution
 
 MODEL_KWARGS: dict[str, dict[str, Any]] = {
     "small": {
@@ -236,7 +235,7 @@ class KumoTabular(ICLModel):
         output = compile_component(_transform_quantile_output, **kwargs)
         predict = partial(
             self._predict,
-            transform=partial(_transform_query, features),
+            transform=partial(transform_query, features),
             models=models,
             output=partial(_transform_output_of_quantiles, output),
         )
@@ -429,19 +428,6 @@ class _KumoTabular(torch.nn.Module):
         )
         x = self.row_project(x)
         return self.icl_block(x=x, y=y, train_size=train_size)
-
-
-def _transform_query(
-    features: Callable[..., EnsembleTable],
-    recipe_execution: RecipeExecution,
-    x: Tensor | TableTensor,
-    related_tables: RelatedTables | None,
-) -> tuple[MemberQuery, ...]:
-    return recipe_execution.transform(
-        x,
-        related_tables,
-        features=partial(transform_features, features),
-    )
 
 
 def _transform_output_of_quantiles(

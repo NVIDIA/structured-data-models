@@ -557,22 +557,6 @@ class ICLModel(Model):
                 invert=cast(Cache, self._cache[0])["classes"] is None,
             )
 
-    def _compile_predict(self, **kwargs: Any) -> Callable[..., TableTensor]:
-        r"""Compile :meth:`predict` using :func:`torch.compile`.
-
-        Args:
-            kwargs: Keyword arguments passed to :func:`torch.compile`.
-                ``dynamic`` defaults to ``False``. ``isolate_recompiles``
-                defaults to ``True``, since all models would otherwise share
-                one recompile limit.
-
-        Returns:
-            The compiled function, which is called like :meth:`predict`.
-            :meth:`predict` itself is not compiled.
-        """
-        kwargs = {"dynamic": False, "isolate_recompiles": True} | kwargs
-        return torch.compile(self.predict, **kwargs)
-
     # Abstract Methods ########################################################
 
     @abc.abstractmethod
