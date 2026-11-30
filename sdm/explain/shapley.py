@@ -6,16 +6,13 @@
 from __future__ import annotations
 
 from functools import cache, partial
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import torch
-from torch import Tensor
 
 from sdm import Stype, TableTensor
-from sdm.cache import Cache
 from sdm.models import ICLModel
-from sdm.processing.execution import RecipeExecution
 
 if TYPE_CHECKING:
     from shapiq import InteractionValues
@@ -133,29 +130,25 @@ class ShapleyExplainer:
         """
         from shapiq import TabularExplainer
 
-        if model._cache is None:
-            raise RuntimeError(
-                f"{model.__class__.__name__!r} not yet fitted. Make sure to "
-                f"call '{model.__class__.__name__}.fit()' before."
-            )
-        recipe_execution = cast(
-            RecipeExecution,
-            model._cache["recipe_execution"],
-        )
-        if recipe_execution.num_members != 1:
+        x_query = model.preprocess(x)
+        if len(x_query) != 1:
             raise RuntimeError(
                 f"{self.__class__.__name__!r} requires exactly one estimator "
                 f"in {model.__class__.__name__!r}"
             )
-
-        x = recipe_execution.transform(x, related_tables=None)[0].x
-        background = recipe_execution.transform(background, None)[0].x
+        # Preprocessed columns derived from categorical input columns:
+        categorical_features = [
+            i
+            for i, column in enumerate(x_query[0].numerical_columns)
+            if x.stypes.get(column) == Stype.categorical
+        ]
+        x = x_query[0]
+        background = model.preprocess(background)[0]
 
         data = background.numerical.cpu().numpy()
         if len(data) == 1:
             data = data.repeat(2, axis=0)
 
-        mask = cast(Tensor, cast(Cache, model._cache[0])["categorical_mask"])
         random_state: int | None = None
         if generator is not None:
             random_state = int(
@@ -168,18 +161,13 @@ class ShapleyExplainer:
                 columns={Stype.numerical: x.columns[Stype.numerical]},
                 numerical=torch.from_numpy(values).to(x.device),
             )
-            processor = recipe_execution.recipe.features
-            try:
-                recipe_execution.recipe.features = None
-                out = model.predict(table)
-            finally:
-                recipe_execution.recipe.features = processor
+            out = model.postprocess(model.predict_preprocessed(table))
             return out[output].numerical.squeeze(-1).cpu().numpy()
 
         explainer = TabularExplainer(
             model=predict,
             data=data,
-            categorical_features=mask.nonzero().view(-1).tolist(),
+            categorical_features=categorical_features,
             random_state=random_state,
             **self.kwargs,
         )

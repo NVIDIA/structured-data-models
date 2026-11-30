@@ -5,7 +5,7 @@ import abc
 import copy
 from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
 from contextlib import ContextDecorator
-from typing import Any, ClassVar, cast
+from typing import Any, ClassVar, cast, overload
 
 import torch
 from torch import Tensor
@@ -16,6 +16,7 @@ from sdm import (
     RelatedTables,
     Stype,
     StypeLike,
+    TableLike,
     TableTensor,
     Task,
     TaskLike,
@@ -144,16 +145,7 @@ class ICLModel(Model):
         for tables in (related_context_tables, related_query_tables):
             if tables is not None:
                 inputs.extend(tables.tables.values())
-        input_requires_grad = any(
-            any(
-                group.numerical.requires_grad for group in value._iter_groups()
-            )
-            if isinstance(value, EnsembleTable)
-            else value.numerical.requires_grad
-            if isinstance(value, TableTensor)
-            else value.requires_grad
-            for value in inputs
-        )
+        input_requires_grad = _requires_grad(inputs)
         requires_grad = self.training or input_requires_grad
         requires_grad |= any(callback.requires_grad for callback in callbacks)
 
@@ -407,6 +399,9 @@ class ICLModel(Model):
     ) -> TableTensor:  # Recipe-defined output shape.
         r"""Predict unseen query examples.
 
+        Runs :meth:`preprocess`, :meth:`predict_preprocessed` and
+        :meth:`postprocess` in sequence.
+
         .. note::
 
             This method requires a prior call to :meth:`fit`.
@@ -421,6 +416,144 @@ class ICLModel(Model):
             The processed prediction after applying ``recipe.output`` to the
             stacked estimator outputs with shape ``[E, ..., R, *]``.
         """
+        if related_tables is None:
+            x_query = self.preprocess(x, callbacks=callbacks)
+            out = self.predict_preprocessed(x_query, callbacks=callbacks)
+            return self.postprocess(out)
+
+        x_query, related_query_tables = self.preprocess(
+            x,
+            related_tables,
+            callbacks=callbacks,
+        )
+        out = self.predict_preprocessed(
+            x_query,
+            related_query_tables,
+            callbacks=callbacks,
+        )
+        return self.postprocess(out)
+
+    @overload
+    def preprocess(
+        self,
+        x: Tensor | TableTensor,
+        *,
+        callbacks: Sequence[Callback] | None = None,
+    ) -> EnsembleTable: ...
+
+    @overload
+    def preprocess(
+        self,
+        x: Tensor | TableTensor,
+        related_tables: RelatedTables,
+        *,
+        callbacks: Sequence[Callback] | None = None,
+    ) -> tuple[EnsembleTable, RelatedTables[EnsembleTable]]: ...
+
+    def preprocess(
+        self,
+        x: Tensor | TableTensor,  # [..., R, D]
+        related_tables: RelatedTables | None = None,
+        *,
+        callbacks: Sequence[Callback] | None = None,
+    ) -> EnsembleTable | tuple[EnsembleTable, RelatedTables[EnsembleTable]]:
+        r"""Preprocess unseen query examples with the recipe fitted in
+        :meth:`fit`.
+
+        .. note::
+
+            This method requires a prior call to :meth:`fit`.
+
+        Args:
+            x: The feature tensor of query examples with shape
+                ``[..., R, D]`` with ``R`` rows and ``D`` columns.
+            related_tables: Related context for query examples.
+            callbacks: Callbacks applied in sequence to this model call.
+
+        Returns:
+            The preprocessed query examples with one table per estimator, and
+            the preprocessed related tables if ``related_tables`` is given.
+        """  # noqa: D205
+        cache = self._fitted_cache()
+        callbacks = () if callbacks is None else callbacks
+
+        if related_tables is not None:
+            schema = cast(Cache, cache[0])["related_tables_schema"]
+            if schema is None:
+                raise ValueError(
+                    "Expected related tables to be provided together"
+                )
+            related_tables = related_tables.select_tables(
+                tables=cast(RelatedTablesSchema, schema).tables,
+            )
+
+        input_requires_grad = _requires_grad(
+            [x]
+            if related_tables is None
+            else [x, *related_tables.tables.values()]
+        )
+        requires_grad = input_requires_grad or any(
+            callback.requires_grad for callback in callbacks
+        )
+        recipe_execution = cast(RecipeExecution, cache["recipe_execution"])
+        with (
+            torch.amp.autocast(x.device.type, enabled=False),
+            inference_mode(
+                "grad"
+                if input_requires_grad
+                else "no_grad"
+                if requires_grad
+                else "inference"
+            ),
+        ):
+            queries = list(recipe_execution.transform(x, related_tables))
+
+        for i in range(len(queries)):
+            for callback in callbacks:
+                queries[i] = MemberQuery(
+                    *callback.on_query_preprocessing_end(self, *queries[i])
+                )
+
+        x_query = _members([query.x for query in queries])
+        if related_tables is None:
+            return x_query
+        return x_query, RelatedTables(
+            tables={
+                name: _members(
+                    [
+                        cast(RelatedTables, query.related_tables).tables[name]
+                        for query in queries
+                    ]
+                )
+                for name in related_tables.tables
+            },
+            relationships=related_tables.relationships,
+            task_links=related_tables.task_links,
+        )
+
+    def predict_preprocessed(
+        self,
+        x: EnsembleTable | TableTensor,
+        related_tables: RelatedTables[EnsembleTable] | None = None,
+        *,
+        callbacks: Sequence[Callback] | None = None,
+    ) -> EnsembleTable:
+        r"""Predict query examples preprocessed by :meth:`preprocess`.
+
+        .. note::
+
+            This method requires a prior call to :meth:`fit`.
+
+        Args:
+            x: The preprocessed query examples with one table per estimator.
+                A single table is accepted for a single estimator.
+            related_tables: The preprocessed related context for query
+                examples.
+            callbacks: Callbacks applied in sequence to this model call.
+
+        Returns:
+            The model output of each estimator before :meth:`postprocess`.
+        """
         if self.training:
             raise RuntimeError(
                 f"{self.__class__.__name__!r}.predict() does not support "
@@ -428,114 +561,119 @@ class ICLModel(Model):
                 "To fix, call `model.eval()`."
             )
 
+        cache = self._fitted_cache()
         callbacks = () if callbacks is None else callbacks
-        inputs = [x]
-        if related_tables is not None:
-            inputs.extend(related_tables.tables.values())
-        input_requires_grad = any(
-            any(
-                group.numerical.requires_grad for group in value._iter_groups()
-            )
-            if isinstance(value, EnsembleTable)
-            else value.numerical.requires_grad
-            if isinstance(value, TableTensor)
-            else value.requires_grad
-            for value in inputs
-        )
-        requires_grad = input_requires_grad or any(
-            callback.requires_grad for callback in callbacks
-        )
+        batch_caches = [
+            cast(Cache, cache[i])
+            for i in range(cast(int, cache["num_batches"]))
+        ]
 
-        if self._cache is None:
-            raise RuntimeError(
-                f"{self.__class__.__name__!r} not yet fitted. Make sure to "
-                f"call '{self.__class__.__name__}.fit()' before."
+        if isinstance(x, TableTensor):
+            x = EnsembleTable.from_table(x, num_members=1)
+        num_members = sum(
+            len(cast(tuple, batch_cache["x_schemas"]))
+            for batch_cache in batch_caches
+        )
+        if len(x) != num_members:
+            raise ValueError(
+                f"Expected one preprocessed query table per estimator "
+                f"({num_members}) (got {len(x)})"
             )
 
-        if related_tables is not None:
-            if cast(Cache, self._cache[0])["related_tables_schema"] is None:
-                raise ValueError(
-                    "Expected related tables to be provided together"
-                )
-            related_tables = related_tables.select_tables(
-                tables=cast(
-                    RelatedTablesSchema,
-                    cast(Cache, self._cache[0])["related_tables_schema"],
-                ).tables,
-            )
-
-        recipe_execution = cast(
-            RecipeExecution,
-            self._cache["recipe_execution"],
-        )
-        with self._prefetch(
-            items=[
-                cast(Cache, self._cache[i])
-                for i in range(cast(int, self._cache["num_batches"]))
-            ],
-            device=x.device,
-        ) as caches:
-            with (
-                torch.amp.autocast(x.device.type, enabled=False),
-                inference_mode(
-                    "grad"
-                    if input_requires_grad
-                    else "no_grad"
-                    if requires_grad
-                    else "inference"
+        requires_grad = _requires_grad(
+            [x]
+            if related_tables is None
+            else [x, *related_tables.tables.values()]
+        ) or any(callback.requires_grad for callback in callbacks)
+        queries = [
+            MemberQuery(
+                x=x[member_id],
+                related_tables=None
+                if related_tables is None
+                else RelatedTables(
+                    tables={
+                        name: table[member_id]
+                        for name, table in related_tables.tables.items()
+                    },
+                    relationships=related_tables.relationships,
+                    task_links=related_tables.task_links,
                 ),
-            ):
-                queries = recipe_execution.transform(x, related_tables)
+            )
+            for member_id in range(len(x))
+        ]
 
-            outs: list[TableTensor] = []
+        outs: list[TableTensor] = []
+        with self._prefetch(items=batch_caches, device=x.device) as caches:
             start = 0
-            for cache in caches:
-                x_schemas = cast(tuple[TableSchema, ...], cache["x_schemas"])
-                batch_queries = [
-                    self._prepare_query(
-                        query=query,
-                        x_schema=x_schema,
-                        related_tables_schema=cast(
-                            "RelatedTablesSchema | None",
-                            cache["related_tables_schema"],
-                        ),
-                        callbacks=callbacks,
-                    )
-                    for query, x_schema in zip(
-                        queries[start : start + len(x_schemas)],
-                        x_schemas,
-                        strict=True,
-                    )
-                ]
+            for batch_cache in caches:
+                x_schemas = cast(
+                    tuple[TableSchema, ...],
+                    batch_cache["x_schemas"],
+                )
+                batch_queries = queries[start : start + len(x_schemas)]
                 start += len(x_schemas)
+                for query, x_schema in zip(
+                    batch_queries,
+                    x_schemas,
+                    strict=True,
+                ):
+                    self._validate_query(
+                        x_context=x_schema,
+                        x_query=query.x,
+                        related_context_tables=cast(
+                            "RelatedTablesSchema | None",
+                            batch_cache["related_tables_schema"],
+                        ),
+                        related_query_tables=query.related_tables,
+                    )
 
                 outs += self._forward_batch(
                     contexts=None,
                     queries=batch_queries,
-                    cache=cache,
-                    categorical_mask=cast(Tensor, cache["categorical_mask"]),
+                    cache=batch_cache,
+                    categorical_mask=cast(
+                        Tensor,
+                        batch_cache["categorical_mask"],
+                    ),
                     class_values=cast(
                         "Sequence[tuple[Any, ...] | None] | None",
-                        cache["class_values"],
+                        batch_cache["class_values"],
                     ),
                     callbacks=callbacks,
                     requires_grad=requires_grad,
                     generator=None,
-                    **cast(dict[str, Any], self._cache["kwargs"]),
+                    **cast(dict[str, Any], cache["kwargs"]),
                 )
 
-        # Regression: invert target before stacking estimator outputs.
-        if cast(Cache, self._cache[0])["classes"] is None:
-            with (
-                torch.amp.autocast(x.device.type, enabled=False),
-                inference_mode("grad" if requires_grad else "inference"),
-            ):
-                outs = list(recipe_execution.inverse_transform_target(outs))
+        return _members(outs)
 
+    def postprocess(self, out: EnsembleTable) -> TableTensor:
+        r"""Postprocess the estimator outputs of :meth:`predict_preprocessed`.
+
+        Inverts the fitted target transformation of regression outputs and
+        applies ``recipe.output``.
+
+        .. note::
+
+            This method requires a prior call to :meth:`fit`.
+
+        Args:
+            out: The model output of each estimator.
+
+        Returns:
+            The processed prediction after applying ``recipe.output`` to the
+            stacked estimator outputs with shape ``[E, ..., R, *]``.
+        """
+        cache = self._fitted_cache()
+        recipe_execution = cast(RecipeExecution, cache["recipe_execution"])
+        outs = [out[member_id] for member_id in range(len(out))]
         with (
-            torch.amp.autocast(x.device.type, enabled=False),
-            inference_mode("grad" if requires_grad else "inference"),
+            torch.amp.autocast(outs[0].device.type, enabled=False),
+            inference_mode("grad" if _requires_grad(outs) else "inference"),
         ):
+            # Regression: invert target before stacking estimator outputs.
+            if cast(Cache, cache[0])["classes"] is None:
+                outs = list(recipe_execution.inverse_transform_target(outs))
             return recipe_execution.transform_output(outs)
 
     def _compile_predict(self, **kwargs: Any) -> Callable[..., TableTensor]:
@@ -558,6 +696,14 @@ class ICLModel(Model):
     def _dynamic_compile_patches(self) -> list[ContextDecorator]:
         r"""Return the compiler settings for dynamic dimensions."""
         return []
+
+    def _fitted_cache(self) -> Cache:
+        if self._cache is None:
+            raise RuntimeError(
+                f"{self.__class__.__name__!r} not yet fitted. Make sure to "
+                f"call '{self.__class__.__name__}.fit()' before."
+            )
+        return self._cache
 
     # Abstract Methods ########################################################
 
@@ -854,6 +1000,25 @@ class ICLModel(Model):
                     "Expected related context and query tables to share the "
                     "same schema"
                 )
+
+
+def _requires_grad(values: Iterable[Tensor | TableLike]) -> bool:
+    return any(
+        any(group.numerical.requires_grad for group in value._iter_groups())
+        if isinstance(value, EnsembleTable)
+        else value.numerical.requires_grad
+        if isinstance(value, TableTensor)
+        else value.requires_grad
+        for value in values
+    )
+
+
+def _members(tables: Sequence[TableTensor]) -> EnsembleTable:
+    # One group per estimator keeps each table as is, without stacking.
+    return EnsembleTable(
+        groups=[cast(TableTensor, table.unsqueeze(0)) for table in tables],
+        locations=[(member_id, 0) for member_id in range(len(tables))],
+    )
 
 
 def _stack(tables: Sequence[TableTensor]) -> TableTensor:

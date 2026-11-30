@@ -73,6 +73,14 @@ Use one-shot {py:meth}`~sdm.models.ICLModel.forward` calls for one-time calls wh
 
 Unlike {py:meth}`~sdm.models.ICLModel.forward`, {py:meth}`~sdm.models.ICLModel.predict` does not support gradient-based fine-tuning and raises if the model is in train mode.
 
+{py:meth}`~sdm.models.ICLModel.predict` runs three stages that can also be called separately, *e.g.*, to explain the model on preprocessed features or on its raw outputs:
+
+```python
+x_query = model.preprocess(batch)  # Fitted recipe features, one table per estimator
+out = model.predict_preprocessed(x_query)  # Model outputs per estimator
+out = model.postprocess(out)  # Target inversion and recipe outputs
+```
+
 ## Model Concepts
 
 Structured data foundation models are not bound to a specific task type.
