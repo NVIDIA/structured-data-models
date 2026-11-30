@@ -60,6 +60,9 @@ class SaliencyExplainer:
                 with ``R`` rows and ``D`` columns.
             related_tables: Related context for query examples.
             output: The name of the predicted column to explain.
+
+        Returns:
+            The gradients of shape ``[..., R, D]``.
         """
         callback = TrackInputGradients()
         out = model.predict(
