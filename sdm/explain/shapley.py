@@ -37,9 +37,9 @@ class ShapleyExplainer:
 
     .. testcode::
 
-        import numpy as np
         import sdm
         import torch
+        import numpy as np
 
         x_context = sdm.TableTensor.from_tensor(
             torch.tensor([
@@ -64,7 +64,7 @@ class ShapleyExplainer:
         model = sdm.models.TabICLv2(device="cuda")
         model.fit(x_context, y_context)
 
-        explainer = sdm.explain.ShapleyExplainer(index="SV", max_order=1)
+        explainer = sdm.explain.ShapleyExplainer()
         out = explainer(
             model,
             x_query,
@@ -211,9 +211,9 @@ class RecontextualizedShapleyExplainer:
 
     .. testcode::
 
-        import numpy as np
         import sdm
         import torch
+        import numpy as np
 
         x_context = sdm.TableTensor.from_tensor(
             torch.tensor([
