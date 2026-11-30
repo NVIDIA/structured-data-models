@@ -17,7 +17,6 @@ from sdm import (
     Stype,
     TableTensor,
 )
-from sdm.explain.gradient import CaptureInputs
 from sdm.models import Callback, KumoTabular
 from sdm.testing import onlyMPS
 
