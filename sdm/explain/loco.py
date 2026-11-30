@@ -49,31 +49,21 @@ class LOCOExplainer:
             torch.tensor([[-0.5, 1.], [0., 1.], [0.5, 1.]], device="cuda"),
             columns=["signal", "noise"],
         )
-        model = sdm.models.TabICLv2(device="cuda")
-
         y_query = sdm.TableTensor.from_tensor(
             2 * x_query["signal"].numerical,
             columns=["target"],
         )
 
+        model = sdm.models.TabICLv2(device="cuda")
+
         explainer = sdm.explain.LOCOExplainer()
-        out = explainer(
-            model=model,
-            x_context=x_context,
-            y_context=y_context,
-            x_query=x_query,
-            y_query=y_query,
-        )
+        out = explainer(model, x_context, y_context, x_query, y_query)
 
-        out.numerical  # [1, 2]: one score decrease per feature.
-        out["signal"].numerical  # [1, 1]: decrease after dropping signal.
-        out["noise"].numerical  # [1, 1]: decrease after dropping noise.
+        # "signal" attributions:
+        float(out["signal"].numerical)  # 0.5464
 
-    Positive values mean dropping the feature worsened the score;
-    negative values mean it improved the score. With default regression
-    scoring, values measure increases in mean squared error. Features are
-    dropped from both context and query tables, and the single result row
-    summarizes all query examples.
+        # "noise" attributions:
+        float(out["noise"].numerical)  # -0.0187
 
     Args:
         scoring: A function ``scoring(pred, target)`` that maps the predictions

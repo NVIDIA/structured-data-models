@@ -39,14 +39,15 @@ class SaliencyExplainer:
             2 * x_context["signal"].numerical,
             columns=["target"],
         )
-        model = sdm.models.TabICLv2(device="cuda")
-        model.fit(x_context, y_context)
-
-        explainer = sdm.explain.SaliencyExplainer()
         x_query = sdm.TableTensor.from_tensor(
             torch.tensor([[-0.5, 1.], [0., 1.], [0.5, 1.]], device="cuda"),
             columns=["signal", "noise"],
         )
+
+        model = sdm.models.TabICLv2(device="cuda")
+        model.fit(x_context, y_context)
+
+        explainer = sdm.explain.SaliencyExplainer()
         out = explainer(model, x_query, output="q500")
 
         # "signal" attributions:
