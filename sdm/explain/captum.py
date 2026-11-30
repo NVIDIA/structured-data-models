@@ -71,8 +71,8 @@ class CaptumExplainer:
             output: The name of the output column in the selected
                 ``output_mode``.
             baselines: Reference rows in the original feature space with shape
-                ``[R_baseline, D]``. Transformed with the fitted feature recipe,
-                like ``x``. The number of rows must satisfy the chosen Captum
+                ``[R_baseline, D]``. Transformed with the fitted feature
+                recipe, like ``x``. The number of rows must satisfy Captum
                 method. If omitted, methods accepting baselines use zero in
                 preprocessed feature space.
             kwargs: Additional keyword arguments passed to ``attribute``,
