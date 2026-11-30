@@ -144,7 +144,8 @@ class ShapleyExplainer:
 
     def __repr__(self) -> str:
         args = ", ".join(
-            f"{key}={value!r}" for key, value in self.kwargs.items()
+            f"{key}={value!r}" if isinstance(value, str) else f"{key}={value}"
+            for key, value in self.kwargs.items()
         )
         return f"{self.__class__.__name__}({args})"
 
@@ -258,6 +259,7 @@ class RecontextualizedShapleyExplainer:
 
     def __repr__(self) -> str:
         args = ", ".join(
-            f"{key}={value!r}" for key, value in self.kwargs.items()
+            f"{key}={value!r}" if isinstance(value, str) else f"{key}={value}"
+            for key, value in self.kwargs.items()
         )
         return f"{self.__class__.__name__}({args})"
