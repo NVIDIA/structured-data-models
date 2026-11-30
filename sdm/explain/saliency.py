@@ -106,21 +106,25 @@ class SaliencyExplainer:
         Returns:
             The gradients of shape ``[..., R, D]``.
         """
-        input_callback = TrackInputGradients()
-        output_callback = TrackOutputGradients()
-        model.predict(
-            x=x,
-            related_tables=related_tables,
-            callbacks=[input_callback, output_callback],
-        )
-        if len(input_callback.inputs) != 1:
+        callback = TrackInputGradients()
+        if related_tables is None:
+            x_query = model.preprocess(x, callbacks=[callback])
+            out = model.predict_preprocessed(x_query)
+        else:
+            x_query, related_query_tables = model.preprocess(
+                x,
+                related_tables,
+                callbacks=[callback],
+            )
+            out = model.predict_preprocessed(x_query, related_query_tables)
+        if len(callback.inputs) != 1:
             raise RuntimeError(
                 f"{self.__class__.__name__!r} requires exactly one estimator"
             )
 
-        x, related_tables = input_callback.inputs[0]
+        x, related_tables = callback.inputs[0]
         x_grad, *related_tables_grad = torch.autograd.grad(
-            outputs=output_callback.out[output].numerical.sum(),
+            outputs=out[0][output].numerical.sum(),
             inputs=[x.numerical]
             + (
                 [table.numerical for table in related_tables.tables.values()]
@@ -164,19 +168,6 @@ class SaliencyExplainer:
 
     def __repr__(self) -> str:
         return f"{self.__class__.__name__}(signed={self.signed})"
-
-
-class TrackOutputGradients(Callback):  # noqa: D101
-    requires_grad = True
-    out: TableTensor
-
-    def on_model_forward_end(  # noqa: D102
-        self,
-        model: torch.nn.Module,
-        out: TableTensor,
-    ) -> TableTensor:
-        self.out = out
-        return out.replace_blocks(numerical=out.numerical.detach().clone())
 
 
 class TrackInputGradients(Callback):  # noqa: D101
