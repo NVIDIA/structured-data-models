@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-from typing import Literal
+from typing import Literal, cast
 
 import pandas as pd
 import pytest
@@ -18,7 +18,6 @@ from sdm import (
 )
 from sdm.explain.gradient import CaptureInputs
 from sdm.models import KumoTabular
-from sdm.models.base.compile import DynamicShapes
 from sdm.testing import onlyMPS
 
 
@@ -417,18 +416,32 @@ def test_compile_predict(
             columns={Stype.categorical: ("target",)},
             categorical=CategoricalTensor.from_tensor(code[:40]),
         )
-    model.fit(x[:40], y, num_estimators=4)
 
     counter = CompileCounter()
     predict = model._compile_predict(backend=counter, fullgraph=True)
-    # Queries of any number of rows, including one and none, reuse one graph.
-    for query in (x[40:], x[41:44], x[42:43], x[40:40]):
-        torch.testing.assert_close(
-            actual=predict(query).numerical,
-            expected=model.predict(query).numerical,
-            atol=1e-4,
-            rtol=1e-4,
+    # One graph serves fits on 40 and 30 context rows with three and two
+    # categories, and queries of any number of rows, including one and none.
+    two_categories = cast(TableTensor, x).replace_blocks(
+        categorical=CategoricalTensor(
+            code=code.remainder(2),
+            categories=(StringTensor.from_list(["a", "b"]),),
+        ),
+    )
+    for context in (x[:40], two_categories[:30]):
+        model.fit(
+            context,
+            y[: context.size(-2)],
+            num_estimators=4,
+            # The seed keeps the order of the columns.
+            generator=torch.Generator().manual_seed(0),
         )
+        for query in (x[40:], x[41:44], x[42:43], x[40:40]):
+            torch.testing.assert_close(
+                actual=predict(query).numerical,
+                expected=model.predict(query).numerical,
+                atol=1e-4,
+                rtol=1e-4,
+            )
     assert counter.frame_count == 1
 
     # Callbacks see a single row as it is.
@@ -438,15 +451,9 @@ def test_compile_predict(
 
     # The caller chooses the dynamic dimensions. Queries of 8, 3 and 1 rows
     # compile 3 graphs without dynamic rows, and 1 graph with them.
-    for shapes, graphs in (
-        (DynamicShapes(), 3),
-        (DynamicShapes(query=(0,)), 1),
-    ):
+    for dims, graphs in (((), 3), ((-2,), 1)):
         counter = CompileCounter()
-        predict = model._compile_predict(
-            backend=counter,
-            dynamic_shapes=shapes,
-        )
+        predict = model._compile_predict(backend=counter, dynamic_dims=dims)
         for query in (x[40:], x[41:44], x[42:43]):
             predict(query)
         assert counter.frame_count == graphs
@@ -458,7 +465,7 @@ def test_compile_predict_query_categories() -> None:
         df = pd.DataFrame(
             {
                 "x": torch.randn(len(colors)).numpy(),
-                "color": pd.Categorical(colors, categories=["a", "b", "c"]),
+                "color": pd.Categorical(colors),
             }
         )
         return TableTensor.from_pandas(
@@ -471,10 +478,51 @@ def test_compile_predict_query_categories() -> None:
 
     counter = CompileCounter()
     predict = model._compile_predict(backend=counter, fullgraph=True)
-    # Queries that declare the same list of categories share one graph,
-    # whichever of the categories their rows contain.
-    for colors in (["a", "b", "c", "a"], ["b"], ["c", "a", "c"]):
+    # Queries share one graph, whichever categories their rows contain,
+    # including one that the context does not.
+    for colors in (["a", "b", "c", "a"], ["b", "a"], ["c", "d", "c"]):
         query = table(colors)
+        torch.testing.assert_close(
+            actual=predict(query).numerical,
+            expected=model.predict(query).numerical,
+            atol=1e-4,
+            rtol=1e-4,
+        )
+    assert counter.frame_count == 1
+
+
+@pytest.mark.usefixtures("compilation")
+def test_compile_predict_category_counts() -> None:
+    categories = [str(i) for i in range(60)]
+
+    def table(rows: int) -> TableTensor:
+        df = pd.DataFrame(
+            {
+                "x": torch.randn(rows).numpy(),
+                "category": pd.Categorical(
+                    categories[:rows],
+                    categories=categories,
+                ),
+            }
+        )
+        return TableTensor.from_pandas(
+            df,
+            stypes={"x": "numerical", "category": "categorical"},
+        )
+
+    model = _build("regression", "small")
+    counter = CompileCounter()
+    predict = model._compile_predict(backend=counter, fullgraph=True)
+    # One graph serves fits that count 55 and 52 categories, more than the
+    # 50 above which the default recipe adds a count column.
+    for rows in (55, 52):
+        model.fit(
+            table(rows),
+            torch.randn(rows, 1),
+            # The seed keeps the order of the columns.
+            generator=torch.Generator().manual_seed(0),
+        )
+        query = table(8)
         torch.testing.assert_close(
             actual=predict(query).numerical,
             expected=model.predict(query).numerical,

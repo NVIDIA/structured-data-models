@@ -67,6 +67,12 @@ napoleon_custom_sections = [
 copybutton_prompt_text = r">>> |\.\.\. "
 copybutton_prompt_is_regexp = True
 suppress_warnings = ["config.cache"]
+nitpick_ignore = [
+    ("py:class", "QuantizedTensor"),
+    ("py:class", "sdm.cache.QuantizedTensor"),
+    ("py:class", "sdm.nn.attention_backend.AttentionBackend"),
+    ("py:class", "sdm.nn.attention_backend.TorchAttentionBackend"),
+]
 intersphinx_mapping = {
     "cudf": ("https://docs.rapids.ai/api/cudf/stable", None),
     "numpy": ("https://numpy.org/doc/stable", None),
@@ -77,6 +83,7 @@ intersphinx_mapping = {
     "shapiq": ("https://shapiq.readthedocs.io/en/latest", None),
     "torch": ("https://docs.pytorch.org/docs/stable", None),
     "graphviz": ("https://graphviz.readthedocs.io/en/stable/", None),
+    "shapiq": ("https://shapiq.readthedocs.io/en/latest", None),
     "typing_extensions": (
         "https://typing-extensions.readthedocs.io/en/latest",
         None,
@@ -205,6 +212,7 @@ _reference_aliases = {
     ),
     "sentence_transformers.SentenceTransformer": "sentence_transformers.sentence_transformer.model.SentenceTransformer",  # noqa: E501
     "sentence_transformers.SentenceTransformer.encode": "sentence_transformers.sentence_transformer.model.SentenceTransformer.encode",  # noqa: E501
+    "InteractionValues": "shapiq.interaction_values.InteractionValues",
 }
 
 

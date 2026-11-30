@@ -6,15 +6,16 @@
 from __future__ import annotations
 
 from functools import cache, partial
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 import torch
+from torch import Tensor
 
-import sdm.processing as sp
-from sdm import TableTensor
-from sdm.explain._tabular import _to_table
+from sdm import Stype, TableTensor
+from sdm.cache import Cache
 from sdm.models import ICLModel
+from sdm.processing.execution import RecipeExecution
 
 if TYPE_CHECKING:
     from shapiq import InteractionValues
@@ -26,192 +27,182 @@ class ShapleyExplainer:
     <https://arxiv.org/abs/1705.07874>`_ paper.
 
     A fitted model is evaluated on subsets of the columns of each query row,
-    and the columns outside a subset are removed by imputation. A
-    ``shapiq.TabularExplainer`` then distributes the prediction of each row
-    over its numerical and then categorical columns.
+    and the columns outside a subset are removed by imputation.
+    The resulting attributions describe each feature's contribution to the
+    difference between the row's prediction and the baseline prediction.
+
+    .. note::
+        :class:`ShapleyExplainer` requires ``shapiq>=1.8``.
+        See `here <https://shapiq.readthedocs.io>`_ on how to install.
 
     Args:
-        output: The name of the predicted column to explain, *e.g.*, a class
-            or a quantile.
-        budget: The number of column subsets evaluated per query row. Values
-            are exact from ``2 ** D`` on, for ``D`` columns.
-        imputer: How the columns outside a subset are removed. ``"baseline"``
-            replaces them by the mean or most frequent category of the
-            reference rows, ``"marginal"`` by the values of sampled reference
-            rows, and ``"missing"`` by missing values, which the model handles
-            itself.
-        index: The interaction index of ``shapiq``. If ``None``, Shapley
-            values for ``max_order=1`` and k-Shapley interaction values
-            (``"k-SII"``) otherwise.
-        max_order: The maximum interaction order.
         kwargs: Additional keyword arguments passed to
-            ``shapiq.TabularExplainer``, *e.g.*, the ``sample_size`` of
-            ``"marginal"``.
+            :class:`shapiq.explainer.TabularExplainer`, *e.g.*, ``imputer``,
+            ``index`` or ``max_order``.
     """
 
-    def __init__(
-        self,
-        output: str,
-        budget: int,
-        *,
-        imputer: Literal["baseline", "marginal", "missing"] = "baseline",
-        index: str | None = None,
-        max_order: int = 1,
-        **kwargs: Any,
-    ) -> None:
-        self.output = output
-        self.budget = budget
-        self.imputer = imputer
-        self.index = index
-        self.max_order = max_order
+    def __init__(self, **kwargs: Any) -> None:
+        if "model" in kwargs:
+            raise ValueError(
+                "'model' should be supplied by 'explain(model=...)'"
+            )
+        if "data" in kwargs:
+            raise ValueError(
+                "'data' should be supplied by 'explain(background=...)'"
+            )
+        if "categorical_features" in kwargs:
+            raise ValueError(
+                "'categorical_features' is supplied automatically"
+            )
+        if "random_state" in kwargs:
+            raise ValueError(
+                "'random_state' should be supplied by 'explain(generator=...)'"
+            )
         self.kwargs = kwargs
 
     def explain(
         self,
         model: ICLModel,
-        x_query: TableTensor,
+        x: TableTensor,
+        output: str,
+        background: TableTensor,
+        budget: int,
         *,
-        background: TableTensor | None = None,
         generator: torch.Generator | None = None,
     ) -> list[InteractionValues]:
-        r"""Explain the predictions of query examples.
+        r"""Explain the contributions of preprocessed features.
 
         Args:
             model: The fitted model.
-            x_query: The feature table of query examples with shape
-                ``[R, D]`` with ``R`` rows and ``D`` columns.
-            background: The feature table of reference rows with shape
+            x: The feature tensor of query examples with shape ``[R, D]``
+                with ``R`` rows and ``D`` columns.
+            output: The name of the predicted column to explain.
+            background: The feature tensor of reference rows with shape
                 ``[R_background, D]``, *e.g.*, the in-context examples.
-                Required unless ``imputer="missing"``. Categories of the
-                query rows that do not occur in it are treated as missing.
+            budget: The budget to use for the approximation.
             generator: Pseudorandom number generator used for sampling column
                 subsets and reference rows.
 
         Returns:
-            The ``shapiq.InteractionValues`` of each row.
+            The :class:`shapiq.interaction_values.InteractionValues` of each
+            query row.
         """
         from shapiq import TabularExplainer
 
-        if self.imputer == "missing":
-            data = np.full((1, x_query.size(-1)), np.nan)
-        else:
-            assert background is not None
-            if not background.is_same_schema(x_query):
-                raise ValueError(
-                    "Expected 'background' and 'x_query' to share the same "
-                    "schema"
-                )
-            # Give each category the same code in both tables:
-            align = sp.AlignCategories().fit(background)
-            background = align.transform(background)
-            x_query = align.transform(x_query)
-            data = sp.ToNumerical().transform(background).numerical
-            if self.imputer == "baseline":  # Let the mean skip missing values:
-                data = data.where(~data.isnan(), data.nanmean(dim=0))
-            data = data.cpu().double().numpy()
-        # shapiq leaves the base value of a single row at 0:
+        if model._cache is None:
+            raise RuntimeError(
+                f"{model.__class__.__name__!r} not yet fitted. Make sure to "
+                f"call '{model.__class__.__name__}.fit()' before."
+            )
+        recipe_execution = cast(
+            RecipeExecution,
+            model._cache["recipe_execution"],
+        )
+        if recipe_execution.num_members != 1:
+            raise RuntimeError(
+                f"{self.__class__.__name__!r} requires exactly one estimator "
+                f"in {model.__class__.__name__!r}"
+            )
+
+        x = recipe_execution.transform(x, related_tables=None)[0].x
+        background = recipe_execution.transform(background, None)[0].x
+
+        data = background.numerical.cpu().numpy()
         if len(data) == 1:
             data = data.repeat(2, axis=0)
 
-        def predict(values: np.ndarray) -> np.ndarray:  # [N, D] -> [N]
-            # shapiq passes object arrays for "baseline", so cast them:
-            values = values.astype(np.float64)
-            tensor = torch.as_tensor(values, device=x_query.device)
-            pred = model.predict(_to_table(tensor, like=x_query))[self.output]
-            return pred.numerical.squeeze(-1).cpu().double().numpy()
+        mask = cast(Tensor, cast(Cache, model._cache[0])["categorical_mask"])
+        random_state: int | None = None
+        if generator is not None:
+            random_state = int(
+                torch.randint(2**31, (), generator=generator, device=x.device)
+            )
+
+        def predict(values: np.ndarray) -> np.ndarray:
+            values = values.astype(data.dtype, copy=False)
+            table = TableTensor(
+                columns={Stype.numerical: x.columns[Stype.numerical]},
+                numerical=torch.from_numpy(values).to(x.device),
+            )
+            processor = recipe_execution.recipe.features
+            try:
+                recipe_execution.recipe.features = None
+                out = model.predict(table)
+            finally:
+                recipe_execution.recipe.features = processor
+            return out[output].numerical.squeeze(-1).cpu().numpy()
 
         explainer = TabularExplainer(
             model=predict,
             data=data,
-            imputer="baseline" if self.imputer == "missing" else self.imputer,
-            categorical_features=list(
-                range(x_query.numerical.size(-1), x_query.size(-1))
-            ),
-            index=_index(self.index, self.max_order),
-            max_order=self.max_order,
-            random_state=_seed(generator),
+            categorical_features=mask.nonzero().view(-1).tolist(),
+            random_state=random_state,
             **self.kwargs,
         )
-        values = sp.ToNumerical().transform(x_query).numerical
-        values = values.cpu().double().numpy()
-        return list(explainer.explain_X(values, budget=self.budget))
+        values = x.numerical.cpu().numpy()
+        return list(explainer.explain_X(values, budget=budget))
 
 
 class RecontextualizedShapleyExplainer:
-    r"""Compute Shapley values of feature columns by recontextualization from
+    r"""Compute Shapley values of feature columns via recontextualization from
     the `"Interpretable Machine Learning for TabPFN"
     <https://arxiv.org/abs/2403.10923>`_ paper.
 
     The columns outside a subset are dropped from both the in-context and the
     query examples, so that the model predicts as if it had never seen them.
-    Each subset takes one model call for all query rows. A
-    ``shapiq.AgnosticExplainer`` then distributes the prediction of each row
-    over its numerical and then categorical columns.
 
     Args:
-        output: The name of the predicted column to explain, *e.g.*, a class
-            or a quantile.
-        budget: The number of column subsets evaluated per query row. Values
-            are exact from ``2 ** D`` on, for ``D`` columns.
-        index: The interaction index of ``shapiq``. If ``None``, Shapley
-            values for ``max_order=1`` and k-Shapley interaction values
-            (``"k-SII"``) otherwise.
-        max_order: The maximum interaction order.
+        kwargs: Additional keyword arguments passed to
+            :class:`shapiq.explainer.AgnosticExplainer`, *e.g.*, ``index`` or
+            ``max_order``.
     """
 
-    def __init__(
-        self,
-        output: str,
-        budget: int,
-        *,
-        index: str | None = None,
-        max_order: int = 1,
-    ) -> None:
-        self.output = output
-        self.budget = budget
-        self.index = index
-        self.max_order = max_order
+    def __init__(self, **kwargs: Any) -> None:
+        if "game" in kwargs:
+            raise ValueError("'game' is supplied automatically")
+        if "n_players" in kwargs:
+            raise ValueError("'n_players' is supplied automatically")
+        if "random_state" in kwargs:
+            raise ValueError(
+                "'random_state' should be supplied by 'explain(generator=...)'"
+            )
+        self.kwargs = kwargs
 
     def explain(
         self,
         model: ICLModel,
-        x_query: TableTensor,
-        *,
         x_context: TableTensor,
         y_context: TableTensor,
-        generator: torch.Generator | None = None,
+        x_query: TableTensor,
+        output: str,
+        budget: int,
         **kwargs: Any,
     ) -> list[InteractionValues]:
-        r"""Explain the predictions of query examples.
+        r"""Explain the contributions of feature columns.
 
         Args:
-            model: The model. Its fitted state is neither used nor changed,
-                so repeat the arguments of its fit to explain the same
-                predictions.
-            x_query: The feature table of query examples with shape
-                ``[R_query, D]`` with ``R_query`` rows and ``D`` columns.
-            x_context: The feature table of in-context examples with shape
-                ``[R_context, D]``.
+            model: The model.
+            x_context: The feature tensor of in-context examples with shape
+                ``[R_context, D]`` with ``R_context`` rows and ``D``
+                columns.
             y_context: The targets of in-context examples with shape
                 ``[R_context, 1]``.
-            generator: Pseudorandom number generator used for sampling column
-                subsets, which all query rows share, and for the model calls.
-                Both start from its current state and leave it unchanged.
-                Without it, each model call samples its ensemble anew.
-            kwargs: Additional keyword arguments passed to the model call,
-                *e.g.*, ``num_estimators``.
+            x_query: The feature tensor of query examples with shape
+                ``[R_query, D]`` with ``R_query`` rows and ``D`` columns.
+            output: The name of the predicted column to explain.
+            budget: The budget to use for the approximation.
+            kwargs: Additional keyword arguments passed to the model.
 
         Returns:
-            The ``shapiq.InteractionValues`` of each row.
+            The :class:`shapiq.interaction_values.InteractionValues` of each
+            query row.
         """
         from shapiq import AgnosticExplainer
 
-        names = (*x_query.numerical_columns, *x_query.categorical_columns)
-
-        def state() -> torch.Generator | None:  # Leave `generator` unchanged.
-            return None if generator is None else generator.clone_state()
-
-        random_state = _seed(state())  # All rows share their column subsets.
+        generator = kwargs.pop("generator", None)
+        names = [
+            name for columns in x_query.columns.values() for name in columns
+        ]
 
         @cache
         def predict(coalition: tuple[bool, ...]) -> np.ndarray:  # [R_query]
@@ -220,9 +211,11 @@ class RecontextualizedShapleyExplainer:
                 x_context=x_context.drop_columns(absent),
                 y_context=y_context,
                 x_query=x_query.drop_columns(absent),
-                generator=state(),
+                generator=None
+                if generator is None
+                else generator.clone_state(),
                 **kwargs,
-            )[self.output]
+            )[output]
             return pred.numerical.squeeze(-1).cpu().double().numpy()
 
         def game(coalitions: np.ndarray, row: int) -> np.ndarray:  # [N]
@@ -230,28 +223,24 @@ class RecontextualizedShapleyExplainer:
                 [predict(tuple(c))[row] for c in coalitions.tolist()]
             )
 
+        random_state: int | None = None
+        if generator is not None:
+            random_state = int(
+                torch.randint(
+                    2**31,
+                    size=(),
+                    generator=generator.clone_state(),
+                    device=x_query.device,
+                )
+            )
+
         values: list[InteractionValues] = []
-        for row in range(len(x_query)):  # shapiq explains one row per game.
+        for row in range(len(x_query)):
             explainer = AgnosticExplainer(
                 game=partial(game, row=row),
-                n_players=len(names),
-                index=_index(self.index, self.max_order),
-                max_order=self.max_order,
+                n_players=x_query.size(-1),
                 random_state=random_state,
+                **self.kwargs,
             )
-            values.append(explainer.explain(budget=self.budget))
+            values.append(explainer.explain(budget=budget))
         return values
-
-
-def _seed(generator: torch.Generator | None) -> int:
-    # Draw a seed for `shapiq`, whose sampling takes an integer.
-    device = None if generator is None else generator.device
-    seed = torch.randint(2**31, size=(), generator=generator, device=device)
-    return int(seed)
-
-
-def _index(index: str | None, max_order: int) -> Any:
-    # Return the interaction index, which `shapiq` types as a literal.
-    if index is not None:
-        return index
-    return "SV" if max_order == 1 else "k-SII"

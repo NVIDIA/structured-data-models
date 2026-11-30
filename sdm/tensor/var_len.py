@@ -1429,7 +1429,7 @@ def _cat(tensors: Sequence[Tensor], dim: int = 0) -> VarLenTensor:
     data = torch.cat(data_list, dim=0)
 
     if math.prod(tensors[0].size()[:dim]) == 1:  # Contiguous path:
-        offset[-1] = storage_offset
+        offset[-1].fill_(storage_offset)  # Assigning would synchronize.
         return tensor_cls(data=data, offset=offset, valid=valid, size=size)
 
     end = torch.cat(end_views, dim=dim)
@@ -1580,3 +1580,12 @@ def _materialize(
         stride=stride,
         storage_offset=0,
     )
+
+
+def _mark_dynamic(tensor: Tensor, dim: int) -> None:
+    r"""Mark a dimension as dynamic for :func:`torch.compile`."""
+    dim %= tensor.dim()
+    if isinstance(tensor, VarLenTensor):
+        tensor._mark_dynamic(dim)
+        return
+    torch._dynamo.mark_dynamic(tensor, dim)

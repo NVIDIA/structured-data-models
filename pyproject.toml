@@ -229,6 +229,7 @@ banned-module-level-imports = [
     "shapiq",
     "transformers",
     "tokenizers",
+    "shapiq",
 ]
 
 [tool.ruff.lint.per-file-ignores]
