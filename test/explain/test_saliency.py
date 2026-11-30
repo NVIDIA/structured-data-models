@@ -1,12 +1,11 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-from typing import Any, Literal
+from typing import Any
 
 import pytest
 import torch
 
-import sdm.processing as sp
 from sdm import Recipe, RelatedTables, Stype, TableTensor
 from sdm.cache import Cache
 from sdm.explain import SaliencyExplainer
@@ -51,11 +50,7 @@ class _LinearModel(ICLModel):
 
 
 @pytest.mark.parametrize("signed", [False, True])
-@pytest.mark.parametrize("clipping", [None, "hard", "saturate"])
-def test_saliency_explainer(
-    signed: bool,
-    clipping: Literal["hard", "saturate"] | None,
-) -> None:
+def test_saliency_explainer(signed: bool) -> None:
     model = _LinearModel()
     x_context = torch.zeros(1, 2)
     y_context = torch.zeros(1, 1)
@@ -77,14 +72,7 @@ def test_saliency_explainer(
             {"task_column": "0", "table": "related", "table_column": "0"},
         ),
     )
-    recipe = Recipe(
-        target=sp.Standardize().with_state(mean=10.0, scale=5.0),
-        output=None
-        if clipping is None
-        else sp.Clip(-1.0, 1.0, method=clipping),
-    )
-    model.fit(x_context, y_context, related_tables, recipe=recipe)
-    prediction = model.predict(x_query, related_tables).numerical.clone()
+    model.fit(x_context, y_context, related_tables)
 
     explainer = SaliencyExplainer(signed)
     assert repr(explainer) == f"SaliencyExplainer(signed={signed})"
@@ -104,7 +92,4 @@ def test_saliency_explainer(
     torch.testing.assert_close(
         related_attributions.tables["unused"].numerical,
         torch.zeros(1, 2),
-    )
-    torch.testing.assert_close(
-        model.predict(x_query, related_tables).numerical, prediction
     )

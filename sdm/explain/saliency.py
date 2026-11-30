@@ -15,7 +15,7 @@ from sdm.models import Callback, ICLModel
 
 
 class SaliencyExplainer:
-    r"""Compute raw output gradients of preprocessed feature cells from the
+    r"""Compute model output gradients of preprocessed feature cells from the
     `"Deep Inside Convolutional Networks: Visualising Image Classification
     Models and Saliency Maps" <https://arxiv.org/abs/1312.6034>`_ paper.
 
@@ -100,8 +100,7 @@ class SaliencyExplainer:
                 with ``R`` rows and ``D`` columns.
             related_tables: Optional related context in case the model
                 :attr:`~sdm.models.ICLModel.supports_related_tables`.
-            output: The name of the raw model output column to explain, before
-                target inversion and output postprocessing.
+            output: The name of the model output column to explain.
 
         Returns:
             The gradients of shape ``[..., R, D]``.
@@ -175,7 +174,6 @@ class TrackOutputGradients(Callback):  # noqa: D101
         out: TableTensor,
     ) -> TableTensor:
         self.out = out
-        # Postprocessing must not mutate the raw values or their graph.
         return out.replace_blocks(numerical=out.numerical.detach().clone())
 
 
