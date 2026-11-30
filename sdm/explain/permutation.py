@@ -40,6 +40,25 @@ class PermutationExplainer:
             error. If ``None``, will use the negative log loss for
             categorical targets, and the negative mean squared error for
             numerical targets.
+
+    Example:
+        For unbatched query features and numerical targets:
+
+        .. code-block:: python
+
+            from sdm.explain import PermutationExplainer
+
+            model.fit(x_context, y_context)
+            explainer = PermutationExplainer(num_repeats=5)
+            decreases = explainer(model, x_query, y_query)
+            decreases.numerical  # [5, D]: one row per shuffle repeat.
+            decreases["age"].numerical.mean()  # Mean decrease for age.
+
+        Columns retain the input feature names. With the default regression
+        scoring, a positive value is the increase in mean squared error
+        caused by shuffling that feature. Zero means no score change;
+        negative values mean shuffling improved the score. These are global
+        scores over query rows, rather than per-row attributions.
     """
 
     def __init__(

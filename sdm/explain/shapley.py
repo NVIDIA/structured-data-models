@@ -35,10 +35,37 @@ class ShapleyExplainer:
         :class:`ShapleyExplainer` requires ``shapiq>=1.8``.
         See `here <https://shapiq.readthedocs.io>`_ on how to install.
 
+    Example:
+        For an unbatched query table and a single-estimator model predicting
+        ``q500``:
+
+        .. code-block:: python
+
+            from sdm.explain import ShapleyExplainer
+
+            model.fit(x_context, y_context)
+            explainer = ShapleyExplainer(index="SV", max_order=1)
+            values = explainer(
+                model=model,
+                x=x_query,
+                output="q500",
+                background=x_context,
+                budget=128,
+            )
+            row = values[0]  # Explanation for the first query row.
+            contributions = row.get_n_order_values(1)  # [D].
+            row.baseline_value + contributions.sum()  # Approx. prediction.
+
+        The list has one entry per query row. Contributions follow the
+        preprocessed numerical feature order. Positive values raise the
+        selected prediction relative to the background baseline; negative
+        values lower it. Values are in the selected output's units.
+
     Args:
         kwargs: Additional keyword arguments passed to
             :class:`shapiq.explainer.TabularExplainer`, *e.g.*, ``imputer``,
             ``index`` or ``max_order``.
+
     """
 
     def __init__(self, **kwargs: Any) -> None:
@@ -167,6 +194,36 @@ class RecontextualizedShapleyExplainer:
         kwargs: Additional keyword arguments passed to
             :class:`shapiq.explainer.AgnosticExplainer`, *e.g.*, ``index`` or
             ``max_order``.
+
+    Example:
+        For an unbatched query table and a model predicting ``q500``:
+
+        .. code-block:: python
+
+            from sdm.explain import RecontextualizedShapleyExplainer
+
+            explainer = RecontextualizedShapleyExplainer(
+                index="SV",
+                max_order=1,
+            )
+            values = explainer(
+                model=model,
+                x_context=x_context,
+                y_context=y_context,
+                x_query=x_query,
+                output="q500",
+                budget=128,
+            )
+            row = values[0]  # Explanation for the first query row.
+            contributions = row.get_n_order_values(1)  # [D].
+            row.baseline_value + contributions.sum()  # Approx. prediction.
+
+        The list has one entry per query row. Contributions follow input
+        column order across the table's semantic type blocks. Positive
+        values raise the prediction relative to the no-feature baseline;
+        negative values lower it. Unlike imputation-based Shapley values,
+        these contributions measure adding features to both the context
+        and query tables.
     """
 
     def __init__(self, **kwargs: Any) -> None:

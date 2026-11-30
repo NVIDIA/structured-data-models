@@ -26,6 +26,25 @@ class ICEExplainer:
 
     Args:
         grid_resolution: The number of grid values ``G`` of numerical columns.
+
+    Example:
+        For an unbatched query table with an ``age`` column and a model
+        predicting ``q500``:
+
+        .. code-block:: python
+
+            from sdm.explain import ICEExplainer
+
+            model.fit(x_context, y_context)
+            explainer = ICEExplainer(grid_resolution=20)
+            curves = explainer(model, x_query, output="q500", inputs="age")
+            grid, predictions = curves["age"]
+            grid  # [20]: age values evaluated.
+            predictions[0]  # [20]: predictions for the first query row.
+
+        ``predictions[r, g]`` is the prediction for query row ``r`` when its
+        age is set to ``grid[g]``. Each row has its own curve; values are
+        predictions in output units, rather than feature importance scores.
     """
 
     def __init__(self, grid_resolution: int = 20) -> None:
@@ -149,6 +168,25 @@ class PartialDependenceExplainer(ICEExplainer):
 
     Args:
         grid_resolution: The number of grid values ``G`` of numerical columns.
+
+    Example:
+        For an unbatched query table with an ``age`` column and a model
+        predicting ``q500``:
+
+        .. code-block:: python
+
+            from sdm.explain import PartialDependenceExplainer
+
+            model.fit(x_context, y_context)
+            explainer = PartialDependenceExplainer(grid_resolution=20)
+            curves = explainer(model, x_query, output="q500", inputs="age")
+            grid, mean_predictions = curves["age"]
+            grid  # [20]: age values evaluated.
+            mean_predictions  # [20]: mean prediction at each age value.
+
+        ``mean_predictions[g]`` averages predictions over all query rows
+        after setting age to ``grid[g]``. This is one average curve, whereas
+        ICE returns a separate curve for each query row.
     """
 
     def __call__(
