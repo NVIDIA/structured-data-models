@@ -36,7 +36,10 @@ def test_shapley_explainer(
     output = "q500" if dtype.is_floating_point else "0"
     prediction = model.predict(x[:2])[output].numerical.squeeze(-1).cpu()
 
-    out = ShapleyExplainer(imputer=imputer).explain(
+    explainer = ShapleyExplainer(imputer=imputer)
+    assert repr(explainer) == f"ShapleyExplainer(imputer={imputer!r})"
+
+    out = explainer.explain(
         model,
         x[:2],
         output=output,
@@ -74,7 +77,10 @@ def test_recontextualized_shapley_explainer(
 
     model = sdm.models.TabICLv2(pretrained=False, device=device)
 
-    out = RecontextualizedShapleyExplainer().explain(
+    explainer = RecontextualizedShapleyExplainer()
+    assert repr(explainer) == "RecontextualizedShapleyExplainer()"
+
+    out = explainer.explain(
         model,
         x_context=x,
         y_context=x["A"] if dtype.is_floating_point else x["B"],
@@ -89,12 +95,3 @@ def test_recontextualized_shapley_explainer(
         assert attributions.shape == (2,)
         assert np.isfinite(attributions).all()
         assert np.isfinite(value.baseline_value)
-
-
-def test_repr() -> None:
-    assert repr(ShapleyExplainer(imputer="marginal")) == (
-        "ShapleyExplainer(imputer='marginal')"
-    )
-    assert repr(RecontextualizedShapleyExplainer(index="SV")) == (
-        "RecontextualizedShapleyExplainer(index='SV')"
-    )

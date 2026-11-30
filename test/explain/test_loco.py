@@ -27,7 +27,10 @@ def test_loco_explainer(
 
     model = sdm.models.TabICLv2(pretrained=False, device=device)
 
-    out = LOCOExplainer().explain(
+    explainer = LOCOExplainer()
+    assert repr(explainer) == "LOCOExplainer()"
+
+    out = explainer.explain(
         model,
         x_context=x,
         y_context=y,
@@ -37,7 +40,3 @@ def test_loco_explainer(
     assert out.size() == (1, 2)
     assert out.device == device
     assert out.numerical_columns == ("A", "B")
-
-
-def test_repr() -> None:
-    assert repr(LOCOExplainer()) == "LOCOExplainer()"
