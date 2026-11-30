@@ -68,6 +68,7 @@ copybutton_prompt_text = r">>> |\.\.\. "
 copybutton_prompt_is_regexp = True
 suppress_warnings = ["config.cache"]
 nitpick_ignore = [
+    ("py:class", "Attribution"),  # Captum has no intersphinx inventory.
     ("py:class", "QuantizedTensor"),
     ("py:class", "sdm.cache.QuantizedTensor"),
     ("py:class", "sdm.nn.attention_backend.AttentionBackend"),

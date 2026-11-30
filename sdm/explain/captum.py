@@ -17,13 +17,13 @@ if TYPE_CHECKING:
 
 
 class CaptumExplainer:
-    """Explain preprocessed feature cells with Captum attribution methods.
+    """Compute attributions of preprocessed feature cells with Captum.
 
-    The fitted context and output processing are held fixed. Like
-    :class:`ShapleyExplainer`, this explainer requires exactly one estimator
-    and numerical preprocessed features. Query rows must be independent.
-    Attribution methods requiring a module or a layer are not supported.
-    Gradient methods treat encoded categorical features as continuous codes.
+    The fitted context and output processing are held fixed.
+
+    Only one estimator and numerical preprocessed features are supported.
+    Query rows must be independent because Captum batches their evaluations.
+    Related tables and methods requiring a module or layer are not supported.
 
     .. note::
         :class:`CaptumExplainer` requires ``captum>=0.9``.
