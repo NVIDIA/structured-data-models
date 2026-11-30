@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 import torch
 from torch import Tensor
@@ -20,9 +20,8 @@ if TYPE_CHECKING:
 class CaptumExplainer:
     """Compute attributions of preprocessed feature cells with Captum.
 
-    Gradient methods explain raw model outputs before target inversion and
-    output postprocessing. Perturbation methods explain processed predictions.
-    The fitted context is held fixed.
+    By default, all methods explain raw model outputs before target inversion
+    and output postprocessing. The fitted context is held fixed.
 
     Only one estimator and numerical preprocessed features are supported.
 
@@ -35,12 +34,23 @@ class CaptumExplainer:
             *e.g.*, `IntegratedGradients
             <https://captum.ai/api/integrated_gradients.html>`_ or
             `FeatureAblation <https://captum.ai/api/feature_ablation.html>`_.
+        output_mode: Whether to explain raw model outputs (``"raw"``) or
+            predictions after target inversion and output postprocessing
+            (``"prediction"``). Prediction gradients require differentiable
+            postprocessing.
         kwargs: Additional keyword arguments passed to the attribution class,
             *e.g.*, ``multiply_by_inputs``.
     """
 
-    def __init__(self, method: type[Attribution], **kwargs: Any) -> None:
+    def __init__(
+        self,
+        method: type[Attribution],
+        *,
+        output_mode: Literal["raw", "prediction"] = "raw",
+        **kwargs: Any,
+    ) -> None:
         self.method = method
+        self.output_mode = output_mode
         self.kwargs = kwargs
 
     def __call__(
@@ -57,9 +67,8 @@ class CaptumExplainer:
             model: The fitted model.
             x: The feature tensor of query examples with shape
                 ``[R, D]`` with ``R`` rows and ``D`` columns.
-            output: The name of the raw model output column for gradient
-                methods, or the processed prediction column for perturbation
-                methods.
+            output: The name of the output column in the selected
+                ``output_mode``.
             kwargs: Additional keyword arguments passed to ``attribute``,
                 *e.g.*, ``baselines``, ``n_steps`` or ``internal_batch_size``.
                 Baselines and feature masks refer to preprocessed features.
@@ -70,8 +79,6 @@ class CaptumExplainer:
             ``[R, D_processed]``. If ``return_convergence_delta=True`` is
             passed, also returns Captum's convergence delta for each row.
         """
-        from captum.attr import GradientAttribution
-
         if model._cache is None:
             raise RuntimeError(
                 f"{model.__class__.__name__!r} not yet fitted. Make sure to "
@@ -95,11 +102,12 @@ class CaptumExplainer:
                 "numerical preprocessed features"
             )
 
-        callback = (
-            TrackOutputGradients()
-            if issubclass(self.method, GradientAttribution)
-            else None
-        )
+        if self.output_mode == "raw":
+            callback = TrackOutputGradients()
+        elif self.output_mode == "prediction":
+            callback = None
+        else:
+            raise ValueError(f"Unknown output mode: {self.output_mode!r}")
 
         def predict(values: Tensor) -> Tensor:
             table = TableTensor.from_tensor(
@@ -129,6 +137,11 @@ class CaptumExplainer:
     def __repr__(self) -> str:
         args = ", ".join(
             [self.method.__name__]
+            + (
+                [f"output_mode={self.output_mode!r}"]
+                if self.output_mode != "raw"
+                else []
+            )
             + [f"{key}={value!r}" for key, value in self.kwargs.items()]
         )
         return f"{self.__class__.__name__}({args})"

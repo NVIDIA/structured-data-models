@@ -37,7 +37,9 @@ attributions, delta = explainer(
 print("Integrated Gradients:", attributions)
 print("Convergence delta:", delta)
 
-# Perturbation methods explain the processed probability of class 1.
-explainer = sdm.explain.CaptumExplainer(FeatureAblation)
+# Select the processed class 1 probability instead of the default raw logit.
+explainer = sdm.explain.CaptumExplainer(
+    FeatureAblation, output_mode="prediction"
+)
 attributions = explainer(model, x_query, output="1", baselines=0.0)
 print("Feature ablation:", attributions)

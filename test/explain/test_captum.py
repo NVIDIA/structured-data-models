@@ -159,10 +159,11 @@ def test_captum_restores_recipe_after_error() -> None:
 
 @withCUDA
 @pytest.mark.parametrize(
-    "method", ["IntegratedGradients", "Saliency", "InputXGradient"]
+    "method",
+    ["IntegratedGradients", "Saliency", "InputXGradient", "FeatureAblation"],
 )
 @pytest.mark.parametrize("postprocessing", ["hard", "saturate", "inplace"])
-def test_captum_raw_gradient_outputs(
+def test_captum_raw_outputs(
     method: str,
     postprocessing: Literal["hard", "saturate", "inplace"],
     device: torch.device,
@@ -195,6 +196,9 @@ def test_captum_raw_gradient_outputs(
         torch.testing.assert_close(
             delta, torch.zeros_like(delta), atol=1e-5, rtol=0
         )
+    elif method == "FeatureAblation":
+        attrs = explainer(model, x, output="score")
+        expected = [[2.0, -6.0], [8.0, 3.0]]
     elif method == "Saliency":
         attrs = explainer(model, x, output="score", abs=False)
         expected = [[4.0, -3.0], [8.0, -3.0]]
@@ -209,6 +213,34 @@ def test_captum_raw_gradient_outputs(
 
 
 @withCUDA
+@pytest.mark.parametrize("method", ["IntegratedGradients", "FeatureAblation"])
+@pytest.mark.parametrize("output_mode", ["raw", "prediction"])
+def test_captum_output_mode(
+    method: str,
+    output_mode: Literal["raw", "prediction"],
+    device: torch.device,
+) -> None:
+    x = torch.tensor([[3.0, 5.0], [5.0, -1.0]], device=device)
+    model = _PolynomialModel().to(device)
+    recipe = model.default_recipe()
+    recipe.target = sp.Standardize().with_state(mean=10.0, scale=5.0)
+    model.fit(x, x[:, :1], recipe=recipe)
+    prediction = model.predict(x).numerical.clone()
+
+    explainer = CaptumExplainer(
+        getattr(captum, method), output_mode=output_mode
+    )
+    kwargs = {"n_steps": 8} if method == "IntegratedGradients" else {}
+    attrs = explainer(model, x, output="score", **kwargs)
+    assert isinstance(attrs, TableTensor)
+    expected = torch.tensor([[2.0, -6.0], [8.0, 3.0]], device=device)
+    if output_mode == "prediction":
+        expected = expected * 5
+    torch.testing.assert_close(attrs.numerical, expected)
+    torch.testing.assert_close(model.predict(x).numerical, prediction)
+
+
+@withCUDA
 def test_captum_perturbations_explain_processed_outputs(
     device: torch.device,
 ) -> None:
@@ -219,7 +251,9 @@ def test_captum_perturbations_explain_processed_outputs(
     recipe.output = [sp.AverageEstimators(), sp.Clip(-0.25, 0.25)]
     model.fit(x, x[:, :1], recipe=recipe)
 
-    attrs = CaptumExplainer(captum.FeatureAblation)(model, x, output="score")
+    attrs = CaptumExplainer(captum.FeatureAblation, output_mode="prediction")(
+        model, x, output="score"
+    )
     assert isinstance(attrs, TableTensor)
     torch.testing.assert_close(
         attrs.numerical,
