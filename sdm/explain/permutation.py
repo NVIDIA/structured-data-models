@@ -68,9 +68,13 @@ class PermutationExplainer:
         explainer = sdm.explain.PermutationExplainer(num_repeats=3)
         out = explainer(model, x_query, y_query)
 
-        out.numerical  # [3, 2]: shuffle repeats by feature columns.
-        out["signal"].numerical.mean()  # Mean score decrease for signal.
-        out["noise"].numerical  # [3, 1]: zero; query noise is constant.
+        # "signal" attributions, one per shuffle repeat:
+        out["signal"].numerical.squeeze()
+        # [2.2752, 2.9862, 2.2040]
+
+        # "noise" attributions:
+        out["noise"].numerical.squeeze()
+        # [0.0, 0.0, 0.0]
 
     Positive values mean shuffling worsened the score; negative values
     mean it improved the score. With default regression scoring, values

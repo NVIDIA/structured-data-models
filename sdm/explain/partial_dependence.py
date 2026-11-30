@@ -48,22 +48,28 @@ class ICEExplainer:
             torch.tensor([[-0.5, 1.], [0., 1.], [0.5, 1.]], device="cuda"),
             columns=["signal", "noise"],
         )
-        model = sdm.models.TabICLv2(device="cuda")
 
+        model = sdm.models.TabICLv2(device="cuda")
         model.fit(x_context, y_context)
 
         explainer = sdm.explain.ICEExplainer(grid_resolution=3)
-        out = explainer(model, x_query, output="q500", inputs="signal")
+        out = explainer(model, x_query, output="q500")
+
+        # "signal" grid and predictions, one curve per query row:
         grid, curves = out["signal"]
+        grid  # [-0.45, 0.0, 0.45]
+        curves
+        # [[-1.6152, -0.4790, 0.5849],
+        #  [-1.6152, -0.4790, 0.5849],
+        #  [-1.6152, -0.4790, 0.5849]]
 
-        grid  # [3]: signal values evaluated.
-        curves  # [3, 3]: query rows by grid values.
-        curves[0]  # Predictions for the first query row at each signal value.
-
-    Each curve contains predictions in the selected output's units.
-    ``curves[r, g]`` is query row ``r``'s prediction with signal set to
-    ``grid[g]``. The curves coincide here because all other query features
-    are identical.
+        # "noise" grid and predictions:
+        grid, curves = out["noise"]
+        grid  # [1.0, 1.0, 1.0]
+        curves
+        # [[-1.7281, -1.7281, -1.7281],
+        #  [-0.4790, -0.4790, -0.4790],
+        #  [ 0.7589,  0.7589,  0.7589]]
 
     Args:
         grid_resolution: The number of grid values ``G`` of numerical columns.
@@ -212,20 +218,22 @@ class PartialDependenceExplainer(ICEExplainer):
             torch.tensor([[-0.5, 1.], [0., 1.], [0.5, 1.]], device="cuda"),
             columns=["signal", "noise"],
         )
-        model = sdm.models.TabICLv2(device="cuda")
 
+        model = sdm.models.TabICLv2(device="cuda")
         model.fit(x_context, y_context)
 
         explainer = sdm.explain.PartialDependenceExplainer(grid_resolution=3)
-        out = explainer(model, x_query, output="q500", inputs="signal")
+        out = explainer(model, x_query, output="q500")
+
+        # "signal" grid and mean predictions:
         grid, curve = out["signal"]
+        grid  # [-0.45, 0.0, 0.45]
+        curve  # [-1.6152, -0.4790, 0.5849]
 
-        grid  # [3]: signal values evaluated.
-        curve  # [3]: mean query prediction at each signal value.
-
-    ``curve[g]`` averages predictions over the query rows after setting
-    signal to ``grid[g]``. Unlike ICE, this returns one average curve rather
-    than a separate curve per query row.
+        # "noise" grid and mean predictions:
+        grid, curve = out["noise"]
+        grid  # [1.0, 1.0, 1.0]
+        curve  # [-0.4827, -0.4827, -0.4827]
 
     Args:
         grid_resolution: The number of grid values ``G`` of numerical columns.

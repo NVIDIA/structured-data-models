@@ -72,10 +72,12 @@ class ShapleyExplainer:
             budget=4,
         )
 
-        len(out)  # 3: one InteractionValues object per query row.
-        row = out[0]
-        contributions = row.get_n_order_values(1)  # [2]: preprocessed columns.
-        row.baseline_value + contributions.sum()  # Approx. first prediction.
+        # Feature attributions for the first query row:
+        out[0].get_n_order_values(1)
+        # [-0.0402, -1.7216] (preprocessed feature order)
+
+        # Baseline prediction:
+        float(out[0].baseline_value)  # 0.0337
 
     Contributions follow preprocessed numerical feature order. Positive
     values raise the selected prediction relative to the background
@@ -249,10 +251,16 @@ class RecontextualizedShapleyExplainer:
             budget=4,
         )
 
-        len(out)  # 3: one InteractionValues object per query row.
-        row = out[0]
-        contributions = row.get_n_order_values(1)  # [2]: signal, then noise.
-        row.baseline_value + contributions.sum()  # Approx. first prediction.
+        # "signal" attributions, one per query row:
+        [row[(0,)] for row in out]
+        # [-1.6604, -0.4799, 0.4542]
+
+        # "noise" attributions:
+        [row[(1,)] for row in out]
+        # [-0.5296, -0.4610, -0.1573]
+
+        # Baseline prediction:
+        float(out[0].baseline_value)  # 0.4619
 
     Positive contributions raise the selected prediction relative to the
     no-feature baseline; negative contributions lower it. Features are
