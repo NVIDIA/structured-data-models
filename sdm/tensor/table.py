@@ -1103,8 +1103,6 @@ class TableTensor(Tensor):
             elif len(indices) == 1:
                 blocks[stype] = tensor.narrow(-1, indices[0], 1)
             elif type(tensor) is Tensor:
-                # One gather; concatenating one-column slices of a row-major
-                # block is up to 20x slower on large tables.
                 blocks[stype] = tensor.index_select(
                     -1, torch.tensor(indices, device=tensor.device)
                 )
