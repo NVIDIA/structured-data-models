@@ -68,12 +68,12 @@ jobs:
         run: |
           RAPIDS_INDEX_URL="${NV_GHA_RUNNERS_PYPI_ANACONDA_CACHE_URL:-https://pypi.nvidia.com}"
           uv pip install \
-            --torch-backend=cu130 \
+            --torch-backend=cu132 \
+            'torch==2.15.*' \
             --extra-index-url="${RAPIDS_INDEX_URL}" \
-            --find-links=https://data.pyg.org/whl/torch-2.14.0+cu130.html \
+            --find-links=https://data.pyg.org/whl/torch-2.15.0+cu132.html \
             --index-strategy=unsafe-best-match \
             --group=test \
-            'torch<2.15' \
             .
 
       - name: GPU sanity check
@@ -147,12 +147,12 @@ jobs:
         run: |
           RAPIDS_INDEX_URL="${NV_GHA_RUNNERS_PYPI_ANACONDA_CACHE_URL:-https://pypi.nvidia.com}"
           uv pip install \
-            --torch-backend=cu130 \
+            --torch-backend=cu132 \
+            'torch==2.15.*' \
             --extra-index-url="${RAPIDS_INDEX_URL}" \
-            --find-links=https://data.pyg.org/whl/torch-2.14.0+cu130.html \
+            --find-links=https://data.pyg.org/whl/torch-2.15.0+cu132.html \
             --index-strategy=unsafe-best-match \
             . \
-            'torch<2.15' \
             'autogluon.common@git+https://github.com/autogluon/autogluon.git@61764c3921250b2bff1c94e1217b5f3f089a25ac#subdirectory=common' \
             'autogluon.core@git+https://github.com/autogluon/autogluon.git@61764c3921250b2bff1c94e1217b5f3f089a25ac#subdirectory=core' \
             'autogluon.features@git+https://github.com/autogluon/autogluon.git@61764c3921250b2bff1c94e1217b5f3f089a25ac#subdirectory=features' \
