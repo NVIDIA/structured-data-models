@@ -84,9 +84,11 @@ def test_sdpa_backend() -> None:
     with torch.autocast("cpu", dtype=torch.bfloat16):
         out = sdpa(query, quantized_key, quantized_value)
     assert out.dtype == torch.bfloat16
-    out = torch_sdpa(query, quantized_key, quantized_value)
-    expected = torch_sdpa(query, dequantized_key, dequantized_value)
-    torch.testing.assert_close(out, expected)
-    out = torch_sdpa(query, key, quantized_value)
-    expected = torch_sdpa(query, key, dequantized_value)
-    torch.testing.assert_close(out, expected)
+    torch.testing.assert_close(
+        actual=torch_sdpa(query, quantized_key, quantized_value),
+        expected=torch_sdpa(query, dequantized_key, dequantized_value),
+    )
+    torch.testing.assert_close(
+        actual=torch_sdpa(query, key, quantized_value),
+        expected=torch_sdpa(query, key, dequantized_value),
+    )
