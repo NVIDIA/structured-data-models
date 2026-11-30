@@ -11,7 +11,7 @@ from sdm.processing import (
     EnsembleInvertibleMixin,
     EnsembleProcessor,
 )
-from sdm.processing.base import TensorStep
+from sdm.processing.base import TensorTransform
 
 
 class Sequential(EnsembleProcessor, EnsembleInvertibleMixin):
@@ -122,12 +122,12 @@ class Sequential(EnsembleProcessor, EnsembleInvertibleMixin):
             out = child.transform_ensemble(out)
         return out
 
-    def _member_tensor_steps(
+    def _member_tensor_transforms(
         self,
         member_id: int,
         columns: tuple[str, ...],
-    ) -> tuple[tuple[TensorStep, ...], tuple[str, ...]] | None:
-        return _chain_tensor_steps(self, member_id, columns)
+    ) -> tuple[tuple[TensorTransform, ...], tuple[str, ...]] | None:
+        return _chain_tensor_transforms(self, member_id, columns)
 
     def _inverse_transform_ensemble(
         self,
@@ -164,20 +164,21 @@ class Sequential(EnsembleProcessor, EnsembleInvertibleMixin):
         )
 
 
-def _chain_tensor_steps(
+def _chain_tensor_transforms(
     processors: Iterable[EnsembleProcessor],
     member_id: int,
     columns: tuple[str, ...],
-) -> tuple[tuple[TensorStep, ...], tuple[str, ...]] | None:
-    # The tensor steps of `processors` in turn. None for a member without
+) -> tuple[tuple[TensorTransform, ...], tuple[str, ...]] | None:
+    # The tensor transforms of `processors` in turn. None for a member without
     # columns, for which `transform_ensemble` may skip a processor unfitted
     # or run it to transform other members.
-    steps: tuple[TensorStep, ...] = ()
+    transforms: list[TensorTransform] = []
     for processor in processors:
         if not columns:
             return None
-        out = processor._member_tensor_steps(member_id, columns)
+        out = processor._member_tensor_transforms(member_id, columns)
         if out is None:
             return None
-        steps, columns = steps + out[0], out[1]
-    return steps, columns
+        member_transforms, columns = out
+        transforms.extend(member_transforms)
+    return tuple(transforms), columns

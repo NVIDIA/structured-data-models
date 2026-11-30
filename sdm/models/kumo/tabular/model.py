@@ -197,7 +197,7 @@ class KumoTabular(ICLModel):
         Three components are compiled, see :mod:`sdm.models.base.compile`:
 
         * the feature processors, one call per stype route and one after
-          the routes, each for all estimators, as tensor steps on plain
+          the routes, each for all estimators, as tensor transforms on plain
           tensors with all sizes dynamic, see
           :func:`~sdm.models.base.compile.transform_features`. Their graphs
           serve later fits on tables of other columns.

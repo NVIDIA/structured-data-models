@@ -27,8 +27,8 @@ from torch import Tensor
 
 import sdm.processing as sp
 from sdm import EnsembleTable, RelatedTables, Stype, TableTensor
-from sdm.processing.base import TensorStep
-from sdm.processing.common.sequential import _chain_tensor_steps
+from sdm.processing.base import TensorTransform
+from sdm.processing.common.sequential import _chain_tensor_transforms
 
 if TYPE_CHECKING:
     from sdm.models.base import Callback
@@ -96,25 +96,25 @@ def repeat_single_rows(
 
 class _Route(NamedTuple):
     # The columns of one stype, which `head` transforms as tables, *e.g.*,
-    # looking up categories, before the tensor steps of each member transform
-    # its block at `locations`, compiled unless a block has less than two
-    # columns, on which a graph specializes.
+    # looking up categories, before the tensor transforms of each member
+    # transform its block at `locations`, compiled unless a block has less
+    # than two columns, on which a graph specializes.
     stype: Stype
     head: tuple[sp.EnsembleProcessor, ...]
     locations: tuple[tuple[int, int], ...]
-    steps: tuple[tuple[TensorStep, ...], ...]
+    transforms: tuple[tuple[TensorTransform, ...], ...]
     compiled: bool
 
 
 class _FeaturePlan(NamedTuple):
-    # The features of a fit as tensor steps: `eager` and the heads of the
-    # routes of `dispatch` run as tables, the tensor steps of a route of all
-    # members in one call, then `steps`, those of each member's concatenated
-    # routes, in one call.
+    # The features of a fit as tensor transforms: `eager` and the heads of
+    # the routes of `dispatch` run as tables, the tensor transforms of a route
+    # of all members in one call, then `transforms`, those of each member's
+    # concatenated routes, in one call.
     columns: tuple[tuple[tuple[Stype, tuple[str, ...]], ...], ...]
     eager: tuple[sp.EnsembleProcessor, ...]
     routes: tuple[_Route, ...]
-    steps: tuple[tuple[TensorStep, ...], ...]
+    transforms: tuple[tuple[TensorTransform, ...], ...]
     member_columns: tuple[tuple[str, ...], ...]
 
 
@@ -135,7 +135,7 @@ def transform_query(
     :meth:`~sdm.models.ICLModel._predict`.
 
     Args:
-        members: Runs the tensor steps, see :func:`transform_features`.
+        members: Runs the tensor transforms, see :func:`transform_features`.
         recipe_execution: The fitted recipe.
         x: The query.
         related_tables: The related tables of the query.
@@ -154,20 +154,20 @@ def transform_features(
 ) -> EnsembleTable:
     r"""Transform features by a recipe, its tensor work in few calls.
 
-    The processors of a fit become tensor steps, functions of the blocks of
-    each member and of fitted tensors, see
-    :meth:`~sdm.processing.EnsembleProcessor._member_tensor_steps`.
+    The processors of a fit become tensor transforms, functions of the
+    blocks of each member and of fitted tensors, see
+    :meth:`~sdm.processing.EnsembleProcessor._member_tensor_transforms`.
     ``members``, *e.g.*, :func:`transform_members` compiled, runs the tensor
-    steps of all members, once per stype route and once after the routes, so
-    that its graphs see only tensors, whose sizes are dynamic, and the
-    functions and settings of the steps, and serve fits on tables of other
-    columns. A route of a block of less than two columns runs uncompiled.
-    Processors without tensor steps, *e.g.*, the lookup of categories, and
-    the names of columns stay plain Python. A recipe of other shape runs
-    uncompiled.
+    transforms of all members, once per stype route and once after the
+    routes, so that its graphs see only tensors, whose sizes are dynamic, and
+    the functions and settings of the transforms, and serve fits on tables
+    of other columns. A route of a block of less than two columns runs
+    uncompiled. Processors without tensor transforms, *e.g.*, the lookup of
+    categories, and the names of columns stay plain Python. A recipe of other
+    shape runs uncompiled.
 
     Args:
-        members: Runs the tensor steps, called like
+        members: Runs the tensor transforms, called like
             :func:`transform_members`.
         processor: The fitted features of the recipe.
         ensemble_table: The query.
@@ -182,7 +182,7 @@ def transform_features(
 
     for child in plan.eager:
         ensemble_table = child.transform_ensemble(ensemble_table)
-    blocks: list[list[Tensor]] = [[] for _ in plan.steps]
+    blocks: list[list[Tensor]] = [[] for _ in plan.transforms]
     for route in plan.routes:
         table = ensemble_table.select_stypes(route.stype)
         for child in route.head:
@@ -199,13 +199,13 @@ def transform_features(
                 )
                 for g, p in route.locations
             ],
-            route.steps,
+            route.transforms,
         )
         for member_blocks, out in zip(blocks, outs, strict=True):
             member_blocks.append(out[None])
     outs = members(
         [torch.cat(member_blocks, dim=-1) for member_blocks in blocks],
-        plan.steps,
+        plan.transforms,
     )
     return EnsembleTable.from_tables(
         tables=[
@@ -218,15 +218,15 @@ def transform_features(
 
 def transform_members(
     blocks: Sequence[Tensor],  # per member [1, R, C]
-    steps: Sequence[Sequence[TensorStep]],  # per member
+    transforms: Sequence[Sequence[TensorTransform]],  # per member
 ) -> list[Tensor]:  # per member [R, C]
-    r"""Run the tensor steps of each member on its block."""
+    r"""Run the tensor transforms of each member on its block."""
     outs = []
-    for x, member_steps in zip(blocks, steps, strict=True):
+    for x, member_transforms in zip(blocks, transforms, strict=True):
         # TODO: Split the rows, as the transforms of `RankGaussian` and
         # `ClipSigma` do, to bound the memory of large queries.
-        for step in member_steps:
-            x = step.fn(x, *step.args)
+        for fn, args in member_transforms:
+            x = fn(x, *args)
         outs.append(x[0])
     return outs
 
@@ -244,7 +244,7 @@ def _feature_plan(
     ensemble_table: EnsembleTable,
 ) -> _FeaturePlan | None:
     # Supported: `Sequential(*eager, StypeDispatch, *tail)`, whose tail has
-    # tensor steps.
+    # tensor transforms.
     children = list(processor) if isinstance(processor, sp.Sequential) else []
     cut = next(
         (
@@ -278,8 +278,8 @@ def _feature_plan(
             list(route) if isinstance(route, sp.Sequential) else [route]
         )
         table = ensemble_table.select_stypes(stype)
-        # The leading processors of a route without tensor steps run as
-        # tables.
+        # The leading processors of a route run as tables until the rest of
+        # the route has tensor transforms for all members.
         head = []
         while True:
             found = None
@@ -289,7 +289,7 @@ def _feature_plan(
                 for s, names in group.column_groups
             ):
                 found = [
-                    _chain_tensor_steps(
+                    _chain_tensor_transforms(
                         processors, i, table[i].numerical_columns
                     )
                     for i in range(num_members)
@@ -300,7 +300,7 @@ def _feature_plan(
                 return None
             head.append(processors.pop(0))
             table = head[-1].transform_ensemble(table)
-        steps, columns = zip(*cast(list, found), strict=True)
+        transforms, columns = zip(*cast(list, found), strict=True)
         widths = [len(c) for c in columns]
         widths += [len(table[i].numerical_columns) for i in range(num_members)]
         routes.append(
@@ -308,24 +308,24 @@ def _feature_plan(
                 Stype(stype),
                 tuple(head),
                 table._locations,
-                steps,
+                transforms,
                 compiled=min(widths) > 1,
             )
         )
         for i, member in enumerate(columns):
             member_columns[i] += member
 
-    tail_steps = []
+    tail_transforms = []
     for i in range(num_members):
-        found_tail = _chain_tensor_steps(tail, i, member_columns[i])
+        found_tail = _chain_tensor_transforms(tail, i, member_columns[i])
         if found_tail is None:
             return None
-        tail_steps.append(found_tail[0])
+        tail_transforms.append(found_tail[0])
         member_columns[i] = found_tail[1]
     return _FeaturePlan(
         columns=schema,
         eager=eager,
         routes=tuple(routes),
-        steps=tuple(tail_steps),
+        transforms=tuple(tail_transforms),
         member_columns=tuple(member_columns),
     )

@@ -16,13 +16,13 @@ if TYPE_CHECKING:
     from sdm.processing import Sequential
 
 
-class TensorStep(NamedTuple):
-    r"""A step of a transform of a numerical block, as a function of tensors.
+class TensorTransform(NamedTuple):
+    r"""A processor's transform as a function of plain tensors.
 
-    ``fn(x, *args)`` maps a block ``x`` of shape ``[..., R, C]`` to a block
-    of the same rows. ``args`` are fitted tensors, whose leading dimensions
-    are the batch dimensions of the fitted table, and settings of the
-    processor, *e.g.*, a bound or a dtype, which do not depend on the data.
+    ``fn(x, *args)`` maps the numerical block ``x`` of shape ``[..., R, C]``
+    to a block of the same rows. ``args`` are fitted tensors, whose leading
+    dimensions are the batch dimensions of the fitted table, or fixed
+    settings of the processor, *e.g.*, a bound or a dtype.
     """
 
     fn: Callable[..., Tensor]
@@ -171,13 +171,13 @@ class Processor(torch.nn.Module, abc.ABC):
     def _transform(self, table: TableTensor) -> TableTensor:
         pass
 
-    def _tensor_steps(self) -> tuple[TensorStep, ...] | None:
-        r"""The transform of a table of numerical columns as tensor steps.
+    def _tensor_transform(self) -> TensorTransform | None:
+        r"""The transform of a table of numerical columns on plain tensors.
 
         A processor whose transform only maps the numerical block, keeping
-        its columns, may return the tensor steps that do the same, so that the
-        transform runs on plain tensors, *e.g.*, compiled. ``None`` if the
-        transform is no such function.
+        its columns, may return the tensor transform that does the same, so
+        that the transform runs on plain tensors, *e.g.*, compiled. ``None``
+        if the transform is no such function.
         """
         return None
 

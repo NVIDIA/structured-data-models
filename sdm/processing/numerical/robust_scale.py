@@ -7,7 +7,7 @@ from torch import Tensor
 from sdm import Stype, TableTensor
 from sdm._memory import _split_tensor, split_size
 from sdm.processing import InvertibleMixin, Processor
-from sdm.processing.base import TensorStep
+from sdm.processing.base import TensorTransform
 from sdm.processing.numerical._stats import _isfinite
 from sdm.processing.numerical.standardize import _standardize
 
@@ -84,8 +84,8 @@ class RobustScale(Processor, InvertibleMixin):
             numerical=_standardize(table.numerical, self.median, self.scale)
         )
 
-    def _tensor_steps(self) -> tuple[TensorStep, ...]:
-        return (TensorStep(_standardize, (self.median, self.scale)),)
+    def _tensor_transform(self) -> TensorTransform:
+        return TensorTransform(_standardize, (self.median, self.scale))
 
     def _inverse_transform(self, table: TableTensor) -> TableTensor:
         numerical = (table.numerical * self.scale).add_(self.median)

@@ -16,7 +16,7 @@ from sdm.processing import (
     InvertibleMixin,
     Processor,
 )
-from sdm.processing.base import TensorStep
+from sdm.processing.base import TensorTransform
 
 
 class EnsembleProcessorAdapter(EnsembleProcessor, EnsembleInvertibleMixin):
@@ -140,11 +140,11 @@ class EnsembleProcessorAdapter(EnsembleProcessor, EnsembleInvertibleMixin):
             outputs.append(processor.inverse_transform(group))
         return ensemble_table.replace_groups(outputs)
 
-    def _member_tensor_steps(
+    def _member_tensor_transforms(
         self,
         member_id: int,
         columns: tuple[str, ...],
-    ) -> tuple[tuple[TensorStep, ...], tuple[str, ...]] | None:
+    ) -> tuple[tuple[TensorTransform, ...], tuple[str, ...]] | None:
         processor, position, group_size = self.processor, 0, 1
         if self.requires_fit:
             group_id, position = self._fitted_locations[member_id]
@@ -152,8 +152,8 @@ class EnsembleProcessorAdapter(EnsembleProcessor, EnsembleInvertibleMixin):
             group_size = 1 + max(
                 p for g, p in self._fitted_locations if g == group_id
             )
-        steps = processor._tensor_steps()
-        if steps is None:
+        transform = processor._tensor_transform()
+        if transform is None:
             return None
 
         # The state fitted on a stacked group leads with its batch dimension,
@@ -168,10 +168,8 @@ class EnsembleProcessorAdapter(EnsembleProcessor, EnsembleInvertibleMixin):
                 return arg[position : position + 1]
             return arg
 
-        return tuple(
-            TensorStep(step.fn, tuple(select(arg) for arg in step.args))
-            for step in steps
-        ), columns
+        args = tuple(select(arg) for arg in transform.args)
+        return (TensorTransform(transform.fn, args),), columns
 
     def _aligned_processors(
         self,

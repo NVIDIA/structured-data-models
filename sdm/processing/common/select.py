@@ -11,7 +11,7 @@ from torch import Tensor
 from sdm import EnsembleTable, Stype, StypeLike, TableTensor
 from sdm._warnings import warn_once
 from sdm.processing import EnsembleProcessor
-from sdm.processing.base import TensorStep
+from sdm.processing.base import TensorTransform
 
 
 class SelectColumns(EnsembleProcessor):
@@ -126,17 +126,17 @@ class SelectColumns(EnsembleProcessor):
             member_table_ids=range(len(tables)),
         )
 
-    def _member_tensor_steps(
+    def _member_tensor_transforms(
         self,
         member_id: int,
         columns: tuple[str, ...],
-    ) -> tuple[tuple[TensorStep, ...], tuple[str, ...]] | None:
+    ) -> tuple[tuple[TensorTransform, ...], tuple[str, ...]] | None:
         if len(columns) <= self.max_columns:
             return (), columns
         if self.method != "first":
             return None
-        step = TensorStep(_first_columns, (self.max_columns,))
-        return (step,), columns[: self.max_columns]
+        transform = TensorTransform(_first_columns, (self.max_columns,))
+        return (transform,), columns[: self.max_columns]
 
     def __repr__(self, *, indent: int = 0) -> str:
         arguments = [f"max_columns={self.max_columns!r}"]

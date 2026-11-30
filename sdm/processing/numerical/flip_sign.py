@@ -7,7 +7,7 @@ from torch import Tensor
 from sdm import EnsembleTable, Stype
 from sdm.nn._buffer import BufferList
 from sdm.processing import EnsembleInvertibleMixin, EnsembleProcessor
-from sdm.processing.base import TensorStep
+from sdm.processing.base import TensorTransform
 
 
 class FlipSign(EnsembleProcessor, EnsembleInvertibleMixin):
@@ -68,12 +68,14 @@ class FlipSign(EnsembleProcessor, EnsembleInvertibleMixin):
 
         return EnsembleTable(groups, locations)
 
-    def _member_tensor_steps(
+    def _member_tensor_transforms(
         self,
         member_id: int,
         columns: tuple[str, ...],
-    ) -> tuple[tuple[TensorStep, ...], tuple[str, ...]]:
-        return (TensorStep(_flip_sign, (self._signs[member_id],)),), columns
+    ) -> tuple[tuple[TensorTransform, ...], tuple[str, ...]]:
+        return (
+            TensorTransform(_flip_sign, (self._signs[member_id],)),
+        ), columns
 
     def _inverse_transform_ensemble(
         self,
