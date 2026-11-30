@@ -23,7 +23,7 @@ model.fit(x[:300], table[:300, "target"], num_estimators=1)
 # Limit the example to two held-out rows to keep attribution runtime small.
 x_query = x[300:302]
 
-# Explain the probability of class 1 in preprocessed feature coordinates.
+# Explain the raw logit of class 1 in preprocessed feature coordinates.
 # Zero is the reference in that space; the fitted context stays unchanged.
 explainer = sdm.explain.CaptumExplainer(IntegratedGradients)
 attributions, delta = explainer(
@@ -38,7 +38,7 @@ attributions, delta = explainer(
 print("Integrated Gradients:", attributions)
 print("Convergence delta:", delta)
 
-# The same adapter also accepts perturbation methods and their options.
+# Perturbation methods explain the processed probability of class 1.
 explainer = sdm.explain.CaptumExplainer(FeatureAblation)
 attributions = explainer(model, x_query, output="1", baselines=0.0)
 print("Feature ablation:", attributions)

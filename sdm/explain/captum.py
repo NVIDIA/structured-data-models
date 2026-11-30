@@ -9,6 +9,7 @@ import torch
 from torch import Tensor
 
 from sdm import TableTensor
+from sdm.explain.saliency import TrackOutputGradients
 from sdm.models import ICLModel
 from sdm.processing.execution import RecipeExecution
 
@@ -19,7 +20,9 @@ if TYPE_CHECKING:
 class CaptumExplainer:
     """Compute attributions of preprocessed feature cells with Captum.
 
-    The fitted context and output processing are held fixed.
+    Gradient methods explain raw model outputs before target inversion and
+    output postprocessing. Perturbation methods explain processed predictions.
+    The fitted context is held fixed.
 
     Only one estimator and numerical preprocessed features are supported.
     Query rows must be independent because Captum batches their evaluations.
@@ -56,7 +59,9 @@ class CaptumExplainer:
             model: The fitted model.
             x: The feature tensor of independent query examples with shape
                 ``[R, D]`` with ``R`` rows and ``D`` columns.
-            output: The name of the predicted column to explain.
+            output: The name of the raw model output column for gradient
+                methods, or the processed prediction column for perturbation
+                methods.
             kwargs: Additional keyword arguments passed to ``attribute``,
                 *e.g.*, ``baselines``, ``n_steps`` or ``internal_batch_size``.
                 Baselines and feature masks refer to preprocessed features.
@@ -67,6 +72,8 @@ class CaptumExplainer:
             ``[R, D_processed]``. If ``return_convergence_delta=True`` is
             passed, also returns Captum's convergence delta for each row.
         """
+        from captum.attr import GradientAttribution
+
         if model._cache is None:
             raise RuntimeError(
                 f"{model.__class__.__name__!r} not yet fitted. Make sure to "
@@ -90,6 +97,12 @@ class CaptumExplainer:
                 "numerical preprocessed features"
             )
 
+        callback = (
+            TrackOutputGradients()
+            if issubclass(self.method, GradientAttribution)
+            else None
+        )
+
         def predict(values: Tensor) -> Tensor:
             table = TableTensor.from_tensor(
                 values, columns=x.numerical_columns
@@ -97,9 +110,13 @@ class CaptumExplainer:
             processor = recipe_execution.recipe.features
             try:
                 recipe_execution.recipe.features = None
-                out = model.predict(table)[output].numerical
+                out = model.predict(
+                    table,
+                    callbacks=[] if callback is None else [callback],
+                )
             finally:
                 recipe_execution.recipe.features = processor
+            out = (out if callback is None else callback.out)[output].numerical
             if out.shape != (values.size(0), 1):
                 raise ValueError("Expected one scalar output per query row")
             return out.squeeze(-1)

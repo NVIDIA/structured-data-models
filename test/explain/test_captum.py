@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 import torch
@@ -52,6 +52,16 @@ class _PolynomialModel(ICLModel):
         return TableTensor(
             columns={Stype.numerical: ["score"]},
             numerical=2 * x[..., :1].square() - 3 * x[..., 1:2],
+        )
+
+
+class _InplaceClip(sp.Processor):
+    handles_stypes = (Stype.numerical,)
+    requires_fit = False
+
+    def _transform(self, table: TableTensor) -> TableTensor:
+        return table.replace_blocks(
+            numerical=table.numerical.clamp_(-0.25, 0.25)
         )
 
 
@@ -144,6 +154,76 @@ def test_captum_restores_recipe_after_error() -> None:
         explainer(model, x, output="missing")
     torch.testing.assert_close(
         model.predict(x).numerical, prediction.numerical
+    )
+
+
+@withCUDA
+@pytest.mark.parametrize(
+    "method", ["IntegratedGradients", "Saliency", "InputXGradient"]
+)
+@pytest.mark.parametrize("postprocessing", ["hard", "saturate", "inplace"])
+def test_captum_raw_gradient_outputs(
+    method: str,
+    postprocessing: Literal["hard", "saturate", "inplace"],
+    device: torch.device,
+) -> None:
+    x = torch.tensor([[3.0, 5.0], [5.0, -1.0]], device=device)
+    model = _PolynomialModel().to(device)
+    recipe = model.default_recipe()
+    if postprocessing == "inplace":
+        recipe.output = [_InplaceClip(), sp.AverageEstimators()]
+    else:
+        recipe.target = sp.Standardize().with_state(mean=10.0, scale=5.0)
+        recipe.output = [
+            sp.AverageEstimators(),
+            sp.Clip(-0.25, 0.25, method=postprocessing),
+        ]
+    model.fit(x, x[:, :1], recipe=recipe)
+    prediction = model.predict(x).numerical.clone()
+    explainer = CaptumExplainer(getattr(captum, method))
+    if method == "IntegratedGradients":
+        attrs, delta = explainer(
+            model,
+            x,
+            output="score",
+            n_steps=8,
+            internal_batch_size=2,
+            return_convergence_delta=True,
+        )
+        expected = [[2.0, -6.0], [8.0, 3.0]]
+        # Completeness is measured against the raw score.
+        torch.testing.assert_close(
+            delta, torch.zeros_like(delta), atol=1e-5, rtol=0
+        )
+    elif method == "Saliency":
+        attrs = explainer(model, x, output="score", abs=False)
+        expected = [[4.0, -3.0], [8.0, -3.0]]
+    else:
+        attrs = explainer(model, x, output="score")
+        expected = [[4.0, -6.0], [16.0, 3.0]]
+    assert isinstance(attrs, TableTensor)
+    torch.testing.assert_close(
+        attrs.numerical, torch.tensor(expected, device=device)
+    )
+    torch.testing.assert_close(model.predict(x).numerical, prediction)
+
+
+@withCUDA
+def test_captum_perturbations_explain_processed_outputs(
+    device: torch.device,
+) -> None:
+    x = torch.tensor([[3.0, 5.0], [5.0, -1.0]], device=device)
+    model = _PolynomialModel().to(device)
+    recipe = model.default_recipe()
+    recipe.target = sp.Standardize().with_state(mean=10.0, scale=5.0)
+    recipe.output = [sp.AverageEstimators(), sp.Clip(-0.25, 0.25)]
+    model.fit(x, x[:, :1], recipe=recipe)
+
+    attrs = CaptumExplainer(captum.FeatureAblation)(model, x, output="score")
+    assert isinstance(attrs, TableTensor)
+    torch.testing.assert_close(
+        attrs.numerical,
+        torch.tensor([[0.0, -0.5], [0.0, 0.0]], device=device),
     )
 
 
