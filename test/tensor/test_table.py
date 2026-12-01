@@ -419,31 +419,30 @@ def test_select_columns_preserves_mixed_blocks(
         table = table[::2]
     elif layout == "empty":
         table = table[:0]
+    assert isinstance(table, TableTensor)
 
     columns = {
         stype: (names[0], names[2]) for stype, names in table.columns.items()
     }
     selected = [name for names in columns.values() for name in names]
     actual = table.select_columns([*reversed(selected), selected[0]])
-    expected = TableTensor(
-        columns=columns,
-        **{
-            stype: torch.cat(
-                (block.narrow(-1, 0, 1), block.narrow(-1, 2, 1)), dim=-1
-            )
-            for stype, block in table.items()
-        },
-    )
+    expected = {
+        stype: torch.cat(
+            (block.narrow(-1, 0, 1), block.narrow(-1, 2, 1)), dim=-1
+        )
+        for stype, block in table.items()
+    }
 
-    assert actual.equal(expected)
     assert actual.columns == columns
-    assert isinstance(actual.numerical, NullableTensor)
-    assert isinstance(expected.numerical, NullableTensor)
-    assert actual.numerical.data.equal(expected.numerical.data)
-    assert actual.numerical.valid.equal(expected.numerical.valid)
+    for stype, block in actual.items():
+        assert type(block) is type(expected[stype])
+        assert block.equal(expected[stype])
+        if isinstance(block, NullableTensor):
+            reference = cast(NullableTensor, expected[stype])
+            assert block.data.equal(reference.data)
+            assert block.valid.equal(reference.valid)
     assert actual.categorical.categories[0] is table.categorical.categories[0]
     assert actual.categorical.categories[1] is table.categorical.categories[2]
-    assert actual.text.tolist() == expected.text.tolist()
     for position in range(2):
         assert actual.id[..., position].data_ptr() == (
             table.id[..., 2 * position].data_ptr()
