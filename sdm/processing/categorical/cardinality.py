@@ -40,6 +40,7 @@ class DropHighCardinalityColumns(EnsembleProcessor):
     ) -> None:
         columns = []
         for group in ensemble_table._iter_groups():
+            assert group.dim() == 3
             code, _ = group.categorical.code.sort(dim=-2)
             mask = (code.diff(dim=-2) != 0) & (code[..., 1:, :] >= 0)
             count = mask.sum(dim=-2) + (code[..., 0, :] >= 0)
