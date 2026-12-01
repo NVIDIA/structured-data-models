@@ -29,10 +29,6 @@ class RankGaussian(Processor):
     during transformation. Constant columns map to zero; columns without
     finite fitted values produce NaNs.
 
-    Transformation is differentiable with respect to its input. Gradients
-    follow the piecewise-linear interpolation of probabilities between
-    knots, so they jump at each knot and are zero beyond the fitted extremes.
-
     Args:
         max_knots: Maximum number of knots per column, at least ``2``. If
             ``None``, retain all fitted values.
