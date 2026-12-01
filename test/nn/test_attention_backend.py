@@ -16,18 +16,27 @@ from sdm.testing import onlyCUDA
 
 @pytest.mark.parametrize("num_key_value_heads", [4, 2])
 @pytest.mark.parametrize("mask", [None, "seqused_key_value", "attn_mask"])
-def test_torch_attention_backend(num_key_value_heads: int, mask: str) -> None:
+@pytest.mark.parametrize("is_causal", [False, True])
+def test_torch_attention_backend(
+    num_key_value_heads: int, mask: str, is_causal: bool
+) -> None:
     query = torch.randn(3, 5, 4, 8)  # [B, Q, Hq, C]
     key = torch.randn(3, 7, num_key_value_heads, 8)  # [B, KV, Hkv, C]
     value = torch.randn_like(key)
-    seqused_key_value = attn_mask = expected_mask = None
+    seqused_key_value = attn_mask = None
+    expected_mask = torch.ones(5, 7, dtype=torch.bool)  # [Q, KV]
+    if is_causal:
+        expected_mask = expected_mask.tril()
     if mask == "seqused_key_value":
         seqused_key_value = torch.tensor([7, 3, 1], dtype=torch.int32)
         key_index = torch.arange(7)
-        expected_mask = key_index < seqused_key_value[:, None, None, None]
+        expected_mask = expected_mask & (
+            key_index < seqused_key_value[:, None, None, None]
+        )
     elif mask == "attn_mask":
-        attn_mask = expected_mask = torch.rand(3, 4, 5, 7) > 0.5
+        attn_mask = torch.rand(3, 4, 5, 7) > 0.5
         attn_mask[..., 0] = True
+        expected_mask = expected_mask & attn_mask
 
     expected = F.scaled_dot_product_attention(
         query=query.transpose(1, 2),
@@ -42,7 +51,7 @@ def test_torch_attention_backend(num_key_value_heads: int, mask: str) -> None:
     options = {
         "attn_mask": attn_mask,
         "seqused_key_value": seqused_key_value,
-        "is_causal": False,
+        "is_causal": is_causal,
         "dropout_p": 0.0,
         "scale": 0.5,
     }

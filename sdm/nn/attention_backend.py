@@ -107,6 +107,17 @@ class TorchAttentionBackend(AttentionBackend):
                 -1, -1, query.size(-3), -1
             )  # [B, 1, Q, KV]
 
+        if is_causal and attn_mask is not None:
+            # SDPA rejects `is_causal` with a mask, so fold it into the mask:
+            causal_mask = query.new_ones(
+                (query.size(-3), key.size(-3)), dtype=torch.bool
+            ).tril()  # [Q, KV]
+            attn_mask = attn_mask.masked_fill(
+                mask=~causal_mask,
+                value=False if attn_mask.dtype == torch.bool else -torch.inf,
+            )
+            is_causal = False
+
         enable_gqa = False
         if query.size(-2) != key.size(-2):
             enable_gqa = True
