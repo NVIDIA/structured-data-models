@@ -18,32 +18,32 @@ explanation = explainer(model, x_query, output="True")
 
 **Prediction explanations** explain individual query predictions:
 
-| Explainer                                                 | Question                                                          | Background Data |
-| --------------------------------------------------------- | ----------------------------------------------------------------- | -------------------------------------- |
-| {py:class}`~sdm.explain.SaliencyExplainer`                | How sensitive is the prediction to a small change in an input?    | |
-| {py:class}`~sdm.explain.ShapleyExplainer`                 | How much does each column contribute to the prediction of a row?  | Reference rows                         |
-| {py:class}`~sdm.explain.RecontextualizedShapleyExplainer` | The same, for a model that never sees the removed columns.        | In-context examples                    |
-| {py:class}`~sdm.explain.ICEExplainer`                     | How does the prediction of a row respond when one column changes? | |
-| {py:class}`~sdm.explain.PartialDependenceExplainer`       | How does the mean prediction respond when one column changes?     | |
+| Explainer                                                 | Question                                                          | Background Data     |
+| --------------------------------------------------------- | ----------------------------------------------------------------- | ------------------- |
+| {py:class}`~sdm.explain.SaliencyExplainer`                | How sensitive is the prediction to a small change in an input?    |                     |
+| {py:class}`~sdm.explain.ShapleyExplainer`                 | How much does each column contribute to the prediction of a row?  | Reference rows      |
+| {py:class}`~sdm.explain.RecontextualizedShapleyExplainer` | The same, for a model that never sees the removed columns.        | In-context examples |
+| {py:class}`~sdm.explain.ICEExplainer`                     | How does the prediction of a row respond when one column changes? |                     |
+| {py:class}`~sdm.explain.PartialDependenceExplainer`       | How does the mean prediction respond when one column changes?     |                     |
 
 **Feature importances** measure each column's contribution to prediction quality on
-  labeled queries:
+labeled queries:
 
-| Explainer                                     | Question                                                 | Background Data |
-| --------------------------------------------- | -------------------------------------------------------- | -------------------------------------- |
-| {py:class}`~sdm.explain.PermutationExplainer` | How much does the fitted model rely on a column?         | Query labels                           |
-| {py:class}`~sdm.explain.LOCOExplainer`        | How much does including a column improve model performance? | Query labels + in-context examples      |
+| Explainer                                     | Question                                                    | Background Data                    |
+| --------------------------------------------- | ----------------------------------------------------------- | ---------------------------------- |
+| {py:class}`~sdm.explain.PermutationExplainer` | How much does the fitted model rely on a column?            | Query labels                       |
+| {py:class}`~sdm.explain.LOCOExplainer`        | How much does including a column improve model performance? | Query labels + in-context examples |
 
 ## Shapley Values
 
 {py:class}`~sdm.explain.ShapleyExplainer` distributes the prediction of each row over its columns.
 It evaluates a fitted model on subsets of the columns of a row, and an imputer decides how columns outside a subset are removed:
 
-| Imputer              | Replacement Values                     | Reference Prediction                               |
-| ---------------------- | --------------------------------------------------- | ---------------------------------------- |
-| `"baseline"` | Column means or modes from `background` | Prediction for the resulting reference row    |
-| `"marginal"`           | Values from sampled `background` rows            | Mean prediction over the sampled rows |
-| `"missing"`            | Missing values handled by the model     | Prediction for a row with all values missing  |
+| Imputer      | Replacement Values                      | Reference Prediction                         |
+| ------------ | --------------------------------------- | -------------------------------------------- |
+| `"baseline"` | Column means or modes from `background` | Prediction for the resulting reference row   |
+| `"marginal"` | Values from sampled `background` rows   | Mean prediction over the sampled rows        |
+| `"missing"`  | Missing values handled by the model     | Prediction for a row with all values missing |
 
 ```python
 explainer = sdm.explain.ShapleyExplainer(imputer="baseline")
