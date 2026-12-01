@@ -246,7 +246,7 @@ class FP8AttentionBackend(AttentionBackend):
 
         # Launch settings measured to avoid register spills:
         channels, context = query.size(-1), key.size(-3)
-        wide = channels == 256 or (channels == 128 and context >= 32768)
+        wide = channels >= 128
         blackwell_64 = channels == 64 and torch.cuda.get_device_capability(
             query.device
         ) in {(12, 0), (12, 1)}
