@@ -57,7 +57,7 @@ explanation = explainer(
 ```
 
 The explainer returns one {py:class}`shapiq.interaction_values.InteractionValues` object per query row.
-The Shapley values of a row and its base value sum to its prediction.
+The Shapley values of a row and its reference prediction sum to its prediction.
 They are exact when `budget` covers all {math}`2^D` subsets of the {math}`D` columns, and approximated from sampled subsets otherwise.
 The `output` names one column of the {py:meth}`~sdm.models.ICLModel.predict` output, *e.g.*, a class for classification or the median `"q500"` for regression.
 
@@ -76,7 +76,7 @@ values.plot_network(feature_names=values.feature_names, show=True)
 ```
 
 An in-context model can also remove a column by never seeing it.
-{py:class}`~sdm.explain.RecontextualizedShapleyExplainer` drops the columns outside a subset from both the in-context and the query examples, which avoids predictions for imputed rows that the model has no examples for.
+{py:class}`~sdm.explain.RecontextualizedShapleyExplainer` drops the columns outside a subset from both the in-context and the query examples.
 It takes the in-context examples instead of a fitted model:
 
 ```python
