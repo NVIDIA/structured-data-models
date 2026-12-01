@@ -25,6 +25,46 @@ class LOCOExplainer:
     model is called once with all columns and once without each column, and
     the importance of a column is the score decrease without it.
 
+    .. testcode::
+
+        import sdm
+        import torch
+
+        x_context = sdm.TableTensor.from_tensor(
+            torch.tensor([
+                [-3., 0.],
+                [-2., 1.],
+                [-1., 2.],
+                [ 1., 0.],
+                [ 2., 1.],
+                [ 3., 2.],
+            ], device="cuda"),
+            columns=["signal", "noise"],
+        )
+        y_context = sdm.TableTensor.from_tensor(
+            2 * x_context["signal"].numerical,
+            columns=["target"],
+        )
+        x_query = sdm.TableTensor.from_tensor(
+            torch.tensor([[-0.5, 1.], [0., 1.], [0.5, 1.]], device="cuda"),
+            columns=["signal", "noise"],
+        )
+        y_query = sdm.TableTensor.from_tensor(
+            2 * x_query["signal"].numerical,
+            columns=["target"],
+        )
+
+        model = sdm.models.TabICLv2(device="cuda")
+
+        explainer = sdm.explain.LOCOExplainer()
+        out = explainer(model, x_context, y_context, x_query, y_query)
+
+        # "signal" attributions:
+        float(out["signal"].numerical)  # 0.5464
+
+        # "noise" attributions:
+        float(out["noise"].numerical)  # -0.0187
+
     Args:
         scoring: A function ``scoring(pred, target)`` that maps the predictions
             and the targets of the query rows to one number, for which
@@ -41,7 +81,7 @@ class LOCOExplainer:
     ) -> None:
         self.scoring = default_scoring if scoring is None else scoring
 
-    def explain(
+    def __call__(
         self,
         model: ICLModel,
         x_context: TableTensor,
@@ -97,3 +137,6 @@ class LOCOExplainer:
             tensor=torch.stack(list(decreases.values()), dim=-1).unsqueeze(-2),
             columns=list(decreases),
         )
+
+    def __repr__(self) -> str:
+        return f"{self.__class__.__name__}()"

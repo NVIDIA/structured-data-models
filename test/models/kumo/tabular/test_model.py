@@ -12,13 +12,14 @@ import sdm.processing as sp
 from sdm import (
     CategoricalTensor,
     ColumnarTensor,
+    RelatedTables,
     StringTensor,
     Stype,
     TableTensor,
 )
-from sdm.explain.gradient import CaptureInputs
-from sdm.models import KumoTabular
-from sdm.testing import onlyMPS
+from sdm.models import Callback, KumoTabular
+from sdm.nn.attention_backend import FP8AttentionBackend
+from sdm.testing import onlyCUDA, onlyMPS
 
 
 def _build(
@@ -98,6 +99,20 @@ def _recipe() -> sp.Recipe:
         target=sp.StypeDispatch(numerical=sp.Standardize()),
         output=[sp.AverageEstimators()],
     )
+
+
+class CaptureInputs(Callback):
+    def __init__(self) -> None:
+        self.inputs: list[TableTensor] = []
+
+    def on_query_preprocessing_end(
+        self,
+        model: torch.nn.Module,
+        x: TableTensor,
+        related_tables: RelatedTables[TableTensor] | None,
+    ) -> tuple[TableTensor, RelatedTables[TableTensor] | None]:
+        self.inputs.append(x)
+        return x, related_tables
 
 
 def test_forward(
@@ -298,6 +313,42 @@ def test_fit_predict(
     )
 
 
+@onlyCUDA
+def test_fit_predict_fp8_attention_backend() -> None:
+    pytest.importorskip("triton")
+    capability = torch.cuda.get_device_capability()
+    if capability not in {(8, 9), (9, 0), (12, 0), (12, 1)}:
+        pytest.skip("FP8AttentionBackend does not support this GPU")
+    model = _build("regression", "small").cuda()
+    x = torch.randn(300, 6, device="cuda")
+    y = x.sum(dim=-1, keepdim=True)
+
+    model.fit(
+        x=x[:200],
+        y=y[:200],
+        recipe=_recipe(),
+        kv_cache_dtype="fp8_per_head",
+    )
+    expected = model.predict(x[200:])
+    for layer in model.models["regression"].icl_block.layers:
+        layer.attn.sdpa.backend = FP8AttentionBackend()
+    model.fit(
+        x=x[:200],
+        y=y[:200],
+        recipe=_recipe(),
+        kv_cache_dtype="fp8_per_head",
+    )
+    actual = model.predict(x[200:])
+
+    assert not actual.numerical.equal(expected.numerical)
+    torch.testing.assert_close(
+        actual=actual.numerical,
+        expected=expected.numerical,
+        atol=0.1,
+        rtol=0.02,
+    )
+
+
 def test_missing_values_pass_through_fit_predict(
     size: Literal["small", "medium", "large"],
 ) -> None:
@@ -447,7 +498,7 @@ def test_compile_predict(
     # Callbacks see a single row as it is.
     capture = CaptureInputs()
     predict(x[42:43], callbacks=[capture])
-    assert capture.inputs[0][0].size(-2) == 1
+    assert capture.inputs[0].size(-2) == 1
 
     # The caller chooses the dynamic dimensions. Queries of 8, 3 and 1 rows
     # compile 3 graphs without dynamic rows, and 1 graph with them.

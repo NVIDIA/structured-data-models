@@ -32,6 +32,49 @@ class PermutationExplainer:
 
     Each column is in turn shuffled across the query rows of a fitted model.
 
+    .. testcode::
+
+        import sdm
+        import torch
+
+        x_context = sdm.TableTensor.from_tensor(
+            torch.tensor([
+                [-3., 0.],
+                [-2., 1.],
+                [-1., 2.],
+                [ 1., 0.],
+                [ 2., 1.],
+                [ 3., 2.],
+            ], device="cuda"),
+            columns=["signal", "noise"],
+        )
+        y_context = sdm.TableTensor.from_tensor(
+            2 * x_context["signal"].numerical,
+            columns=["target"],
+        )
+        x_query = sdm.TableTensor.from_tensor(
+            torch.tensor([[-0.5, 1.], [0., 1.], [0.5, 1.]], device="cuda"),
+            columns=["signal", "noise"],
+        )
+        y_query = sdm.TableTensor.from_tensor(
+            2 * x_query["signal"].numerical,
+            columns=["target"],
+        )
+
+        model = sdm.models.TabICLv2(device="cuda")
+        model.fit(x_context, y_context)
+
+        explainer = sdm.explain.PermutationExplainer(num_repeats=3)
+        out = explainer(model, x_query, y_query)
+
+        # "signal" attributions, one per shuffle repeat:
+        out["signal"].numerical.squeeze()
+        # [2.2752, 2.9862, 2.2040]
+
+        # "noise" attributions:
+        out["noise"].numerical.squeeze()
+        # [0.0, 0.0, 0.0]
+
     Args:
         num_repeats: The number of shuffles ``N`` per column.
         scoring: A function ``scoring(pred, target)`` that maps the predictions
@@ -51,7 +94,7 @@ class PermutationExplainer:
         self.num_repeats = num_repeats
         self.scoring = default_scoring if scoring is None else scoring
 
-    def explain(
+    def __call__(
         self,
         model: ICLModel,
         x: TableTensor,
@@ -106,3 +149,6 @@ class PermutationExplainer:
             tensor=torch.stack(list(decreases.values()), dim=-1),
             columns=list(decreases),
         )
+
+    def __repr__(self) -> str:
+        return f"{self.__class__.__name__}(num_repeats={self.num_repeats})"
