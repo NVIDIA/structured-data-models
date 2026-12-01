@@ -84,7 +84,7 @@ class QuantizedTensor(DeviceMixin):
             tensor: The tensor to quantize.
             dim: The dimensions that share a scale.
         """
-        amax = tensor.abs().amax(dim=dim, keepdim=True)
+        amax = tensor.abs().amax(dim=dim, keepdim=True).clamp_min(1e-12)
         # Divide in the input dtype to avoid a full-size float32 copy:
         scale = (amax / 448).clamp_min(torch.finfo(tensor.dtype).tiny)
         qdata = (tensor / scale).clamp_(-448, 448).to(torch.float8_e4m3fn)
