@@ -193,25 +193,22 @@ class KumoTabular(ICLModel):
     def _compile_predict(self, **kwargs: Any) -> Callable[..., TableTensor]:
         r"""Compile components of :meth:`predict` using :func:`torch.compile`.
 
-        Three components are compiled, see :mod:`sdm.models.base.compile`:
+        :meth:`predict` itself runs as plain Python and calls three compiled
+        components, see :mod:`sdm.models.base.compile`:
 
-        * the feature processors, one call per stype route and one after
-          the routes, each for all estimators, as tensor ops on plain
-          tensors with all sizes dynamic, see
-          :func:`~sdm.models.base.compile.compile_features`. Their graphs
-          serve later fits on tables of other columns.
-        * the model of a task, one call per estimator batch, with the rows of
-          the query and of the context dynamic from the first call. Other
-          sizes, *e.g.*, the number of columns, are static until they change,
-          which compiles a graph in which they are dynamic.
+        * the tensor ops of the feature processors, with all sizes dynamic,
+          see :func:`~sdm.models.base.compile.compile_features`.
+        * the model of a task, once per estimator batch, with the rows of the
+          query and of the context dynamic from the first call. Other sizes,
+          *e.g.*, the number of columns, are static until they change, which
+          compiles a graph in which they are dynamic.
         * the output step of regression, with all sizes dynamic.
 
-        All other steps of :meth:`predict` run uncompiled, *e.g.*, the lookup
-        of categories, so that the names and order of the columns and of the
-        classes do not enter the graphs. A query of one row is repeated, and
-        one without rows runs uncompiled. Another number of estimators
-        compiles other graphs of the feature processors and the output
-        step.
+        The names and order of the columns and of the classes stay outside of
+        the graphs, which therefore serve later fits on other tables. Another
+        number of estimators compiles other graphs of the feature processors
+        and of the output step. A query of one row is repeated, and one
+        without rows runs uncompiled.
 
         Args:
             kwargs: Keyword arguments passed to :func:`torch.compile`, see
@@ -219,7 +216,6 @@ class KumoTabular(ICLModel):
 
         Returns:
             The compiled function, which is called like :meth:`predict`.
-            :meth:`predict` itself is not compiled.
         """
         models = {
             task: partial(
@@ -228,12 +224,15 @@ class KumoTabular(ICLModel):
             )
             for task, model in self.models.items()
         }
-        output = compile_component(_transform_quantile_output, **kwargs)
+        output = partial(
+            _transform_output_compiled,
+            compile_component(_transform_quantiles, **kwargs),
+        )
         predict = partial(
             self._predict,
             features=compile_features(**kwargs),
             models=models,
-            output=partial(_transform_output_of_quantiles, output),
+            output=output,
         )
         return repeat_single_rows(predict, self.predict)
 
@@ -426,8 +425,8 @@ class _KumoTabular(torch.nn.Module):
         return self.icl_block(x=x, y=y, train_size=train_size)
 
 
-def _transform_output_of_quantiles(
-    output: Callable[..., TableTensor],
+def _transform_output_compiled(
+    transform_quantiles: Callable[..., TableTensor],
     recipe_execution: RecipeExecution,
     outs: Sequence[TableTensor],
     *,
@@ -443,10 +442,13 @@ def _transform_output_of_quantiles(
         return _transform_output(recipe_execution, outs, invert=invert)
     # Plain tensors: the outputs of one estimator batch share blocks, on which
     # a graph would specialize.
-    return output(recipe_execution, [out.numerical for out in outs])
+    return transform_quantiles(
+        recipe_execution,
+        [out.numerical for out in outs],
+    )
 
 
-def _transform_quantile_output(
+def _transform_quantiles(
     recipe_execution: RecipeExecution,
     outs: Sequence[Tensor],  # [..., R, 999]
 ) -> TableTensor:
@@ -487,18 +489,20 @@ def _call_with_dynamic_rows(
     # the first call; other sizes become dynamic once they change. Copies of
     # the cache carry no marks, so every call marks them.
     torch._dynamo.maybe_mark_dynamic(x, x.dim() - 2)
-    caches = [cache]
-    while caches:
-        node = caches.pop()
-        for value in () if node is None else node.values():
-            if isinstance(value, Cache):
-                caches.append(value)
-            elif isinstance(value, KVCacheEntry):
-                for tensor in (value.key, value.value):
-                    # The values of quantized ones, not their per-head scales.
-                    if isinstance(tensor, QuantizedTensor):
-                        tensor = tensor.qdata
-                    # `[..., R, H, C]`
-                    torch._dynamo.maybe_mark_dynamic(tensor, tensor.dim() - 3)
+    if cache is not None:
+        _mark_dynamic_rows(cache)
     out = model(x=x, y=y, categorical_mask=categorical_mask, cache=cache)
     return out.reshape(*batch, *out.size()[-2:])
+
+
+def _mark_dynamic_rows(cache: Cache) -> None:
+    for value in cache.values():
+        if isinstance(value, Cache):
+            _mark_dynamic_rows(value)
+        elif isinstance(value, KVCacheEntry):
+            for tensor in value:
+                # The values of quantized ones, not their per-head scales.
+                if isinstance(tensor, QuantizedTensor):
+                    tensor = tensor.qdata
+                # `[..., R, H, C]`
+                torch._dynamo.maybe_mark_dynamic(tensor, tensor.dim() - 3)
