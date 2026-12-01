@@ -477,7 +477,7 @@ class AlignCategories(EnsembleProcessor):
                 for batch_categories in fitted_categories
             ]
         )
-        num_categories = codes.new_tensor(sizes)  # [C]
+        num_categories = codes.new_tensor(sizes, dtype=torch.long)  # [C]
         # Each code indexes the lookup of its column.
         index = codes.to(torch.long, copy=True)
         index += num_categories.cumsum(0) - num_categories
@@ -591,7 +591,7 @@ def _memo_get(
             [
                 (a == b).all()
                 for a, b in zip(snapshot, tensors, strict=True)
-                if b is not None
+                if a is not None and b is not None
             ]
         )
         if bool(same.all()):

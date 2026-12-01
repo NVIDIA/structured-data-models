@@ -353,7 +353,8 @@ def test_tensor_ops_match_transform(case: ProcessorCase) -> None:
         [cast(TableTensor, group)], [(0, i) for i in range(len(table))]
     )
     processor = sp.EnsembleProcessor.as_processor(deepcopy(case.processor))
-    expected = processor.fit_transform_ensemble(table)
+    processor.fit_ensemble(table)
+    expected = processor.transform_ensemble(table)
     for member_id in range(len(table)):
         member = table[member_id]
         found = processor._member_tensor_ops(

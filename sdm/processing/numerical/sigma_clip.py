@@ -124,7 +124,7 @@ class ClipSigma(Processor):
             _split_tensor(out, size, dim=-2),
             strict=True,
         ):
-            # `_log_clip`, written into the output:
+            # `_log_clip`, in place and written into the output:
             log_abs = inp.abs().log1p_().to(dtype)
             torch.sub(self.lower_bound, log_abs, out=clipped)
             torch.maximum(clipped, inp, out=clipped)
@@ -145,6 +145,6 @@ class ClipSigma(Processor):
 
 def _log_clip(x: Tensor, lower_bound: Tensor, upper_bound: Tensor) -> Tensor:
     dtype = torch.promote_types(x.dtype, lower_bound.dtype)
-    log_abs = x.abs().log1p_().to(dtype)
+    log_abs = x.abs().log1p().to(dtype)
     clipped = torch.maximum(lower_bound - log_abs, x)
-    return torch.minimum(log_abs.add_(upper_bound), clipped)
+    return torch.minimum(log_abs + upper_bound, clipped)
