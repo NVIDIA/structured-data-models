@@ -1,7 +1,7 @@
 # Explainability
 
 The [`sdm.explain`](api/explain) package provides methods for explaining predictions from an {py:class}`~sdm.models.ICLModel`.
-It includes both wrappers around external libraries such as [`shapiq`](https://shapiq.readthedocs.io) and [`captum`](https://captum.ai/), as well as native implementations that require no additional dependencies.
+It includes both wrappers around external libraries such as [`shapiq`](https://shapiq.readthedocs.io) and [`captum`](https://captum.ai/), and native implementations that require no additional dependencies.
 
 All explainers follow a similar interface, but their arguments and return types vary by method.
 Some explain preprocessed numerical features rather than raw inputs, and some require a fitted model.
@@ -11,7 +11,7 @@ Once initialized, an explainer can be reused across different models and inputs:
 import sdm
 
 explainer = sdm.explain.SaliencyExplainer()
-explanation = explainer(model, x_query)
+explanation = explainer(model, x_query, output="True")
 ```
 
 ## Choosing an Explainer
@@ -20,7 +20,7 @@ explanation = explainer(model, x_query)
 
 | Explainer                                                 | Question                                                          | Background Data |
 | --------------------------------------------------------- | ----------------------------------------------------------------- | -------------------------------------- |
-| {py:class}`~sdm.explain.SaliencyExplainer`                | How sensitive is the prediction to a small change of an input?    | |
+| {py:class}`~sdm.explain.SaliencyExplainer`                | How sensitive is the prediction to a small change in an input?    | |
 | {py:class}`~sdm.explain.ShapleyExplainer`                 | How much does each column contribute to the prediction of a row?  | Reference rows                         |
 | {py:class}`~sdm.explain.RecontextualizedShapleyExplainer` | The same, for a model that never sees the removed columns.        | In-context examples                    |
 | {py:class}`~sdm.explain.ICEExplainer`                     | How does the prediction of a row respond when one column changes? | |
@@ -56,9 +56,9 @@ explanation = explainer(
 )
 ```
 
-Each row is returned as {py:class}`shapiq.interaction_values.InteractionValues`.
+The explainer returns one {py:class}`shapiq.interaction_values.InteractionValues` object per query row.
 The Shapley values of a row and its base value sum to its prediction.
-They are exact once the `budget` covers all {math}`2^D` subsets of the {math}`D` columns, and approximated from sampled subsets below.
+They are exact when `budget` covers all {math}`2^D` subsets of the {math}`D` columns, and approximated from sampled subsets otherwise.
 The `output` names one column of the {py:meth}`~sdm.models.ICLModel.predict` output, *e.g.*, a class for classification or the median `"q500"` for regression.
 
 Passing `max_order=2` returns k-Shapley interaction values (k-SII) instead, which split the prediction into main effects and pairwise interactions:
@@ -70,6 +70,7 @@ sdm.explain.ShapleyExplainer(imputer="baseline", max_order=2)
 {py:class}`~shapiq.interaction_values.InteractionValues` can be plotted by [`shapiq`](https://shapiq.readthedocs.io) itself:
 
 ```python
+values = explanation[0]
 values.plot_waterfall(feature_names=values.feature_names, show=True)
 values.plot_network(feature_names=values.feature_names, show=True)
 ```
@@ -80,10 +81,10 @@ It takes the in-context examples instead of a fitted model:
 
 ```python
 explainer = sdm.explain.RecontextualizedShapleyExplainer()
-explanation = explainer.explain(
+explanation = explainer(
     model,
     x_context=x_context,
-    y_context=y_train,
+    y_context=y_context,
     x_query=x_query,
     output="True",
     budget=256,
@@ -91,9 +92,9 @@ explanation = explainer.explain(
 ```
 
 Both explainers return the same kind of values, but answer different questions: {py:class}`~sdm.explain.ShapleyExplainer` explains how the fitted model uses the value of a column, and {py:class}`~sdm.explain.RecontextualizedShapleyExplainer` explains what the model gains from having the column at all.
- When columns are dependent, replacing individual values can create unrealistic combinations.
- Recontextualization instead removes the column from both the in-context examples and query rows, letting the model use the remaining columns.
- However, recontextualization is more expensive because it reprocesses the in-context examples for each model call.
+When columns are dependent, replacing individual values can create unrealistic combinations of original and replacement values.
+Recontextualization instead removes the column from both the in-context examples and query rows, letting the model use the remaining columns.
+However, recontextualization is more expensive because it reprocesses the in-context examples for each model call.
 
 ## ICE and Partial Dependence
 
@@ -114,13 +115,13 @@ explanation = explainer(model, x_query, output="True", inputs="age")
 grid, average = explanation["age"]  # [G], [G]
 ```
 
-The grid of a numerical column holds `grid_resolution` evenly spaced values between its 5% and 95% quantiles in the query rows, and the grid of a categorical column holds the categories of the query rows.
+The grid of a numerical column holds `grid_resolution` evenly spaced values between its 5th and 95th percentiles in the query rows, and the grid of a categorical column holds the categories of the query rows.
 Plot the curves against the grid, *e.g.*, with [`matplotlib`](https://matplotlib.org):
 
 ```python
 import matplotlib.pyplot as plt
 
-plt.plot(grid.cpu(), curves.cpu(), color="gray")  # ICE
+plt.plot(grid.cpu(), curve.t().cpu(), color="gray")  # ICE
 plt.plot(grid.cpu(), average.cpu(), color="black")  # Mean
 ```
 
