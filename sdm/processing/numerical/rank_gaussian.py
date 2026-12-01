@@ -1,7 +1,6 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-
 import torch
 from torch import Tensor
 
@@ -142,28 +141,26 @@ class RankGaussian(Processor):
 
     def _transform(self, table: TableTensor) -> TableTensor:
         numerical = table.numerical
-        columns = numerical.movedim(-1, -2)  # [..., C, R]
-        values = self._values.flatten(end_dim=-2)
-        probabilities = self._probabilities.flatten(end_dim=-2)
         output = torch.empty_like(numerical)
         # Rows transform on their own, so chunks of rows bound the
         # interpolation temporaries of about a dozen values per cell.
         size = split_size(
-            num_items=columns.size(-1),
-            item_bytes=columns[..., :1].numel() * 12 * values.itemsize,
+            num_items=numerical.size(-2),
+            item_bytes=numerical[..., :1, :].numel()
+            * 12
+            * self._values.itemsize,
             device=numerical.device,
         )
         for rows, out in zip(
-            _split_tensor(columns, size, dim=-1),
+            _split_tensor(numerical, size, dim=-2),
             _split_tensor(output, size, dim=-2),
             strict=True,
         ):
-            out.copy_(_rank_gaussian(rows, values, probabilities))
+            out.copy_(_rank_gaussian(rows, self._values, self._probabilities))
         return table.replace_blocks(numerical=output)
 
     def _tensor_op(self) -> TensorOp:
-        args = (self._values, self._probabilities)
-        return TensorOp(_rank_gaussian_block, args)
+        return TensorOp(_rank_gaussian, (self._values, self._probabilities))
 
     def __repr__(self, *, indent: int = 0) -> str:
         return (
@@ -173,28 +170,17 @@ class RankGaussian(Processor):
 
 
 def _rank_gaussian(
-    rows: Tensor,  # [..., C, R]
-    values: Tensor,  # [N, K], N = prod(...) * C
-    probabilities: Tensor,  # [N, K]
-) -> Tensor:  # [..., R, C]
-    quantiles = _batched_interp(
-        rows.flatten(end_dim=-2).to(values.dtype).contiguous(),
-        values,
-        probabilities,
-    )
-    normal = _ndtri(quantiles).reshape(rows.shape)
-    return normal.masked_fill_(rows.isnan(), torch.nan).mT
-
-
-def _rank_gaussian_block(
     x: Tensor,  # [..., R, C]
     values: Tensor,  # [..., C, K]
     probabilities: Tensor,  # [..., C, K]
 ) -> Tensor:  # [..., R, C]
-    out = _rank_gaussian(
-        x.movedim(-1, -2),
+    columns = x.movedim(-1, -2)  # [..., C, R]
+    quantiles = _batched_interp(
+        columns.flatten(end_dim=-2).to(values.dtype).contiguous(),
         values.flatten(end_dim=-2),
         probabilities.flatten(end_dim=-2),
     )
-    # The dtype of the block, as `RankGaussian._transform` writes into it.
-    return out.to(x.dtype)
+    normal = _ndtri(quantiles).reshape(columns.shape)
+    normal.masked_fill_(columns.isnan(), torch.nan)
+    # The knots are at least single precision; the block keeps its dtype.
+    return normal.mT.to(x.dtype)
