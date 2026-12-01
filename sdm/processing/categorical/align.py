@@ -1,8 +1,9 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-from collections.abc import Iterator, Mapping, Sequence
-from typing import Literal, cast
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from typing import Any, Literal, Self, cast
+from weakref import ReferenceType, ref
 
 import torch
 from torch import Tensor
@@ -85,6 +86,64 @@ class AlignCategories(EnsembleProcessor):
         self.sort_by = sort_by
         self.min_frequency = min_frequency
         self._categories: BufferList[BufferList[Tensor]] = BufferList()
+        self._fitted_lookups: dict[
+            tuple[int, int],
+            tuple[ReferenceType[Tensor], ReferenceType[Tensor], Tensor],
+        ] = {}
+
+    def _load_from_state_dict(
+        self,
+        state_dict: dict[str, Any],
+        prefix: str,
+        local_metadata: dict[str, Any],
+        strict: bool,
+        missing_keys: list[str],
+        unexpected_keys: list[str],
+        error_msgs: list[str],
+    ) -> None:
+        self._fitted_lookups.clear()
+        super()._load_from_state_dict(
+            state_dict,
+            prefix,
+            local_metadata,
+            strict,
+            missing_keys,
+            unexpected_keys,
+            error_msgs,
+        )
+
+    def _apply(
+        self,
+        fn: Callable[[Tensor], Tensor],
+        recurse: bool = True,
+    ) -> Self:
+        self._fitted_lookups.clear()
+        return super()._apply(fn, recurse=recurse)
+
+    def __getstate__(self) -> dict[str, object]:
+        state = super().__getstate__()
+        state["_fitted_lookups"] = {}
+        return state
+
+    def _fitted_lookup(
+        self,
+        input_categories: Tensor,
+        fitted_categories: Tensor,
+    ) -> Tensor | None:
+        if torch.compiler.is_compiling():
+            return None
+        entry = self._fitted_lookups.get(
+            (id(input_categories), id(fitted_categories))
+        )
+        if entry is None:
+            return None
+        input_ref, fitted_ref, lookup = entry
+        if (
+            input_ref() is input_categories
+            and fitted_ref() is fitted_categories
+        ):
+            return lookup
+        return None
 
     def _fit_column(
         self,
@@ -157,6 +216,18 @@ class AlignCategories(EnsembleProcessor):
         lookup = torch.full_like(counts, -1)
         lookup.scatter_(1, order, torch.where(observed, rank, -1))
         aligned_codes = torch.where(mask, lookup.gather(1, indices), -1)
+        # Floating vocabularies retain the existing NaN-sensitive matching.
+        if (
+            not torch.compiler.is_compiling()
+            and not input_categories.is_floating_point()
+        ):
+            for position, categories in enumerate(fitted_categories):
+                identity = (id(input_categories), id(categories))
+                self._fitted_lookups[identity] = (
+                    ref(input_categories),
+                    ref(categories),
+                    lookup[position],
+                )
         return tuple(fitted_categories), aligned_codes
 
     def _fit_columns(
@@ -224,6 +295,7 @@ class AlignCategories(EnsembleProcessor):
         *,
         generator: torch.Generator | None = None,
     ) -> None:
+        self._fitted_lookups.clear()
         fitted_categories, _ = self._fit_columns(
             table,
             align_codes=False,
@@ -238,6 +310,7 @@ class AlignCategories(EnsembleProcessor):
         *,
         generator: torch.Generator | None = None,
     ) -> TableTensor:
+        self._fitted_lookups.clear()
         fitted_categories, aligned_tables = self._fit_and_align(table)
         self._categories = BufferList(
             BufferList(categories) for categories in fitted_categories
@@ -282,6 +355,7 @@ class AlignCategories(EnsembleProcessor):
         *,
         generator: torch.Generator | None = None,
     ) -> None:
+        self._fitted_lookups.clear()
         fitted_categories = []
         for group in ensemble_table._iter_groups():
             group_categories, _ = self._fit_columns(
@@ -299,6 +373,7 @@ class AlignCategories(EnsembleProcessor):
         *,
         generator: torch.Generator | None = None,
     ) -> EnsembleTable:
+        self._fitted_lookups.clear()
         fitted_categories = []
         aligned_tables = []
         for group in ensemble_table._iter_groups():
@@ -421,6 +496,12 @@ class AlignCategories(EnsembleProcessor):
                     column_categories in lookup_by_categories
                     or column_categories in pending_categories
                 ):
+                    continue
+                lookup = self._fitted_lookup(
+                    input_categories, column_categories
+                )
+                if lookup is not None:
+                    lookup_by_categories[column_categories] = lookup
                     continue
                 if column_categories.numel() == 0:
                     lookup_by_categories[column_categories] = codes.new_full(

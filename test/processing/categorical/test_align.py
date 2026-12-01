@@ -1,7 +1,8 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-from typing import Literal
+import io
+from typing import Literal, cast
 
 import pandas as pd
 import pytest
@@ -539,4 +540,71 @@ def test_string_category_lookups_compile(compilation: None) -> None:
     torch.testing.assert_close(
         actual=second,
         expected=torch.tensor([1, -1, -1], dtype=codes.dtype),
+    )
+
+
+@withCUDA
+@pytest.mark.parametrize("kind", ["numeric", "string"])
+def test_align_categories_fitted_vocabulary_survives_state_changes(
+    device: torch.device,
+    kind: str,
+) -> None:
+    categories = (
+        torch.tensor([10, 20], device=device)
+        if kind == "numeric"
+        else StringTensor.from_list(["blue", "red"], device=device)
+    )
+    first = TableTensor(
+        categorical=CategoricalTensor(
+            code=torch.tensor(
+                [[0], [0], [1]], dtype=torch.int32, device=device
+            ),
+            categories=(categories,),
+        ),
+    )
+    second = first.replace_blocks(
+        categorical=CategoricalTensor(
+            code=torch.tensor(
+                [[1], [1], [0]], dtype=torch.int32, device=device
+            ),
+            categories=(categories,),
+        ),
+    )
+    processor = AlignCategories(sort_by="frequency")
+    processor.fit_transform(first)
+    reference = AlignCategories(sort_by="frequency").fit(second)
+    expected = reference.transform(first)
+    # StringTensor buffers cannot be copied in place.
+    processor.load_state_dict(reference.state_dict(), assign=kind == "string")
+    assert processor.transform(first).equal(expected)
+
+    processor.fit_transform(first)
+    processor.fit_transform(second)
+    assert processor.transform(first).equal(expected)
+
+    checkpoint = io.BytesIO()
+    torch.save(processor, checkpoint)
+    checkpoint.seek(0)
+    restored = torch.load(checkpoint, weights_only=False)
+    assert restored.transform(first).equal(expected)
+    first_cpu = cast(TableTensor, first.cpu())
+    assert processor.cpu().transform(first_cpu).equal(expected.cpu())
+
+
+@withCUDA
+def test_align_categories_shared_vocabulary_preserves_nan_matching(
+    device: torch.device,
+) -> None:
+    categories = torch.tensor([torch.nan, 10.0, 20.0], device=device)
+    table = TableTensor(
+        categorical=CategoricalTensor(
+            code=torch.arange(3, dtype=torch.int32, device=device).view(-1, 1),
+            categories=(categories,),
+        ),
+    )
+    reference = AlignCategories().fit(table).transform(table)
+    processor = AlignCategories()
+    processor.fit_transform(table)
+    assert processor.transform(table).categorical.code.equal(
+        reference.categorical.code,
     )
