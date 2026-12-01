@@ -38,8 +38,8 @@ def _check_categorical_codes(table: TableTensor) -> None:
         return
     # One check of all columns, as each waits for the device.
     code = categorical.code
-    size = code.new_tensor(sizes, dtype=torch.long)
-    outside = (code >= size).flatten(0, -2).any(0)
+    num_categories = code.new_tensor(sizes, dtype=torch.long)
+    outside = (code >= num_categories).flatten(0, -2).any(0)
     if outside.any():
         raise ValueError(message(int(outside.nonzero()[0])))
 

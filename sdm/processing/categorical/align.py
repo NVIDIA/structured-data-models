@@ -458,35 +458,36 @@ class AlignCategories(EnsembleProcessor):
 
         if not fitted_categories:
             return ()
-        # One gather for all columns, from the lookups of a batch side by
-        # side and a last one for missing codes: [B, sum(sizes) + 1].
+        # One gather for all columns: the lookups of a batch side by side,
+        # then one entry for missing codes, [B, sum(sizes) + 1].
         sizes = [c.numel() for c in _iter_categories(table.categorical)]
+        nonempty = [i for i, size in enumerate(sizes) if size]
+        missing = codes.new_full((1,), -1)
         lookup = torch.stack(
             [
                 torch.cat(
                     [
                         *(
-                            lookups[batch_categories[column_index]]
-                            for column_index, lookups in enumerate(
-                                lookups_by_column
-                            )
-                            if sizes[column_index]
+                            lookups_by_column[i][batch_categories[i]]
+                            for i in nonempty
                         ),
-                        codes.new_full((1,), -1),
+                        missing,
                     ]
                 )
                 for batch_categories in fitted_categories
             ]
         )
-        size = codes.new_tensor(sizes, dtype=torch.long)
+        num_categories = codes.new_tensor(sizes)  # [C]
+        # Each code indexes the lookup of its column.
+        index = codes.to(torch.long, copy=True)
+        index += num_categories.cumsum(0) - num_categories
         # Codes beyond a vocabulary index past the end, as a gather of the
         # lookup of their column alone would.
-        index = torch.where(
-            codes < size, codes + size.cumsum(0) - size, lookup.size(1)
+        index.masked_fill_(codes >= num_categories, lookup.size(1))
+        index.masked_fill_(
+            (codes < 0) | (num_categories == 0), lookup.size(1) - 1
         )
-        index = torch.where((codes < 0) | (size == 0), sum(sizes), index)
-        aligned_codes = lookup.gather(1, index.flatten(1))
-        aligned_codes = aligned_codes.view_as(codes)
+        aligned_codes = lookup.gather(1, index.flatten(1)).view_as(codes)
 
         return tuple(
             (table if single_table else table[batch_index]).replace_blocks(
@@ -611,7 +612,7 @@ def _memo_put(
             lookup.clone(),
         )
     )
-    del _LOOKUP_MEMO[:-8]
+    del _LOOKUP_MEMO[:-8]  # Keep the newest eight.
 
 
 @torch.library.custom_op("sdm::string_category_lookup", mutates_args=())
@@ -624,6 +625,7 @@ def _string_category_lookup(
 ) -> Tensor:
     """Keep the backend join's dynamic row pairs inside a fixed-size lookup."""
     memo_tensors = [*inputs, *fitted]
+    # -1 separates the layouts of the input and of the fitted categories.
     memo_layout = [*input_layout, -1, *fitted_layout]
     cached = _memo_get(memo_tensors, memo_layout, codes)
     if cached is not None:
