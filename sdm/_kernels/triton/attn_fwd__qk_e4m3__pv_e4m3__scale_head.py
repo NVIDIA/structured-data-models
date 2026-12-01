@@ -23,8 +23,8 @@ def _attn_fwd__qk_e4m3__pv_e4m3__scale_head_kernel(
     out_ptr,
     n_q_heads: tl.constexpr,
     n_kv_heads: tl.constexpr,
-    # TODO: Avoid recompiling for each query and context length.
-    n_queries: tl.constexpr,
+    n_queries,
+    # A runtime context length costs registers and spills; it is fixed per fit.
     n_context: tl.constexpr,
     head_dim: tl.constexpr,
     attn_scale: tl.constexpr,
