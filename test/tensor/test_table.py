@@ -15,9 +15,11 @@ from sdm import (
     CategoricalTensor,
     ColumnarTensor,
     NaT,
+    NullableTensor,
     StringTensor,
     Stype,
     TableTensor,
+    VarLenTensor,
 )
 from sdm.testing import onlyCUDA, withCUDA
 
@@ -385,6 +387,86 @@ def test_replace_blocks_validates_replacement_shape() -> None:
 
     with pytest.raises(ValueError, match="hold 2 columns"):
         tensor.replace_blocks(numerical=torch.ones(2, 3))
+
+
+@withCUDA
+@pytest.mark.parametrize("layout", ["plain", "batched", "strided", "empty"])
+def test_select_columns_preserves_mixed_blocks(
+    device: torch.device,
+    layout: str,
+) -> None:
+    table = TableTensor(
+        numerical=NullableTensor.from_list(
+            [[1, None, 3, 4], [None, 6, 7, 8]], device=device
+        ),
+        categorical=CategoricalTensor(
+            code=torch.tensor([[0, -1, 1, 0], [1, 0, -1, 1]], device=device),
+            categories=tuple(
+                torch.tensor([i, i + 1], device=device) for i in range(4)
+            ),
+        ),
+        datetime=torch.arange(8, device=device).view(2, 4),
+        text=StringTensor.from_list(
+            [["ä", None, "", "d"], ["e", "f", None, "你好"]], device=device
+        ),
+        id=ColumnarTensor(
+            tuple(torch.arange(2, device=device) + i for i in range(4))
+        ),
+    )
+    if layout == "batched":
+        table = table.unsqueeze(0).expand(3, -1, -1)
+    elif layout == "strided":
+        table = table[::2]
+    elif layout == "empty":
+        table = table[:0]
+
+    columns = {
+        stype: (names[0], names[2]) for stype, names in table.columns.items()
+    }
+    selected = [name for names in columns.values() for name in names]
+    actual = table.select_columns([*reversed(selected), selected[0]])
+    expected = TableTensor(
+        columns=columns,
+        **{
+            stype: torch.cat(
+                (block.narrow(-1, 0, 1), block.narrow(-1, 2, 1)), dim=-1
+            )
+            for stype, block in table.items()
+        },
+    )
+
+    assert actual.equal(expected)
+    assert actual.columns == columns
+    assert isinstance(actual.numerical, NullableTensor)
+    assert isinstance(expected.numerical, NullableTensor)
+    assert actual.numerical.data.equal(expected.numerical.data)
+    assert actual.numerical.valid.equal(expected.numerical.valid)
+    assert actual.categorical.categories[0] is table.categorical.categories[0]
+    assert actual.categorical.categories[1] is table.categorical.categories[2]
+    assert actual.text.tolist() == expected.text.tolist()
+    for position in range(2):
+        assert actual.id[..., position].data_ptr() == (
+            table.id[..., 2 * position].data_ptr()
+        )
+
+
+@withCUDA
+@pytest.mark.parametrize("offset_dtype", [torch.int32, torch.int64])
+def test_select_columns_preserves_ragged_values(
+    device: torch.device,
+    offset_dtype: torch.dtype,
+) -> None:
+    values = VarLenTensor.from_list(
+        [[[1, 2], None, [], [3]], [[4], [5, 6], [7, 8, 9], None]],
+        device=device,
+        offset_dtype=offset_dtype,
+    )
+    table = TableTensor(numerical=values)
+    output = table.select_columns(("num_0", "num_2")).numerical
+
+    assert isinstance(output, VarLenTensor)
+    assert output.tolist() == [[[1, 2], []], [[4], [7, 8, 9]]]
+    assert output.data_offset[1].dtype == offset_dtype
 
 
 def test_select_stypes() -> None:

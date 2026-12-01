@@ -6,7 +6,7 @@ import pytest
 import torch
 
 from sdm import NullableTensor
-from sdm.testing import onlyCUDA
+from sdm.testing import onlyCUDA, withCUDA
 
 
 def test_from_list() -> None:
@@ -78,6 +78,18 @@ def test_cudf_bool() -> None:
     assert tensor.dtype == torch.bool
     assert tensor.tolist() == [[True, None, False]]
     assert tensor.to_cudf().to_arrow().to_pylist() == [True, None, False]
+
+
+@withCUDA
+def test_gather(device: torch.device) -> None:
+    tensor = NullableTensor.from_list(
+        [[1, None, 3], [None, 5, 6]], device=device
+    )
+
+    columns = torch.tensor([[2, 0], [0, 1]], device=device)
+    assert tensor.gather(-1, columns).tolist() == [[3, 1], [None, 5]]
+    rows = torch.tensor([[1, 0, 1]], device=device)
+    assert torch.gather(tensor, 0, rows).tolist() == [[None, None, 6]]
 
 
 def test_nan_to_num() -> None:
