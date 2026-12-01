@@ -29,6 +29,10 @@ class RankGaussian(Processor):
     during transformation. Constant columns map to zero; columns without
     finite fitted values produce NaNs.
 
+    Transformation is differentiable with respect to its input. Gradients
+    follow the piecewise-linear interpolation of probabilities between
+    knots, so they jump at each knot and are zero beyond the fitted extremes.
+
     Args:
         max_knots: Maximum number of knots per column, at least ``2``. If
             ``None``, retain all fitted values.
@@ -166,13 +170,18 @@ class RankGaussian(Processor):
             _split_tensor(output, size, dim=-2),
             strict=True,
         ):
+            # Zero missing values so that their gradients are zero, not NaN.
+            missing = rows.isnan()
             quantiles = _batched_interp(
-                rows.flatten(end_dim=-2).to(values.dtype).contiguous(),
+                rows.masked_fill(missing, 0.0)
+                .flatten(end_dim=-2)
+                .to(values.dtype)
+                .contiguous(),
                 values,
                 probabilities,
             )
             normal = _ndtri(quantiles).reshape(rows.shape)
-            out.copy_(normal.masked_fill_(rows.isnan(), torch.nan).mT)
+            out.copy_(normal.mT).masked_fill_(missing.mT, torch.nan)
         return table.replace_blocks(numerical=output)
 
     def __repr__(self, *, indent: int = 0) -> str:

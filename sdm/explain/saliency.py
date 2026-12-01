@@ -19,6 +19,10 @@ class SaliencyExplainer:
     `"Deep Inside Convolutional Networks: Visualising Image Classification
     Models and Saliency Maps" <https://arxiv.org/abs/1312.6034>`_ paper.
 
+    For gradients with respect to raw numerical queries of models whose
+    default recipes support them, differentiate
+    :meth:`~sdm.models.ICLModel.predict` directly.
+
     .. testcode::
 
         import sdm
