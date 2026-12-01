@@ -71,7 +71,7 @@ class Clip(Processor, InvertibleMixin):
 
     def _tensor_op(self) -> TensorOp:
         if self.method == "hard":
-            return TensorOp(_clamp, (self.min_value, self.max_value))
+            return TensorOp(Tensor.clamp, (self.min_value, self.max_value))
         assert self.method == "saturate"
         return TensorOp(_saturate, (self.max_value,))
 
@@ -84,10 +84,6 @@ class Clip(Processor, InvertibleMixin):
             f"{' ' * indent}{self.__class__.__name__}("
             f"{self.min_value}, {self.max_value}{extra})"
         )
-
-
-def _clamp(x: Tensor, min_value: float, max_value: float) -> Tensor:
-    return x.clamp(min_value, max_value)
 
 
 def _saturate(x: Tensor, bound: float) -> Tensor:
