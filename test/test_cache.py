@@ -135,6 +135,12 @@ def test_quantized_tensor_rejects_invalid_data() -> None:
         QuantizedTensor(qdata=x.to(torch.float8_e4m3fn), scale=x.half())
 
 
+def test_quantized_tensor_scale_products_stay_normal() -> None:
+    x = torch.zeros(1, 4, 2, 8, dtype=torch.bfloat16)
+    scale = QuantizedTensor.quantize(x, dim=(-3, -1)).scale
+    assert (scale * scale).min() >= torch.finfo(torch.float32).tiny
+
+
 @pytest.mark.parametrize("dtype", [torch.float32, torch.float16])
 def test_cache_fp8_per_head(dtype: torch.dtype) -> None:
     key = torch.randn(2, 5, 3, 4, dtype=dtype)  # [B, KV, H, C]
