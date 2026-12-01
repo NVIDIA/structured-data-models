@@ -4,28 +4,28 @@
 import abc
 from collections.abc import (
     Callable,
+    Collection,
     Hashable,
     Iterable,
     Iterator,
     Mapping,
     MutableMapping,
 )
+from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any, NamedTuple, Self, cast
+from typing import NamedTuple, Self, cast, overload
 
 import torch
 from torch import Tensor
 
 from sdm._memory import set_pinned_max_round_threshold
 from sdm.tensor.mixin import DeviceMixin
+from sdm.tensor.var_len import _mark_dynamic
 
 
 class _KVCacheEntry(NamedTuple):
-    key: Tensor
-    value: Tensor
-    key_scale: Tensor | None = None
-    value_scale: Tensor | None = None
-    kv_cache_dtype: "KVCacheDType | None" = None
+    key: "Tensor | QuantizedTensor"
+    value: "Tensor | QuantizedTensor"
 
 
 class KVCacheEntry(_KVCacheEntry, DeviceMixin):
@@ -34,146 +34,127 @@ class KVCacheEntry(_KVCacheEntry, DeviceMixin):
     Args:
         key: Key projections with shape ``[..., KV, H, C]``.
         value: Value projections with shape ``[..., KV, H, C]``.
-        key_scale: Optional scales broadcastable to ``key``.
-        value_scale: Optional scales broadcastable to ``value``.
-        kv_cache_dtype: The storage dtype of K/V, if any.
     """
 
-    def __new__(cls, *args: Any, **kwargs: Any) -> Self:  # noqa: D102
-        self = super().__new__(cls, *args, **kwargs)
-        kv_cache_dtype = self.kv_cache_dtype or Unquantized()
-        if not kv_cache_dtype.is_quantized(self):
-            raise ValueError(
-                f"K/V do not match the key/value cache dtype "
-                f"'{type(kv_cache_dtype).__name__}'"
-            )
-        return self
+    def _tensors(self) -> Iterator[Tensor]:
+        for tensor in (self.key, self.value):
+            if isinstance(tensor, QuantizedTensor):
+                yield from tensor._tensors()
+            else:
+                yield tensor
 
-    def dequantize(self, dtype: torch.dtype) -> "KVCacheEntry":
-        r"""Returns the entry with quantized K/V dequantized to ``dtype``.
+    def _apply_tensor(self, fn: Callable[[Tensor], Tensor]) -> Self:
+        def apply(
+            tensor: Tensor | QuantizedTensor,
+        ) -> Tensor | QuantizedTensor:
+            if isinstance(tensor, QuantizedTensor):
+                return tensor._apply_tensor(fn)
+            return fn(tensor)
+
+        return self.__class__(key=apply(self.key), value=apply(self.value))
+
+
+@dataclass(frozen=True, eq=False)
+class QuantizedTensor(DeviceMixin):
+    r"""A tensor stored as FP8 (E4M3) values and FP32 scales.
+
+    Args:
+        qdata: The quantized values.
+        scale: The scales of ``qdata``, broadcastable to it.
+    """
+
+    qdata: Tensor
+    scale: Tensor
+
+    def __post_init__(self) -> None:
+        if (
+            self.qdata.dtype != torch.float8_e4m3fn
+            or self.scale.dtype != torch.float32
+        ):
+            raise ValueError(
+                f"Expected FP8 (E4M3) values and FP32 scales (got "
+                f"'{self.qdata.dtype}' and '{self.scale.dtype}')"
+            )
+
+    @classmethod
+    def quantize(cls, tensor: Tensor, dim: int | tuple[int, ...]) -> Self:
+        r"""Quantizes ``tensor`` scaled by its absolute maximum over ``dim``.
+
+        Args:
+            tensor: The tensor to quantize.
+            dim: The dimensions that share a scale.
+        """
+        amax = tensor.abs().amax(dim=dim, keepdim=True)
+        # Divide in the input dtype to avoid a full-size float32 copy:
+        scale = (amax / 448).clamp_min(torch.finfo(tensor.dtype).tiny)
+        qdata = (tensor / scale).clamp_(-448, 448).to(torch.float8_e4m3fn)
+        return cls(qdata=qdata, scale=scale.float())
+
+    @overload
+    def size(self) -> torch.Size: ...
+
+    @overload
+    def size(self, dim: int) -> int: ...
+
+    def size(self, dim: int | None = None) -> torch.Size | int:
+        r"""Returns the size of the quantized values.
+
+        Args:
+            dim: The dimension to return the size of, or all if ``None``.
+        """
+        return self.qdata.size(dim)
+
+    def dequantize(self, dtype: torch.dtype) -> Tensor:
+        r"""Returns the tensor in ``dtype``.
 
         Args:
             dtype: The target dtype.
         """
-        if self.kv_cache_dtype is None:
-            return self
-        return self.kv_cache_dtype.dequantize(self, dtype)
+        return self.qdata.to(dtype).mul_(self.scale)
 
     def _tensors(self) -> Iterator[Tensor]:
-        yield self.key
-        yield self.value
-        if self.key_scale is not None:
-            yield self.key_scale
-        if self.value_scale is not None:
-            yield self.value_scale
+        yield self.qdata
+        yield self.scale
 
     def _apply_tensor(self, fn: Callable[[Tensor], Tensor]) -> Self:
-        return self.__class__(
-            key=fn(self.key),
-            value=fn(self.value),
-            key_scale=None if self.key_scale is None else fn(self.key_scale),
-            value_scale=None
-            if self.value_scale is None
-            else fn(self.value_scale),
-            kv_cache_dtype=self.kv_cache_dtype,
-        )
+        return self.__class__(qdata=fn(self.qdata), scale=fn(self.scale))
 
 
 class KVCacheDType(abc.ABC):
     r"""Base class for the storage dtype of cached key/value projections."""
 
     @abc.abstractmethod
-    def is_quantized(self, entry: KVCacheEntry) -> bool:
-        r"""Returns whether K/V of ``entry`` are in this storage dtype.
-
-        Args:
-            entry: Key/value projections.
-        """
-
-    @abc.abstractmethod
-    def quantize(self, entry: KVCacheEntry) -> KVCacheEntry:
-        r"""Returns ``entry`` in this storage dtype.
-
-        Args:
-            entry: Key/value projections as computed by attention.
-        """
-
-    @abc.abstractmethod
-    def dequantize(
+    def quantize(
         self,
-        entry: KVCacheEntry,
-        dtype: torch.dtype,
-    ) -> KVCacheEntry:
-        r"""Returns ``entry`` with key/value projections in ``dtype``.
+        tensor: Tensor | QuantizedTensor,
+    ) -> Tensor | QuantizedTensor:
+        r"""Returns ``tensor`` in this storage dtype, or as is if quantized.
 
         Args:
-            entry: Key/value projections in this storage dtype.
-            dtype: The target dtype.
+            tensor: Key or value projections as computed by attention.
         """
 
 
 class Unquantized(KVCacheDType):
     r"""Leaves key/value projections as computed."""
 
-    def is_quantized(self, entry: KVCacheEntry) -> bool:  # noqa: D102
-        return entry.key_scale is None and entry.value_scale is None
-
-    def quantize(self, entry: KVCacheEntry) -> KVCacheEntry:  # noqa: D102
-        return entry
-
-    def dequantize(  # noqa: D102
+    def quantize(  # noqa: D102
         self,
-        entry: KVCacheEntry,
-        dtype: torch.dtype,
-    ) -> KVCacheEntry:
-        return entry
+        tensor: Tensor | QuantizedTensor,
+    ) -> Tensor | QuantizedTensor:
+        return tensor
 
 
 class Float8PerHead(KVCacheDType):
     r"""Quantizes key/value to FP8 (E4M3) with one FP32 scale per head."""
 
-    def is_quantized(self, entry: KVCacheEntry) -> bool:  # noqa: D102
-        return all(
-            data.dtype == torch.float8_e4m3fn
-            and scale is not None
-            and scale.dtype == torch.float32
-            and scale.shape == (*data.shape[:-3], 1, data.size(-2), 1)
-            for data, scale in (
-                (entry.key, entry.key_scale),
-                (entry.value, entry.value_scale),
-            )
-        )
-
-    def quantize(self, entry: KVCacheEntry) -> KVCacheEntry:  # noqa: D102
-        if self.is_quantized(entry):
-            return entry
-        key, key_scale = self._quantize(entry.key)
-        value, value_scale = self._quantize(entry.value)
-        return KVCacheEntry(
-            key=key,
-            value=value,
-            key_scale=key_scale,
-            value_scale=value_scale,
-            kv_cache_dtype=self,
-        )
-
-    def dequantize(  # noqa: D102
+    def quantize(  # noqa: D102
         self,
-        entry: KVCacheEntry,
-        dtype: torch.dtype,
-    ) -> KVCacheEntry:
-        return KVCacheEntry(
-            key=entry.key.to(dtype).mul_(cast(Tensor, entry.key_scale)),
-            value=entry.value.to(dtype).mul_(cast(Tensor, entry.value_scale)),
-        )
-
-    @staticmethod
-    def _quantize(tensor: Tensor) -> tuple[Tensor, Tensor]:
-        amax = tensor.abs().amax(dim=(-3, -1), keepdim=True)  # [..., 1, H, 1]
-        # Divide in the input dtype to avoid a full-size float32 copy:
-        scale = (amax / 448).clamp_min(torch.finfo(tensor.dtype).tiny)
-        data = (tensor / scale).clamp_(-448, 448).to(torch.float8_e4m3fn)
-        return data, scale.float()
+        tensor: Tensor | QuantizedTensor,
+    ) -> QuantizedTensor:
+        if isinstance(tensor, QuantizedTensor):
+            return tensor
+        return QuantizedTensor.quantize(tensor, dim=(-3, -1))  # [..., 1, H, 1]
 
 
 class Cache(MutableMapping[Hashable, object], DeviceMixin):
@@ -212,6 +193,9 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
                 f"Unsupported key/value cache dtype '{kv_cache_dtype}'"
             )
         self._items: dict[Hashable, object] = dict(*args, **kwargs)
+        # The dimensions of entries that follow the fitted data; see `_record`.
+        self._dims: dict[Hashable, Mapping[int | None, int]] = {}
+        self._dynamic = False
 
     @property
     def is_recording(self) -> bool:
@@ -253,12 +237,73 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
         _freeze(self)
         return self
 
+    def _record(
+        self,
+        key: Hashable,
+        value: KVCacheEntry,
+        dims: Mapping[int | None, int],
+    ) -> None:
+        r"""Store ``value`` and declare its dimensions that follow the table.
+
+        Compiled predictions keep them dynamic along with those of the query.
+
+        Args:
+            key: The cache key.
+            value: The keys and values.
+            dims: The dimensions of ``value`` by the dimension of the table,
+                ``[..., R, D]``, that they follow, *e.g.*, ``{-2: -3}`` for
+                keys and values of shape ``[..., R, H, C]``.
+        """
+        self[key] = value
+        self._dims[key] = dims
+
+    def _dynamic_dims(
+        self,
+    ) -> Iterator[tuple[Tensor, Mapping[int | None, int]]]:
+        # Every fitted tensor with its declared dimensions; see `_record`.
+        for key, value in self.items():
+            dims = self._dims.get(key)
+            if dims is not None:
+                # Keys and values of `_record`, not the scales of quantized
+                # ones, which are per head.
+                entry = cast(KVCacheEntry, value)
+                for tensor in (entry.key, entry.value):
+                    if isinstance(tensor, QuantizedTensor):
+                        tensor = tensor.qdata
+                    yield tensor, dims
+            else:
+                # A nested cache or the recipe execution lists its own.
+                declared = getattr(value, "_dynamic_dims", None)
+                if declared is not None:
+                    yield from declared()
+
+    def _mark_dynamic(self, dims: Collection[int]) -> None:
+        r"""Mark the declared dimensions that follow ``dims`` as dynamic.
+
+        Marks for :func:`torch.compile` stay on the tensors, so a cache is
+        marked once.
+
+        Args:
+            dims: The dimensions of a table, counted from its last one,
+                *e.g.*, ``{-2}`` for the rows.
+        """
+        if self._dynamic:
+            return
+        for tensor, follows in self._dynamic_dims():
+            for table_dim, dim in follows.items():
+                # `None` stands for a dimension that follows the fitted data
+                # itself, such as a list of categories.
+                if table_dim is None or table_dim in dims:
+                    _mark_dynamic(tensor, dim)
+        self._dynamic = True
+
     def __setitem__(self, key: Hashable, value: object) -> None:
         if not self.is_recording:
             raise RuntimeError(
                 "'__setitem__' requires the cache to be in 'record' mode"
             )
         self._items[key] = value
+        self._dims.pop(key, None)
 
     def __delitem__(self, key: Hashable) -> None:
         if not self.is_recording:
@@ -266,6 +311,7 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
                 "'__delitem__' requires the cache to be in 'record' mode"
             )
         del self._items[key]
+        self._dims.pop(key, None)
 
     def __getitem__(self, key: Hashable) -> object:
         return self._items[key]
@@ -293,7 +339,10 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
         pinned = set(
             cast(tuple[int, ...], state.pop("_pinned_tensor_indices", ()))
         )
-        self.__dict__.update(state)
+        # Caches saved before they recorded dimensions have none, and the
+        # marks of a saved cache do not survive its tensors.
+        self.__dict__.update({"_dims": {}} | state)
+        self._dynamic = False
         if not pinned or not torch.cuda.is_available():
             return
 
@@ -349,4 +398,5 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
         )
         out._kv_cache_dtype = self._kv_cache_dtype
         out._mode = self._mode
+        out._dims = dict(self._dims)
         return out

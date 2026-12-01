@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-from typing import Literal
+from typing import Literal, cast
 
 import pandas as pd
 import pytest
@@ -12,14 +12,14 @@ import sdm.processing as sp
 from sdm import (
     CategoricalTensor,
     ColumnarTensor,
+    RelatedTables,
     StringTensor,
     Stype,
     TableTensor,
 )
-from sdm.explain.gradient import CaptureInputs
-from sdm.models import KumoTabular
-from sdm.models.base.compile import DynamicShapes
-from sdm.testing import onlyMPS
+from sdm.models import Callback, KumoTabular
+from sdm.nn.attention_backend import FP8AttentionBackend
+from sdm.testing import onlyCUDA, onlyMPS
 
 
 def _build(
@@ -99,6 +99,20 @@ def _recipe() -> sp.Recipe:
         target=sp.StypeDispatch(numerical=sp.Standardize()),
         output=[sp.AverageEstimators()],
     )
+
+
+class CaptureInputs(Callback):
+    def __init__(self) -> None:
+        self.inputs: list[TableTensor] = []
+
+    def on_query_preprocessing_end(
+        self,
+        model: torch.nn.Module,
+        x: TableTensor,
+        related_tables: RelatedTables[TableTensor] | None,
+    ) -> tuple[TableTensor, RelatedTables[TableTensor] | None]:
+        self.inputs.append(x)
+        return x, related_tables
 
 
 def test_forward(
@@ -299,6 +313,42 @@ def test_fit_predict(
     )
 
 
+@onlyCUDA
+def test_fit_predict_fp8_attention_backend() -> None:
+    pytest.importorskip("triton")
+    capability = torch.cuda.get_device_capability()
+    if capability not in {(8, 9), (9, 0), (12, 0), (12, 1)}:
+        pytest.skip("FP8AttentionBackend does not support this GPU")
+    model = _build("regression", "small").cuda()
+    x = torch.randn(300, 6, device="cuda")
+    y = x.sum(dim=-1, keepdim=True)
+
+    model.fit(
+        x=x[:200],
+        y=y[:200],
+        recipe=_recipe(),
+        kv_cache_dtype="fp8_per_head",
+    )
+    expected = model.predict(x[200:])
+    for layer in model.models["regression"].icl_block.layers:
+        layer.attn.sdpa.backend = FP8AttentionBackend()
+    model.fit(
+        x=x[:200],
+        y=y[:200],
+        recipe=_recipe(),
+        kv_cache_dtype="fp8_per_head",
+    )
+    actual = model.predict(x[200:])
+
+    assert not actual.numerical.equal(expected.numerical)
+    torch.testing.assert_close(
+        actual=actual.numerical,
+        expected=expected.numerical,
+        atol=0.1,
+        rtol=0.02,
+    )
+
+
 def test_missing_values_pass_through_fit_predict(
     size: Literal["small", "medium", "large"],
 ) -> None:
@@ -417,36 +467,44 @@ def test_compile_predict(
             columns={Stype.categorical: ("target",)},
             categorical=CategoricalTensor.from_tensor(code[:40]),
         )
-    model.fit(x[:40], y, num_estimators=4)
 
     counter = CompileCounter()
     predict = model._compile_predict(backend=counter, fullgraph=True)
-    # Queries of any number of rows, including one and none, reuse one graph.
-    for query in (x[40:], x[41:44], x[42:43], x[40:40]):
-        torch.testing.assert_close(
-            actual=predict(query).numerical,
-            expected=model.predict(query).numerical,
-            atol=1e-4,
-            rtol=1e-4,
+    # One graph serves fits on 40 and 30 context rows with three and two
+    # categories, and queries of any number of rows, including one and none.
+    two_categories = cast(TableTensor, x).replace_blocks(
+        categorical=CategoricalTensor(
+            code=code.remainder(2),
+            categories=(StringTensor.from_list(["a", "b"]),),
+        ),
+    )
+    for context in (x[:40], two_categories[:30]):
+        model.fit(
+            context,
+            y[: context.size(-2)],
+            num_estimators=4,
+            # The seed keeps the order of the columns.
+            generator=torch.Generator().manual_seed(0),
         )
+        for query in (x[40:], x[41:44], x[42:43], x[40:40]):
+            torch.testing.assert_close(
+                actual=predict(query).numerical,
+                expected=model.predict(query).numerical,
+                atol=1e-4,
+                rtol=1e-4,
+            )
     assert counter.frame_count == 1
 
     # Callbacks see a single row as it is.
     capture = CaptureInputs()
     predict(x[42:43], callbacks=[capture])
-    assert capture.inputs[0][0].size(-2) == 1
+    assert capture.inputs[0].size(-2) == 1
 
     # The caller chooses the dynamic dimensions. Queries of 8, 3 and 1 rows
     # compile 3 graphs without dynamic rows, and 1 graph with them.
-    for shapes, graphs in (
-        (DynamicShapes(), 3),
-        (DynamicShapes(query=(0,)), 1),
-    ):
+    for dims, graphs in (((), 3), ((-2,), 1)):
         counter = CompileCounter()
-        predict = model._compile_predict(
-            backend=counter,
-            dynamic_shapes=shapes,
-        )
+        predict = model._compile_predict(backend=counter, dynamic_dims=dims)
         for query in (x[40:], x[41:44], x[42:43]):
             predict(query)
         assert counter.frame_count == graphs
@@ -458,7 +516,7 @@ def test_compile_predict_query_categories() -> None:
         df = pd.DataFrame(
             {
                 "x": torch.randn(len(colors)).numpy(),
-                "color": pd.Categorical(colors, categories=["a", "b", "c"]),
+                "color": pd.Categorical(colors),
             }
         )
         return TableTensor.from_pandas(
@@ -471,10 +529,51 @@ def test_compile_predict_query_categories() -> None:
 
     counter = CompileCounter()
     predict = model._compile_predict(backend=counter, fullgraph=True)
-    # Queries that declare the same list of categories share one graph,
-    # whichever of the categories their rows contain.
-    for colors in (["a", "b", "c", "a"], ["b"], ["c", "a", "c"]):
+    # Queries share one graph, whichever categories their rows contain,
+    # including one that the context does not.
+    for colors in (["a", "b", "c", "a"], ["b", "a"], ["c", "d", "c"]):
         query = table(colors)
+        torch.testing.assert_close(
+            actual=predict(query).numerical,
+            expected=model.predict(query).numerical,
+            atol=1e-4,
+            rtol=1e-4,
+        )
+    assert counter.frame_count == 1
+
+
+@pytest.mark.usefixtures("compilation")
+def test_compile_predict_category_counts() -> None:
+    categories = [str(i) for i in range(60)]
+
+    def table(rows: int) -> TableTensor:
+        df = pd.DataFrame(
+            {
+                "x": torch.randn(rows).numpy(),
+                "category": pd.Categorical(
+                    categories[:rows],
+                    categories=categories,
+                ),
+            }
+        )
+        return TableTensor.from_pandas(
+            df,
+            stypes={"x": "numerical", "category": "categorical"},
+        )
+
+    model = _build("regression", "small")
+    counter = CompileCounter()
+    predict = model._compile_predict(backend=counter, fullgraph=True)
+    # One graph serves fits that count 55 and 52 categories, more than the
+    # 50 above which the default recipe adds a count column.
+    for rows in (55, 52):
+        model.fit(
+            table(rows),
+            torch.randn(rows, 1),
+            # The seed keeps the order of the columns.
+            generator=torch.Generator().manual_seed(0),
+        )
+        query = table(8)
         torch.testing.assert_close(
             actual=predict(query).numerical,
             expected=model.predict(query).numerical,
