@@ -145,30 +145,19 @@ class EnsembleProcessorAdapter(EnsembleProcessor, EnsembleInvertibleMixin):
         member_id: int,
         columns: tuple[str, ...],
     ) -> tuple[tuple[TensorOp, ...], tuple[str, ...]] | None:
-        processor, position, group_size = self.processor, 0, 1
-        if self.requires_fit:
-            group_id, position = self._fitted_locations[member_id]
-            processor = self._processors[group_id]
-            group_size = 1 + max(
-                p for g, p in self._fitted_locations if g == group_id
-            )
-        op = processor._tensor_op()
+        if not self.requires_fit:
+            op = self.processor._tensor_op()
+            return None if op is None else ((op,), columns)
+        group_id, position = self._fitted_locations[member_id]
+        op = self._processors[group_id]._tensor_op()
         if op is None:
             return None
-
-        # The state fitted on a stacked group leads with its batch dimension,
-        # of which the member owns one position.
-        def select(arg: object) -> object:
-            if (
-                group_size > 1
-                and isinstance(arg, Tensor)
-                and arg.dim() > 0
-                and arg.size(0) == group_size
-            ):
-                return arg[position : position + 1]
-            return arg
-
-        args = tuple(select(arg) for arg in op.args)
+        # Fitted tensors lead with the batch dimension of the group, of
+        # which the member owns one position.
+        args = tuple(
+            arg[position : position + 1] if isinstance(arg, Tensor) else arg
+            for arg in op.args
+        )
         return (TensorOp(op.fn, args),), columns
 
     def _aligned_processors(
