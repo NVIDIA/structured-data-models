@@ -1102,15 +1102,23 @@ class TableTensor(Tensor):
                 blocks[stype] = tensor
             elif len(indices) == 1:
                 blocks[stype] = tensor.narrow(-1, indices[0], 1)
-            elif type(tensor) is Tensor:
-                blocks[stype] = tensor.index_select(
-                    -1, torch.tensor(indices, device=tensor.device)
-                )
-            else:
+            elif isinstance(tensor, ColumnarTensor):
                 blocks[stype] = torch.cat(
                     [tensor.narrow(-1, index, 1) for index in indices],
                     dim=-1,
                 )
+            else:
+                index = torch.tensor(indices, device=tensor.device)
+                index = index.expand(*tensor.shape[:-1], -1)
+                if isinstance(tensor, CategoricalTensor):
+                    blocks[stype] = tensor.__class__(
+                        code=tensor.code.gather(-1, index),
+                        categories=tuple(
+                            tensor.categories[i] for i in indices
+                        ),
+                    )
+                else:
+                    blocks[stype] = tensor.gather(-1, index)
 
         return self.__class__(columns=columns_dict, **blocks)
 

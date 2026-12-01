@@ -580,6 +580,10 @@ def test_indexing() -> None:
     assert out._data.equal(torch.tensor([3, 0, 7, 8, 4, 5]))
     assert out._offset.equal(torch.tensor([0, 1, 2, 4, 6]))
 
+    out = tensor.gather(1, torch.tensor([[2, 0], [0, 1]]))
+    assert isinstance(out, VarLenTensor)
+    assert out.tolist() == [[[3], [0]], [[4, 5], [6]]]
+
     out = torch.index_select(tensor, dim=0, index=torch.tensor([1, 1, 0]))
     assert isinstance(out, VarLenTensor)
     assert out.size() == (3, 3)
