@@ -1,6 +1,14 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+"""Gradient-based input optimization through KumoTabular predictions.
+
+Given 1030 lab tests of concrete, each with the amount of every ingredient,
+the specimen age at testing, and the measured strength, find the mix with the
+highest 28-day strength without new experiments and without leaving the
+ingredient ranges already tested.
+"""
+
 import torch
 from sklearn.datasets import fetch_openml
 
@@ -20,15 +28,12 @@ model.requires_grad_(False).fit(x=x, y=y)
 # when strength is measured, not a mix property, so it stays fixed:
 start = x[x[:, -1] == 28]
 lower, upper = x[:, :-1].aminmax(dim=0)
-# Optimize ingredients as fractions of their measured ranges, which keeps them
-# where data supports the model and makes steps comparable across ingredients:
 fraction = ((start[:, :-1] - lower) / (upper - lower)).requires_grad_()
 optimizer = torch.optim.Adam([fraction], lr=0.02)
 for _ in range(200):
     optimizer.zero_grad()
     mix = lower + fraction * (upper - lower)
     query = torch.cat([mix, start[:, -1:]], dim=-1)
-    # Predictions are quantiles, whose mean is the expected strength:
     strength = model.predict(query).numerical.mean(dim=-1)
     strength.sum().neg().backward()
     optimizer.step()
