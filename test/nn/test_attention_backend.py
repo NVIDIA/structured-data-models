@@ -99,7 +99,7 @@ def test_sdpa_backend() -> None:
 @onlyCUDA
 @pytest.mark.parametrize(
     ("channels", "context"),
-    [(32, 513), (64, 513), (128, 513), (128, 32768), (256, 513)],
+    [(32, 513), (32, 32768), (64, 513), (128, 513), (128, 32768), (256, 513)],
 )
 def test_fp8_attention_backend(channels: int, context: int) -> None:
     pytest.importorskip("triton")
@@ -136,9 +136,8 @@ def test_fp8_attention_backend(channels: int, context: int) -> None:
         value=quantized_value,
         **options,
     )
-    requires_grad = query.detach().requires_grad_()
     assert not backend.supports(
-        query=requires_grad,
+        query=query.detach().requires_grad_(),
         key=quantized_key,
         value=quantized_value,
         **options,
@@ -177,6 +176,7 @@ def test_fp8_attention_backend(channels: int, context: int) -> None:
             **options,
         )
 
+    assert out.dtype == expected.dtype
     # Relative errors per batch element and head:
     error = (out.float() - expected.float()).square().mean(dim=(1, 3)).sqrt()
     norm = expected.float().square().mean(dim=(1, 3)).sqrt()

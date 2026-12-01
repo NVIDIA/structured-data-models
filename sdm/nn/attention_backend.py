@@ -247,7 +247,7 @@ class FP8AttentionBackend(AttentionBackend):
         # Launch settings measured to avoid register spills:
         channels, context = query.size(-1), key.size(-3)
         wide = channels == 256 or (channels == 128 and context >= 32768)
-        blackwell = channels == 64 and torch.cuda.get_device_capability(
+        blackwell_64 = channels == 64 and torch.cuda.get_device_capability(
             query.device
         ) in {(12, 0), (12, 1)}
 
@@ -261,11 +261,13 @@ class FP8AttentionBackend(AttentionBackend):
             dtype=dtype,
             query_tile=64 if channels == 256 else 128,
             scale=scale,
-            context_tile=64 if wide or blackwell or context < 32768 else 128,
+            context_tile=64
+            if wide or blackwell_64 or context < 32768
+            else 128,
             warps=8 if wide else 4,
-            stages=4 if blackwell else 2,
-            accumulation_chunk=0 if blackwell else 16,
-            scale_weights_in_exp=blackwell,
-            fuse_score_scale=blackwell,
+            stages=4 if blackwell_64 else 2,
+            accumulation_chunk=0 if blackwell_64 else 16,
+            scale_weights_in_exp=blackwell_64,
+            fuse_score_scale=blackwell_64,
         )  # [B, Hq, Q, C]
         return out.transpose(1, 2)
