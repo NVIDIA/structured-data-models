@@ -115,7 +115,7 @@ def rms_norm_cast(
     )
     channels = x.size(-1)
     rows = x.numel() // channels
-    block_rows = 8
+    block_rows = 64 if channels == 32 else 8
     grid = ((rows + block_rows - 1) // block_rows,)
     out = torch.empty_like(x, dtype=dtype)
     with torch.cuda.device(x.device):
