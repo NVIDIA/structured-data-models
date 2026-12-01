@@ -60,19 +60,42 @@ def _rms_norm_cast_kernel(
     mask = row[:, None] < rows
     groups = tl.arange(0, channels // 4)[None, :]
     total = tl.full((block_rows, channels // 4), 0, tl.float32)
-    for i in tl.static_range(4):
-        v = _load_input(  # ty: ignore[invalid-argument-type]
+    if channels == 32:
+        c = tl.arange(0, channels)[None, :]
+        value = _load_input(  # ty: ignore[invalid-argument-type]
             x_ptr,
             cos_ptr,
             sin_ptr,
             row,
-            groups * 4 + i,
+            c,
             mask,
             channels,
             seq_len,
             num_heads,
         )
-        total = tl.fma(v, v, total)
+        even, odd = tl.split(
+            tl.reshape(value, (block_rows, channels // 4, 2, 2))
+        )
+        v0, v2 = tl.split(even)
+        v1, v3 = tl.split(odd)
+        total = tl.fma(v0, v0, total)
+        total = tl.fma(v1, v1, total)
+        total = tl.fma(v2, v2, total)
+        total = tl.fma(v3, v3, total)
+    else:
+        for i in tl.static_range(4):
+            v = _load_input(  # ty: ignore[invalid-argument-type]
+                x_ptr,
+                cos_ptr,
+                sin_ptr,
+                row,
+                groups * 4 + i,
+                mask,
+                channels,
+                seq_len,
+                num_heads,
+            )
+            total = tl.fma(v, v, total)
     if channels == 32:
         # Preserve CUDA's shuffle order when Triton packs adjacent groups.
         for shift in tl.static_range(2, -1, -1):
@@ -80,18 +103,19 @@ def _rms_norm_cast_kernel(
             total += tl.gather(total, indices, axis=1)
         total = tl.where(groups == 0, total, 0)
     variance = tl.sum(total, 1)  # ty: ignore[invalid-argument-type]
-    c = tl.arange(0, channels)[None, :]
-    value = _load_input(  # ty: ignore[invalid-argument-type]
-        x_ptr,
-        cos_ptr,
-        sin_ptr,
-        row,
-        c,
-        mask,
-        channels,
-        seq_len,
-        num_heads,
-    )
+    if channels != 32:
+        c = tl.arange(0, channels)[None, :]
+        value = _load_input(  # ty: ignore[invalid-argument-type]
+            x_ptr,
+            cos_ptr,
+            sin_ptr,
+            row,
+            c,
+            mask,
+            channels,
+            seq_len,
+            num_heads,
+        )
     value *= tl.rsqrt(variance[:, None] / channels + eps)
     if weight_ptr is not None:
         value *= tl.load(weight_ptr + c).to(tl.float32)
