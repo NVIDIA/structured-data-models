@@ -5,21 +5,15 @@ from typing import cast
 
 import torch
 
-from sdm import EnsembleTable, Stype, TableTensor
+from sdm import EnsembleTable, Stype
 from sdm.processing import EnsembleProcessor
 
 
 class DropHighCardinalityColumns(EnsembleProcessor):
     """Drop categorical columns with at least ``threshold`` distinct values.
 
-    Count only nonmissing values observed during fitting, excluding unused
-    vocabulary entries. Reuse the fitted column selection for later inputs.
-    Fitting expects tables with shape ``[R, C]``, where ``R`` is the number
-    of rows and ``C`` is the number of columns. Later inputs may have shape
-    ``[..., C]``.
-
     Args:
-        threshold: Minimum distinct-value count for dropping a column.
+        threshold: The minimum distinct-value count for dropping a column.
     """
 
     handles_stypes = (Stype.categorical,)
@@ -28,29 +22,15 @@ class DropHighCardinalityColumns(EnsembleProcessor):
     def __init__(self, threshold: int) -> None:
         super().__init__()
         self.threshold = threshold
-        self._columns: tuple[tuple[str, ...], ...] = ()
+        self._columns: tuple[tuple[tuple[str, ...], ...], ...] = ()
 
-    def get_extra_state(self) -> tuple[tuple[str, ...], ...]:
+    def get_extra_state(self) -> tuple[tuple[tuple[str, ...], ...], ...]:
         r""":meta private:"""  # noqa: D415
         return self._columns
 
     def set_extra_state(self, state: object) -> None:
         r""":meta private:"""  # noqa: D415
-        self._columns = cast(tuple[tuple[str, ...], ...], state)
-
-    def _fit(
-        self,
-        table: TableTensor,
-        *,
-        generator: torch.Generator | None = None,
-    ) -> None:
-        self._fit_ensemble(
-            EnsembleTable.from_table(table, num_members=1),
-            generator=generator,
-        )
-
-    def _transform(self, table: TableTensor) -> TableTensor:
-        return table.drop_columns(self._columns[0])
+        self._columns = cast(tuple[tuple[tuple[str, ...], ...], ...], state)
 
     def _fit_ensemble(
         self,
@@ -60,59 +40,44 @@ class DropHighCardinalityColumns(EnsembleProcessor):
     ) -> None:
         columns = []
         for group in ensemble_table._iter_groups():
-            codes = group.categorical.code
-            num_tables, num_rows, _ = codes.shape
-            if num_rows < self.threshold:
-                columns.append(((),) * num_tables)
-                continue
-
-            # Count transitions in sorted codes: [B, R, C] -> [B, C].
-            values = codes.sort(dim=-2).values
-            first = (values[..., :1, :] >= 0).sum(dim=-2)
-            changed = (values[..., 1:, :] != values[..., :-1, :]) & (
-                values[..., 1:, :] >= 0
-            )
-            drop = (first + changed.sum(dim=-2)) >= self.threshold
-            columns.append(
+            code, _ = group.categorical.code.sort(dim=-2)
+            mask = (code.diff(dim=-2) != 0) & (code[..., 1:, :] >= 0)
+            count = mask.sum(dim=-2) + (code[..., 0, :] >= 0)
+            names = tuple(
                 tuple(
-                    tuple(
-                        name
-                        for name, remove in zip(
-                            group.categorical_columns, mask, strict=True
-                        )
-                        if remove
-                    )
-                    for mask in drop.tolist()
+                    name
+                    for i, name in enumerate(group.categorical_columns)
+                    if mask[i]
                 )
+                for mask in (count >= self.threshold).tolist()
             )
-        self._columns = tuple(
-            columns[group_id][position]
-            for group_id, position in ensemble_table._locations
-        )
+            columns.append(names)
+        self._columns = tuple(columns)
 
     def _transform_ensemble(
         self,
         ensemble_table: EnsembleTable,
     ) -> EnsembleTable:
-        if len(ensemble_table) != len(self._columns):
-            raise ValueError("Expected the fitted number of ensemble members")
-
-        outputs, member_ids = [], []
-        output_ids: dict[tuple[tuple[int, int], tuple[str, ...]], int] = {}
-        for member_id, (location, columns) in enumerate(
-            zip(ensemble_table._locations, self._columns, strict=True)
+        tables = []
+        offsets = []
+        for group, grouped_columns in zip(
+            ensemble_table._iter_groups(),
+            self._columns,
         ):
-            key = (location, columns)
-            if key not in output_ids:
-                output_ids[key] = len(outputs)
-                outputs.append(ensemble_table[member_id].drop_columns(columns))
-            member_ids.append(output_ids[key])
+            offsets.append(len(tables))
+            for i, columns in enumerate(grouped_columns):
+                tables.append(group[i].drop_columns(columns))
+
         return ensemble_table.replace_tables(
-            tables=outputs, member_table_ids=member_ids
+            tables=tables,
+            member_table_ids=[
+                offsets[group_id] + pos
+                for group_id, pos in ensemble_table._locations
+            ],
         )
 
     def __repr__(self, *, indent: int = 0) -> str:
         return (
             f"{' ' * indent}{self.__class__.__name__}("
-            f"threshold={self.threshold!r})"
+            f"threshold={self.threshold})"
         )
