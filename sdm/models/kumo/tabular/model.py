@@ -213,6 +213,7 @@ class KumoTabular(ICLModel):
         Args:
             kwargs: Keyword arguments passed to :func:`torch.compile`, see
                 :func:`~sdm.models.base.compile.compile_component`.
+                ``dynamic`` of the model defaults to ``None``.
 
         Returns:
             The compiled function, which is called like :meth:`predict`.
@@ -220,7 +221,7 @@ class KumoTabular(ICLModel):
         models = {
             task: partial(
                 _call_with_dynamic_rows,
-                compile_component(model, **(kwargs | {"dynamic": None})),
+                compile_component(model, **({"dynamic": None} | kwargs)),
             )
             for task, model in self.models.items()
         }

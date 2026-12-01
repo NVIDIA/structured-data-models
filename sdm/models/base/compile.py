@@ -1,19 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-r"""Compiled components of :meth:`~sdm.models.ICLModel.predict`.
-
-A compiled predict runs the steps that organize the work as plain Python:
-validation, the loop over estimator batches, the prefetch of the fitted cache
-and the stacking of estimators. It compiles only components, functions that
-do the work on tensors, *e.g.*, the model of one estimator batch.
-:meth:`~sdm.models.ICLModel._predict` takes the components in place of its
-default steps, so that each model chooses its own.
-
-A graph of a component specializes on the Python values among its inputs,
-*e.g.*, names of columns, and on sizes of zero and one. Keep both outside of
-components to reuse their graphs after fits on other data.
-"""
+r"""Compiled components of :meth:`~sdm.models.ICLModel.predict`."""
 
 from __future__ import annotations
 
@@ -39,6 +27,16 @@ def compile_component(
     **kwargs: Any,
 ) -> Callable[..., Any]:
     r"""Compile a component of predict using :func:`torch.compile`.
+
+    A component is a function that does the work on tensors, *e.g.*, the
+    model of one estimator batch. :meth:`~sdm.models.ICLModel._predict` takes
+    components in place of its default steps and runs the steps that organize
+    the work as plain Python: validation, the loop over estimator batches,
+    the prefetch of the fitted cache and the stacking of estimators.
+
+    A graph of a component specializes on the Python values among its inputs,
+    *e.g.*, names of columns, and on sizes of zero and one. Keep both outside
+    of components to reuse their graphs after fits on other data.
 
     Args:
         fn: The component.
@@ -116,13 +114,14 @@ def compile_features(**kwargs: Any) -> Callable[..., EnsembleTable]:
 
     Args:
         kwargs: Keyword arguments passed to :func:`compile_component`.
+            ``recompile_limit`` defaults to 32, as each list of ops, *e.g.*,
+            of a route, has its own graph.
 
     Returns:
         The function, to pass as ``features`` to
         :meth:`~sdm.models.ICLModel._predict`.
     """
-    # A graph per list of ops, *e.g.*, of each route.
-    kwargs = kwargs | {"recompile_limit": 32}
+    kwargs = {"recompile_limit": 32} | kwargs
     return partial(
         _transform_features, compile_component(_apply_ops, **kwargs)
     )
