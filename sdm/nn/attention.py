@@ -12,6 +12,7 @@ from torch import Tensor
 from torch.nn import Linear
 
 from sdm._memory import chunk_memory_limit
+from sdm._warnings import warn_once
 from sdm.cache import KVCacheDType, KVCacheEntry, QuantizedTensor
 from sdm.nn import QueryScaling
 from sdm.nn.attention_backend import (
@@ -215,10 +216,14 @@ class SDPA(torch.nn.Module):
             if isinstance(value, QuantizedTensor):
                 value = value.dequantize(dtype)
             if not backend.supports(query, key, value, **kwargs):
-                raise RuntimeError(
-                    f"{type(backend).__name__} does not support "
-                    "this SDPA call."
+                warn_once(
+                    key=f"sdpa-fallback-{type(backend).__name__}",
+                    message=(
+                        f"{type(backend).__name__} does not support this "
+                        "SDPA call. Falling back to TorchAttentionBackend."
+                    ),
                 )
+                backend = TorchAttentionBackend()
 
         out = backend.forward(query, key, value, **kwargs)
         return out.view(batch_shape + out.size()[-3:])  # [..., Q, Hq, C]
