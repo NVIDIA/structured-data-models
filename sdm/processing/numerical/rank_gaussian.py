@@ -170,13 +170,13 @@ class RankGaussian(Processor):
             _split_tensor(output, size, dim=-2),
             strict=True,
         ):
-            # Zero missing values so that their gradients are zero, not NaN.
             missing = rows.isnan()
+            if rows.requires_grad:
+                # Zero missing values so that their gradients are zero, not
+                # NaN.
+                rows = rows.masked_fill(missing, 0.0)
             quantiles = _batched_interp(
-                rows.masked_fill(missing, 0.0)
-                .flatten(end_dim=-2)
-                .to(values.dtype)
-                .contiguous(),
+                rows.flatten(end_dim=-2).to(values.dtype).contiguous(),
                 values,
                 probabilities,
             )
