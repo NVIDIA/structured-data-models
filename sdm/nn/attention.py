@@ -832,12 +832,56 @@ class TransformerBlock(torch.nn.Module):
                 chunk = result
 
             if flat_out is None and out is not None:
-                flat_index = torch.arange(start, end, device=out.device)
-                batch_indices: list[Tensor] = []
-                for size in reversed(batch_shape):
-                    batch_indices.append(flat_index % size)
-                    flat_index = flat_index // size
-                out[tuple(reversed(batch_indices))] = chunk.to(out.dtype)
+                # Dynamo cannot capture the lazy-view flags below.
+                if (
+                    type(out) is Tensor
+                    and not torch.compiler.is_compiling()
+                    and type(chunk) is Tensor
+                    and not chunk.is_conj()
+                    and not chunk.is_neg()
+                    and out.device == chunk.device
+                    and not out.is_conj()
+                    and not out.is_neg()
+                    and out.size()[:-2] == batch_shape
+                    and out.stride(-1) == 1
+                    and out.stride(-2) == out.size(-1)
+                    and all(
+                        out.stride(i) == out.size(i + 1) * out.stride(i + 1)
+                        for i in range(out.dim() - 3)
+                    )
+                    and out.stride(-3) >= math.prod(out.size()[-2:])
+                ):
+                    out.view(batch_size, *out.size()[-2:])[start:end].copy_(
+                        chunk
+                    )
+                elif (
+                    type(out) is Tensor
+                    and not torch.compiler.is_compiling()
+                    and type(chunk) is Tensor
+                    and not chunk.is_conj()
+                    and not chunk.is_neg()
+                    and out.device == chunk.device
+                    and not out.is_conj()
+                    and not out.is_neg()
+                    and out.dim() == 4
+                    and out.size()[:2] == batch_shape
+                    and start // batch_shape[1] == (end - 1) // batch_shape[1]
+                    and out.stride(3) == 1
+                    and out.stride(1) >= out.size(3)
+                    and out.stride(2) >= out.size(1) * out.stride(1)
+                    and out.stride(0) >= out.size(2) * out.stride(2)
+                ):
+                    offset = start % batch_shape[1]
+                    out[
+                        start // batch_shape[1], offset : offset + end - start
+                    ].copy_(chunk)
+                else:
+                    flat_index = torch.arange(start, end, device=out.device)
+                    batch_indices: list[Tensor] = []
+                    for size in reversed(batch_shape):
+                        batch_indices.append(flat_index % size)
+                        flat_index = flat_index // size
+                    out[tuple(reversed(batch_indices))] = chunk.to(out.dtype)
             elif flat_out is None:
                 flat_out = chunk.new_empty((batch_size, *query.size()[-2:]))
                 flat_out[start:end] = chunk
@@ -1049,6 +1093,40 @@ def _chunk(
     tensor = tensor.expand(batch_shape + trailing_shape)
     if len(batch_shape) == 1:
         return tensor[start:end]
+
+    if (
+        type(tensor) is Tensor
+        and not torch.is_grad_enabled()
+        and not torch.compiler.is_compiling()
+        and not tensor.is_conj()
+        and not tensor.is_neg()
+        and start < end
+        and tensor.numel() > 0
+        and (
+            len(trailing_shape) == 0
+            or (
+                tensor.stride(-1) > 0
+                and all(
+                    tensor.stride(len(batch_shape) + i)
+                    >= trailing_shape[i + 1]
+                    * tensor.stride(len(batch_shape) + i + 1)
+                    for i in range(len(trailing_shape) - 1)
+                )
+            )
+        )
+    ):
+        if len(batch_shape) > 1 and all(
+            tensor.stride(i) == batch_shape[i + 1] * tensor.stride(i + 1)
+            for i in range(len(batch_shape) - 1)
+        ):
+            flat = tensor.view(math.prod(batch_shape), *trailing_shape)
+            return flat[start:end].clone(memory_format=torch.contiguous_format)
+        if len(batch_shape) == 2:
+            width = batch_shape[1]
+            if start // width == (end - 1) // width:
+                offset = start % width
+                chunk = tensor[start // width, offset : offset + end - start]
+                return chunk.clone(memory_format=torch.contiguous_format)
 
     flat_index = torch.arange(start, end, device=tensor.device)
     batch_indices: list[Tensor] = []
