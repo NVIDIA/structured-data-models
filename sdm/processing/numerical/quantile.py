@@ -70,14 +70,11 @@ def _batched_interp(
         upper = references[:, -1:]
 
     denom = x1 - x0
-    if values.requires_grad:
-        # Guard flat intervals in the denominator, as masking the quotient
-        # would leave NaN gradients.
-        flat = denom == 0
-        weight = (values - x0).div_(denom.masked_fill_(flat, 1))
-        weight = weight.masked_fill_(flat, 0)
-    else:
-        weight = torch.where(denom != 0, (values - x0) / denom, 0.0)
+    # Guard flat intervals in the denominator, as masking the quotient
+    # would leave NaN gradients.
+    flat = denom == 0
+    weight = (values - x0).div_(denom.masked_fill_(flat, 1))
+    weight = weight.masked_fill_(flat, 0)
     result = torch.lerp(y0, y1, weight)
 
     result = torch.where(values <= lower_boundary, lower, result)
