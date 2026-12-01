@@ -427,14 +427,15 @@ class ICLModel(Model):
         related_tables: RelatedTables | None = None,
         *,
         callbacks: Sequence[Callback] | None = None,
-        transform: Callable[..., tuple[MemberQuery, ...]] | None = None,
+        features: Callable[..., EnsembleTable] | None = None,
         models: Mapping[TaskLike, Callable[..., Tensor]] | None = None,
         output: Callable[..., TableTensor] | None = None,
     ) -> TableTensor:
-        r"""Run :meth:`predict`, passing ``models`` on to :meth:`_forward`.
+        r"""Predict with some steps replaced, *e.g.*, by compiled ones.
 
-        ``transform`` replaces :meth:`RecipeExecution.transform`, and
-        ``output`` replaces the output step, :func:`_transform_output`.
+        ``features`` is passed on to :meth:`RecipeExecution.transform` and
+        ``models`` to :meth:`_forward`. ``output`` replaces the output step,
+        :func:`_transform_output`.
         """
         if self.training:
             raise RuntimeError(
@@ -503,8 +504,10 @@ class ICLModel(Model):
                     else "inference"
                 ),
             ):
-                queries = (transform or RecipeExecution.transform)(
-                    recipe_execution, x, related_tables
+                queries = recipe_execution.transform(
+                    x,
+                    related_tables,
+                    features=features,
                 )
 
             outs: list[TableTensor] = []

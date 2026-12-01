@@ -27,8 +27,8 @@ from sdm.models._huggingface import download_checkpoint
 from sdm.models.base.compile import (
     compile_component,
     repeat_single_rows,
+    transform_features,
     transform_members,
-    transform_query,
 )
 from sdm.models.base.icl import _transform_output
 from sdm.models.kumo.tabular.icl import ICLBlock
@@ -235,7 +235,7 @@ class KumoTabular(ICLModel):
         output = compile_component(_transform_quantile_output, **kwargs)
         predict = partial(
             self._predict,
-            transform=partial(transform_query, features),
+            features=partial(transform_features, features),
             models=models,
             output=partial(_transform_output_of_quantiles, output),
         )

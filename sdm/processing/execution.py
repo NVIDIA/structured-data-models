@@ -269,8 +269,9 @@ class RecipeExecution:
     ) -> tuple[MemberQuery, ...]:
         """Transform query data.
 
-        ``features``, if given, is called with ``recipe.features`` and the
-        query instead of its ``transform_ensemble``.
+        ``features``, if given, replaces
+        ``recipe.features.transform_ensemble``: it is called with
+        ``recipe.features`` and the query.
         """
         x: EnsembleTable = _to_ensemble_table(x, self._num_estimators)
         if features is None:
