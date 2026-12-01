@@ -19,7 +19,8 @@ from __future__ import annotations
 
 import weakref
 from collections.abc import Callable, Sequence
-from typing import TYPE_CHECKING, Any, NamedTuple, cast
+from functools import partial
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 import torch
 from torch import Tensor
@@ -46,8 +47,9 @@ def compile_component(
             from the first call; with ``None``, sizes are static until they
             change or are marked, *e.g.*, by
             :func:`torch._dynamo.maybe_mark_dynamic`. ``isolate_recompiles``
-            defaults to ``True``, since all components would otherwise share
-            one recompile limit.
+            defaults to ``True``, since compiled calls of one function,
+            *e.g.*, of the models of two tasks, would otherwise share one
+            recompile limit.
     """
     kwargs = {"dynamic": True, "isolate_recompiles": True} | kwargs
     # A copy, from which `torch.compile` removes some options.
@@ -92,121 +94,124 @@ def repeat_single_rows(
     return wrapper
 
 
+def compile_features(**kwargs: Any) -> Callable[..., EnsembleTable]:
+    r"""Compile the tensor ops of fitted feature processors.
+
+    The returned function is called with the fitted feature processors of a
+    recipe and a query, and transforms the query like their
+    ``transform_ensemble``, see
+    :meth:`~sdm.processing.execution.RecipeExecution.transform`. The tensor
+    ops of the processors, see
+    :meth:`~sdm.processing.EnsembleProcessor._member_tensor_ops`, run
+    compiled, once per stype route and once for the processors after the
+    routes, on the numerical block of each member, the tensor of its
+    numerical columns, see :attr:`~sdm.TableTensor.blocks`. The names of
+    columns and the processors without tensor ops, *e.g.*, the lookup of
+    categories, stay plain Python, so that the graphs serve fits on other
+    tables.
+
+    A route whose blocks have less than two columns, on which a graph would
+    specialize, runs uncompiled, and so do feature processors other than
+    ``[..., StypeDispatch(...), ...]`` with tensor ops after the dispatch.
+
+    Args:
+        kwargs: Keyword arguments passed to :func:`compile_component`.
+    """
+    # A graph per list of ops, *e.g.*, of each route.
+    kwargs = kwargs | {"recompile_limit": 32}
+    return partial(
+        _transform_features, compile_component(_apply_ops, **kwargs)
+    )
+
+
 class _Route(NamedTuple):
-    # The columns of one stype, which `head` transforms as tables, *e.g.*,
-    # looking up categories, before the tensor ops of each member
-    # transform its block at `locations`, compiled unless a block has less
-    # than two columns, on which a graph specializes.
+    """An stype route: ``head`` transforms tables, then ``ops`` blocks."""
+
     stype: Stype
     head: tuple[sp.EnsembleProcessor, ...]
-    locations: tuple[tuple[int, int], ...]
-    ops: tuple[tuple[TensorOp, ...], ...]
+    ops: tuple[tuple[TensorOp, ...], ...]  # per member
+    #: Whether the blocks of all members have at least two columns before and
+    #: after ``ops``.
     compiled: bool
 
 
 class _FeaturePlan(NamedTuple):
-    # The features of a fit as tensor ops: `eager` and the heads of
-    # the routes of `dispatch` run as tables, the tensor ops of a route
-    # of all members in one call, then `ops`, those of each member's
-    # concatenated routes, in one call.
-    columns: tuple[tuple[tuple[Stype, tuple[str, ...]], ...], ...]
-    eager: tuple[sp.EnsembleProcessor, ...]
+    """Fitted feature processors as table processors and tensor ops.
+
+    ``head`` transforms tables before the stype dispatch, and ``ops`` the
+    concatenated blocks of the ``routes``, whose columns become ``columns``.
+    """
+
+    #: The columns of the query that the plan was made for.
+    query_columns: tuple[tuple[tuple[Stype, tuple[str, ...]], ...], ...]
+    head: tuple[sp.EnsembleProcessor, ...]
     routes: tuple[_Route, ...]
-    ops: tuple[tuple[TensorOp, ...], ...]
-    member_columns: tuple[tuple[str, ...], ...]
+    ops: tuple[tuple[TensorOp, ...], ...]  # per member
+    columns: tuple[tuple[str, ...], ...]  # per member
 
 
+# The plan of fitted feature processors, `None` if they are not supported.
 _plans: weakref.WeakKeyDictionary[sp.EnsembleProcessor, _FeaturePlan | None]
 _plans = weakref.WeakKeyDictionary()
 
 
-def transform_features(
-    members: Callable[..., list[Tensor]],
+def _transform_features(
+    apply_ops: Callable[..., list[Tensor]],
     processor: sp.EnsembleProcessor,
     ensemble_table: EnsembleTable,
 ) -> EnsembleTable:
-    r"""Transform features by a recipe, its tensor work in few calls.
-
-    The processors of a fit become tensor ops, functions of the
-    blocks of each member and of fitted tensors, see
-    :meth:`~sdm.processing.EnsembleProcessor._member_tensor_ops`.
-    ``members``, *e.g.*, :func:`transform_members` compiled, runs the tensor
-    ops of all members, once per stype route and once after the
-    routes, so that its graphs see only tensors, whose sizes are dynamic, and
-    the functions and settings of the ops, and serve fits on tables
-    of other columns. A route of a block of less than two columns runs
-    uncompiled. Processors without tensor ops, *e.g.*, the lookup of
-    categories, and the names of columns stay plain Python. A recipe of other
-    shape runs uncompiled.
-
-    Args:
-        members: Runs the tensor ops, called like
-            :func:`transform_members`.
-        processor: The fitted features of the recipe.
-        ensemble_table: The query.
-    """
-    plan = _plans.get(processor, False)
-    if plan is not None and (
-        plan is False or plan.columns != _columns(ensemble_table)
+    # A plan is made for the columns of a query. Processors that are not
+    # supported stay so.
+    plan = _plans.get(processor)
+    if processor not in _plans or (
+        plan is not None and plan.query_columns != _columns(ensemble_table)
     ):
         plan = _plans[processor] = _feature_plan(processor, ensemble_table)
     if plan is None:
         return processor.transform_ensemble(ensemble_table)
 
-    for child in plan.eager:
+    for child in plan.head:
         ensemble_table = child.transform_ensemble(ensemble_table)
-    blocks: list[list[Tensor]] = [[] for _ in plan.ops]
+    outs = []
     for route in plan.routes:
         table = ensemble_table.select_stypes(route.stype)
         for child in route.head:
             table = child.transform_ensemble(table)
-        assert table._locations == route.locations
         groups = [group.numerical for group in table._iter_groups()]
-        # A call per route, as which routes run differs between fits, on
-        # copies, as a graph specializes on views, strides and inference
+        # Copies, as a graph specializes on views, strides and inference
         # tensors, which the blocks of the query may be.
-        outs = (members if route.compiled else transform_members)(
-            [
-                groups[g][p : p + 1].clone(
-                    memory_format=torch.contiguous_format
-                )
-                for g, p in route.locations
-            ],
-            route.ops,
-        )
-        for member_blocks, out in zip(blocks, outs, strict=True):
-            member_blocks.append(out[None])
-    outs = members(
-        [torch.cat(member_blocks, dim=-1) for member_blocks in blocks],
+        blocks = [
+            groups[group_id][position : position + 1].clone(
+                memory_format=torch.contiguous_format
+            )
+            for group_id, position in table._locations
+        ]
+        apply = apply_ops if route.compiled else _apply_ops
+        outs.append(apply(blocks, route.ops))
+    blocks = apply_ops(
+        [torch.cat(member, dim=-1) for member in zip(*outs, strict=True)],
         plan.ops,
     )
     return EnsembleTable.from_tables(
         tables=[
-            TableTensor(columns={"numerical": columns}, numerical=out)
-            for columns, out in zip(plan.member_columns, outs, strict=True)
+            TableTensor(columns={"numerical": columns}, numerical=block[0])
+            for columns, block in zip(plan.columns, blocks, strict=True)
         ],
-        member_table_ids=range(len(outs)),
+        member_table_ids=range(len(blocks)),
     )
 
 
-def transform_members(
-    blocks: Sequence[Tensor],  # per member [1, R, C]
+def _apply_ops(
+    blocks: Sequence[Tensor],  # per member [1, ..., R, C]
     ops: Sequence[Sequence[TensorOp]],  # per member
-) -> list[Tensor]:  # per member [R, C]
-    r"""Run the tensor ops of each member on its numerical block.
-
-    Args:
-        blocks: The numerical block of each member, the tensor of its
-            numerical columns, see :attr:`~sdm.TableTensor.blocks`.
-        ops: The tensor ops of each member, applied in turn.
-    """
+) -> list[Tensor]:  # per member [1, ..., R, C]
     outs = []
     for x, member_ops in zip(blocks, ops, strict=True):
         # TODO: Split the rows, as the transforms of `RankGaussian` and
         # `ClipSigma` do, to bound the memory of large queries.
         for fn, args in member_ops:
             x = fn(x, *args)
-        outs.append(x[0])
+        outs.append(x)
     return outs
 
 
@@ -214,7 +219,7 @@ def _columns(
     ensemble_table: EnsembleTable,
 ) -> tuple[tuple[tuple[Stype, tuple[str, ...]], ...], ...]:
     return tuple(
-        tuple(group.column_groups) for group in ensemble_table._iter_groups()
+        group.column_groups for group in ensemble_table._iter_groups()
     )
 
 
@@ -222,89 +227,89 @@ def _feature_plan(
     processor: sp.EnsembleProcessor,
     ensemble_table: EnsembleTable,
 ) -> _FeaturePlan | None:
-    # Supported: `Sequential(*eager, StypeDispatch, *tail)`, whose tail has
-    # tensor ops.
+    # Supported: `Sequential(*head, StypeDispatch, *tail)`, whose dispatch
+    # has a route for every column and whose tail has tensor ops.
     children = list(processor) if isinstance(processor, sp.Sequential) else []
-    cut = next(
-        (
-            i
-            for i, child in enumerate(children)
-            if isinstance(child, sp.StypeDispatch)
-        ),
-        None,
-    )
-    if cut is None:
+    dispatches = [
+        child for child in children if isinstance(child, sp.StypeDispatch)
+    ]
+    if not dispatches:
         return None
-    schema = _columns(ensemble_table)
-    dispatch = cast(sp.StypeDispatch, children[cut])
-    eager, tail = tuple(children[:cut]), children[cut + 1 :]
-    for child in eager:
+    dispatch = dispatches[0]
+    cut = children.index(dispatch)
+    query_columns = _columns(ensemble_table)
+    head = tuple(children[:cut])
+    for child in head:
         ensemble_table = child.transform_ensemble(ensemble_table)
     active = dispatch._active_routes
     if active is None or any(
-        names and str(s) not in active
+        str(stype) not in active
         for group in ensemble_table._iter_groups()
-        for s, names in group.column_groups
+        for stype in group.active_stypes
     ):
         return None
-    num_members = len(ensemble_table)
 
     routes = []
-    member_columns: list[tuple[str, ...]] = [() for _ in range(num_members)]
+    columns: list[tuple[str, ...]] = [()] * len(ensemble_table)
     for stype in active:
         route = dispatch.processors[stype]
-        processors = (
-            list(route) if isinstance(route, sp.Sequential) else [route]
-        )
+        rest = list(route) if isinstance(route, sp.Sequential) else [route]
         table = ensemble_table.select_stypes(stype)
-        # The leading processors of a route run as tables until the rest of
-        # the route has tensor ops for all members.
-        head = []
+        # The leading processors of a route transform tables until the table
+        # is numerical and the rest of the route has tensor ops.
+        route_head: list[sp.EnsembleProcessor] = []
         while True:
-            found = None
-            if all(
-                not names or s == Stype.numerical
+            in_columns = [
+                table[i].numerical_columns for i in range(len(table))
+            ]
+            numerical = all(
+                group.active_stypes <= {Stype.numerical}
                 for group in table._iter_groups()
-                for s, names in group.column_groups
-            ):
-                found = [
-                    _chain_tensor_ops(
-                        processors, i, table[i].numerical_columns
-                    )
-                    for i in range(num_members)
-                ]
-            if found is not None and all(out is not None for out in found):
+            )
+            found = _member_ops(rest, in_columns) if numerical else None
+            if found is not None:
                 break
-            if not processors:
+            if not rest:
                 return None
-            head.append(processors.pop(0))
-            table = head[-1].transform_ensemble(table)
-        ops, columns = zip(*cast(list, found), strict=True)
-        widths = [len(c) for c in columns]
-        widths += [len(table[i].numerical_columns) for i in range(num_members)]
+            route_head.append(rest.pop(0))
+            table = route_head[-1].transform_ensemble(table)
+        ops, out_columns = found
+        widths = [len(names) for names in (*in_columns, *out_columns)]
         routes.append(
             _Route(
-                Stype(stype),
-                tuple(head),
-                table._locations,
-                ops,
+                stype=Stype(stype),
+                head=tuple(route_head),
+                ops=ops,
                 compiled=min(widths) > 1,
             )
         )
-        for i, member in enumerate(columns):
-            member_columns[i] += member
+        columns = [a + b for a, b in zip(columns, out_columns, strict=True)]
 
-    tail_ops = []
-    for i in range(num_members):
-        found_tail = _chain_tensor_ops(tail, i, member_columns[i])
-        if found_tail is None:
-            return None
-        tail_ops.append(found_tail[0])
-        member_columns[i] = found_tail[1]
+    tail = _member_ops(children[cut + 1 :], columns)
+    if tail is None:
+        return None
     return _FeaturePlan(
-        columns=schema,
-        eager=eager,
+        query_columns=query_columns,
+        head=head,
         routes=tuple(routes),
-        ops=tuple(tail_ops),
-        member_columns=tuple(member_columns),
+        ops=tail[0],
+        columns=tail[1],
     )
+
+
+def _member_ops(
+    processors: Sequence[sp.EnsembleProcessor],
+    columns: Sequence[tuple[str, ...]],  # per member
+) -> (
+    tuple[tuple[tuple[TensorOp, ...], ...], tuple[tuple[str, ...], ...]] | None
+):
+    # The tensor ops of `processors` in turn and their output columns, both
+    # per member, or `None` if a member has none.
+    ops, out_columns = [], []
+    for member_id, member_columns in enumerate(columns):
+        found = _chain_tensor_ops(processors, member_id, member_columns)
+        if found is None:
+            return None
+        ops.append(found[0])
+        out_columns.append(found[1])
+    return tuple(ops), tuple(out_columns)

@@ -26,9 +26,8 @@ from sdm.models import ECOC, ICLModel
 from sdm.models._huggingface import download_checkpoint
 from sdm.models.base.compile import (
     compile_component,
+    compile_features,
     repeat_single_rows,
-    transform_features,
-    transform_members,
 )
 from sdm.models.base.icl import _transform_output
 from sdm.models.kumo.tabular.icl import ICLBlock
@@ -199,7 +198,7 @@ class KumoTabular(ICLModel):
         * the feature processors, one call per stype route and one after
           the routes, each for all estimators, as tensor ops on plain
           tensors with all sizes dynamic, see
-          :func:`~sdm.models.base.compile.transform_features`. Their graphs
+          :func:`~sdm.models.base.compile.compile_features`. Their graphs
           serve later fits on tables of other columns.
         * the model of a task, one call per estimator batch, with the rows of
           the query and of the context dynamic from the first call. Other
@@ -222,9 +221,6 @@ class KumoTabular(ICLModel):
             The compiled function, which is called like :meth:`predict`.
             :meth:`predict` itself is not compiled.
         """
-        features = compile_component(
-            transform_members, **(kwargs | {"recompile_limit": 32})
-        )
         models = {
             task: partial(
                 _call_with_dynamic_rows,
@@ -235,7 +231,7 @@ class KumoTabular(ICLModel):
         output = compile_component(_transform_quantile_output, **kwargs)
         predict = partial(
             self._predict,
-            features=partial(transform_features, features),
+            features=compile_features(**kwargs),
             models=models,
             output=partial(_transform_output_of_quantiles, output),
         )
