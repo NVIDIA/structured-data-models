@@ -11,11 +11,14 @@ import torch.nn.functional as F
 from torch import Tensor
 from torch.nn import Linear
 
-from sdm._kernels.flash_attention import flash_attention
-from sdm._kernels.sdpa import sdpa
 from sdm._memory import chunk_memory_limit
-from sdm.cache import KVCacheDType, KVCacheEntry
+from sdm.cache import KVCacheDType, KVCacheEntry, QuantizedTensor
 from sdm.nn import QueryScaling
+from sdm.nn.attention_backend import (
+    AttentionBackend,
+    FlashAttention3Backend,
+    TorchAttentionBackend,
+)
 
 
 class SDPA(torch.nn.Module):
@@ -38,9 +41,8 @@ class SDPA(torch.nn.Module):
             :func:`torch.nn.functional.scaled_dot_product_attention`.
             ``None`` uses the default value of ``1 / sqrt(channels)``.
         dropout: Attention dropout probability.
-        backend: ``"sdpa"`` (default) or ``"fa3"`` for FlashAttention-3 on
-            Hopper with FP16/BF16 inputs. General masks, causal attention,
-            and attention dropout use SDPA with either setting.
+        backend: ``"torch"`` (default) or ``"fa3"`` for FlashAttention-3 on
+            Hopper with FP16/BF16 inputs.
     """
 
     def __init__(
@@ -50,7 +52,7 @@ class SDPA(torch.nn.Module):
         query_scaling: QueryScaling | None = None,
         scale: float | None = None,
         dropout: float = 0.0,
-        backend: Literal["sdpa", "fa3"] = "sdpa",
+        backend: Literal["torch", "fa3"] = "torch",
     ) -> None:
         super().__init__()
         if num_key_value_heads is None:
@@ -66,13 +68,20 @@ class SDPA(torch.nn.Module):
         self.query_scaling = query_scaling
         self.scale = scale
         self.dropout = dropout
-        self.backend = backend
+
+        self.backend: AttentionBackend
+        if backend == "torch":
+            self.backend = TorchAttentionBackend()
+        elif backend == "fa3":
+            self.backend = FlashAttention3Backend()
+        else:
+            raise AssertionError(f"Unknown attention backend {backend!r}.")
 
     def forward(
         self,
         query: Tensor,  # [..., Q, Hq, C]
-        key: Tensor,  # [..., KV, Hkv, C]
-        value: Tensor,  # [..., KV, Hkv, C]
+        key: Tensor | QuantizedTensor,  # [..., KV, Hkv, C]
+        value: Tensor | QuantizedTensor,  # [..., KV, Hkv, C]
         seqused_key_value: Tensor | None = None,  # [...]
         attn_mask: Tensor | None = None,  # [..., Hq, Q, KV]
         *,
@@ -148,6 +157,8 @@ class SDPA(torch.nn.Module):
                 batch_shape + query_size[:-1] + value_size[-1:]
             )
             if torch.is_grad_enabled():
+                assert isinstance(key, Tensor), "Quantization not supported"
+                assert isinstance(value, Tensor), "Quantization not supported"
                 # Summing an empty slice gives zero and keeps backward working.
                 for tensor in (query, key, value, attn_mask):
                     if tensor is not None and tensor.requires_grad:
@@ -156,6 +167,7 @@ class SDPA(torch.nn.Module):
 
         if (  # Softmax over a single key is one, so skip SDPA:
             key_size[0] == 1
+            and not isinstance(value, QuantizedTensor)
             and (attn_mask is None or attn_mask.dtype == torch.bool)
             and seqused_key_value is None
             and not torch.is_grad_enabled()
@@ -172,57 +184,43 @@ class SDPA(torch.nn.Module):
                 out = out.masked_fill(~attn_mask.transpose(-3, -2), 0.0)
             return out
 
-        query = query.expand(batch_shape + query_size).reshape(-1, *query_size)
-        key = key.expand(batch_shape + key_size).reshape(-1, *key_size)
-        value = value.expand(batch_shape + value_size).reshape(-1, *value_size)
-
-        if (
-            self.backend == "fa3"
-            and attn_mask is None
-            and not is_causal
-            and (not self.training or self.dropout == 0.0)
-        ):
-            lengths = (
-                None
-                if seqused_key_value is None
-                else seqused_key_value.expand(batch_shape).reshape(-1)
-            )
-            out = flash_attention(
-                query, key, value, lengths=lengths, scale=self.scale
-            )
-            return out.view(batch_shape + out.size()[-3:])
-
+        query = _flatten(query, batch_shape)
+        key = _flatten(key, batch_shape)
+        value = _flatten(value, batch_shape)
         if attn_mask is not None:
             attn_mask = attn_mask.expand(batch_shape + attn_mask.size()[-3:])
             attn_mask = attn_mask.reshape(-1, *attn_mask.size()[-3:])
-
         if seqused_key_value is not None:
-            seqused_key_value = seqused_key_value.expand(batch_shape)
-            seqused_key_value = seqused_key_value.reshape(-1).unsqueeze(-1)
-            key_index = torch.arange(key.size(-3), device=key.device)
-            attn_mask = key_index.unsqueeze(0) < seqused_key_value
-            attn_mask = attn_mask.unsqueeze(-2).expand(-1, query.size(-3), -1)
-            attn_mask = attn_mask.unsqueeze(-3)
+            seqused_key_value = seqused_key_value.expand(batch_shape).reshape(
+                -1
+            )
 
-        enable_gqa = False
-        if query.size(-2) != key.size(-2):
-            enable_gqa = True
+        kwargs: dict[str, Any] = {
+            "attn_mask": attn_mask,  # [B, Hq, Q, KV]
+            "seqused_key_value": seqused_key_value,  # [B]
+            "is_causal": is_causal,
+            "dropout_p": self.dropout if self.training else 0.0,
+            "scale": self.scale,
+        }
+        backend = self.backend
+        if not backend.supports(query, key, value, **kwargs):
+            device = query.device.type
+            dtype = (
+                torch.get_autocast_dtype(device)
+                if torch.is_autocast_enabled(device)
+                else query.dtype
+            )
+            if isinstance(key, QuantizedTensor):
+                key = key.dequantize(dtype)
+            if isinstance(value, QuantizedTensor):
+                value = value.dequantize(dtype)
+            if not backend.supports(query, key, value, **kwargs):
+                raise RuntimeError(
+                    f"{type(backend).__name__} does not support "
+                    "this SDPA call."
+                )
 
-        query = query.transpose(-3, -2)  # [B, Hq, Q, C]
-        key = key.transpose(-3, -2)  # [B, Hkv, KV, C]
-        value = value.transpose(-3, -2)  # [B, Hkv, KV, C]
-
-        out = sdpa(
-            query,
-            key,
-            value,
-            attn_mask,  # [B, Hq, Q, KV]
-            self.dropout if self.training else 0.0,
-            enable_gqa,
-            is_causal,
-            self.scale,
-        )  # [B, Q, Hq, C]
-
+        out = backend.forward(query, key, value, **kwargs)
         return out.view(batch_shape + out.size()[-3:])  # [..., Q, Hq, C]
 
 
@@ -390,9 +388,11 @@ class Attention(torch.nn.Module):
             key_pos: Key positions with shape ``[..., KV]`` passed to
                 ``key_transform``.
             is_causal: Apply an upper-left causal attention mask.
-            return_key_value: Whether to return the computed key and value
-                projections alongside the attention output.
-            kv_cache_dtype: The storage dtype of the returned key and value
+            return_key_value: Whether to return the key and value projections
+                alongside the attention output. A
+                :class:`~sdm.cache.KVCacheEntry` ``key_value`` is returned as
+                is.
+            kv_cache_dtype: The storage dtype of the computed key and value
                 projections. Attention uses the stored values, as when
                 replaying them.
 
@@ -415,19 +415,13 @@ class Attention(torch.nn.Module):
                 if self.qkv_lin.bias is not None
                 else None,
             )
-            # TODO: Attention backend should decide whether to dequantize.
-            key_value = key_value.dequantize(query.dtype)
-            if (
-                key_value.key.dtype != query.dtype
-                or key_value.value.dtype != query.dtype
-            ):
-                raise ValueError(
-                    f"Key/value projections were cached under dtypes "
-                    f"'{key_value.key.dtype}'/'{key_value.value.dtype}' but "
-                    f"the query has dtype '{query.dtype}'"
-                )
-            key = key_value.key
-            value = key_value.value
+            for tensor in (key_value.key, key_value.value):
+                if isinstance(tensor, Tensor) and tensor.dtype != query.dtype:
+                    raise ValueError(
+                        f"Key/value projections were cached under dtype "
+                        f"'{tensor.dtype}' but the query has dtype "
+                        f"'{query.dtype}'"
+                    )
         elif key_value is None:
             query, key, value = self.qkv_lin(query).split(
                 [self.q_dim, self.kv_dim, self.kv_dim], dim=-1
@@ -464,18 +458,21 @@ class Attention(torch.nn.Module):
             else:
                 key = self.key_transform(key, pos=key_pos)
 
-        entry: KVCacheEntry | None = None
-        if return_key_value:
+        if isinstance(key_value, KVCacheEntry):
+            entry = key_value
+        elif return_key_value:
             # CUDA autocast runs RMSNorm in fp32, so cast explicitly before
             # caching: https://github.com/pytorch/pytorch/blob/v2.13.0/aten/src/ATen/autocast_mode.h#L875
             entry = KVCacheEntry(key=key.to(value.dtype), value=value)
             if kv_cache_dtype is not None:
-                entry = kv_cache_dtype.quantize(entry)
+                entry = KVCacheEntry(
+                    key=kv_cache_dtype.quantize(entry.key),
+                    value=kv_cache_dtype.quantize(entry.value),
+                )
             entry = entry._apply_tensor(lambda tensor: tensor.contiguous())
-            # TODO: Attention backend should decide whether to dequantize.
-            stored = entry.dequantize(value.dtype)
-            key, value = stored.key, stored.value
-            del stored
+        else:
+            entry = KVCacheEntry(key=key, value=value)
+        key, value = entry.key, entry.value
 
         out = self.sdpa(
             query=query,  # [..., Q, Hq, C // Hq]
@@ -490,7 +487,7 @@ class Attention(torch.nn.Module):
         if gate is not None:
             out = out * gate
         out = self.out_lin(out)  # [..., Q, C]
-        if entry is not None:
+        if return_key_value:
             return out, entry
         return out
 
@@ -911,6 +908,13 @@ class TransformerBlock(torch.nn.Module):
         )
         limit = chunk_memory_limit(device) // max(bytes_per_example, 1)
         return min(max(limit, 1), 65_535)
+
+
+def _flatten(tensor: Tensor | QuantizedTensor, batch_shape: torch.Size) -> Any:
+    if isinstance(tensor, QuantizedTensor):
+        return tensor._apply_tensor(lambda t: _flatten(t, batch_shape))
+    size = tensor.size()[-3:]
+    return tensor.expand(batch_shape + size).reshape(-1, *size)
 
 
 def _batch_shape(
