@@ -103,13 +103,23 @@ class EnsembleProcessor(Processor):
         member_id: int,
         columns: tuple[str, ...],
     ) -> tuple[tuple[TensorOp, ...], tuple[str, ...]] | None:
-        r"""The transform of a member of numerical columns on plain tensors.
+        r"""Return :meth:`transform_ensemble` of one member as tensor ops.
 
-        Returns the tensor ops that, applied in turn, transform the
-        numerical block of member ``member_id``, whose columns are
-        ``columns``, and the columns of the output, or ``None`` if the
-        transform is no such function. No ops, ``()``, keep the block
-        unchanged. Their tensors belong to the member alone.
+        Implement it if the transform only maps the numerical block of each
+        member, possibly selecting or reordering its columns. It is the
+        counterpart of :meth:`~sdm.processing.base.Processor._tensor_op` for
+        transforms that change columns or differ between members.
+
+        Args:
+            member_id: The ensemble member.
+            columns: The numerical columns of the member.
+
+        Returns:
+            The tensor ops, see :class:`~sdm.processing.base.TensorOp`, that
+            applied in turn transform the numerical block of the member, of
+            shape ``[1, R, C]``, and the columns of the result. Their tensors
+            are those of this member alone. No ops, ``()``, leave the block
+            as it is. ``None`` if the transform has to run on tables.
         """
         return None
 

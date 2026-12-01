@@ -169,9 +169,9 @@ def _chain_tensor_ops(
     member_id: int,
     columns: tuple[str, ...],
 ) -> tuple[tuple[TensorOp, ...], tuple[str, ...]] | None:
-    # The tensor ops of `processors` in turn. None for a member without
-    # columns, for which `transform_ensemble` may skip a processor unfitted
-    # or run it to transform other members.
+    # The tensor ops of `processors` applied in turn. None for a member
+    # without columns: `transform_ensemble` skips a processor that handles
+    # no column, which leaves it unfitted.
     ops: list[TensorOp] = []
     for processor in processors:
         if not columns:

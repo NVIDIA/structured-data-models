@@ -17,14 +17,19 @@ if TYPE_CHECKING:
 
 
 class TensorOp(NamedTuple):
-    r"""The transform of a processor as a function of plain tensors.
+    r"""A transform of a numerical block as a function of plain tensors.
 
-    ``fn(x, *args)`` maps a numerical block ``x``, the tensor of the
-    numerical columns of a table of shape ``[..., R, C]``, see
-    :attr:`~sdm.TableTensor.blocks`, to a block of the same rows. ``args``
-    are fitted tensors, whose leading dimensions are the batch dimensions of
-    the fitted table, or fixed settings of the processor, *e.g.*, a bound or
-    a dtype.
+    ``fn(x, *args)`` maps ``x``, the tensor of the numerical columns of a
+    table with shape ``[..., R, C]``, to the transformed block of the same
+    rows. Compiled code is reused only while ``fn`` and the Python values in
+    ``args`` stay the same: pass settings of the processor, *e.g.*, a bound
+    or a dtype, as Python values, and whatever depends on the fitted data,
+    *e.g.*, statistics or column indices, as tensors.
+
+    Args:
+        fn: The function, shared by all fits, *e.g.*, defined at module
+            level.
+        args: The settings and the fitted tensors.
     """
 
     fn: Callable[..., Tensor]
@@ -174,12 +179,14 @@ class Processor(torch.nn.Module, abc.ABC):
         pass
 
     def _tensor_op(self) -> TensorOp | None:
-        r"""The transform of a table of numerical columns on plain tensors.
+        r"""Return the :class:`TensorOp` of :meth:`transform`, or ``None``.
 
-        A processor whose transform only maps the numerical block, keeping
-        its columns, may return the tensor op that does the same, so
-        that the transform runs on plain tensors, *e.g.*, compiled. ``None``
-        if the transform is no such function.
+        Implement it if the transform only maps the numerical block and keeps
+        its columns, so that it can run on plain tensors, *e.g.*, compiled.
+        Its fitted tensors lead with the batch dimensions of the fitted
+        table, of which each ensemble member takes its own. A transform that
+        changes columns or differs between ensemble members implements
+        :meth:`~sdm.processing.EnsembleProcessor._member_tensor_ops` instead.
         """
         return None
 

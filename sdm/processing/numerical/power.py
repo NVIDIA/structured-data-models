@@ -352,9 +352,8 @@ def _power_transform(
     mean: Tensor,
     scale: Tensor,
 ) -> Tensor:
-    transformed = _yeojohnson_transform(x, lambdas)
-    numerical = transformed.sub_(mean).div_(scale)
+    out = _yeojohnson_transform(x, lambdas).sub_(mean).div_(scale)
     # The fitted lambdas only keep the fitted range representable, so a
     # query far outside it can overflow.
-    bound = torch.finfo(numerical.dtype).max
-    return numerical.clamp_(min=-bound, max=bound)
+    bound = torch.finfo(out.dtype).max
+    return out.clamp_(min=-bound, max=bound)
