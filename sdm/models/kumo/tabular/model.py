@@ -192,7 +192,7 @@ class KumoTabular(ICLModel):
 
     def _compile_predict(
         self,
-        dynamic_dims: tuple[int, ...] = (-3, -2, -1),
+        dynamic_dims: tuple[int, ...] = (-2, -1),
         **kwargs: Any,
     ) -> Callable[..., TableTensor]:
         r"""Compile components of :meth:`predict` using :func:`torch.compile`.
@@ -203,7 +203,8 @@ class KumoTabular(ICLModel):
         * the tensor ops of the feature processors, with all sizes dynamic,
           see :func:`~sdm.models.base.compile.compile_features`.
         * the model of a task, once per estimator batch, with the sizes
-          along ``dynamic_dims`` dynamic and all others static.
+          along ``dynamic_dims`` and the number of estimators of a batch
+          dynamic, and all others static.
         * the output step of regression, with all sizes dynamic.
 
         The names and order of the columns and of the classes stay outside of
@@ -213,30 +214,33 @@ class KumoTabular(ICLModel):
         without rows runs uncompiled.
 
         Args:
-            dynamic_dims: The dimensions of the tables of an estimator batch,
-                ``[E, R, D]``, that are dynamic in the model: ``-3`` for the
-                estimators of a batch, with the tasks of ECOC, ``-2`` for the
-                rows, of the query and of the context, and ``-1`` for the
-                columns. A dimension that is left out is static: every other
-                size of it compiles another graph of the model. ``()`` makes
-                all sizes of the model static. A batch of one estimator has
-                no dimension of estimators and a graph of its own.
+            dynamic_dims: The dimensions of the query, ``[R, D]``, that are
+                dynamic in the model: ``-2`` for the rows, of the query and
+                of the context, and ``-1`` for the columns. A dimension that
+                is left out is static: every other size of it compiles
+                another graph of the model. With any dynamic dimension, the
+                number of estimators of a batch is dynamic as well, except
+                that a batch of one estimator has a graph of its own. ``()``
+                makes all sizes of the model static.
             kwargs: Keyword arguments passed to :func:`torch.compile`, see
                 :func:`~sdm.models.base.compile.compile_component`.
 
         Returns:
             The compiled function, which is called like :meth:`predict`.
         """
-        if not set(dynamic_dims) <= {-3, -2, -1}:
+        if not set(dynamic_dims) <= {-2, -1}:
             raise ValueError(
-                f"'dynamic_dims' must hold -3 (estimators), -2 (rows) and "
-                f"-1 (columns) only (got {dynamic_dims})"
+                f"'dynamic_dims' must hold -2 (rows) and -1 (columns) only "
+                f"(got {dynamic_dims})"
             )
+        # The model takes tables of shape `[E, R, D]`, whose estimators (-3)
+        # follow the estimator batch size, not the query.
+        dims = (-3, *dynamic_dims) if dynamic_dims else ()
         models = {
             task: partial(
                 _call_with_dynamic_dims,
                 compile_component(model, **kwargs),
-                dynamic_dims,
+                dims,
             )
             for task, model in self.models.items()
         }

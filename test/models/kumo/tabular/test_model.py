@@ -485,17 +485,17 @@ def test_compile_predict_dynamic_dims() -> None:
     # columns are dynamic, including the scales of quantized keys and values.
     # Otherwise, each compiles its own.
     columns = ((4, 1), (6, 1), (9, 1))
-    assert graphs((-3, -2, -1), columns, "fp8_per_head") == 4
-    assert graphs((-3, -2), columns, "fp8_per_head") == 6
+    assert graphs((-2, -1), columns, "fp8_per_head") == 4
+    assert graphs((-2,), columns, "fp8_per_head") == 6
 
-    # So do batches of two, four and three estimators if the estimators are.
-    # The remaining batch of one estimator has no dimension of estimators.
+    # So do batches of two, four and three estimators with any dynamic
+    # dimension. The remaining batch of one estimator has a graph of its own.
     batches = ((4, 2), (4, 4), (4, 3))
-    assert graphs((-3, -2, -1), batches, "fp8_per_head") == 5
-    assert graphs((-2, -1), batches, "fp8_per_head") == 7
+    assert graphs((-1,), batches, "fp8_per_head") == 5
+    assert graphs((), batches, "fp8_per_head") == 7
 
     with pytest.raises(ValueError, match="dynamic_dims"):
-        model._compile_predict((0,))
+        model._compile_predict((-3,))
 
 
 @pytest.mark.usefixtures("compilation")
