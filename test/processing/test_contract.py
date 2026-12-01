@@ -340,6 +340,41 @@ def test_processor_state_moves_to_dtype(case: ProcessorCase) -> None:
         assert actual_table.categorical.equal(expected_table.categorical)
 
 
+@pytest.mark.parametrize(
+    "case",
+    PROCESSOR_CASES,
+    ids=lambda case: type(case.processor).__name__,
+)
+def test_tensor_ops_match_transform(case: ProcessorCase) -> None:
+    table = case.make_table().select_stypes(Stype.numerical)
+    # One group of all members, each with its own fitted state:
+    group = torch.stack([table[i] for i in range(len(table))])
+    table = EnsembleTable(
+        [cast(TableTensor, group)], [(0, i) for i in range(len(table))]
+    )
+    processor = sp.EnsembleProcessor.as_processor(deepcopy(case.processor))
+    expected = processor.fit_transform_ensemble(table)
+    for member_id in range(len(table)):
+        member = table[member_id]
+        found = processor._member_tensor_ops(
+            member_id, member.numerical_columns
+        )
+        if found is None:
+            pytest.skip("The processor has no tensor ops.")
+        ops, columns = found
+        x = member.numerical[None]
+        for fn, args in ops:
+            x = fn(x, *args)
+        assert columns == expected[member_id].numerical_columns
+        torch.testing.assert_close(
+            x[0],
+            expected[member_id].numerical,
+            rtol=0,
+            atol=0,
+            equal_nan=True,
+        )
+
+
 @onlyCUDA
 @pytest.mark.parametrize(
     "case",

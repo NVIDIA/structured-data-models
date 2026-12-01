@@ -148,6 +148,8 @@ class EnsembleProcessorAdapter(EnsembleProcessor, EnsembleInvertibleMixin):
         if not self.requires_fit:
             op = self.processor._tensor_op()
             return None if op is None else ((op,), columns)
+        if not self._fitted:
+            return None
         group_id, position = self._fitted_locations[member_id]
         op = self._processors[group_id]._tensor_op()
         if op is None:
