@@ -21,7 +21,7 @@ from sdm import (
     Task,
     TaskLike,
 )
-from sdm.cache import Cache, KVCacheEntry, QuantizedTensor
+from sdm.cache import Cache
 from sdm.models import ECOC, ICLModel
 from sdm.models._huggingface import download_checkpoint
 from sdm.models.base.compile import (
@@ -190,7 +190,11 @@ class KumoTabular(ICLModel):
         """  # noqa: D212
         return default_recipe()
 
-    def _compile_predict(self, **kwargs: Any) -> Callable[..., TableTensor]:
+    def _compile_predict(
+        self,
+        dynamic_dims: tuple[int, ...] = (-2, -1),
+        **kwargs: Any,
+    ) -> Callable[..., TableTensor]:
         r"""Compile components of :meth:`predict` using :func:`torch.compile`.
 
         :meth:`predict` itself runs as plain Python and calls three compiled
@@ -198,36 +202,46 @@ class KumoTabular(ICLModel):
 
         * the tensor ops of the feature processors, with all sizes dynamic,
           see :func:`~sdm.models.base.compile.compile_features`.
-        * the model of a task, once per estimator batch, with the rows of the
-          query and of the context dynamic from the first call. Other sizes,
-          *e.g.*, the number of columns, are static until they change, which
-          compiles a graph in which they are dynamic.
+        * the model of a task, once per estimator batch, with the sizes
+          along ``dynamic_dims`` dynamic and all others static.
         * the output step of regression, with all sizes dynamic.
 
         The names and order of the columns and of the classes stay outside of
         the graphs, which therefore serve later fits on other tables. Another
-        number of estimators compiles other graphs of the feature processors
-        and of the output step. A query of one row is repeated, and one
-        without rows runs uncompiled.
+        number of estimators compiles other graphs, and so does another size
+        that is static in the model, *e.g.*, of an estimator batch. A query
+        of one row is repeated, and one without rows runs uncompiled.
 
         Args:
+            dynamic_dims: The dimensions of the query that are dynamic in the
+                model: ``-2`` for the rows, of the query and of the context,
+                and ``-1`` for the columns. A dimension that is left out is
+                static: every other size of it compiles another graph of the
+                model. ``()`` makes all sizes of the model static.
             kwargs: Keyword arguments passed to :func:`torch.compile`, see
                 :func:`~sdm.models.base.compile.compile_component`.
-                ``dynamic`` of the model defaults to ``None``.
 
         Returns:
             The compiled function, which is called like :meth:`predict`.
         """
+        if not set(dynamic_dims) <= {-2, -1}:
+            raise ValueError(
+                f"'dynamic_dims' must hold -2 (rows) and -1 (columns) only "
+                f"(got {dynamic_dims})"
+            )
         models = {
             task: partial(
-                _call_with_dynamic_rows,
-                compile_component(model, **({"dynamic": None} | kwargs)),
+                _call_with_dynamic_dims,
+                compile_component(model, **kwargs),
+                dynamic_dims,
             )
             for task, model in self.models.items()
         }
         output = partial(
             _transform_output_compiled,
-            compile_component(_transform_quantiles, **kwargs),
+            compile_component(
+                _transform_quantiles, **({"dynamic": True} | kwargs)
+            ),
         )
         predict = partial(
             self._predict,
@@ -462,8 +476,9 @@ def _transform_quantiles(
     return _transform_output(recipe_execution, tables, invert=True)
 
 
-def _call_with_dynamic_rows(
+def _call_with_dynamic_dims(
     model: Callable[..., Tensor],
+    dynamic_dims: tuple[int, ...],
     x: Tensor,  # [..., R, C]
     y: Tensor,  # [..., R_context]
     categorical_mask: Tensor,  # [..., C]
@@ -486,24 +501,16 @@ def _call_with_dynamic_rows(
             cache = cache._apply_tensor(lambda t: flatten(t).detach())
     # A copy, as a graph specializes on whether the mask is a view.
     categorical_mask = categorical_mask.clone()
-    # The rows of the query and of the fitted keys and values are dynamic from
-    # the first call; other sizes become dynamic once they change. Copies of
-    # the cache carry no marks, so every call marks them.
-    torch._dynamo.maybe_mark_dynamic(x, x.dim() - 2)
+    # The dimensions of the query and those of the fitted cache that follow
+    # them, see `Cache._record`. Copies of the cache carry no marks, so every
+    # call marks them. A size of zero or one stays static.
+    for dim in dynamic_dims:
+        torch._dynamo.maybe_mark_dynamic(x, dim % x.dim())
+    if -1 in dynamic_dims:
+        torch._dynamo.maybe_mark_dynamic(
+            categorical_mask, categorical_mask.dim() - 1
+        )
     if cache is not None:
-        _mark_dynamic_rows(cache)
+        cache._mark_dynamic(dynamic_dims)
     out = model(x=x, y=y, categorical_mask=categorical_mask, cache=cache)
     return out.reshape(*batch, *out.size()[-2:])
-
-
-def _mark_dynamic_rows(cache: Cache) -> None:
-    for value in cache.values():
-        if isinstance(value, Cache):
-            _mark_dynamic_rows(value)
-        elif isinstance(value, KVCacheEntry):
-            for tensor in value:
-                # The values of quantized ones, not their per-head scales.
-                if isinstance(tensor, QuantizedTensor):
-                    tensor = tensor.qdata
-                # `[..., R, H, C]`
-                torch._dynamo.maybe_mark_dynamic(tensor, tensor.dim() - 3)

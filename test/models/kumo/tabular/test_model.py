@@ -452,6 +452,41 @@ def test_compile_predict(
 
 
 @pytest.mark.usefixtures("compilation")
+@pytest.mark.parametrize("kv_cache_dtype", [None, "fp8_per_head"])
+def test_compile_predict_dynamic_dims(kv_cache_dtype: str | None) -> None:
+    model = _build("regression", "small")
+
+    def graphs(dynamic_dims: tuple[int, ...]) -> int:
+        counter = CompileCounter()
+        predict = model._compile_predict(
+            dynamic_dims, backend=counter, fullgraph=True
+        )
+        for columns in (4, 6, 9):
+            x = torch.randn(48, columns)
+            model.fit(
+                x[:40],
+                torch.randn(40, 1),
+                num_estimators=2,
+                kv_cache_dtype=kv_cache_dtype,
+            )
+            torch.testing.assert_close(
+                actual=predict(x[40:]).numerical,
+                expected=model.predict(x[40:]).numerical,
+                atol=1e-4,
+                rtol=1e-4,
+            )
+        return counter.frame_count
+
+    # Fits on four, six and nine columns share the graph of the model if the
+    # columns are dynamic. With the rows alone, each compiles its own.
+    assert graphs((-2, -1)) == 4
+    assert graphs((-2,)) == 6
+
+    with pytest.raises(ValueError, match="dynamic_dims"):
+        model._compile_predict((0,))
+
+
+@pytest.mark.usefixtures("compilation")
 def test_compile_predict_query_categories() -> None:
     def table(colors: list[str]) -> TableTensor:
         df = pd.DataFrame(

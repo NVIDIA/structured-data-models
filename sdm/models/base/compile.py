@@ -41,15 +41,14 @@ def compile_component(
     Args:
         fn: The component.
         kwargs: Keyword arguments passed to :func:`torch.compile`.
-            ``dynamic`` defaults to ``True``, so that all sizes are dynamic
-            from the first call; with ``None``, sizes are static until they
-            change or are marked, *e.g.*, by
-            :func:`torch._dynamo.maybe_mark_dynamic`. ``isolate_recompiles``
+            ``dynamic`` defaults to ``False``, so that only the sizes that
+            are marked, *e.g.*, by :func:`torch._dynamo.maybe_mark_dynamic`,
+            are dynamic; with ``True``, all sizes are. ``isolate_recompiles``
             defaults to ``True``, since compiled calls of one function,
             *e.g.*, of the models of two tasks, would otherwise share one
             recompile limit.
     """
-    kwargs = {"dynamic": True, "isolate_recompiles": True} | kwargs
+    kwargs = {"dynamic": False, "isolate_recompiles": True} | kwargs
     # A copy, from which `torch.compile` removes some options.
     if kwargs.get("options") is not None:
         kwargs["options"] = dict(kwargs["options"])
@@ -114,14 +113,16 @@ def compile_features(**kwargs: Any) -> Callable[..., EnsembleTable]:
 
     Args:
         kwargs: Keyword arguments passed to :func:`compile_component`.
-            ``recompile_limit`` defaults to 32, as each list of ops, *e.g.*,
-            of a route, has its own graph.
+            ``dynamic`` defaults to ``True``, as every size of the blocks and
+            of the fitted tensors follows the data. ``recompile_limit``
+            defaults to 32, as each list of ops, *e.g.*, of a route, has its
+            own graph.
 
     Returns:
         The function, to pass as ``features`` to
         :meth:`~sdm.models.ICLModel._predict`.
     """
-    kwargs = {"recompile_limit": 32} | kwargs
+    kwargs = {"dynamic": True, "recompile_limit": 32} | kwargs
     return partial(
         _transform_features, compile_component(_apply_ops, **kwargs)
     )
