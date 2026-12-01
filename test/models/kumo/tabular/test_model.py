@@ -418,12 +418,12 @@ def test_compile_predict(
 
     counter = CompileCounter()
     predict = model._compile_predict(backend=counter, fullgraph=True)
-    # One graph of the numerical route of the feature processors, one of the
-    # feature processors after the routes, one of the model and, in
-    # regression, one of the output step serve fits on 40 and 30 context rows
-    # with three and two categories and other orders of the columns, and
-    # queries of any number of rows. The route of the single categorical
-    # column runs uncompiled.
+    # Fits on 40 and 30 context rows, with three and two categories and other
+    # orders of the columns, and queries of any number of rows share graphs:
+    # one of the numerical route of the feature processors, one of the
+    # processors after the routes, one of the model and, in regression, one
+    # of the output step. The route of the single categorical column runs
+    # uncompiled.
     two_categories = cast(TableTensor, x).replace_blocks(
         categorical=CategoricalTensor(
             code=code.remainder(2),
@@ -483,12 +483,12 @@ def test_compile_predict_query_categories() -> None:
 def test_compile_predict_category_counts() -> None:
     categories = [str(i) for i in range(60)]
 
-    def table(rows: int) -> TableTensor:
+    def table(rows: int, num_categories: int) -> TableTensor:
         df = pd.DataFrame(
             {
                 "x": torch.randn(rows).numpy(),
                 "category": pd.Categorical(
-                    categories[:rows],
+                    [categories[i % num_categories] for i in range(rows)],
                     categories=categories,
                 ),
             }
@@ -501,24 +501,20 @@ def test_compile_predict_category_counts() -> None:
     model = _build("regression", "small")
     counter = CompileCounter()
     predict = model._compile_predict(backend=counter, fullgraph=True)
-    # One graph of the feature processors, one of the model and one of the
-    # output step serve fits that count 55 and 52 categories, more than the 50
-    # above which the default recipe adds a count column.
-    for rows in (55, 52):
-        model.fit(
-            table(rows),
-            torch.randn(rows, 1),
-            # The seed keeps the order of the columns.
-            generator=torch.Generator().manual_seed(0),
-        )
-        query = table(8)
+    # Fits that count 55 and 52 categories, more than the 50 above which the
+    # default recipe adds a count column, share graphs: one of the categorical
+    # route with its count column, one of the processors after the routes,
+    # one of the model and one of the output step.
+    for num_categories in (55, 52):
+        model.fit(table(64, num_categories), torch.randn(64, 1))
+        query = table(8, num_categories)
         torch.testing.assert_close(
             actual=predict(query).numerical,
             expected=model.predict(query).numerical,
             atol=1e-4,
             rtol=1e-4,
         )
-    assert counter.frame_count == 3
+    assert counter.frame_count == 4
 
 
 @onlyMPS
