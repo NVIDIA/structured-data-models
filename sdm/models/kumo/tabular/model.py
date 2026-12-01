@@ -21,7 +21,7 @@ from sdm import (
     Task,
     TaskLike,
 )
-from sdm.cache import Cache
+from sdm.cache import Cache, _mark_dynamic
 from sdm.models import ECOC, ICLModel
 from sdm.models._huggingface import download_checkpoint
 from sdm.models.base.compile import (
@@ -192,7 +192,7 @@ class KumoTabular(ICLModel):
 
     def _compile_predict(
         self,
-        dynamic_dims: tuple[int, ...] = (-2, -1),
+        dynamic_dims: tuple[int, ...] = (-3, -2, -1),
         **kwargs: Any,
     ) -> Callable[..., TableTensor]:
         r"""Compile components of :meth:`predict` using :func:`torch.compile`.
@@ -208,26 +208,29 @@ class KumoTabular(ICLModel):
 
         The names and order of the columns and of the classes stay outside of
         the graphs, which therefore serve later fits on other tables. Another
-        number of estimators compiles other graphs, and so does another size
-        that is static in the model, *e.g.*, of an estimator batch. A query
-        of one row is repeated, and one without rows runs uncompiled.
+        number of estimators compiles other graphs of the feature processors
+        and of the output step. A query of one row is repeated, and one
+        without rows runs uncompiled.
 
         Args:
-            dynamic_dims: The dimensions of the query that are dynamic in the
-                model: ``-2`` for the rows, of the query and of the context,
-                and ``-1`` for the columns. A dimension that is left out is
-                static: every other size of it compiles another graph of the
-                model. ``()`` makes all sizes of the model static.
+            dynamic_dims: The dimensions of the tables of an estimator batch,
+                ``[E, R, D]``, that are dynamic in the model: ``-3`` for the
+                estimators of a batch, with the tasks of ECOC, ``-2`` for the
+                rows, of the query and of the context, and ``-1`` for the
+                columns. A dimension that is left out is static: every other
+                size of it compiles another graph of the model. ``()`` makes
+                all sizes of the model static. A batch of one estimator has
+                no dimension of estimators and a graph of its own.
             kwargs: Keyword arguments passed to :func:`torch.compile`, see
                 :func:`~sdm.models.base.compile.compile_component`.
 
         Returns:
             The compiled function, which is called like :meth:`predict`.
         """
-        if not set(dynamic_dims) <= {-2, -1}:
+        if not set(dynamic_dims) <= {-3, -2, -1}:
             raise ValueError(
-                f"'dynamic_dims' must hold -2 (rows) and -1 (columns) only "
-                f"(got {dynamic_dims})"
+                f"'dynamic_dims' must hold -3 (estimators), -2 (rows) and "
+                f"-1 (columns) only (got {dynamic_dims})"
             )
         models = {
             task: partial(
@@ -456,10 +459,16 @@ def _transform_output_compiled(
     ):
         return _transform_output(recipe_execution, outs, invert=invert)
     # Plain tensors: the outputs of one estimator batch share blocks, on which
-    # a graph would specialize.
+    # a graph would specialize. It would also specialize on where in the
+    # output of its batch an estimator starts, so the others are copies.
     return transform_quantiles(
         recipe_execution,
-        [out.numerical for out in outs],
+        [
+            out.numerical.clone()
+            if out.numerical.storage_offset()
+            else out.numerical
+            for out in outs
+        ],
     )
 
 
@@ -501,15 +510,12 @@ def _call_with_dynamic_dims(
             cache = cache._apply_tensor(lambda t: flatten(t).detach())
     # A copy, as a graph specializes on whether the mask is a view.
     categorical_mask = categorical_mask.clone()
-    # The dimensions of the query and those of the fitted cache that follow
-    # them, see `Cache._record`. Copies of the cache carry no marks, so every
-    # call marks them. A size of zero or one stays static.
-    for dim in dynamic_dims:
-        torch._dynamo.maybe_mark_dynamic(x, dim % x.dim())
-    if -1 in dynamic_dims:
-        torch._dynamo.maybe_mark_dynamic(
-            categorical_mask, categorical_mask.dim() - 1
-        )
+    # The dimensions of the inputs and those of the fitted cache that follow
+    # the tables, see `Cache._record`. Copies of the cache carry no marks, so
+    # every call marks them.
+    _mark_dynamic(x, {-3: -3, -2: -2, -1: -1}, dynamic_dims)
+    _mark_dynamic(y, {-3: -2}, dynamic_dims)
+    _mark_dynamic(categorical_mask, {-3: -2, -1: -1}, dynamic_dims)
     if cache is not None:
         cache._mark_dynamic(dynamic_dims)
     out = model(x=x, y=y, categorical_mask=categorical_mask, cache=cache)

@@ -22,6 +22,29 @@ from sdm._memory import set_pinned_max_round_threshold
 from sdm.tensor.mixin import DeviceMixin
 
 
+def _mark_dynamic(
+    tensor: Tensor,
+    follows: Mapping[int, int],
+    dims: Collection[int],
+) -> None:
+    r"""Mark the dimensions of ``tensor`` that follow ``dims`` as dynamic.
+
+    A dimension that ``tensor`` does not have is skipped, *e.g.*, that of the
+    estimators in a tensor of a single estimator.
+
+    Args:
+        tensor: The tensor.
+        follows: The dimensions of ``tensor``, counted from its last one, by
+            the dimension of the table that they follow.
+        dims: The dimensions of the table to mark, counted from its last one.
+    """
+    rank = tensor.dim()
+    for table_dim, dim in follows.items():
+        if table_dim in dims and -dim <= rank:
+            # A size of zero or one stays static.
+            torch._dynamo.maybe_mark_dynamic(tensor, rank + dim)
+
+
 class _KVCacheEntry(NamedTuple):
     key: "Tensor | QuantizedTensor"
     value: "Tensor | QuantizedTensor"
@@ -264,9 +287,9 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
             key: The cache key.
             value: The tensor, or the keys and values.
             dims: The dimensions of ``value``, counted from its last one, by
-                the dimension of the table, ``[..., R, D]``, that they
-                follow, *e.g.*, ``{-2: -3}`` for keys and values of shape
-                ``[..., R, H, C]``.
+                the dimension of the table, ``[E, R, D]``, that they follow,
+                *e.g.*, ``{-3: -4, -2: -3}`` for keys and values of shape
+                ``[E, R, H, C]``.
         """
         self[key] = value
         self._dims[key] = dims
@@ -279,8 +302,8 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
         marked as well.
 
         Args:
-            dims: The dimensions of a table, counted from its last one,
-                *e.g.*, ``{-2}`` for the rows.
+            dims: The dimensions of a table, ``[E, R, D]``, counted from its
+                last one, *e.g.*, ``{-2}`` for the rows.
         """
         for key, value in self.items():
             if isinstance(value, Cache):
@@ -296,12 +319,7 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
                 else [cast(Tensor, value)]
             )
             for tensor in tensors:
-                for table_dim, dim in follows.items():
-                    if table_dim in dims:
-                        # A size of zero or one stays static.
-                        torch._dynamo.maybe_mark_dynamic(
-                            tensor, dim % tensor.dim()
-                        )
+                _mark_dynamic(tensor, follows, dims)
 
     def __setitem__(self, key: Hashable, value: object) -> None:
         if not self.is_recording:

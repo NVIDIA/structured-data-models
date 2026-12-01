@@ -452,21 +452,25 @@ def test_compile_predict(
 
 
 @pytest.mark.usefixtures("compilation")
-@pytest.mark.parametrize("kv_cache_dtype", [None, "fp8_per_head"])
-def test_compile_predict_dynamic_dims(kv_cache_dtype: str | None) -> None:
+def test_compile_predict_dynamic_dims() -> None:
     model = _build("regression", "small")
 
-    def graphs(dynamic_dims: tuple[int, ...]) -> int:
+    def graphs(
+        dynamic_dims: tuple[int, ...],
+        fits: tuple[tuple[int, int], ...],  # (columns, estimators of a batch)
+        kv_cache_dtype: str | None = None,
+    ) -> int:
         counter = CompileCounter()
         predict = model._compile_predict(
             dynamic_dims, backend=counter, fullgraph=True
         )
-        for columns in (4, 6, 9):
+        for columns, estimator_batch_size in fits:
             x = torch.randn(48, columns)
             model.fit(
                 x[:40],
                 torch.randn(40, 1),
-                num_estimators=2,
+                num_estimators=4,
+                estimator_batch_size=estimator_batch_size,
                 kv_cache_dtype=kv_cache_dtype,
             )
             torch.testing.assert_close(
@@ -478,9 +482,17 @@ def test_compile_predict_dynamic_dims(kv_cache_dtype: str | None) -> None:
         return counter.frame_count
 
     # Fits on four, six and nine columns share the graph of the model if the
-    # columns are dynamic. With the rows alone, each compiles its own.
-    assert graphs((-2, -1)) == 4
-    assert graphs((-2,)) == 6
+    # columns are dynamic, including the scales of quantized keys and values.
+    # Otherwise, each compiles its own.
+    columns = ((4, 1), (6, 1), (9, 1))
+    assert graphs((-3, -2, -1), columns, "fp8_per_head") == 4
+    assert graphs((-3, -2), columns, "fp8_per_head") == 6
+
+    # So do batches of two, four and three estimators if the estimators are.
+    # The remaining batch of one estimator has no dimension of estimators.
+    batches = ((4, 2), (4, 4), (4, 3))
+    assert graphs((-3, -2, -1), batches, "fp8_per_head") == 5
+    assert graphs((-2, -1), batches, "fp8_per_head") == 7
 
     with pytest.raises(ValueError, match="dynamic_dims"):
         model._compile_predict((0,))

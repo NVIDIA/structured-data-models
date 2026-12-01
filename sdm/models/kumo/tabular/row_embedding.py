@@ -200,9 +200,9 @@ class RowEmbedding(torch.nn.Module):
 
             if cache is not None and cache.is_recording:
                 x, entry = result
-                # The columns of the table (-1) are the dimension -4 of keys
-                # and values of shape `[..., C, I, H, D]`.
-                cache._record(key, entry, dims={-1: -4})
+                # The estimators (-3) and the columns (-1) of the table in
+                # keys and values of shape `[E, C, I, H, D]`.
+                cache._record(key, entry, dims={-3: -5, -1: -4})
                 del entry
             else:
                 x = result
