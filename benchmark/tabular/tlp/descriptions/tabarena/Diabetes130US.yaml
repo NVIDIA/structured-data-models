@@ -1,0 +1,168 @@
+description: >-
+  Each row is one inpatient encounter of a patient with diabetes at one of 130 US hospitals
+  between 1999 and 2008, from the Health Facts clinical database, assembled for Strack and
+  colleagues' 2014 study of HbA1c measurement and hospital readmission. Encounters qualified
+  with diabetes among the diagnoses, a stay of 1 to 14 days, and laboratory tests and medications
+  recorded; this table keeps one encounter per patient. The target says whether the patient
+  was readmitted as an inpatient within 30 days of discharge (Yes) or not (No). In the study
+  9.3 percent of encounters led to a readmission within 30 days, so with no other evidence
+  the call leans firmly toward No. Clinician's note on early readmission, from the study and
+  from readmission research. First, prior use of the hospital: inpatient stays in the preceding
+  year (number_inpatient) are the strongest predictor of readmission in readmission research,
+  and each one points further toward readmission; emergency and outpatient visits in the preceding
+  year point the same way, more weakly. Second, what the study found: discharge anywhere other
+  than home points toward readmission, and a patient who died or went to hospice is not readmitted;
+  admission through the emergency room, a longer stay and an age above 60 point toward readmission;
+  a primary diagnosis of the circulatory system (ICD 9 codes 390 to 459) or an injury (800
+  to 999) points toward readmission, while a respiratory (460 to 519) or musculoskeletal (710
+  to 739) primary diagnosis points away from it. Third, diabetes care: an HbA1c test taken
+  during the stay goes with fewer readmissions in the study, most clearly when a high result
+  led to a change in diabetes medication. Race, gender, payer and the individual drugs add
+  little beside these. Reading a row: several prior inpatient stays with discharge to a care
+  facility is the readmission case; a patient with no prior visits, discharged home after
+  a short stay, is the clear No case; most encounters sit in between. Early readmission is
+  hard to predict even for the study's models, so a confident call toward Yes is warranted
+  only when prior stays and the discharge point the same way.
+column_descriptions:
+  "race": >-
+    patient race; little signal on its own
+  "gender": >-
+    patient gender; little signal on its own
+  "age": >-
+    age band in 10 year intervals, written [lower-upper); above 60 points toward readmission
+  "weight": >-
+    weight band in pounds; mostly blank; little signal on its own
+  "admission_type_id": >-
+    type of admission, such as Emergency, Urgent or Elective; little signal on its own
+  "discharge_disposition_id": >-
+    where the patient went at discharge; anywhere other than home points toward readmission,
+    and death or hospice rules it out
+  "admission_source_id": >-
+    where the patient came from, such as the emergency room, a physician referral or a transfer;
+    the emergency room points toward readmission
+  "time_in_hospital": >-
+    days from admission to discharge, 1 to 14; longer points toward readmission
+  "payer_code": >-
+    the payer, such as Medicare or self pay; often blank; little signal on its own
+  "medical_specialty": >-
+    specialty of the admitting physician; often blank; little signal on its own
+  "num_lab_procedures": >-
+    number of lab tests during the encounter; little signal on its own
+  "num_procedures": >-
+    number of procedures other than lab tests; little signal on its own
+  "num_medications": >-
+    number of distinct medications given during the encounter; little signal on its own
+  "number_outpatient": >-
+    outpatient visits in the year before the encounter; more points toward readmission
+  "number_emergency": >-
+    emergency visits in the year before the encounter; more points toward readmission
+  "number_inpatient": >-
+    inpatient stays in the year before the encounter; the strongest field, each one points
+    further toward readmission
+  "diag_1": >-
+    primary diagnosis as the first three digits of an ICD 9 code; circulatory (390 to 459)
+    or injury (800 to 999) points toward readmission, respiratory (460 to 519) or musculoskeletal
+    (710 to 739) away from it
+  "diag_2": >-
+    secondary diagnosis as the first three digits of an ICD 9 code; little signal on its own
+  "diag_3": >-
+    additional secondary diagnosis as the first three digits of an ICD 9 code; little signal
+    on its own
+  "number_diagnoses": >-
+    number of diagnoses recorded for the encounter; more points toward readmission
+  "max_glu_serum": >-
+    glucose serum test result range: Norm, >200 or >300, blank when not taken; little signal
+    on its own
+  "A1Cresult": >-
+    HbA1c test result range: Norm below 7 percent, >7 for 7 to 8, >8 above 8, blank when not
+    taken; a test taken points away from readmission, most clearly a high result followed
+    by a medication change
+  "metformin": >-
+    prescription and dosage change of metformin: Up, Down, Steady or No; little signal on
+    its own
+  "repaglinide": >-
+    prescription and dosage change of repaglinide: Up, Down, Steady or No; little signal on
+    its own
+  "nateglinide": >-
+    prescription and dosage change of nateglinide: Up, Down, Steady or No; little signal on
+    its own
+  "chlorpropamide": >-
+    prescription and dosage change of chlorpropamide: Up, Down, Steady or No; little signal
+    on its own
+  "glimepiride": >-
+    prescription and dosage change of glimepiride: Up, Down, Steady or No; little signal on
+    its own
+  "acetohexamide": >-
+    prescription and dosage change of acetohexamide: Up, Down, Steady or No; little signal
+    on its own
+  "glipizide": >-
+    prescription and dosage change of glipizide: Up, Down, Steady or No; little signal on
+    its own
+  "glyburide": >-
+    prescription and dosage change of glyburide: Up, Down, Steady or No; little signal on
+    its own
+  "tolbutamide": >-
+    prescription and dosage change of tolbutamide: Up, Down, Steady or No; little signal on
+    its own
+  "pioglitazone": >-
+    prescription and dosage change of pioglitazone: Up, Down, Steady or No; little signal
+    on its own
+  "rosiglitazone": >-
+    prescription and dosage change of rosiglitazone: Up, Down, Steady or No; little signal
+    on its own
+  "acarbose": >-
+    prescription and dosage change of acarbose: Up, Down, Steady or No; little signal on its
+    own
+  "miglitol": >-
+    prescription and dosage change of miglitol: Up, Down, Steady or No; little signal on its
+    own
+  "troglitazone": >-
+    prescription and dosage change of troglitazone: Up, Down, Steady or No; little signal
+    on its own
+  "tolazamide": >-
+    prescription and dosage change of tolazamide: Up, Down, Steady or No; little signal on
+    its own
+  "examide": >-
+    prescription and dosage change of examide: Up, Down, Steady or No; little signal on its
+    own
+  "citoglipton": >-
+    prescription and dosage change of citoglipton: Up, Down, Steady or No; little signal on
+    its own
+  "insulin": >-
+    insulin prescription and dosage change: Up, Down, Steady or No; little signal on its own
+  "glyburide-metformin": >-
+    prescription and dosage change of glyburide-metformin: Up, Down, Steady or No; little
+    signal on its own
+  "glipizide-metformin": >-
+    prescription and dosage change of glipizide-metformin: Up, Down, Steady or No; little
+    signal on its own
+  "glimepiride-pioglitazone": >-
+    prescription and dosage change of glimepiride-pioglitazone: Up, Down, Steady or No; little
+    signal on its own
+  "metformin-rosiglitazone": >-
+    prescription and dosage change of metformin-rosiglitazone: Up, Down, Steady or No; little
+    signal on its own
+  "metformin-pioglitazone": >-
+    prescription and dosage change of metformin-pioglitazone: Up, Down, Steady or No; little
+    signal on its own
+  "change": >-
+    Ch if any diabetes medication changed in dose or drug, else No; little signal on its own
+  "diabetesMed": >-
+    Yes if any diabetes medication was prescribed, else No; little signal on its own
+class_descriptions:
+  "No": >-
+    not readmitted within 30 days of discharge (readmitted after more than 30 days, or no
+    record of readmission)
+  "Yes": >-
+    readmitted as an inpatient within 30 days of discharge
+sources:
+  - >-
+    https://archive.ics.uci.edu/api/dataset?id=296
+  - >-
+    https://archive.ics.uci.edu/dataset/296/diabetes+130-us+hospitals+for+years+1999-2008
+  - >-
+    https://pmc.ncbi.nlm.nih.gov/articles/PMC3996476/
+  - >-
+    Strack, B. et al. (2014). Impact of HbA1c measurement on hospital readmission rates: analysis
+    of 70,000 clinical database patient records. BioMed Research International 2014, 781670.
+    https://pmc.ncbi.nlm.nih.gov/articles/PMC3996476/

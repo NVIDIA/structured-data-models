@@ -9,6 +9,7 @@ from torch import Tensor
 
 from sdm import CategoricalTensor, Stype, TableTensor
 from sdm.models.kumo import KumoLabsTLP
+from sdm.models.kumo.tlp import lm as tlp_lm
 from sdm.models.kumo.tlp import model as tlp_model
 from sdm.testing import withCUDA
 
@@ -143,17 +144,21 @@ def test_fitted_context_is_reused_across_predictions(
 
 
 @withCUDA
+@pytest.mark.parametrize("max_tokens", [1, 9, 20, 1024])
 @torch.inference_mode()
 def test_prefix_cache_matches_full_sequence(
-    model: KumoLabsTLP, device: torch.device
+    model: KumoLabsTLP,
+    device: torch.device,
+    monkeypatch: pytest.MonkeyPatch,
+    max_tokens: int,
 ) -> None:
+    monkeypatch.setattr(tlp_lm, "_MAX_BATCHED_TOKENS", max_tokens)
     lm = model.lm
     prefix = torch.randn(5, lm.channels, device=device)  # [P, D]
     suffixes = [torch.randn(n, lm.channels, device=device) for n in (2, 6, 3)]
 
     out = lm(lm.prefill(prefix), suffixes, answer="y=", num_options=3)
 
-    # Each row decoded in one pass, without the cached prefix:
     user_start = lm.embed(lm._user_start)
     reply = lm.embed(lm._reply_start + "y=")
     expected = []
@@ -170,17 +175,24 @@ def test_prefix_cache_matches_full_sequence(
 
 
 @torch.inference_mode()
-def test_batched_prediction_matches_row_by_row(model: KumoLabsTLP) -> None:
+def test_batched_prediction_matches_row_by_row(
+    model: KumoLabsTLP, monkeypatch: pytest.MonkeyPatch
+) -> None:
     device = torch.device("cpu")
     x_context, y_context = _context(device)
-    # The second row has a missing value, so its prompt is shorter:
-    x_query = _query(device)
+    nan = float("nan")
+    x_query = _x(
+        [[2.5, 25.0], [nan, nan], [4.0, nan], [1.0, 10.0], [nan, 30.0]],
+        [1, 0, 0, 1, 0],
+        device,
+    )
+    monkeypatch.setattr(tlp_lm, "_MAX_BATCHED_TOKENS", 250)
     model.fit(x_context, y_context)
 
     out = model.predict(x_query)
 
     expected = torch.cat(
-        [model.predict(x_query[i : i + 1]).numerical for i in range(2)]
+        [model.predict(x_query[i : i + 1]).numerical for i in range(5)]
     )
     torch.testing.assert_close(out.numerical, expected)
 

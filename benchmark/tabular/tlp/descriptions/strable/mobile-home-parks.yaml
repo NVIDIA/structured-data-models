@@ -1,0 +1,134 @@
+description: >-
+  Each row is one mobile home, residential trailer or recreational vehicle (RV) park in the
+  Mobile Home Parks layer of the Homeland Infrastructure Foundation-Level Data (HIFLD), compiled
+  by Oak Ridge National Laboratory for emergency planning: 56,094 parks in the continental
+  United States and Alaska, with source dates from 2009 to 2024. Parks were found in state
+  park registries and other open sources, on imagery, and in census blocks holding 10 or more
+  mobile homes, and every point was checked against imagery. The target is SIZE, which the
+  provider calls a subjective indicator of the park's size from review of the best available
+  imagery: SMALL (<50) fewer than 50 homes or RVs, MEDIUM (51-100) 51 to 100, LARGE (>100)
+  more than 100. The suite dropped only constant columns and turned the -999 missing code
+  into blanks. Expert's note. The decisive field is UNITS, the number of home units, filled
+  only when a specific source such as a state registry gave it and blank for parks taken from
+  imagery: a count under 50 points to SMALL, 51 to 100 to MEDIUM, over 100 to LARGE, though
+  counts near 50 or 100 can fall either way because SIZE was judged on imagery. Without UNITS,
+  setting and kind of park carry the signal. Communities range from a handful of homes to
+  over 1,000; nationally about 43,000 manufactured home communities hold about 4.3 million
+  homesites, and of communities of known size about a quarter have under 25 sites while about
+  three in ten have 100 or more. Large communities are a bigger share in metropolitan areas:
+  in Pennsylvania, communities of 100 or more homesites made up 20 percent of those in large
+  urban regions but 5 percent of rural ones, where very small parks are common. Commercial
+  RV parks and campgrounds are often mid sized or larger (median 92 rentable sites, 21 percent
+  under 50), larger in the Northeast than in the West. Names, addresses, phones, websites,
+  dates and IDs add little on their own. Reading a row: UNITS decides when present; otherwise
+  a park in a large metropolitan county is LARGE more often than one in a rural county, which
+  seldom reaches LARGE, and a commercial RV park leans away from SMALL. Confident calls are
+  warranted when UNITS is present and clearly away from 50 and 100; the rest are close calls.
+column_descriptions:
+  "OBJECTID": >-
+    internal feature number; no signal
+  "MHPID": >-
+    park ID unique within this release, may change between releases; no signal
+  "NAME": >-
+    park name, NOT AVAILABLE when unknown; MHP marks a mobile home park, RV, RESORT, CAMPGROUND
+    or CAMP an RV park or campground; little size signal on its own
+  "ADDRESS": >-
+    street address or location description, NOT AVAILABLE when unknown; little signal on its
+    own
+  "CITY": >-
+    city; a large metropolitan city leans toward larger parks, a small town or rural place
+    away from LARGE
+  "STATE": >-
+    two letter state code; little signal on its own
+  "ZIP": >-
+    five digit ZIP code, NOT AVAILABLE when unknown; little signal on its own
+  "TELEPHONE": >-
+    phone number, NOT AVAILABLE when unknown; little signal on its own
+  "TYPE": >-
+    MOBILE HOME PARK (residential trailers or mobile homes), RECREATIONAL VEHICLE PARK, or
+    MHP/RV/MIGRANT HOUSING (a mix of types); commercial RV parks are often mid sized or larger
+  "STATUS": >-
+    operational status: OPEN, CLOSED (not operational) or NOT AVAILABLE; little signal on
+    its own
+  "COUNTY": >-
+    county name; a large metropolitan county leans toward larger parks, a rural county away
+    from LARGE
+  "COUNTYFIPS": >-
+    five digit county FIPS code with the leading zero dropped, the first one or two digits
+    giving the state; read like COUNTY
+  "LATITUDE": >-
+    latitude in decimal degrees; little signal on its own
+  "LONGITUDE": >-
+    longitude in decimal degrees; little signal on its own
+  "NAICS_CODE": >-
+    industry code: 531190 lessors of land such as manufactured home and residential trailer
+    parks, 721211 RV parks and campgrounds; read with TYPE
+  "NAICS_DESC": >-
+    industry name: MOBILE (MANUFACTURED) HOME PARKS or RESIDENTIAL TRAILER PARKS (code 531190),
+    RECREATIONAL VEHICLE PARKS (721211); read with TYPE
+  "SOURCE": >-
+    where the park was found: a registry or website URL, IMAGERY, or census blocks with 10
+    or more mobile homes; only non imagery sources can supply UNITS
+  "SOURCEDATE": >-
+    date of the source, or when it was accessed, 2009 to 2024; little signal on its own
+  "VAL_METHOD": >-
+    how the location was checked: IMAGERY ONLY, or IMAGERY/OTHER (imagery plus open source
+    research); little signal on its own
+  "VAL_DATE": >-
+    date the location was last validated; little signal on its own
+  "WEBSITE": >-
+    park website, NOT AVAILABLE for most parks; little signal on its own
+  "UNITS": >-
+    number of home units in the park (1 to 2211), filled only when a source such as a state
+    registry gave it, otherwise blank; under 50 SMALL, 51 to 100 MEDIUM, over 100 LARGE
+  "REVGEOFLAG": >-
+    YES when address, city, state and ZIP were filled by reverse geocoding the point, as for
+    parks found on imagery, NO otherwise; little signal on its own
+  "x": >-
+    easting of the point in Web Mercator meters; read like LONGITUDE
+  "y": >-
+    northing of the point in Web Mercator meters; read like LATITUDE
+class_descriptions:
+  "LARGE (>100)": >-
+    more than 100 mobile homes or RVs in the park, judged from imagery
+  "MEDIUM (51-100)": >-
+    51 to 100 mobile homes or RVs in the park, judged from imagery
+  "SMALL (<50)": >-
+    fewer than 50 mobile homes or RVs in the park, judged from imagery
+sources:
+  - >-
+    STRABLE preprocessing script (raw file HIFLD Mobile_Home_Parks CSV; -999 turned into missing;
+    target SIZE; no column dropped): https://github.com/soda-inria/strable/blob/main/scripts/script_preprocess_data/preprocess_HIFLD-Mobile-home-parks.py
+  - >-
+    HIFLD Mobile Home Parks metadata, September 2024 release, 56,094 features (SIZE a subjective
+    indicator from imagery with LARGE, MEDIUM, SMALL defined by counts of homes or RVs; UNITS
+    only from a specific source and -999 for IMAGERY sources; TYPE, STATUS, VAL_METHOD, SOURCEDATE,
+    MHPID definitions; review of every point on imagery): https://web.archive.org/web/20250114215739/https://www.arcgis.com/sharing/rest/content/items/4cdbccc5c538452aa91ceee277c460f9/info/metadata/metadata.xml
+  - >-
+    HIFLD Mobile Home Parks metadata, 2016 release (parks found by image processing are reverse
+    geocoded; REVGEOFLAG; TYPE values from Florida Department of Health records; NOT AVAILABLE
+    and -999 mean missing in the source): https://maris.mississippi.edu/METAdata/METAdata_Cultural/MS_Mobile_Home_Parks_2016_meta.html
+  - >-
+    NAICS 531190 index entries (manufactured home parks, residential trailer parks): https://www.naics.com/naics-code-description/?code=531190
+  - >-
+    NAICS 721211 (RV parks and campgrounds): https://www.naics.com/naics-code-description/?code=721211
+  - >-
+    Federal Reserve Bank of Philadelphia 2023, manufactured housing communities in Pennsylvania
+    (communities of 100 or more homesites 20.2 percent in large urban regions, 5.3 percent
+    rural; small ones more common in rural areas and small towns; about 43,000 communities
+    and 4.3 million homesites nationally): https://www.philadelphiafed.org/-/media/FRBP/Assets/Community-Development/Reports/manufactured-housing-communities-report-june-2023.pdf
+  - >-
+    Manufactured Housing Institute (more than 43,000 communities, almost 4.3 million homesites):
+    https://www.manufacturedhousing.org/industry-resources/community-research/manufactured-housing-communities-in-the-u-s/
+  - >-
+    MHInsider, industry statistics from Datacomp, MHVillage and MHI (communities by homesites:
+    1 to 24 16.2 percent, 25 to 99 29.7, 100 to 299 16.2, 300 to 499 3, 500 to 999 1.1, 1,000
+    or more 0.2, unknown 33.5): https://mhinsider.com/manufactured-housing-industry-trends-statistics/
+  - >-
+    ARVC 2023 Industry Benchmarking Report (RV parks and campgrounds: median 92 rentable sites,
+    21 percent under 50; regional medians Northeast 120, Midwest 93, South 87, West 78): https://ohi.org/wp-content/uploads/2023/10/2023_Benchmarking-Report.pdf
+  - >-
+    Housing Assistance Council research note (communities range from a few lots to hundreds
+    of units; some built for retirees): https://ruralhome.org/wp-content/uploads/2009/06/rcbi_manufactured.pdf
+  - >-
+    Web Mercator projection (x and y in meters): https://en.wikipedia.org/wiki/Web_Mercator_projection

@@ -216,6 +216,7 @@ __marimo__/
 
 # Tabular benchmarks
 tabarena_out/
+tlp_out/
 ScoringBench/
 scoringbench_out/
 evals/

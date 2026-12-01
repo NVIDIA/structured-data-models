@@ -17,6 +17,10 @@ if TYPE_CHECKING:
 # Marks where the content of the user turn goes in the chat template:
 _SEPARATOR = "<|tlp_content|>"
 
+# The most tokens a decoder call takes, padding included. Rows are packed into
+# calls up to this size, and a longer row is split over several calls:
+_MAX_BATCHED_TOKENS = 32_768
+
 
 class _LMClassifier(Module):
     _option_ids: Tensor
@@ -118,17 +122,24 @@ class _LMClassifier(Module):
         return embedding(torch.tensor(ids, device=self.model.device))
 
     def prefill(self, prefix: Tensor) -> list[dict[str, Tensor]]:  # [P, D]
+        from transformers import DynamicCache
+        from transformers.cache_utils import (
+            CacheLayerMixin,
+            LinearAttentionCacheLayerMixin,
+        )
+
         prefix = torch.cat([self.embed(self._user_start), prefix])  # [P', D]
-        past = self.model.get_decoder()(
-            inputs_embeds=prefix.unsqueeze(0),
-            use_cache=True,
-        ).past_key_values
+        past = DynamicCache(config=self.model.config)
+        self._decode([prefix], past)
         prefix_state = []
         for layer in past.layers:
             state = {}
-            if getattr(layer, "is_initialized", False):
+            if isinstance(layer, CacheLayerMixin) and layer.is_initialized:
                 state |= {"key": layer.keys, "value": layer.values}
-            if getattr(layer, "is_conv_states_initialized", {}).get(0, False):
+            if (
+                isinstance(layer, LinearAttentionCacheLayerMixin)
+                and layer.is_conv_states_initialized[0]
+            ):
                 state |= {
                     "conv": layer.conv_states[0],
                     "recurrent": layer.recurrent_states[0],
@@ -145,10 +156,22 @@ class _LMClassifier(Module):
     ) -> Tensor:  # [R, num_options]
         reply = self.embed(self._reply_start + answer)  # [T, D]
         suffixes = [torch.cat([suffix, reply]) for suffix in suffixes]
-        past = self._expand(prefix_state, num_rows=len(suffixes))
-        last = self._decode(suffixes, past)  # [R, D]
-        logits = self.model.get_output_embeddings()(last)  # [R, V]
-        return logits[:, self._option_ids[:num_options]].float()
+        lengths = [suffix.size(0) for suffix in suffixes]
+
+        groups: list[list[int]] = [[]]
+        for i in sorted(range(len(suffixes)), key=lengths.__getitem__):
+            size = (len(groups[-1]) + 1) * lengths[i]
+            if groups[-1] and size > _MAX_BATCHED_TOKENS:
+                groups.append([])
+            groups[-1].append(i)
+
+        logits = torch.empty(len(suffixes), num_options, device=reply.device)
+        for group in groups:
+            past = self._expand(prefix_state, num_rows=len(group))
+            last = self._decode([suffixes[i] for i in group], past)  # [B, D]
+            options = self.model.get_output_embeddings()(last)  # [B, V]
+            logits[group] = options[:, self._option_ids[:num_options]].float()
+        return logits
 
     def _expand(
         self,
@@ -185,17 +208,21 @@ class _LMClassifier(Module):
         )
         position = torch.arange(max_length, device=padded.device)
         mask = position < lengths.unsqueeze(-1)  # [R, L]
-        hidden = self.model.get_decoder()(
-            inputs_embeds=padded,
-            past_key_values=past,
-            attention_mask=torch.cat(
-                [mask.new_ones(num_rows, num_prefix), mask],
-                dim=-1,
-            ),
-            position_ids=(num_prefix + position).expand(num_rows, max_length),
-            use_cache=False,
-        ).last_hidden_state  # [R, L, D]
-        return hidden[
-            torch.arange(num_rows, device=hidden.device),
-            lengths - 1,
-        ]
+        mask = torch.cat([mask.new_ones(num_rows, num_prefix), mask], dim=-1)
+        rows = torch.arange(num_rows, device=padded.device)
+        last = padded.new_empty(num_rows, padded.size(-1))  # [R, D]
+        for start in range(0, max_length, _MAX_BATCHED_TOKENS):
+            end = min(start + _MAX_BATCHED_TOKENS, max_length)
+            hidden = self.model.get_decoder()(
+                inputs_embeds=padded[:, start:end],
+                past_key_values=past,
+                attention_mask=mask[:, : num_prefix + end],
+                position_ids=(num_prefix + position[start:end]).expand(
+                    num_rows, -1
+                ),
+                use_cache=False,
+            ).last_hidden_state  # [R, S, D]
+            ends = (start < lengths) & (lengths <= end)
+            index = (lengths - 1 - start).clamp(0, end - start - 1)
+            last = torch.where(ends.unsqueeze(-1), hidden[rows, index], last)
+        return last
