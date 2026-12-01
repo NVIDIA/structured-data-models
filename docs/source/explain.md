@@ -143,3 +143,17 @@ Both explainers return a {py:class}`~sdm.tensor.TableTensor` of score decreases,
 A column that is important under permutation but not when left out shares its information with other columns.
 A nonpositive {py:class}`~sdm.explain.LOCOExplainer` value means the model predicts at least as well without the column.
 For in-context learning models, this requires no retraining since we can simply omit the column from both the in-context examples and query rows.
+
+## Saliency
+
+{py:class}`~sdm.explain.SaliencyExplainer` measures how sensitive a prediction is to small changes in each preprocessed numerical feature.
+It takes raw query rows and a fitted model, and returns the (absolute) gradients of the selected output:
+
+```python
+explainer = sdm.explain.SaliencyExplainer(signed=False)
+explanation = explainer(model, x_query, output="True")
+explanation.to_pandas()  # [R, D]
+```
+
+The result is a {py:class}`~sdm.tensor.TableTensor` with one value per query row and preprocessed numerical feature.
+Larger values indicate greater local sensitivity.
