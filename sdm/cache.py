@@ -13,7 +13,7 @@ from collections.abc import (
 )
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import NamedTuple, Self, cast, overload
+from typing import ClassVar, NamedTuple, Self, TypeVar, cast, overload
 
 import torch
 from torch import Tensor
@@ -120,8 +120,38 @@ class QuantizedTensor(DeviceMixin):
         return self.__class__(qdata=fn(self.qdata), scale=fn(self.scale))
 
 
+T = TypeVar("T", bound="KVCacheDType")
+
+
 class KVCacheDType(abc.ABC):
     r"""Base class for the storage dtype of cached key/value projections."""
+
+    _registry: ClassVar[dict[str | None, type["KVCacheDType"]]] = {}
+
+    @staticmethod
+    def register(name: str | None) -> Callable[[type[T]], type[T]]:
+        r"""Registers a subclass under ``name`` for :meth:`from_registry`.
+
+        Args:
+            name: The name of the storage dtype, or ``None`` for the default.
+        """
+
+        def decorator(subclass: type[T]) -> type[T]:
+            KVCacheDType._registry[name] = subclass
+            return subclass
+
+        return decorator
+
+    @staticmethod
+    def from_registry(name: str | None) -> "KVCacheDType":
+        r"""Returns the storage dtype registered under ``name``.
+
+        Args:
+            name: The name of the storage dtype, or ``None`` for the default.
+        """
+        if name not in KVCacheDType._registry:
+            raise ValueError(f"Unsupported key/value cache dtype '{name}'")
+        return KVCacheDType._registry[name]()
 
     @abc.abstractmethod
     def quantize(
@@ -135,6 +165,7 @@ class KVCacheDType(abc.ABC):
         """
 
 
+@KVCacheDType.register(None)
 class Unquantized(KVCacheDType):
     r"""Leaves key/value projections as computed."""
 
@@ -145,6 +176,7 @@ class Unquantized(KVCacheDType):
         return tensor
 
 
+@KVCacheDType.register("fp8_per_head")
 class Float8PerHead(KVCacheDType):
     r"""Quantizes key/value to FP8 (E4M3) with one FP32 scale per head."""
 
@@ -182,14 +214,13 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
         **kwargs: object,
     ) -> None:
         self._mode = Cache.Mode.record
-        # TODO: Introduce registry to map str to quantization
         kv_cache_dtype = kwargs.pop("kv_cache_dtype", None)
-        if kv_cache_dtype is None:
-            self._kv_cache_dtype: KVCacheDType = Unquantized()
-        elif kv_cache_dtype == "fp8_per_head":
-            self._kv_cache_dtype = Float8PerHead()
+        if isinstance(kv_cache_dtype, KVCacheDType):
+            self._kv_cache_dtype: KVCacheDType = kv_cache_dtype
+        elif isinstance(kv_cache_dtype, str | None):
+            self._kv_cache_dtype = KVCacheDType.from_registry(kv_cache_dtype)
         else:
-            raise ValueError(
+            raise TypeError(
                 f"Unsupported key/value cache dtype '{kv_cache_dtype}'"
             )
         self._items: dict[Hashable, object] = dict(*args, **kwargs)
