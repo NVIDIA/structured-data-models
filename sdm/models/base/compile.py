@@ -116,6 +116,10 @@ def compile_features(**kwargs: Any) -> Callable[..., EnsembleTable]:
 
     Args:
         kwargs: Keyword arguments passed to :func:`compile_component`.
+
+    Returns:
+        The function, to pass as ``features`` to
+        :meth:`~sdm.models.ICLModel._predict`.
     """
     # A graph per list of ops, *e.g.*, of each route.
     kwargs = kwargs | {"recompile_limit": 32}
@@ -129,6 +133,8 @@ class _Route(NamedTuple):
 
     stype: Stype
     head: tuple[sp.EnsembleProcessor, ...]
+    #: The columns and the locations of the members after ``head``.
+    layout: tuple[Any, ...]
     ops: tuple[tuple[TensorOp, ...], ...]  # per member
     #: Whether the blocks of all members have at least two columns before and
     #: after ``ops``.
@@ -177,6 +183,8 @@ def _transform_features(
         table = ensemble_table.select_stypes(route.stype)
         for child in route.head:
             table = child.transform_ensemble(table)
+        # The names of columns come from the plan, not from this table.
+        assert _layout(table) == route.layout
         groups = [group.numerical for group in table._iter_groups()]
         # Copies, as a graph specializes on views, strides and inference
         # tensors, which the blocks of the query may be.
@@ -221,6 +229,10 @@ def _columns(
     return tuple(
         group.column_groups for group in ensemble_table._iter_groups()
     )
+
+
+def _layout(ensemble_table: EnsembleTable) -> tuple[Any, ...]:
+    return _columns(ensemble_table), ensemble_table._locations
 
 
 def _feature_plan(
@@ -279,6 +291,7 @@ def _feature_plan(
             _Route(
                 stype=Stype(stype),
                 head=tuple(route_head),
+                layout=_layout(table),
                 ops=ops,
                 compiled=min(widths) > 1,
             )
@@ -304,7 +317,8 @@ def _member_ops(
     tuple[tuple[tuple[TensorOp, ...], ...], tuple[tuple[str, ...], ...]] | None
 ):
     # The tensor ops of `processors` in turn and their output columns, both
-    # per member, or `None` if a member has none.
+    # per member, or `None` if the processors of a member cannot run as
+    # tensor ops. No ops keep a block unchanged.
     ops, out_columns = [], []
     for member_id, member_columns in enumerate(columns):
         found = _chain_tensor_ops(processors, member_id, member_columns)

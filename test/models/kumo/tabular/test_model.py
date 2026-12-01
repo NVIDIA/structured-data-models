@@ -419,24 +419,29 @@ def test_compile_predict(
     counter = CompileCounter()
     predict = model._compile_predict(backend=counter, fullgraph=True)
     # Fits on 40 and 30 context rows, with three and two categories and other
-    # orders of the columns, and queries of any number of rows share graphs:
-    # one of the numerical route of the feature processors, one of the
-    # processors after the routes, one of the model and, in regression, one
-    # of the output step. The route of the single categorical column runs
-    # uncompiled.
+    # names and orders of the columns, and queries of any number of rows
+    # share graphs: one of the numerical route of the feature processors, one
+    # of the processors after the routes, one of the model and, in
+    # regression, one of the output step. The route of the single categorical
+    # column runs uncompiled.
     two_categories = cast(TableTensor, x).replace_blocks(
         categorical=CategoricalTensor(
             code=code.remainder(2),
             categories=(StringTensor.from_list(["a", "b"]),),
         ),
     )
-    for context in (x[:40], two_categories[:30]):
-        model.fit(
-            context,
-            y[: context.size(-2)],
-            num_estimators=4,
-        )
-        for query in (x[40:], x[41:44], x[42:43], x[40:40]):
+    renamed = torch.cat(
+        [
+            TableTensor.from_tensor(x.numerical, columns=["d", "c", "b", "a"]),
+            two_categories.select_columns(
+                ["categorical", "text", "string_id", "integer_id"]
+            ),
+        ],
+        dim=-1,
+    )
+    for table, rows in ((x, 40), (renamed, 30)):
+        model.fit(table[:rows], y[:rows], num_estimators=4)
+        for query in (table[40:], table[41:44], table[42:43], table[40:40]):
             torch.testing.assert_close(
                 actual=predict(query).numerical,
                 expected=model.predict(query).numerical,
