@@ -20,11 +20,12 @@ class TensorOp(NamedTuple):
     r"""A transform of a numerical block as a function of plain tensors.
 
     ``fn(x, *args)`` maps ``x``, the tensor of the numerical columns of a
-    table with shape ``[..., R, C]``, to the transformed block of the same
-    rows. Compiled code is reused only while ``fn`` and the Python values in
-    ``args`` stay the same: pass settings of the processor, *e.g.*, a bound
-    or a dtype, as Python values, and whatever depends on the fitted data,
-    *e.g.*, statistics or column indices, as tensors.
+    table with shape ``[..., R, C]`` of ``R`` rows and ``C`` columns, to the
+    transformed block of the same rows. Compiled code is reused only while
+    ``fn`` and the Python values in ``args`` stay the same: pass settings of
+    the processor, *e.g.*, a bound or a dtype, as Python values, and whatever
+    depends on the fitted data, *e.g.*, statistics or column indices, as
+    tensors.
 
     Args:
         fn: The function, shared by all fits, *e.g.*, defined at module
@@ -34,10 +35,6 @@ class TensorOp(NamedTuple):
 
     fn: Callable[..., Tensor]
     args: tuple[Any, ...] = ()
-
-
-def _select_columns(x: Tensor, index: Tensor) -> Tensor:
-    return x.index_select(-1, index)
 
 
 class Processor(torch.nn.Module, abc.ABC):

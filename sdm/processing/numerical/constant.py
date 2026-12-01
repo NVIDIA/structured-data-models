@@ -4,10 +4,11 @@
 from typing import cast
 
 import torch
+from torch import Tensor
 
 from sdm import EnsembleTable, Stype, TableTensor
 from sdm.processing import EnsembleProcessor
-from sdm.processing.base import TensorOp, _select_columns
+from sdm.processing.base import TensorOp
 
 
 class DropConstantColumns(EnsembleProcessor):
@@ -244,7 +245,7 @@ class DropConstantColumns(EnsembleProcessor):
         index = torch.tensor(
             kept_indices, dtype=torch.long, device=self._fitted_state.device
         )
-        op = TensorOp(_select_columns, (index,))
+        op = TensorOp(Tensor.index_select, (-1, index))
         return (op,), tuple(columns[i] for i in kept_indices)
 
     def __repr__(self, *, indent: int = 0) -> str:
