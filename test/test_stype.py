@@ -32,6 +32,18 @@ _BACKENDS = [
 ]
 
 
+@pytest.mark.parametrize(
+    ("allowed", "varied"), [(1, "numerical"), (2, "categorical")]
+)
+def test_infer_stypes_wide_binary_pandas(allowed: int, varied: str) -> None:
+    columns = {f"x{i}": [1, 0, 0] for i in range(32)}
+    columns["x0"] = [1, 1, 1]
+    table = pd.DataFrame(columns, dtype="int8")
+    assert infer_stypes(
+        table, config={"categorical": {"min_rows": 3, "max_unique": allowed}}
+    ) == {"x0": "numerical", **dict.fromkeys(list(columns)[1:], varied)}
+
+
 @pytest.fixture(params=_BACKENDS)
 def table(
     request: pytest.FixtureRequest,

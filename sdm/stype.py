@@ -11,6 +11,7 @@ from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Literal, TypeAlias
 
+import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
 
@@ -183,6 +184,31 @@ def infer_stypes(
         import pandas as pd
 
         if isinstance(table, pd.DataFrame):
+            if (
+                type(table) is pd.DataFrame
+                and not overrides
+                and id == "off"
+                and table.shape[1] >= 32
+                and table.columns.is_unique
+                and all(isinstance(name, str) for name in table.columns)
+                and (table.dtypes == np.dtype(np.int8)).all()
+            ):
+                categorical = config.categorical
+                if (
+                    len(table) < categorical.min_rows
+                    or categorical.max_unique < 2
+                ):
+                    return dict.fromkeys(table.columns, Stype.numerical)
+                if len(table):
+                    values = table.to_numpy(copy=False)
+                    low, high = values.min(axis=0), values.max(axis=0)
+                    if (low >= 0).all() and (high <= 1).all():
+                        return {
+                            name: Stype.categorical
+                            if varied
+                            else Stype.numerical
+                            for name, varied in zip(table.columns, low != high)
+                        }
             fn = _infer_pandas_stype
             columns = table.items()
 
