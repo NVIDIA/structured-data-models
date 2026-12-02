@@ -4,7 +4,6 @@
 import abc
 import copy
 from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
-from contextlib import ContextDecorator
 from typing import Any, ClassVar, cast
 
 import torch
@@ -24,7 +23,6 @@ from sdm._inference import inference_mode
 from sdm._memory import set_pinned_max_round_threshold
 from sdm.cache import Cache
 from sdm.models.base import Callback, Model
-from sdm.models.base.compile import compile_predict
 from sdm.processing.execution import (
     MemberContext,
     MemberQuery,
@@ -564,27 +562,6 @@ class ICLModel(Model):
                 outs,
                 invert=cast(Cache, self._cache[0])["classes"] is None,
             )
-
-    def _compile_predict(self, **kwargs: Any) -> Callable[..., TableTensor]:
-        r"""Compile :meth:`predict` using :func:`torch.compile`.
-
-        Args:
-            kwargs: Keyword arguments passed to
-                :func:`~sdm.models.base.compile.compile_predict`.
-
-        Returns:
-            The compiled function, which is called like :meth:`predict`.
-            :meth:`predict` itself is not compiled.
-        """
-        return compile_predict(self, **kwargs)
-
-    def _default_dynamic_dims(self) -> tuple[int, ...]:
-        r"""Return the default dynamic dimensions of a compiled query."""
-        return ()
-
-    def _dynamic_compile_patches(self) -> list[ContextDecorator]:
-        r"""Return the compiler settings for dynamic dimensions."""
-        return []
 
     # Abstract Methods ########################################################
 

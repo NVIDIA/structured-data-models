@@ -5,21 +5,31 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
-from contextlib import ContextDecorator
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from functools import partial
 from typing import Any, ClassVar, Literal, cast
 
 import torch
 from torch import Tensor
 from torch.nn import Identity, Linear, ModuleDict
 
-from sdm import Recipe, RelatedTables, Stype, TableTensor, Task, TaskLike
-from sdm.cache import Cache
-from sdm.models import ECOC, ICLModel
+from sdm import (
+    Recipe,
+    RelatedTables,
+    Stype,
+    TableTensor,
+    Task,
+    TaskLike,
+)
+from sdm.cache import Cache, _mark_dynamic
+from sdm.models import ECOC, Callback, ICLModel
 from sdm.models._huggingface import download_checkpoint
+from sdm.models.base.compile import compile_component, compile_features
+from sdm.models.base.icl import _transform_output
 from sdm.models.kumo.tabular.icl import ICLBlock
 from sdm.models.kumo.tabular.recipe import default_recipe
 from sdm.models.kumo.tabular.row_embedding import RowEmbedding
+from sdm.processing.execution import RecipeExecution
 
 MODEL_KWARGS: dict[str, dict[str, Any]] = {
     "small": {
@@ -176,24 +186,94 @@ class KumoTabular(ICLModel):
         """  # noqa: D212
         return default_recipe()
 
-    def _default_dynamic_dims(self) -> tuple[int, ...]:
-        # Mark the rows (`-2`) of the query as dynamic, and with them the rows
-        # of the context that `fit` saved.
-        return (-2,)
+    def _compile_predict(
+        self,
+        dynamic_dims: tuple[int, ...] = (-2, -1),
+        **kwargs: Any,
+    ) -> Callable[..., TableTensor]:
+        r"""Compile components of :meth:`predict` using :func:`torch.compile`.
 
-    def _dynamic_compile_patches(self) -> list[ContextDecorator]:
-        return [
-            torch._dynamo.config.patch(
-                # Keep the marks on buffers, such as those of `RankGaussian`.
-                force_parameter_static_shapes=False,
-                # Avoid a failure of PyTorch 2.14.1 on CUDA when the copies of
-                # the cache to the device join the graph.
-                inline_single_use_invoke_subgraph=False,
-            ),
-            # Do not order kernels for the sizes of the first fit, which would
-            # cost time and memory after fits of other sizes.
-            torch._inductor.config.patch(reorder_for_peak_memory=False),
-        ]
+        :meth:`predict` itself runs as plain Python and calls three compiled
+        components, see :mod:`sdm.models.base.compile`:
+
+        * the tensor ops of the feature processors, with all sizes dynamic,
+          see :func:`~sdm.models.base.compile.compile_features`.
+        * the model of a task, once per estimator batch, with the sizes
+          along ``dynamic_dims`` and the number of estimators of a batch
+          dynamic, and all others static.
+        * the output step of regression, with all sizes dynamic.
+
+        The names and order of the columns and of the classes stay outside of
+        the compiled code, so later fits on other tables reuse it. Another
+        number of estimators compiles the feature processors and the output
+        step again. Compiled code assumes sizes of zero and one, so a query
+        without rows runs uncompiled, and a query of one row, without related
+        tables and callbacks, runs as two copies of the row.
+
+        Args:
+            dynamic_dims: The dimensions of the query, ``[R, D]``, whose size
+                may change without compiling the model again: ``-2`` for the
+                rows, of the query and of the context, and ``-1`` for the
+                columns. Every other size of a dimension that is left out
+                compiles the model again. With any dynamic dimension, the
+                number of estimators of a batch is dynamic as well, except
+                that a batch of one estimator compiles the model once more.
+                ``()`` makes all sizes of the model static.
+            kwargs: Keyword arguments passed to :func:`torch.compile`, see
+                :func:`~sdm.models.base.compile.compile_component`.
+
+        Returns:
+            The compiled function, which is called like :meth:`predict`.
+        """
+        if not set(dynamic_dims) <= {-2, -1}:
+            raise ValueError(
+                f"'dynamic_dims' must hold -2 (rows) and -1 (columns) only "
+                f"(got {dynamic_dims})"
+            )
+        # The model takes tensors of shape `[E, R, D]` of estimators, rows and
+        # columns. The number of estimators (-3) follows the estimator batch
+        # size, not the query, and is dynamic along with any other dimension.
+        dims = (-3, *dynamic_dims) if dynamic_dims else ()
+
+        # The compiled components.
+        features = compile_features(**kwargs)
+        compiled_models = {
+            task: compile_component(model, **kwargs)
+            for task, model in self.models.items()
+        }
+        transform_quantiles = compile_component(
+            _transform_quantiles, **({"dynamic": True} | kwargs)
+        )
+
+        # The steps of predict that call them.
+        models = {
+            task: partial(_call_with_dynamic_dims, model, dims)
+            for task, model in compiled_models.items()
+        }
+        output = partial(_transform_output_by_task, transform_quantiles)
+        predict_with_steps = partial(
+            self._predict, features=features, models=models, output=output
+        )
+
+        def predict(
+            x: Tensor | TableTensor,  # [..., R, D]
+            related_tables: RelatedTables | None = None,
+            *,
+            callbacks: Sequence[Callback] | None = None,
+        ) -> TableTensor:
+            # Compiled code assumes sizes of zero and one, and would compile
+            # again for them.
+            rows = x.size(-2)
+            if rows == 0:
+                return self.predict(x, related_tables, callbacks=callbacks)
+            if rows == 1 and related_tables is None and not callbacks:
+                # Two copies of the row, of which the first result is kept.
+                # Related tables and callbacks would see the copy.
+                x = torch.cat([x, x], dim=-2)
+                return predict_with_steps(x, callbacks=callbacks)[..., :1, :]
+            return predict_with_steps(x, related_tables, callbacks=callbacks)
+
+        return predict
 
     def _load_from_pretrained(
         self,
@@ -382,3 +462,88 @@ class _KumoTabular(torch.nn.Module):
         )
         x = self.row_project(x)
         return self.icl_block(x=x, y=y, train_size=train_size)
+
+
+def _transform_output_by_task(
+    transform_quantiles: Callable[..., TableTensor],
+    recipe_execution: RecipeExecution,
+    outs: Sequence[TableTensor],
+    *,
+    invert: bool,
+) -> TableTensor:
+    # The output step of compiled predict. Only the quantiles of regression
+    # run compiled, by `transform_quantiles`. In classification, the compiled
+    # code would depend on the classes, whose order each fit picks per
+    # estimator. Callbacks may change the outputs of regression, which then
+    # run uncompiled as well.
+    if not invert or any(
+        out.active_stypes != {Stype.numerical}
+        or out.numerical_columns != _QUANTILE_COLUMNS
+        for out in outs
+    ):
+        return _transform_output(recipe_execution, outs, invert=invert)
+    # Plain tensors, not tables. The outputs of the estimators of one batch
+    # are views of one tensor, and the compiled code would depend on that and
+    # on where each view starts, so all but the first are copies.
+    return transform_quantiles(
+        recipe_execution,
+        [
+            out.numerical.clone()
+            if out.numerical.storage_offset()
+            else out.numerical
+            for out in outs
+        ],
+    )
+
+
+def _transform_quantiles(
+    recipe_execution: RecipeExecution,
+    outs: Sequence[Tensor],  # [..., R, 999]
+) -> TableTensor:
+    tables = [
+        # The string, not `Stype.numerical`, which compiled code that builds
+        # a table cannot refer to.
+        TableTensor(columns={"numerical": _QUANTILE_COLUMNS}, numerical=out)
+        for out in outs
+    ]
+    return _transform_output(recipe_execution, tables, invert=True)
+
+
+def _call_with_dynamic_dims(
+    model: Callable[..., Tensor],
+    dynamic_dims: tuple[int, ...],
+    x: Tensor,  # [..., R, C]
+    y: Tensor,  # [..., R_context]
+    categorical_mask: Tensor,  # [..., C]
+    cache: Cache | None = None,
+) -> Tensor:  # [..., R, *]
+    batch = x.size()[:-2]
+    categorical_mask = categorical_mask.expand(*batch, -1)
+    if len(batch) > 1:
+        # ECOC, for many classes, adds a batch dimension of its subtasks.
+        # Merge it with the estimators into one, so that the model compiled
+        # for `[E, R, D]` serves it as well.
+        def flatten(tensor: Tensor) -> Tensor:
+            if tensor.size()[: len(batch)] != batch:
+                return tensor
+            return tensor.reshape(batch.numel(), *tensor.size()[len(batch) :])
+
+        x, categorical_mask = flatten(x), flatten(categorical_mask)
+        # Detached, so that they are not views: compiled code depends on the
+        # tensor that a view was made from.
+        y = flatten(y).detach()
+        if cache is not None:
+            cache = cache._apply_tensor(lambda t: flatten(t).detach())
+    # A copy, as compiled code depends on whether the mask is a view.
+    categorical_mask = categorical_mask.clone()
+    # Mark the dimensions whose size may change without compiling again:
+    # those of the inputs, and those of the fitted cache that follow the
+    # table, see `Cache._record`. Each call gets a new copy of the cache,
+    # without marks, so every call marks it.
+    _mark_dynamic(x, {-3: -3, -2: -2, -1: -1}, dynamic_dims)
+    _mark_dynamic(y, {-3: -2}, dynamic_dims)
+    _mark_dynamic(categorical_mask, {-3: -2, -1: -1}, dynamic_dims)
+    if cache is not None:
+        cache._mark_dynamic(dynamic_dims)
+    out = model(x=x, y=y, categorical_mask=categorical_mask, cache=cache)
+    return out.reshape(*batch, *out.size()[-2:])

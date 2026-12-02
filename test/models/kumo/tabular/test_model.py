@@ -508,44 +508,89 @@ def test_compile_predict(
 
     counter = CompileCounter()
     predict = model._compile_predict(backend=counter, fullgraph=True)
-    # One graph serves fits on 40 and 30 context rows with three and two
-    # categories, and queries of any number of rows, including one and none.
+    # Fits on 40 and 30 context rows, with three and two categories and other
+    # names and orders of the columns, and queries of any number of rows
+    # share graphs: one of the numerical route of the feature processors, one
+    # of the processors after the routes, one of the model and, in
+    # regression, one of the output step. The route of the single categorical
+    # column runs uncompiled.
     two_categories = cast(TableTensor, x).replace_blocks(
         categorical=CategoricalTensor(
             code=code.remainder(2),
             categories=(StringTensor.from_list(["a", "b"]),),
         ),
     )
-    for context in (x[:40], two_categories[:30]):
-        model.fit(
-            context,
-            y[: context.size(-2)],
-            num_estimators=4,
-            # The seed keeps the order of the columns.
-            generator=torch.Generator().manual_seed(0),
-        )
-        for query in (x[40:], x[41:44], x[42:43], x[40:40]):
+    renamed = torch.cat(
+        [
+            TableTensor.from_tensor(x.numerical, columns=["d", "c", "b", "a"]),
+            two_categories.select_columns(
+                ["categorical", "text", "string_id", "integer_id"]
+            ),
+        ],
+        dim=-1,
+    )
+    for table, rows in ((x, 40), (renamed, 30)):
+        model.fit(table[:rows], y[:rows], num_estimators=4)
+        for query in (table[40:], table[41:44], table[42:43], table[40:40]):
             torch.testing.assert_close(
                 actual=predict(query).numerical,
                 expected=model.predict(query).numerical,
                 atol=1e-4,
                 rtol=1e-4,
             )
-    assert counter.frame_count == 1
+    assert counter.frame_count == (4 if task == "regression" else 3)
 
     # Callbacks see a single row as it is.
     capture = CaptureInputs()
-    predict(x[42:43], callbacks=[capture])
+    predict(renamed[42:43], callbacks=[capture])
     assert capture.inputs[0].size(-2) == 1
 
-    # The caller chooses the dynamic dimensions. Queries of 8, 3 and 1 rows
-    # compile 3 graphs without dynamic rows, and 1 graph with them.
-    for dims, graphs in (((), 3), ((-2,), 1)):
+
+@pytest.mark.usefixtures("compilation")
+def test_compile_predict_dynamic_dims() -> None:
+    model = _build("regression", "small")
+
+    def graphs(
+        dynamic_dims: tuple[int, ...],
+        fits: tuple[tuple[int, int], ...],  # (columns, estimators of a batch)
+        kv_cache_dtype: str | None = None,
+    ) -> int:
         counter = CompileCounter()
-        predict = model._compile_predict(backend=counter, dynamic_dims=dims)
-        for query in (x[40:], x[41:44], x[42:43]):
-            predict(query)
-        assert counter.frame_count == graphs
+        predict = model._compile_predict(
+            dynamic_dims, backend=counter, fullgraph=True
+        )
+        for columns, estimator_batch_size in fits:
+            x = torch.randn(48, columns)
+            model.fit(
+                x[:40],
+                torch.randn(40, 1),
+                num_estimators=4,
+                estimator_batch_size=estimator_batch_size,
+                kv_cache_dtype=kv_cache_dtype,
+            )
+            torch.testing.assert_close(
+                actual=predict(x[40:]).numerical,
+                expected=model.predict(x[40:]).numerical,
+                atol=1e-4,
+                rtol=1e-4,
+            )
+        return counter.frame_count
+
+    # Fits on four, six and nine columns share the graph of the model if the
+    # columns are dynamic, including the scales of quantized keys and values.
+    # Otherwise, each compiles its own.
+    columns = ((4, 1), (6, 1), (9, 1))
+    assert graphs((-2, -1), columns, "fp8_per_head") == 4
+    assert graphs((-2,), columns, "fp8_per_head") == 6
+
+    # So do batches of two, four and three estimators with any dynamic
+    # dimension. The remaining batch of one estimator has a graph of its own.
+    batches = ((4, 2), (4, 4), (4, 3))
+    assert graphs((-1,), batches, "fp8_per_head") == 5
+    assert graphs((), batches, "fp8_per_head") == 7
+
+    with pytest.raises(ValueError, match="dynamic_dims"):
+        model._compile_predict((-3,))
 
 
 @pytest.mark.usefixtures("compilation")
@@ -567,7 +612,8 @@ def test_compile_predict_query_categories() -> None:
 
     counter = CompileCounter()
     predict = model._compile_predict(backend=counter, fullgraph=True)
-    # Queries share one graph, whichever categories their rows contain,
+    # Queries share one graph of the feature processors, one of the model and
+    # one of the output step, whichever categories their rows contain,
     # including one that the context does not.
     for colors in (["a", "b", "c", "a"], ["b", "a"], ["c", "d", "c"]):
         query = table(colors)
@@ -577,19 +623,19 @@ def test_compile_predict_query_categories() -> None:
             atol=1e-4,
             rtol=1e-4,
         )
-    assert counter.frame_count == 1
+    assert counter.frame_count == 3
 
 
 @pytest.mark.usefixtures("compilation")
 def test_compile_predict_category_counts() -> None:
     categories = [str(i) for i in range(60)]
 
-    def table(rows: int) -> TableTensor:
+    def table(rows: int, num_categories: int) -> TableTensor:
         df = pd.DataFrame(
             {
                 "x": torch.randn(rows).numpy(),
                 "category": pd.Categorical(
-                    categories[:rows],
+                    [categories[i % num_categories] for i in range(rows)],
                     categories=categories,
                 ),
             }
@@ -602,23 +648,20 @@ def test_compile_predict_category_counts() -> None:
     model = _build("regression", "small")
     counter = CompileCounter()
     predict = model._compile_predict(backend=counter, fullgraph=True)
-    # One graph serves fits that count 55 and 52 categories, more than the
-    # 50 above which the default recipe adds a count column.
-    for rows in (55, 52):
-        model.fit(
-            table(rows),
-            torch.randn(rows, 1),
-            # The seed keeps the order of the columns.
-            generator=torch.Generator().manual_seed(0),
-        )
-        query = table(8)
+    # Fits that count 55 and 52 categories, more than the 50 above which the
+    # default recipe adds a count column, share graphs: one of the categorical
+    # route with its count column, one of the processors after the routes,
+    # one of the model and one of the output step.
+    for num_categories in (55, 52):
+        model.fit(table(64, num_categories), torch.randn(64, 1))
+        query = table(8, num_categories)
         torch.testing.assert_close(
             actual=predict(query).numerical,
             expected=model.predict(query).numerical,
             atol=1e-4,
             rtol=1e-4,
         )
-    assert counter.frame_count == 1
+    assert counter.frame_count == 4
 
 
 @onlyCUDA
@@ -644,7 +687,7 @@ def test_compile_predict_offloaded_fp8_cache() -> None:
             atol=1e-4,
             rtol=1e-4,
         )
-    assert counter.frame_count == 1
+    assert counter.frame_count == 4
 
 
 @onlyMPS

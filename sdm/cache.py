@@ -20,7 +20,30 @@ from torch import Tensor
 
 from sdm._memory import set_pinned_max_round_threshold
 from sdm.tensor.mixin import DeviceMixin
-from sdm.tensor.var_len import _mark_dynamic
+
+
+def _mark_dynamic(
+    tensor: Tensor,
+    follows: Mapping[int, int],
+    dims: Collection[int],
+) -> None:
+    r"""Mark the dimensions of ``tensor`` that follow ``dims`` as dynamic.
+
+    The size of a dynamic dimension may change without compiling again. A
+    dimension that ``tensor`` does not have is skipped, *e.g.*, that of the
+    estimators in a tensor of a single estimator.
+
+    Args:
+        tensor: The tensor.
+        follows: The dimensions of ``tensor``, counted from its last one, by
+            the dimension of the table that they follow.
+        dims: The dimensions of the table to mark, counted from its last one.
+    """
+    rank = tensor.dim()
+    for table_dim, dim in follows.items():
+        if table_dim in dims and -dim <= rank:
+            # A size of zero or one stays static.
+            torch._dynamo.maybe_mark_dynamic(tensor, rank + dim)
 
 
 class _KVCacheEntry(NamedTuple):
@@ -224,9 +247,8 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
                 f"Unsupported key/value cache dtype '{kv_cache_dtype}'"
             )
         self._items: dict[Hashable, object] = dict(*args, **kwargs)
-        # The dimensions of entries that follow the fitted data; see `_record`.
-        self._dims: dict[Hashable, Mapping[int | None, int]] = {}
-        self._dynamic = False
+        # The dimensions of entries that follow the table; see `_record`.
+        self._dims: dict[Hashable, Mapping[int, int]] = {}
 
     @property
     def is_recording(self) -> bool:
@@ -271,62 +293,51 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
     def _record(
         self,
         key: Hashable,
-        value: KVCacheEntry,
-        dims: Mapping[int | None, int],
+        value: Tensor | KVCacheEntry,
+        dims: Mapping[int, int],
     ) -> None:
         r"""Store ``value`` and declare its dimensions that follow the table.
 
-        Compiled predictions keep them dynamic along with those of the query.
+        Compiled predictions can keep them dynamic along with those of the
+        query, see :meth:`_mark_dynamic`.
 
         Args:
             key: The cache key.
-            value: The keys and values.
-            dims: The dimensions of ``value`` by the dimension of the table,
-                ``[..., R, D]``, that they follow, *e.g.*, ``{-2: -3}`` for
-                keys and values of shape ``[..., R, H, C]``.
+            value: The tensor, or the keys and values.
+            dims: The dimensions of ``value``, counted from its last one, by
+                the dimension of the table, ``[E, R, D]``, that they follow,
+                *e.g.*, ``{-3: -4, -2: -3}`` for keys and values of shape
+                ``[E, R, H, C]``.
         """
         self[key] = value
         self._dims[key] = dims
 
-    def _dynamic_dims(
-        self,
-    ) -> Iterator[tuple[Tensor, Mapping[int | None, int]]]:
-        # Every fitted tensor with its declared dimensions; see `_record`.
-        for key, value in self.items():
-            dims = self._dims.get(key)
-            if dims is not None:
-                # Keys and values of `_record`, not the scales of quantized
-                # ones, which are per head.
-                entry = cast(KVCacheEntry, value)
-                for tensor in (entry.key, entry.value):
-                    if isinstance(tensor, QuantizedTensor):
-                        tensor = tensor.qdata
-                    yield tensor, dims
-            else:
-                # A nested cache or the recipe execution lists its own.
-                declared = getattr(value, "_dynamic_dims", None)
-                if declared is not None:
-                    yield from declared()
-
     def _mark_dynamic(self, dims: Collection[int]) -> None:
         r"""Mark the declared dimensions that follow ``dims`` as dynamic.
 
-        Marks for :func:`torch.compile` stay on the tensors, so a cache is
-        marked once.
+        Marks for :func:`torch.compile` stay on the tensors, so a copy of the
+        cache, *e.g.*, on another device, is marked again. Nested caches are
+        marked as well.
 
         Args:
-            dims: The dimensions of a table, counted from its last one,
-                *e.g.*, ``{-2}`` for the rows.
+            dims: The dimensions of a table, ``[E, R, D]``, counted from its
+                last one, *e.g.*, ``{-2}`` for the rows.
         """
-        if self._dynamic:
-            return
-        for tensor, follows in self._dynamic_dims():
-            for table_dim, dim in follows.items():
-                # `None` stands for a dimension that follows the fitted data
-                # itself, such as a list of categories.
-                if table_dim is None or table_dim in dims:
-                    _mark_dynamic(tensor, dim)
-        self._dynamic = True
+        for key, value in self.items():
+            if isinstance(value, Cache):
+                value._mark_dynamic(dims)
+            follows = self._dims.get(key)
+            if follows is None:
+                continue
+            # Quantized keys and values with their scales, which keep the
+            # dimensions before the rows, e.g., of the columns.
+            tensors = (
+                value._tensors()
+                if isinstance(value, KVCacheEntry)
+                else [cast(Tensor, value)]
+            )
+            for tensor in tensors:
+                _mark_dynamic(tensor, follows, dims)
 
     def __setitem__(self, key: Hashable, value: object) -> None:
         if not self.is_recording:
@@ -370,10 +381,8 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
         pinned = set(
             cast(tuple[int, ...], state.pop("_pinned_tensor_indices", ()))
         )
-        # Caches saved before they recorded dimensions have none, and the
-        # marks of a saved cache do not survive its tensors.
+        # Caches saved before they recorded dimensions have none.
         self.__dict__.update({"_dims": {}} | state)
-        self._dynamic = False
         if not pinned or not torch.cuda.is_available():
             return
 
