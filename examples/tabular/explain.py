@@ -3,9 +3,10 @@
 
 """Compare feature importances of TabICLv2 across explanation methods.
 
-Requires ``pip install shapiq captum scikit-learn``.
+Requires ``pip install shapiq captum matplotlib scikit-learn``.
 """
 
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import torch
@@ -15,101 +16,106 @@ from sklearn.datasets import fetch_california_housing
 import sdm
 
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-df = fetch_california_housing(as_frame=True).frame.sample(3000, random_state=0)
+df = fetch_california_housing(as_frame=True).frame.sample(550, random_state=0)
 table = sdm.TableTensor.from_pandas(
-    df, stypes=sdm.infer_stypes(df), device=device
+    df=df,
+    stypes=sdm.infer_stypes(df),
+    device=device,
 )
-x, y = table.drop_columns("MedHouseVal"), table["MedHouseVal"]
-x_context, y_context = x[:2000], y[:2000]
-x_query, y_query = x[2000:], y[2000:]
-x_explain = x_query[:50]  # Rows to attribute predictions of.
+x_context = table[:500].drop_columns("MedHouseVal")
+y_context = table[:500, "MedHouseVal"]
+x_query = table[500:].drop_columns("MedHouseVal")
 output = "q500"  # Explain the predicted median.
 
 model = sdm.models.TabICLv2(task="regression", device=device)
 generator = torch.Generator(device).manual_seed(0)
-model.fit(x_context, y_context, num_estimators=1, generator=generator)
+importance: dict[str, pd.Series] = {}
+
+# 1. Explain the fixed fitted model (how much it relies on each column):
+model.fit(x_context, y_context, generator=generator)
+y_pred = model.predict(x_query)[output]
 
 # Captum explains the model output w.r.t. preprocessed features, whose
 # columns are shuffled by the recipe:
-x_pre = model.preprocess(x_explain)[0]
+x_pre = model.preprocess(x_query)[0]
 background = model.preprocess(x_context)[0].numerical
-columns = x_pre.numerical_columns
+baseline = background.mean(dim=0, keepdim=True)
 
 
 def forward(values: torch.Tensor) -> torch.Tensor:  # [R, D] -> [R]
-    table = sdm.TableTensor.from_tensor(values, columns=columns)
+    table = sdm.TableTensor.from_tensor(
+        tensor=values,
+        columns=x_pre.numerical_columns,
+    )
     out = model.predict_preprocessed(table)
     return out[0][output].numerical.squeeze(-1)
 
 
-baseline = background.mean(dim=0, keepdim=True)
-attributions = {
-    "Integrated Gradients": IntegratedGradients(forward).attribute(
-        x_pre.numerical, baselines=baseline, n_steps=64
-    ),
-    "GradientSHAP": GradientShap(forward).attribute(
-        x_pre.numerical, baselines=background, n_samples=32
-    ),
-    "Feature Ablation": FeatureAblation(forward).attribute(
-        x_pre.numerical, baselines=baseline
-    ),
-}
-attributions["Saliency"] = sdm.explain.SaliencyExplainer()(
-    model, x_explain, output=output
-).numerical
+# Integrated Gradients (Captum):
+integrated_gradients = IntegratedGradients(forward).attribute(
+    inputs=x_pre.numerical,
+    baselines=baseline,
+    n_steps=64,
+)
+importance["Integrated Gradients"] = pd.Series(
+    data=integrated_gradients.abs().mean(dim=0).cpu().numpy(),
+    index=x_pre.numerical_columns,
+)
 
-# Shapley values are exact with a budget of all 2^D column subsets:
-budget = 2 ** x.size(-1)
+# GradientSHAP (Captum):
+gradient_shap = GradientShap(forward).attribute(
+    inputs=x_pre.numerical,
+    baselines=background,
+    n_samples=32,
+)
+importance["GradientSHAP"] = pd.Series(
+    data=gradient_shap.abs().mean(dim=0).cpu().numpy(),
+    index=x_pre.numerical_columns,
+)
+
+# Feature Ablation (Captum):
+feature_ablation = FeatureAblation(forward).attribute(
+    inputs=x_pre.numerical,
+    baselines=baseline,
+)
+importance["Feature Ablation"] = pd.Series(
+    data=feature_ablation.abs().mean(dim=0).cpu().numpy(),
+    index=x_pre.numerical_columns,
+)
+
+# Saliency:
+saliency = sdm.explain.SaliencyExplainer()(model, x_query, output=output)
+importance["Saliency"] = saliency.to_pandas().mean(axis=0)
+
+# Shapley:
+budget = 2 ** x_query.size(-1)
 shapley = sdm.explain.ShapleyExplainer(imputer="baseline")(
-    model,
-    x_explain,
+    model=model,
+    x=x_query,
     output=output,
     background=x_context,
     budget=budget,
     generator=generator,
 )
-attributions["Shapley"] = np.stack([v.get_n_order_values(1) for v in shapley])
-recontextualized = sdm.explain.RecontextualizedShapleyExplainer()(
-    model,
-    x_context=x_context[:500],  # Each subset refits the context.
-    y_context=y_context[:500],
-    x_query=x_explain,
-    output=output,
-    budget=budget,
-    num_estimators=1,
-    generator=generator,
+importance["Shapley"] = pd.Series(
+    data=np.abs([v.get_n_order_values(1) for v in shapley]).mean(axis=0),
+    index=shapley[0].feature_names,
 )
 
-# Reduce every method to one importance per column:
-importance = {
-    name: pd.Series(
-        np.abs(np.asarray(torch.as_tensor(attr).cpu())).mean(axis=0),
-        index=columns,
-    )
-    for name, attr in attributions.items()
-}
-recontextualized = np.stack(
-    [v.get_n_order_values(1) for v in recontextualized]
-)
-importance["Recontextualized Shapley"] = pd.Series(  # Raw column order.
-    np.abs(recontextualized).mean(axis=0), index=x.numerical_columns
-)
+# Permutation:
 permutation = sdm.explain.PermutationExplainer(num_repeats=5)(
-    model, x_query, y_query, generator=generator
-)
-importance["Permutation"] = permutation.to_pandas().mean(axis=0)
-loco = sdm.explain.LOCOExplainer()(
-    model,
-    x_context,
-    y_context,
-    x_query,
-    y_query,
-    num_estimators=1,
+    model=model,
+    x=x_query,
+    y=y_pred,
     generator=generator,
 )
-importance["LOCO"] = loco.to_pandas().iloc[0]
+importance["Permutation"] = permutation.to_pandas().mean(axis=0)
+
+# Partial Dependence:
 partial_dependence = sdm.explain.PartialDependenceExplainer()(
-    model, x_query, output=output
+    model=model,
+    x=x_query,
+    output=output,
 )
 importance["Partial Dependence"] = pd.Series(
     {
@@ -118,8 +124,51 @@ importance["Partial Dependence"] = pd.Series(
     }
 )
 
-# Share of the total importance per method, most important columns first:
+# 2. Drop columns from both context and query (what each column adds when the
+# model refits its context and can fall back on the remaining columns):
+
+# Recontextualized Shapley:
+recontextualized = sdm.explain.RecontextualizedShapleyExplainer()(
+    model=model,
+    x_context=x_context,
+    y_context=y_context,
+    x_query=x_query,
+    output=output,
+    budget=budget,
+    generator=generator,
+)
+importance["Recontextualized Shapley"] = pd.Series(
+    data=np.abs([v.get_n_order_values(1) for v in recontextualized]).mean(
+        axis=0
+    ),
+    index=recontextualized[0].feature_names,
+)
+
+# Leave-One-Covariate-Out (LOCO):
+loco = sdm.explain.LOCOExplainer()(
+    model=model,
+    x_context=x_context,
+    y_context=y_context,
+    x_query=x_query,
+    y_query=y_pred,
+    generator=generator,
+)
+importance["LOCO"] = loco.to_pandas().iloc[0]
+
+# Share of the total importance per method:
 share = pd.DataFrame(importance).clip(lower=0.0)
 share = share / share.sum(axis=0)
-share = share.loc[share.mean(axis=1).sort_values(ascending=False).index]
-print(share.round(2).to_string())
+
+ax = share.plot(
+    kind="barh",
+    figsize=(10, 7),
+    width=0.8,
+    xlabel="Share of feature importance",
+)
+ax.invert_yaxis()
+
+path = "feature_importance.png"
+plt.tight_layout()
+plt.savefig(path, dpi=150)
+plt.close()
+print(f"Feature importance plot has been saved to '{path}'")

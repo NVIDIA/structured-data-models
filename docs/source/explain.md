@@ -163,9 +163,9 @@ Larger values indicate greater local sensitivity.
 
 ## Captum
 
-[`captum`](https://captum.ai/) needs a forward function that maps a feature tensor to one output per row.
-{py:meth}`~sdm.models.ICLModel.preprocess` returns the features that the model receives, and {py:meth}`~sdm.models.ICLModel.predict_preprocessed` returns the model output before {py:meth}`~sdm.models.ICLModel.postprocess`.
-Since every estimator preprocesses the features differently, *e.g.*, by shuffling columns, fit a single estimator:
+Beyond the methods above, [`captum`](https://captum.ai/) offers, *e.g.*, path attributions such as `IntegratedGradients` and `GradientShap`, perturbation methods such as `FeatureAblation`, and smoothed gradients via `NoiseTunnel`.
+Its attribution methods take a forward function that maps a feature tensor to one output per row.
+Depending on the method, this function can either call {py:meth}`~sdm.models.ICLModel.predict` directly on raw inputs, or {py:meth}`~sdm.models.ICLModel.predict_preprocessed` on features from {py:meth}`~sdm.models.ICLModel.preprocess` before {py:meth}`~sdm.models.ICLModel.postprocess`, *e.g.*, when preprocessing is not differentiable:
 
 ```python
 from captum.attr import IntegratedGradients
@@ -181,5 +181,4 @@ def forward(values):  # [R, D] -> [R]
 attributions = IntegratedGradients(forward).attribute(x.numerical, baselines=0.0)
 ```
 
-The attributions refer to the preprocessed features in `x.numerical_columns`.
-Beyond the methods above, Captum offers, *e.g.*, path attributions such as `GradientShap`, smoothed gradients via `NoiseTunnel`, and attributions of internal layers.
+The result is a {py:class}`torch.Tensor` with one value per query row and input feature.
