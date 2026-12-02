@@ -4,7 +4,7 @@
 """Explain TabICLv2 predictions with Captum."""
 
 import torch
-from captum.attr import FeatureAblation, IntegratedGradients
+from captum.attr import GradientShap, IntegratedGradients
 from sklearn.datasets import load_breast_cancer
 
 import sdm
@@ -16,31 +16,40 @@ table = sdm.TableTensor.from_pandas(
     stypes=sdm.infer_stypes(df, overrides={"target": "categorical"}),
     device=device,
 )
-x = table.drop_columns("target")
+x, y = table.drop_columns("target"), table[:, "target"]
 model = sdm.models.TabICLv2(device=device)
-model.fit(x[:300], table[:300, "target"], num_estimators=1)
+model.fit(x[:300], y[:300], num_estimators=1)
 
-# Limit the example to two held-out rows to keep attribution runtime small.
-x_query = x[300:302]
-baseline = x[:1]
+# Captum attributes model inputs, i.e., the preprocessed query features:
+x_query = model.preprocess(x[300:304])[0]
+background = model.preprocess(x[:100])[0].numerical
+columns = x_query.numerical_columns
 
-# Explain the raw class 1 logit with respect to preprocessed feature cells.
-explainer = sdm.explain.CaptumExplainer(IntegratedGradients)
-attributions, delta = explainer(
-    model,
-    x_query,
-    output="1",
-    baselines=baseline,
+
+def forward(values: torch.Tensor) -> torch.Tensor:  # [R, D] -> [R]
+    table = sdm.TableTensor.from_tensor(values, columns=columns)
+    out = model.predict_preprocessed(table)
+    # Raw class "1" logit. Use `model.postprocess(out)` for probabilities:
+    return out[0]["1"].numerical.squeeze(-1)
+
+
+ig = IntegratedGradients(forward)
+attributions, delta = ig.attribute(
+    x_query.numerical,
+    baselines=background.mean(dim=0, keepdim=True),
     n_steps=32,
-    internal_batch_size=2,
     return_convergence_delta=True,
 )
-print("Integrated Gradients:", attributions)
+print("Integrated Gradients:")
+print(sdm.TableTensor.from_tensor(attributions, columns=columns).to_pandas())
 print("Convergence delta:", delta)
 
-# Select the processed class 1 probability instead of the default raw logit.
-explainer = sdm.explain.CaptumExplainer(
-    FeatureAblation, output_mode="prediction"
+gs = GradientShap(forward)
+attributions = gs.attribute(
+    x_query.numerical,
+    baselines=background,
+    n_samples=32,
+    stdevs=0.1,
 )
-attributions = explainer(model, x_query, output="1", baselines=baseline)
-print("Feature ablation:", attributions)
+print("GradientSHAP:")
+print(sdm.TableTensor.from_tensor(attributions, columns=columns).to_pandas())

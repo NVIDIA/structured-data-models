@@ -4,7 +4,6 @@
 """Explainability modules for structured data models."""
 
 from sdm.explain.saliency import SaliencyExplainer
-from sdm.explain.captum import CaptumExplainer
 from sdm.explain.shapley import (
     ShapleyExplainer,
     RecontextualizedShapleyExplainer,
@@ -18,7 +17,6 @@ from sdm.explain.loco import LOCOExplainer
 
 __all__ = [
     "SaliencyExplainer",
-    "CaptumExplainer",
     "ShapleyExplainer",
     "RecontextualizedShapleyExplainer",
     "ICEExplainer",
