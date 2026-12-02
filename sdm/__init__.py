@@ -35,7 +35,7 @@ from sdm.processing import Recipe
 import sdm.models as models
 import sdm.evaluation as evaluation
 import sdm.explain as explain
-import sdm.models as prior
+import sdm.prior as prior
 
 try:
     __version__ = version("structured-data-models")
