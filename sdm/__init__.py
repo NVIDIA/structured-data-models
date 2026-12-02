@@ -7,6 +7,7 @@ __lazy_modules__ = {
     "sdm.models",
     "sdm.evaluation",
     "sdm.explain",
+    "sdm.prior",
 }
 
 from importlib.metadata import PackageNotFoundError, version
@@ -30,10 +31,11 @@ from sdm.relational import (
     RelatedTables,
 )
 from sdm.processing import Recipe
-from sdm import prior
+
 import sdm.models as models
 import sdm.evaluation as evaluation
 import sdm.explain as explain
+import sdm.models as prior
 
 try:
     __version__ = version("structured-data-models")
@@ -62,9 +64,9 @@ __all__ = [
     "TaskLink",
     "RelatedTables",
     "Recipe",
-    "prior",
     "models",
     "evaluation",
     "explain",
+    "prior",
     "__version__",
 ]

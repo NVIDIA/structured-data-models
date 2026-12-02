@@ -80,6 +80,9 @@ def make_prior(
 ) -> SCMPrior:
     """Build the prior used to train Kumo Tabular models.
 
+    .. figure:: /images/prior.svg
+        :width: 100%
+
     Args:
         task_type: Classification or regression task.
         correlated_block_prob: Probability of correlated feature blocks.
