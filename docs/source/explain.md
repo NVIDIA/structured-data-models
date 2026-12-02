@@ -1,7 +1,9 @@
 # Explainability
 
 The [`sdm.explain`](api/explain) package provides methods for explaining predictions from an {py:class}`~sdm.models.ICLModel`.
-It includes both wrappers around external libraries such as [`shapiq`](https://shapiq.readthedocs.io) and [`captum`](https://captum.ai/), and native implementations that require no additional dependencies.
+It includes both wrappers around external libraries such as [`shapiq`](https://shapiq.readthedocs.io), and native implementations that require no additional dependencies.
+Attribution methods from [`captum`](https://captum.ai/) can be used directly on a fitted model.
+See [`examples/tabular/explain.py`](https://github.com/NVIDIA/structured-data-models/blob/main/examples/tabular/explain.py) for a comparison of all methods on one dataset.
 
 All explainers follow a similar interface, but their arguments and return types vary by method.
 Some explain preprocessed numerical features rather than raw inputs, and some require a fitted model.
@@ -158,3 +160,25 @@ explanation.to_pandas()  # [R, D]
 
 The result is a {py:class}`~sdm.tensor.TableTensor` with one value per query row and preprocessed numerical feature.
 Larger values indicate greater local sensitivity.
+
+## Captum
+
+Beyond the methods above, [`captum`](https://captum.ai/) offers, *e.g.*, path attributions such as `IntegratedGradients` and `GradientShap`, perturbation methods such as `FeatureAblation`, and smoothed gradients via `NoiseTunnel`.
+Its attribution methods take a forward function that maps a feature tensor to one output per row.
+Depending on the method, this function can either call {py:meth}`~sdm.models.ICLModel.predict` directly on raw inputs, or {py:meth}`~sdm.models.ICLModel.predict_preprocessed` on features from {py:meth}`~sdm.models.ICLModel.preprocess` before {py:meth}`~sdm.models.ICLModel.postprocess`, *e.g.*, when preprocessing is not differentiable:
+
+```python
+from captum.attr import IntegratedGradients
+
+model.fit(x_context, y_context, num_estimators=1)
+x = model.preprocess(x_query)[0]
+
+def forward(values):  # [R, D] -> [R]
+    table = sdm.TableTensor.from_tensor(values, columns=x.numerical_columns)
+    out = model.predict_preprocessed(table)
+    return out[0]["True"].numerical.squeeze(-1)  # Logit of class "True".
+
+attributions = IntegratedGradients(forward).attribute(x.numerical, baselines=0.0)
+```
+
+The result is a {py:class}`torch.Tensor` with one value per query row and input feature.
