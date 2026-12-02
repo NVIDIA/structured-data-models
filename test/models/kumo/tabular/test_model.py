@@ -1,7 +1,8 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-from typing import Literal, cast
+from collections.abc import Callable
+from typing import Any, Literal, cast
 
 import pandas as pd
 import pytest
@@ -18,6 +19,7 @@ from sdm import (
     TableTensor,
 )
 from sdm.models import Callback, KumoTabular
+from sdm.models.base.icl import _transform_output
 from sdm.nn.attention_backend import FP8AttentionBackend
 from sdm.testing import onlyCUDA, onlyMPS
 
@@ -424,6 +426,42 @@ def test_estimator_batching_many_classes(
         generator=torch.Generator().manual_seed(0),
     )
     actual = model.predict(x_query)
+    assert actual.columns == expected.columns
+    torch.testing.assert_close(actual.numerical, expected.numerical)
+
+
+@pytest.mark.parametrize("task", ["classification", "regression"])
+def test_predict_replaced_steps(
+    task: Literal["classification", "regression"],
+) -> None:
+    model = _build(task, "small")
+    x_context, x_query = _features()
+    target = _cls_target() if task == "classification" else _reg_target()
+    model.fit(x_context, target, recipe=_recipe())
+    calls: set[str] = set()
+
+    def record(name: str, step: Callable[..., Any]) -> Callable[..., Any]:
+        def wrapper(*args: Any, **kwargs: Any) -> Any:
+            calls.add(name)
+            return step(*args, **kwargs)
+
+        return wrapper
+
+    actual = model._predict(
+        x_query,
+        features=record(
+            "features",
+            lambda processor, table: processor.transform_ensemble(table),
+        ),
+        models={
+            name: record("models", module)
+            for name, module in model.models.items()
+        },
+        output=record("output", _transform_output),
+    )
+
+    assert calls == {"features", "models", "output"}
+    expected = model.predict(x_query)
     assert actual.columns == expected.columns
     torch.testing.assert_close(actual.numerical, expected.numerical)
 

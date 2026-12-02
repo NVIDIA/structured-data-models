@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import copy
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from typing import NamedTuple, cast, overload
 
 import torch
@@ -277,10 +277,20 @@ class RecipeExecution:
         self,
         x: Tensor | TableTensor,
         related_tables: RelatedTables | None,
+        *,
+        features: Callable[..., EnsembleTable] | None = None,
     ) -> tuple[MemberQuery, ...]:
-        """Transform query data."""
+        """Transform query data.
+
+        ``features``, if given, replaces
+        ``recipe.features.transform_ensemble``: it is called with
+        ``recipe.features`` and the query.
+        """
         x: EnsembleTable = _to_ensemble_table(x, self._num_estimators)
-        x = self.recipe.features.transform_ensemble(x)
+        if features is None:
+            x = self.recipe.features.transform_ensemble(x)
+        else:
+            x = features(self.recipe.features, x)
 
         related_ensembles: Mapping[str, EnsembleTable] = {}
         if related_tables is not None:

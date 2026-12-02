@@ -421,6 +421,27 @@ class ICLModel(Model):
             The processed prediction after applying ``recipe.output`` to the
             stacked estimator outputs with shape ``[E, ..., R, *]``.
         """
+        return self._predict(x, related_tables, callbacks=callbacks)
+
+    def _predict(
+        self,
+        x: Tensor | TableTensor,  # [..., R, D]
+        related_tables: RelatedTables | None = None,
+        *,
+        callbacks: Sequence[Callback] | None = None,
+        features: Callable[..., EnsembleTable] | None = None,
+        models: Mapping[TaskLike, Callable[..., Tensor]] | None = None,
+        output: Callable[..., TableTensor] | None = None,
+    ) -> TableTensor:
+        r"""Run :meth:`predict` with some of its steps replaced.
+
+        Compiled predict passes compiled versions of these steps; ``None``
+        keeps a step as it is. ``features`` replaces the transform of the
+        query by the feature processors, see
+        :meth:`RecipeExecution.transform`. ``models`` replaces the model of
+        each task, see :meth:`_forward`. ``output`` replaces the output step,
+        :func:`_transform_output`.
+        """
         if self.training:
             raise RuntimeError(
                 f"{self.__class__.__name__!r}.predict() does not support "
@@ -468,6 +489,9 @@ class ICLModel(Model):
             RecipeExecution,
             self._cache["recipe_execution"],
         )
+        kwargs = cast(dict[str, Any], self._cache["kwargs"])
+        if models is not None:
+            kwargs = kwargs | {"models": models}
         with self._prefetch(
             items=[
                 cast(Cache, self._cache[i])
@@ -485,7 +509,11 @@ class ICLModel(Model):
                     else "inference"
                 ),
             ):
-                queries = recipe_execution.transform(x, related_tables)
+                queries = recipe_execution.transform(
+                    x,
+                    related_tables,
+                    features=features,
+                )
 
             outs: list[TableTensor] = []
             start = 0
@@ -521,22 +549,21 @@ class ICLModel(Model):
                     callbacks=callbacks,
                     requires_grad=requires_grad,
                     generator=None,
-                    **cast(dict[str, Any], self._cache["kwargs"]),
+                    **kwargs,
                 )
-
-        # Regression: invert target before stacking estimator outputs.
-        if cast(Cache, self._cache[0])["classes"] is None:
-            with (
-                torch.amp.autocast(x.device.type, enabled=False),
-                inference_mode("grad" if requires_grad else "inference"),
-            ):
-                outs = list(recipe_execution.inverse_transform_target(outs))
+                # Free this batch's device copy before the next prefetch, so
+                # that at most two copies are alive.
+                del cache
 
         with (
             torch.amp.autocast(x.device.type, enabled=False),
             inference_mode("grad" if requires_grad else "inference"),
         ):
-            return recipe_execution.transform_output(outs)
+            return (output or _transform_output)(
+                recipe_execution,
+                outs,
+                invert=cast(Cache, self._cache[0])["classes"] is None,
+            )
 
     def _compile_predict(self, **kwargs: Any) -> Callable[..., TableTensor]:
         r"""Compile :meth:`predict` using :func:`torch.compile`.
@@ -854,6 +881,18 @@ class ICLModel(Model):
                     "Expected related context and query tables to share the "
                     "same schema"
                 )
+
+
+def _transform_output(
+    recipe_execution: RecipeExecution,
+    outs: Sequence[TableTensor],
+    *,
+    invert: bool,
+) -> TableTensor:
+    # Regression: invert target before stacking estimator outputs.
+    if invert:
+        outs = recipe_execution.inverse_transform_target(outs)
+    return recipe_execution.transform_output(outs)
 
 
 def _stack(tables: Sequence[TableTensor]) -> TableTensor:

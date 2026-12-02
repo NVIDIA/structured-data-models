@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from contextlib import ContextDecorator
 from typing import Any, ClassVar, Literal, cast
 
@@ -232,6 +232,7 @@ class KumoTabular(ICLModel):
         generator: torch.Generator | None,
         *,
         categorical_mask: Tensor,
+        models: Mapping[TaskLike, Callable[..., Tensor]] | None = None,
         **kwargs: Any,
     ) -> TableTensor:  # [..., R_query, num_classes or 999]
 
@@ -259,9 +260,10 @@ class KumoTabular(ICLModel):
             )
 
         categorical_mask = categorical_mask.expand(*x.size()[:-2], -1)
+        models = self.models if models is None else models
 
         if classes is None:
-            out = self.models[Task.regression](
+            out = models[Task.regression](
                 x=x,
                 y=y,
                 categorical_mask=categorical_mask,
@@ -273,7 +275,7 @@ class KumoTabular(ICLModel):
             )
 
         out = self.ecoc(
-            model=self.models[Task.classification],
+            model=models[Task.classification],
             x=x,
             y=y,
             num_classes=len(classes),
