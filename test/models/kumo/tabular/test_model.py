@@ -583,6 +583,32 @@ def test_compile_predict_category_counts() -> None:
     assert counter.frame_count == 1
 
 
+@onlyCUDA
+@pytest.mark.usefixtures("compilation")
+def test_compile_predict_offloaded_fp8_cache() -> None:
+    model = _build("regression", "small").cuda()
+    x = torch.randn(48, 4, device="cuda")
+    # On discrete GPUs, fits of more than one estimator offload the cache to
+    # the CPU, and compiled predictions copy it back.
+    model.fit(
+        x=x[:40],
+        y=torch.randn(40, 1, device="cuda"),
+        num_estimators=2,
+        kv_cache_dtype="fp8_per_head",
+    )
+
+    counter = CompileCounter()
+    predict = model._compile_predict(backend=counter, fullgraph=True)
+    for query in (x[40:], x[41:44]):
+        torch.testing.assert_close(
+            actual=predict(query).numerical,
+            expected=model.predict(query).numerical,
+            atol=1e-4,
+            rtol=1e-4,
+        )
+    assert counter.frame_count == 1
+
+
 @onlyMPS
 @pytest.mark.parametrize("task", ["classification", "regression"])
 def test_default_recipe_on_mps(
