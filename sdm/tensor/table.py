@@ -111,6 +111,31 @@ def _move_categories(
     return cast(tuple[Tensor, ...], tuple(moved))
 
 
+def _binary_categorical_from_pandas(
+    df: pd.DataFrame,
+    device: torch.device | str,
+) -> CategoricalTensor | None:
+    values = df.to_numpy(copy=False)
+    low, high = values.min(axis=0), values.max(axis=0)
+    if (low < 0).any() or (high > 1).any():
+        return None
+
+    # The first observed value is code zero, as with pandas factorization.
+    first = values[0]
+    code = np.empty(values.shape, dtype=np.int32)
+    np.not_equal(values, first, out=code)
+    vocabulary = np.stack((first, 1 - first), axis=1)
+    sizes = 1 + (low != high)
+    categories = [
+        torch.from_numpy(row[:size].copy())
+        for row, size in zip(vocabulary, sizes)
+    ]
+    return CategoricalTensor(
+        code=torch.from_numpy(code).to(device),
+        categories=_move_categories(categories, device),
+    )
+
+
 @dataclass(frozen=True)
 class TableSchema:
     r"""The schema of a :class:`TableTensor`.
@@ -550,7 +575,31 @@ class TableTensor(Tensor):
                         dtype=dtype,
                     )
 
-            if categorical_columns := columns.get(Stype.categorical):
+            categorical_columns = columns.get(Stype.categorical)
+            if (
+                categorical_columns
+                and len(categorical_columns) >= 32
+                and len(df) > 0
+                and type(df) is pd.DataFrame
+                and df.columns.is_unique
+                # pandas 1.x widens int8 category indices to int64.
+                and not pd.__version__.startswith("1.")
+                and (
+                    df.dtypes.reindex(categorical_columns) == np.dtype(np.int8)
+                ).all()
+            ):
+                categorical_df = (
+                    df
+                    if categorical_columns == df.columns.tolist()
+                    else df[categorical_columns]
+                )
+                binary = _binary_categorical_from_pandas(
+                    categorical_df, target_device
+                )
+                if binary is not None:
+                    blocks[Stype.categorical] = binary
+                    categorical_columns = None
+            if categorical_columns:
                 categorical_series = [df[name] for name in categorical_columns]
                 all_categorical = all(
                     isinstance(ser.dtype, pd.CategoricalDtype)
