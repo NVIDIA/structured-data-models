@@ -175,7 +175,7 @@ class FP8AttentionBackend(AttentionBackend):
     r"""Attention backend with FP8 (E4M3) matrix multiplications.
 
     It reads keys and values quantized with ``Float8PerHead`` and quantizes
-    queries with one scale per batch element and head. It runs on GPUs with
+    queries with one scale per query row and head. It runs on GPUs with
     compute capability 8.9, 9.0, 12.0 or 12.1 and 32, 64, 128 or 256 channels
     per head, and declines masks, padding, causal attention, dropout,
     gradients, and ``torch.compile``.
@@ -242,7 +242,7 @@ class FP8AttentionBackend(AttentionBackend):
             if torch.is_autocast_enabled(device)
             else query.dtype
         )
-        fp8_query = QuantizedTensor.quantize(query, dim=(-3, -1))
+        fp8_query = QuantizedTensor.quantize(query, dim=-1)
 
         # Launch settings measured to avoid register spills:
         channels, context = query.size(-1), key.size(-3)
@@ -255,7 +255,7 @@ class FP8AttentionBackend(AttentionBackend):
             q=fp8_query.qdata.transpose(1, 2).contiguous(),  # [B, Hq, Q, C]
             k=key.qdata.transpose(1, 2).contiguous(),  # [B, Hkv, KV, C]
             v=value.qdata.permute(0, 2, 3, 1).contiguous(),  # [B, Hkv, C, KV]
-            qs=fp8_query.scale.transpose(1, 2).contiguous(),  # [B, Hq, 1, 1]
+            qs=fp8_query.scale.transpose(1, 2).contiguous(),  # [B, Hq, Q, 1]
             ks=key.scale.transpose(1, 2).contiguous(),  # [B, Hkv, 1, 1]
             vs=value.scale.transpose(1, 2).contiguous(),  # [B, Hkv, 1, 1]
             dtype=dtype,

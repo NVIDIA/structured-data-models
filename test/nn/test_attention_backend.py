@@ -113,9 +113,10 @@ def test_fp8_attention_backend(channels: int, context: int) -> None:
         2, context, 2, channels, device="cuda", dtype=torch.float16
     )
     value = torch.randn_like(key)
-    # Give each batch element and head its own magnitude, so that a mixed-up
-    # scale changes the output:
+    # Give each batch element, query row and head its own magnitude, so that a
+    # mixed-up scale changes the output:
     query *= torch.linspace(0.25, 1, 16, device="cuda").view(2, 1, 8, 1)
+    query *= torch.linspace(0.25, 1, 129, device="cuda").view(1, 129, 1, 1)
     key *= key.new_tensor([0.5, 1, 0.25, 0.75]).view(2, 1, 2, 1)
     value *= value.new_tensor([0.01, 1, 100, 0.1]).view(2, 1, 2, 1)
     fp8 = Float8PerHead()
@@ -181,3 +182,43 @@ def test_fp8_attention_backend(channels: int, context: int) -> None:
     error = (out.float() - expected.float()).square().mean(dim=(1, 3)).sqrt()
     norm = expected.float().square().mean(dim=(1, 3)).sqrt()
     assert error.div(norm).max() < 0.08
+
+
+@onlyCUDA
+def test_fp8_attention_backend_query_rows_are_independent() -> None:
+    pytest.importorskip("triton")
+    capability = torch.cuda.get_device_capability()
+    if capability not in {(8, 9), (9, 0), (12, 0), (12, 1)}:
+        pytest.skip("FP8AttentionBackend does not support this GPU")
+    query = torch.randn(2, 129, 8, 64, device="cuda", dtype=torch.float16)
+    larger_query = 10 * torch.randn_like(query)
+    key = torch.randn(2, 513, 2, 64, device="cuda", dtype=torch.float16)
+    fp8 = Float8PerHead()
+    quantized_key = fp8.quantize(key)
+    quantized_value = fp8.quantize(torch.randn_like(key))
+    options = {
+        "attn_mask": None,
+        "seqused_key_value": None,
+        "is_causal": False,
+        "dropout_p": 0.0,
+        "scale": None,
+    }
+    backend = FP8AttentionBackend()
+
+    with torch.inference_mode():
+        alone = backend.forward(
+            query=query,
+            key=quantized_key,
+            value=quantized_value,
+            **options,
+        )
+        together = backend.forward(
+            query=torch.cat([query, larger_query], dim=1),
+            key=quantized_key,
+            value=quantized_value,
+            **options,
+        )
+
+    torch.testing.assert_close(
+        actual=together[:, :129], expected=alone, rtol=0, atol=0
+    )

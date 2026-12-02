@@ -60,11 +60,15 @@ def _attn_fwd__qk_e4m3__pv_e4m3__scale_head_kernel(
     )
     # Restore Q/K magnitudes and convert natural-exponential scores to base 2.
     score_scale = (
-        tl.load(q_scale_ptr + batch_query_head)
+        tl.load(
+            q_scale_ptr + batch_query_head.to(tl.int64) * n_queries + rows,
+            mask=rows < n_queries,
+            other=1.0,
+        )
         * tl.load(k_scale_ptr + batch_kv_head)
         * attn_scale
         * 1.4426950408889634
-    )
+    )  # [block_q]
     value_scale = tl.load(v_scale_ptr + batch_kv_head)
     row_max = tl.full((block_q,), -float("inf"), tl.float32)
     weight_sum = tl.full((block_q,), 0, tl.float32)
@@ -89,11 +93,11 @@ def _attn_fwd__qk_e4m3__pv_e4m3__scale_head_kernel(
             )
             new_max = tl.maximum(row_max, tl.max(score, 1) * score_scale)  # ty: ignore[invalid-argument-type]
             shift = new_max - 8.0 if scale_weights_in_exp else new_max
-            weights = tl.exp2(score * score_scale - shift[:, None])
+            weights = tl.exp2(score * score_scale[:, None] - shift[:, None])
         else:
             score = tl.where(
                 indices[None, :] < n_context,
-                score * score_scale,
+                score * score_scale[:, None],
                 -float("inf"),
             )
             new_max = tl.maximum(row_max, tl.max(score, 1))  # ty: ignore[invalid-argument-type]

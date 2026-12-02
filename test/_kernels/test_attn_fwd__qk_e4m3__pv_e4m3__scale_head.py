@@ -7,7 +7,7 @@ import pytest
 import torch
 from torch import Tensor
 
-from sdm.cache import Float8PerHead
+from sdm.cache import Float8PerHead, QuantizedTensor
 
 pytest.importorskip("triton")
 from sdm._kernels.triton.attn_fwd__qk_e4m3__pv_e4m3__scale_head import (
@@ -34,6 +34,12 @@ def quantize(x: Tensor) -> tuple[Tensor, Tensor]:
     )
 
 
+def quantize_rows(x: Tensor) -> tuple[Tensor, Tensor]:
+    # [B, H, S, D] -> FP8 [B, H, S, D] and FP32 per-row scales [B, H, S, 1].
+    quantized = QuantizedTensor.quantize(x, dim=-1)
+    return quantized.qdata, quantized.scale
+
+
 @pytest.mark.parametrize(
     ("batch", "queries", "context"), [(2, 129, 513), (1, 129, 8192)]
 )
@@ -46,7 +52,7 @@ def test_fp8_partial_tiles(batch: int, queries: int, context: int) -> None:
             batch, 8, context, 64, device="cuda", dtype=torch.float16
         )
         v = torch.randn_like(k)
-        q8, qs = quantize(q)
+        q8, qs = quantize_rows(q)
         k8, ks = quantize(k)
         v8, vs = quantize(v)
         actual = attn_fwd__qk_e4m3__pv_e4m3__scale_head(
@@ -82,7 +88,7 @@ def test_grouped_query_attention_and_model_scale(
             * 0.3
         )
         v = torch.randn_like(k)
-        q8, qs = quantize(q)
+        q8, qs = quantize_rows(q)
         k8, ks = quantize(k)
         v8, vs = quantize(v)
         actual = attn_fwd__qk_e4m3__pv_e4m3__scale_head(
@@ -117,7 +123,7 @@ def test_periodic_attention_matches_cached_query_slice(
     with torch.inference_mode():
         q = torch.randn(1, 1, context, 64, device="cuda", dtype=torch.float16)
         k, v = torch.randn_like(q), torch.randn_like(q)
-        q8, qs = quantize(q)
+        q8, qs = quantize_rows(q)
         k8, ks = quantize(k)
         v8, vs = quantize(v)
         v8 = v8.transpose(-1, -2).contiguous()
@@ -134,7 +140,7 @@ def test_periodic_attention_matches_cached_query_slice(
             q8[:, :, -129:].contiguous(),
             k8,
             v8,
-            qs,
+            qs[:, :, -129:].contiguous(),
             ks,
             vs,
             q.dtype,
@@ -161,7 +167,7 @@ def test_launch_over_grid_limit() -> None:
     with torch.inference_mode():
         q = torch.randn(8193, 8, 1, 64, device="cuda", dtype=torch.float16)
         k = torch.randn(8193, 8, 16, 64, device="cuda", dtype=torch.float16)
-        q8, qs = quantize(q)
+        q8, qs = quantize_rows(q)
         k8, ks = quantize(k)
         v8, vs = quantize(torch.randn_like(k))
         v8 = v8.transpose(-1, -2).contiguous()
