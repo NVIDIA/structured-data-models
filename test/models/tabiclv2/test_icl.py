@@ -7,7 +7,7 @@ import pytest
 import torch
 from torch import Tensor
 
-from sdm.cache import Cache
+from sdm.cache import Cache, KVCacheEntry
 from sdm.models.tabiclv2.icl import ICLBlock
 from sdm.testing import withCUDA
 
@@ -302,3 +302,29 @@ def test_icl_block_hierarchical_cache(
             cache=cache.freeze(),
         )
     torch.testing.assert_close(predicted, expected)
+
+
+@pytest.mark.parametrize("num_classes", [2, 5])
+def test_icl_block_fp8_query_scales(num_classes: int) -> None:
+    block = ICLBlock(
+        num_classes=2,
+        out_channels=2,
+        channels=4,
+        num_layers=2,
+        num_heads=2,
+        norm_bias=True,
+    )
+    cache = Cache(kv_cache_dtype="fp8_per_head")
+    with torch.no_grad():
+        out = block(
+            x=torch.randn(num_classes, 4),
+            y=torch.arange(num_classes),
+            num_classes=num_classes,
+            cache=cache,
+        )
+
+    assert out.size() == (0, num_classes)
+    assert cache.size() > 0
+    for entry in cache.values():
+        if isinstance(entry, KVCacheEntry):
+            assert entry.query_scale is not None

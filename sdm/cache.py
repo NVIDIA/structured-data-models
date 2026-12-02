@@ -26,6 +26,7 @@ from sdm.tensor.var_len import _mark_dynamic
 class _KVCacheEntry(NamedTuple):
     key: "Tensor | QuantizedTensor"
     value: "Tensor | QuantizedTensor"
+    query_scale: Tensor | None = None
 
 
 class KVCacheEntry(_KVCacheEntry, DeviceMixin):
@@ -34,24 +35,28 @@ class KVCacheEntry(_KVCacheEntry, DeviceMixin):
     Args:
         key: Key projections with shape ``[..., KV, H, C]``.
         value: Value projections with shape ``[..., KV, H, C]``.
+        query_scale: FP32 scales with shape ``[..., 1, Hq, 1]``, for ``Hq``
+            query heads, that quantize queries against quantized keys and
+            values, computed from the queries they were recorded with.
+            ``None`` quantizes queries per call.
     """
 
     def _tensors(self) -> Iterator[Tensor]:
-        for tensor in (self.key, self.value):
+        for tensor in self:
             if isinstance(tensor, QuantizedTensor):
                 yield from tensor._tensors()
-            else:
+            elif tensor is not None:
                 yield tensor
 
     def _apply_tensor(self, fn: Callable[[Tensor], Tensor]) -> Self:
         def apply(
-            tensor: Tensor | QuantizedTensor,
-        ) -> Tensor | QuantizedTensor:
+            tensor: Tensor | QuantizedTensor | None,
+        ) -> Tensor | QuantizedTensor | None:
             if isinstance(tensor, QuantizedTensor):
                 return tensor._apply_tensor(fn)
-            return fn(tensor)
+            return None if tensor is None else fn(tensor)
 
-        return self.__class__(key=apply(self.key), value=apply(self.value))
+        return self._make(apply(tensor) for tensor in self)
 
 
 @dataclass(frozen=True, eq=False)
@@ -61,10 +66,12 @@ class QuantizedTensor(DeviceMixin):
     Args:
         qdata: The quantized values.
         scale: The scales of ``qdata``, broadcastable to it.
+        dtype: The dtype of the tensor before quantization.
     """
 
     qdata: Tensor
     scale: Tensor
+    dtype: torch.dtype
 
     def __post_init__(self) -> None:
         if (
@@ -77,18 +84,29 @@ class QuantizedTensor(DeviceMixin):
             )
 
     @classmethod
-    def quantize(cls, tensor: Tensor, dim: int | tuple[int, ...]) -> Self:
+    def quantize(
+        cls,
+        tensor: Tensor,
+        dim: int | tuple[int, ...],
+        scale: Tensor | None = None,
+    ) -> Self:
         r"""Quantizes ``tensor`` scaled by its absolute maximum over ``dim``.
 
         Args:
             tensor: The tensor to quantize.
             dim: The dimensions that share a scale.
+            scale: The scales to use instead, broadcastable to ``tensor``.
+                Values beyond the range of FP8 (E4M3) saturate.
         """
-        amax = tensor.abs().amax(dim=dim, keepdim=True).clamp_min(1e-12)
+        if scale is None:
+            amax = tensor.abs().amax(dim=dim, keepdim=True).clamp_min(1e-12)
+            scale = amax / 448
         # Divide in the input dtype to avoid a full-size float32 copy:
-        scale = (amax / 448).clamp_min(torch.finfo(tensor.dtype).tiny)
+        scale = scale.to(tensor.dtype).clamp_min(
+            torch.finfo(tensor.dtype).tiny
+        )
         qdata = (tensor / scale).clamp_(-448, 448).to(torch.float8_e4m3fn)
-        return cls(qdata=qdata, scale=scale.float())
+        return cls(qdata=qdata, scale=scale.float(), dtype=tensor.dtype)
 
     @overload
     def size(self) -> torch.Size: ...
@@ -117,7 +135,11 @@ class QuantizedTensor(DeviceMixin):
         yield self.scale
 
     def _apply_tensor(self, fn: Callable[[Tensor], Tensor]) -> Self:
-        return self.__class__(qdata=fn(self.qdata), scale=fn(self.scale))
+        return self.__class__(
+            qdata=fn(self.qdata),
+            scale=fn(self.scale),
+            dtype=self.dtype,
+        )
 
 
 T = TypeVar("T", bound="KVCacheDType")

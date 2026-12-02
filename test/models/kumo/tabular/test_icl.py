@@ -1,10 +1,12 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+from typing import cast
+
 import pytest
 import torch
 
-from sdm.cache import Cache
+from sdm.cache import Cache, KVCacheEntry
 from sdm.models.kumo.tabular.icl import ICLBlock
 from sdm.testing import withCUDA
 
@@ -79,3 +81,26 @@ def test_icl_block(
     assert fit_out.size() == (2, 0, out_channels)
     assert cache.size() > 0
     torch.testing.assert_close(replayed, out, atol=1e-4, rtol=1e-4)
+
+
+def test_icl_block_fp8_query_scales() -> None:
+    block = ICLBlock(
+        num_classes=3,
+        out_channels=4,
+        channels=8,
+        num_layers=3,
+        num_heads=2,
+        num_key_value_heads_for_query=1,
+    )
+    x = torch.randn(2, 3, 8)
+    y = torch.randint(3, (2, 3))
+    cache = Cache(kv_cache_dtype="fp8_per_head")
+    with torch.no_grad():
+        out = block(x, y, cache=cache)
+
+    assert out.size() == (2, 0, 4)
+    assert cache.size() > 0
+    for entry in cache.values():
+        query_scale = cast(KVCacheEntry, entry).query_scale
+        assert query_scale is not None
+        assert query_scale.size() == (2, 1, 2, 1)

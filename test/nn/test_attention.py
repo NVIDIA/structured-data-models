@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 from collections.abc import Callable
-from typing import cast
+from typing import Any, cast
 from unittest.mock import patch
 
 import pytest
@@ -10,7 +10,7 @@ import torch
 import torch.nn.functional as F
 from torch import Tensor
 
-from sdm.cache import Float8PerHead, QuantizedTensor
+from sdm.cache import Float8PerHead, KVCacheEntry, QuantizedTensor
 from sdm.nn import (
     SDPA,
     Attention,
@@ -433,6 +433,108 @@ def test_attention_kv_cache(qassmax: bool) -> None:
     torch.testing.assert_close(self_cached_out, self_out)
 
 
+class FP8Backend(TorchAttentionBackend):
+    # Records its queries and, like `FP8AttentionBackend`, reads them in FP8:
+    def __init__(self) -> None:
+        self.queries: list[Tensor | QuantizedTensor] = []
+
+    def supports(self, *args: object, **kwargs: object) -> bool:
+        return True
+
+    def forward(
+        self,
+        query: Tensor | QuantizedTensor,
+        key: Tensor | QuantizedTensor,
+        value: Tensor | QuantizedTensor,
+        **kwargs: Any,
+    ) -> Tensor:
+        self.queries.append(query)
+        if isinstance(query, Tensor):
+            query = QuantizedTensor.quantize(query, dim=(-3, -1))
+        query, key, value = (
+            t.dequantize(torch.float32)
+            if isinstance(t, QuantizedTensor)
+            else t
+            for t in (query, key, value)
+        )
+        return super().forward(query, key, value, **kwargs)
+
+
+def test_attention_fp8_kv_cache_query_scale() -> None:
+    channels = 8
+    module = Attention(
+        channels=channels,
+        num_query_heads=2,
+        num_key_value_heads=1,
+        query_scaling=QASSMax(channels // 2, 2),
+    )
+    module.sdpa.backend = backend = FP8Backend()
+    context = torch.randn(2, 5, channels)
+
+    with torch.no_grad():
+        module(query=context, key_value=context)
+        _, kv = module(
+            query=context,
+            key_value=context,
+            return_key_value=True,
+            kv_cache_dtype=Float8PerHead(),
+        )
+        module(query=torch.randn(2, 3, channels), key_value=kv)
+
+    context_query, _, test_query = backend.queries
+    assert isinstance(context_query, Tensor)
+    assert isinstance(test_query, QuantizedTensor)
+    torch.testing.assert_close(
+        actual=kv.query_scale,
+        expected=context_query.abs().amax(dim=(-3, -1), keepdim=True) / 448,
+    )
+    assert torch.equal(test_query.scale, kv.query_scale)
+
+
+def test_attention_fp8_kv_cache_batch_invariance() -> None:
+    channels = 8
+    module = Attention(channels=channels, num_query_heads=2)
+    module.sdpa.backend = FP8Backend()
+    with torch.no_grad():
+        module.out_lin.weight.copy_(torch.eye(channels))
+
+    query = torch.randn(2, 4, channels)
+    # The same first rows next to another row of larger magnitude:
+    other_query = torch.cat([query[:, :3], 100 * query[:, 3:]], dim=1)
+    with torch.no_grad():
+        _, kv = module(
+            query=torch.randn(2, 5, channels),
+            return_key_value=True,
+            kv_cache_dtype=Float8PerHead(),
+        )
+        out = module(query=query, key_value=kv)
+        other_out = module(query=other_query, key_value=kv)
+
+    assert torch.equal(other_out[:, :3], out[:, :3])
+
+
+def test_attention_fp8_kv_cache_gradient() -> None:
+    module = Attention(channels=8, num_query_heads=2)
+    with torch.no_grad():
+        module.out_lin.weight.copy_(torch.eye(8))
+        _, kv = module(
+            query=torch.randn(2, 5, 8),
+            return_key_value=True,
+            kv_cache_dtype=Float8PerHead(),
+        )
+    dequantized = KVCacheEntry(
+        key=kv.key.dequantize(torch.float32),
+        value=kv.value.dequantize(torch.float32),
+    )
+    query = torch.randn(2, 3, 8, requires_grad=True)
+
+    out = module(query=query, key_value=kv)
+    expected = module(query=query, key_value=dequantized)
+    (gradient,) = torch.autograd.grad(out.square().sum(), query)
+    (expected_gradient,) = torch.autograd.grad(expected.square().sum(), query)
+    torch.testing.assert_close(actual=gradient, expected=expected_gradient)
+
+
 def test_empty_query_chunking_preserves_unbroadcast_shape() -> None:
     channels = 8
     module = TransformerBlock(
@@ -801,10 +903,14 @@ def test_attention_fp8_backend() -> None:
             kv_cache_dtype=Float8PerHead(),
         )
         cached_out = module(query=query, key_value=cache)
+        # The same rows next to another row of larger magnitude:
+        other_query = torch.cat([query[:, :32], 100 * query[:, 32:]], dim=1)
+        other_out = module(query=other_query, key_value=cache)
         module.sdpa.backend = TorchAttentionBackend()
         dequantized_out = module(query=query, key_value=cache)
 
     torch.testing.assert_close(cached_out, out)
+    assert torch.equal(other_out[:, :32], cached_out[:, :32])
     assert not torch.equal(out, dequantized_out)
     error = (out.float() - expected.float()).square().mean().sqrt()
     assert error / expected.float().square().mean().sqrt() < 0.08
