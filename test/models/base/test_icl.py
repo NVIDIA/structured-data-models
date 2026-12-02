@@ -1,7 +1,10 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+from collections.abc import Callable
 from dataclasses import dataclass
+from fnmatch import fnmatchcase
+from functools import partial
 from typing import Any, ClassVar, cast
 
 import pytest
@@ -16,8 +19,19 @@ from sdm import (
     Stype,
     TableTensor,
 )
-from sdm.cache import Cache
-from sdm.models import Callback, ICLModel
+from sdm.cache import Cache, Float8PerHead, Unquantized
+from sdm.models import (
+    Callback,
+    Chronos2,
+    ICLModel,
+    KumoForecast,
+    KumoRelational,
+    KumoTabular,
+    TabFM,
+    TabICLv2,
+    TimesFM3,
+)
+from sdm.nn import Attention, FP8AttentionBackend, TorchAttentionBackend
 from sdm.processing import InvertibleMixin, Processor
 
 
@@ -833,3 +847,41 @@ def test_estimator_batching_groups_by_layout_not_names(
         estimator_batch_size=None,
     )
     torch.testing.assert_close(model.predict(x).numerical, expected.numerical)
+
+
+@pytest.mark.parametrize(
+    ("model_cls", "pattern"),
+    [
+        (partial(KumoTabular, size="small"), "*icl_block.layers.*"),
+        (TabICLv2, "*icl_block.layers.*"),
+        (partial(TabFM, task=None), "*icl_block.layers.*"),
+        (KumoRelational, "*icl_block.layers.*"),
+        (Chronos2, "*icl_block.time_blocks.*"),
+        (TimesFM3, "*icl_block.time_blocks.*"),
+        (KumoForecast, "*icl.layers.*"),
+    ],
+)
+def test_attention_arguments(
+    model_cls: Callable[..., ICLModel],
+    pattern: str,
+) -> None:
+    model = model_cls(
+        pretrained=False,
+        device="meta",
+        attention_backend={pattern: "fp8"},
+        kv_cache_dtype={pattern: "fp8_per_head"},
+    )
+    layers = {
+        name: layer
+        for name, layer in model.named_modules()
+        if isinstance(layer, Attention)
+    }
+    matched = [name for name in layers if fnmatchcase(name, pattern)]
+    assert 0 < len(matched) < len(layers)
+    for name, layer in layers.items():
+        if name in matched:
+            assert isinstance(layer.sdpa.backend, FP8AttentionBackend)
+            assert isinstance(layer.kv_cache_dtype, Float8PerHead)
+        else:
+            assert isinstance(layer.sdpa.backend, TorchAttentionBackend)
+            assert isinstance(layer.kv_cache_dtype, Unquantized)

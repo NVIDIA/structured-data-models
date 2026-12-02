@@ -10,15 +10,19 @@ import torch
 import torch.nn.functional as F
 from torch import Tensor
 
-from sdm.cache import Float8PerHead, QuantizedTensor
+from sdm.cache import Float8PerHead, QuantizedTensor, Unquantized
 from sdm.nn import (
     SDPA,
     Attention,
+    FlashAttention3Backend,
+    FP8AttentionBackend,
+    InducedTransformerBlock,
     QASSMax,
     SoftplusScale,
+    TorchAttentionBackend,
     TransformerBlock,
+    set_attention,
 )
-from sdm.nn.attention_backend import FP8AttentionBackend, TorchAttentionBackend
 from sdm.testing import onlyCUDA, withCUDA
 
 
@@ -758,13 +762,13 @@ def test_transformer_block_kv_cache() -> None:
     torch.testing.assert_close(cache_out, direct_out)
     torch.testing.assert_close(cached_out, direct_out)
 
+    module.attn.kv_cache_dtype = Float8PerHead()
     with torch.no_grad():  # Use no grad context to enable chunking
         fp8_out, fp8_kv = module(
             query=query,
             key_value=key_value,
             seqused_key_value=seqused_key_value,
             return_key_value=True,
-            kv_cache_dtype=Float8PerHead(),
             batch_size_limit=1,
         )
         fp8_cached_out = module(
@@ -793,18 +797,123 @@ def test_attention_fp8_backend() -> None:
 
     with torch.inference_mode(), torch.autocast("cuda", dtype=torch.float16):
         expected = module(query=query, key_value=key_value)
-        module.sdpa.backend = FP8AttentionBackend()
+        set_attention(module, backend="fp8", kv_cache_dtype="fp8_per_head")
         out, cache = module(
             query=query,
             key_value=key_value,
             return_key_value=True,
-            kv_cache_dtype=Float8PerHead(),
         )
         cached_out = module(query=query, key_value=cache)
+        uncached_out = module(query=query, key_value=key_value)
         module.sdpa.backend = TorchAttentionBackend()
         dequantized_out = module(query=query, key_value=cache)
 
     torch.testing.assert_close(cached_out, out)
+    torch.testing.assert_close(uncached_out, out)
     assert not torch.equal(out, dequantized_out)
     error = (out.float() - expected.float()).square().mean().sqrt()
     assert error / expected.float().square().mean().sqrt() < 0.08
+
+
+def test_attention_kv_cache_dtype() -> None:
+    module = TransformerBlock(
+        channels=8,
+        num_query_heads=2,
+        mlp=None,
+        kv_cache_dtype="fp8_per_head",
+    )
+    assert isinstance(module.attn.kv_cache_dtype, Float8PerHead)
+    with torch.no_grad():
+        module.attn.out_lin.weight.copy_(torch.eye(8))
+    query = torch.randn(2, 3, 8)
+    key_value = torch.randn(2, 5, 8)
+
+    # Key/value projections computed without gradients are quantized, so that
+    # attention uses the same values with and without caching them:
+    with torch.no_grad():
+        out, entry = module(
+            query=query,
+            key_value=key_value,
+            return_key_value=True,
+        )
+        uncached_out = module(query=query, key_value=key_value)
+        cached_out = module(query=query, key_value=entry)
+    assert isinstance(entry.key, QuantizedTensor)
+    assert isinstance(entry.value, QuantizedTensor)
+    torch.testing.assert_close(uncached_out, out)
+    torch.testing.assert_close(cached_out, out)
+
+    # Training keeps them unquantized:
+    train_out, entry = module(
+        query=query,
+        key_value=key_value,
+        return_key_value=True,
+    )
+    assert isinstance(entry.key, Tensor)
+    assert entry.key.requires_grad
+    module.attn.kv_cache_dtype = Unquantized()
+    with torch.no_grad():
+        expected = module(query=query, key_value=key_value)
+    torch.testing.assert_close(train_out, expected)
+    assert not torch.equal(out, expected)
+
+
+def test_set_attention() -> None:
+    def block() -> TransformerBlock:
+        return TransformerBlock(channels=8, num_query_heads=2, mlp=None)
+
+    module = torch.nn.ModuleDict(
+        {
+            "layers": torch.nn.ModuleList([block() for _ in range(11)]),
+            "induced": InducedTransformerBlock(
+                channels=8,
+                num_inducing_points=2,
+                inducing_block=block(),
+                output_block=block(),
+            ),
+        }
+    )
+    layers = {
+        name: layer
+        for name, layer in module.named_modules()
+        if isinstance(layer, Attention)
+    }
+    assert len(layers) == 13
+    for layer in layers.values():  # Defaults:
+        assert isinstance(layer.sdpa.backend, TorchAttentionBackend)
+        assert isinstance(layer.kv_cache_dtype, Unquantized)
+
+    set_attention(module, backend="fa3", kv_cache_dtype="fp8_per_head")
+    for layer in layers.values():
+        assert isinstance(layer.sdpa.backend, FlashAttention3Backend)
+        assert isinstance(layer.kv_cache_dtype, Float8PerHead)
+
+    fp8 = FP8AttentionBackend()
+    set_attention(
+        module,
+        backend={"layers.*": fp8, "layers.1.*": "torch"},
+        kv_cache_dtype={"*.output_block.*": "fp8_per_head"},
+    )
+    for name, layer in layers.items():
+        if name.startswith("layers.") and not name.startswith("layers.1."):
+            assert layer.sdpa.backend is fp8
+        else:  # Later patterns win and unmatched layers get the default:
+            assert isinstance(layer.sdpa.backend, TorchAttentionBackend)
+        assert isinstance(
+            layer.kv_cache_dtype,
+            Float8PerHead if "output_block" in name else Unquantized,
+        )
+
+    with pytest.raises(ValueError, match=r"'layer\.\*' matches none of 13"):
+        set_attention(module, backend={"layer.*": "fp8"})
+    with pytest.raises(ValueError, match="Unsupported attention backend"):
+        set_attention(module, backend="unknown")
+    with pytest.raises(ValueError, match="Unsupported key/value cache dtype"):
+        set_attention(module, kv_cache_dtype={"*": "unknown"})
+
+
+def test_attention_unsupported_backend() -> None:
+    # A layer whose backend can't run a call raises when called:
+    module = Attention(channels=8, num_query_heads=2, backend="fp8")
+    with pytest.raises(RuntimeError, match="FP8AttentionBackend does not"):
+        module(query=torch.randn(2, 3, 8))

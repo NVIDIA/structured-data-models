@@ -21,7 +21,7 @@ from sdm import (
     Task,
     TaskLike,
 )
-from sdm.cache import Cache
+from sdm.cache import Cache, KVCacheDType
 from sdm.models import ICLModel
 from sdm.models._huggingface import download_checkpoint
 from sdm.models.kumo.relational.invariant_gnn import InvariantGNN
@@ -29,6 +29,7 @@ from sdm.models.kumo.relational.recipe import default_recipe
 from sdm.models.kumo.relational.task import TaskGraph
 from sdm.models.tabiclv2.icl import ICLBlock
 from sdm.models.tabiclv2.row_embedding import RowEmbedding
+from sdm.nn import AttentionBackend
 from sdm.processing import Recipe, Standardize
 
 
@@ -141,6 +142,12 @@ class KumoRelational(ICLModel):
             model are initialized.
         pretrained: Whether to load the pretrained checkpoint.
         device: The device.
+        attention_backend: The attention backend of all attention layers, or
+            a mapping from glob patterns over their names to backends; see
+            :meth:`~sdm.models.ICLModel.set_attention`.
+        kv_cache_dtype: The key/value cache dtype of all attention layers, or
+            a mapping from glob patterns over their names to dtypes; see
+            :meth:`~sdm.models.ICLModel.set_attention`.
 
     Additional Forward Parameters:
         num_hops (int | None): The number of relational
@@ -189,6 +196,14 @@ class KumoRelational(ICLModel):
         task: TaskLike | Iterable[TaskLike] | None = None,
         pretrained: bool = True,
         device: torch.device | str | None = None,
+        *,
+        attention_backend: str
+        | AttentionBackend
+        | Mapping[str, str | AttentionBackend] = "torch",
+        kv_cache_dtype: str
+        | KVCacheDType
+        | Mapping[str, str | KVCacheDType | None]
+        | None = None,
     ) -> None:
         super().__init__(task=task)
 
@@ -204,6 +219,9 @@ class KumoRelational(ICLModel):
         if pretrained:
             self._load_from_pretrained(device=device)
 
+        self.set_attention(
+            backend=attention_backend, kv_cache_dtype=kv_cache_dtype
+        )
         self.eval()
 
     def _load_from_pretrained(

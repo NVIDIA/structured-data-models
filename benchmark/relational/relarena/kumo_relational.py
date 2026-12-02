@@ -1,10 +1,10 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+import argparse
 import math
-import sys
 from functools import lru_cache
-from typing import Literal, cast
+from typing import Any, ClassVar, Literal, cast
 
 import numpy as np
 import pandas as pd
@@ -16,6 +16,7 @@ from relarena_core.search_space import SearchSpace, TaskStats
 from relbench.base import Database, EntityTask, Table, TaskType
 
 import sdm
+from benchmark.attention import add_attention_arg, parse_attention
 
 
 def search_space(stats: TaskStats) -> SearchSpace:
@@ -174,6 +175,7 @@ def get_model(device: torch.device | str) -> sdm.models.KumoRelational:
 @register_model(search_space=search_space)
 class KumoRelationalModel(RelArenaModel):
     name = "kumo-relational"
+    attention: ClassVar[dict[str, Any]] = {}
 
     def fit(
         self,
@@ -249,6 +251,7 @@ class KumoRelationalModel(RelArenaModel):
         ).to(self.device)
 
         self.model = get_model(self.device)
+        self.model.set_attention(**self.attention)
         with torch.amp.autocast(self.device.type, torch.float16):
             self.model.fit(
                 x=context.drop_columns(task.target_col),
@@ -305,4 +308,18 @@ class KumoRelationalModel(RelArenaModel):
 if __name__ == "__main__":
     from relarena.cli import main
 
-    main(["--model", KumoRelationalModel.name, *sys.argv[1:]])
+    parser = argparse.ArgumentParser(add_help=False)
+    add_attention_arg(parser)
+    args, argv = parser.parse_known_args()
+    label, settings = parse_attention(args.attention)
+    model_cls = KumoRelationalModel
+    if label != "torch":  # Results are named after the model:
+
+        @register_model(search_space=search_space)
+        class KumoRelationalVariant(KumoRelationalModel):
+            name = f"{KumoRelationalModel.name}-{label}"
+            attention = settings
+
+        model_cls = KumoRelationalVariant
+
+    main(["--model", model_cls.name, *argv])

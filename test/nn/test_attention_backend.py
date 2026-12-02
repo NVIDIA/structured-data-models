@@ -8,9 +8,14 @@ import torch
 import torch.nn.functional as F
 from torch import Tensor
 
-from sdm.cache import Float8PerHead, QuantizedTensor
-from sdm.nn import SDPA
-from sdm.nn.attention_backend import FP8AttentionBackend, TorchAttentionBackend
+from sdm.cache import QuantizedTensor
+from sdm.nn import (
+    SDPA,
+    AttentionBackend,
+    FlashAttention3Backend,
+    FP8AttentionBackend,
+    TorchAttentionBackend,
+)
 from sdm.testing import onlyCUDA
 
 
@@ -62,23 +67,44 @@ class MyAttentionBackend(TorchAttentionBackend):
         return torch.zeros_like(query, dtype=cast(Tensor, value).dtype)
 
 
+def test_attention_backend_registry() -> None:
+    assert isinstance(SDPA(num_query_heads=4).backend, TorchAttentionBackend)
+    for name, backend in [
+        ("torch", TorchAttentionBackend),
+        ("fa3", FlashAttention3Backend),
+        ("fp8", FP8AttentionBackend),
+    ]:
+        assert isinstance(AttentionBackend.from_registry(name), backend)
+        assert isinstance(
+            SDPA(num_query_heads=4, backend=name).backend, backend
+        )
+    with pytest.raises(ValueError, match="Unsupported attention backend"):
+        SDPA(num_query_heads=4, backend="unknown")
+
+    AttentionBackend.register("test_zeros")(MyAttentionBackend)
+    sdpa = SDPA(num_query_heads=4, backend="test_zeros")
+    assert isinstance(sdpa.backend, MyAttentionBackend)
+
+
 def test_sdpa_backend() -> None:
     query = torch.randn(2, 3, 5, 4, 8)  # [..., Q, Hq, C]
     key = torch.randn(2, 3, 7, 4, 8)  # [..., KV, Hkv, C]
     value = torch.randn_like(key)
-    sdpa = SDPA(num_query_heads=4, backend="torch")
-    sdpa.backend = MyAttentionBackend()
+    sdpa = SDPA(num_query_heads=4, backend=MyAttentionBackend())
     fa3 = SDPA(num_query_heads=4, backend="fa3")
+    fp8 = SDPA(num_query_heads=4, backend="fp8")
 
     assert sdpa(query, key, value).eq(0).all()
     with pytest.raises(RuntimeError, match="FlashAttention3Backend does not"):
         fa3(query, key, value, is_causal=True)
+    # No fallback to another backend, even after dequantization:
+    quantized_key = QuantizedTensor.quantize(key, dim=(-3, -1))
+    quantized_value = QuantizedTensor.quantize(value, dim=(-3, -1))
+    with pytest.raises(RuntimeError, match="FP8AttentionBackend does not"):
+        fp8(query, quantized_key, quantized_value)
 
     # Backends that can't read quantized keys or values get them dequantized:
     torch_sdpa = SDPA(num_query_heads=4)
-    fp8 = Float8PerHead()
-    quantized_key = fp8.quantize(key)
-    quantized_value = fp8.quantize(value)
     dequantized_key = quantized_key.dequantize(query.dtype)
     dequantized_value = quantized_value.dequantize(query.dtype)
     assert sdpa(query, quantized_key, quantized_value).eq(0).all()
@@ -118,8 +144,8 @@ def test_fp8_attention_backend(channels: int, context: int) -> None:
     query *= torch.linspace(0.25, 1, 16, device="cuda").view(2, 1, 8, 1)
     key *= key.new_tensor([0.5, 1, 0.25, 0.75]).view(2, 1, 2, 1)
     value *= value.new_tensor([0.01, 1, 100, 0.1]).view(2, 1, 2, 1)
-    fp8 = Float8PerHead()
-    quantized_key, quantized_value = fp8.quantize(key), fp8.quantize(value)
+    quantized_key = QuantizedTensor.quantize(key, dim=(-3, -1))
+    quantized_value = QuantizedTensor.quantize(value, dim=(-3, -1))
     options = {
         "attn_mask": None,
         "seqused_key_value": None,
@@ -144,7 +170,9 @@ def test_fp8_attention_backend(channels: int, context: int) -> None:
     )
     assert not backend.supports(
         query=query,
-        key=fp8.quantize(key.detach().requires_grad_()),
+        key=QuantizedTensor.quantize(
+            key.detach().requires_grad_(), dim=(-3, -1)
+        ),
         value=quantized_value,
         **options,
     )

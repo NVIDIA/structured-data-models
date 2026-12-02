@@ -7,7 +7,14 @@ from typing import cast
 import pytest
 import torch
 
-from sdm.cache import Cache, Float8PerHead, KVCacheEntry, QuantizedTensor
+from sdm.cache import (
+    Cache,
+    Float8PerHead,
+    KVCacheDType,
+    KVCacheEntry,
+    QuantizedTensor,
+    Unquantized,
+)
 from sdm.testing import onlyCUDA, withCUDA
 
 
@@ -122,8 +129,7 @@ def test_cache_serialization_without_cuda(
 
 def test_kv_cache_entry_scales() -> None:
     x = torch.ones(2, 3, 1, 4)  # [B, KV, H, C]
-    quantized = Float8PerHead().quantize(x)
-    entry = KVCacheEntry(key=quantized, value=quantized)
+    entry = Float8PerHead().quantize(KVCacheEntry(key=x, value=x))
     assert Cache(entry=entry).size() == 2 * 24 * 1 + 2 * 2 * 4
 
 
@@ -144,17 +150,20 @@ def test_quantized_tensor_scale_products_stay_normal() -> None:
 @pytest.mark.parametrize("dtype", [torch.float32, torch.float16])
 def test_cache_fp8_per_head(dtype: torch.dtype) -> None:
     key = torch.randn(2, 5, 3, 4, dtype=dtype)  # [B, KV, H, C]
-    quantized = Float8PerHead().quantize(key)
-    assert quantized.qdata.dtype == torch.float8_e4m3fn
-    assert quantized.scale.size() == (2, 1, 3, 1)
-    assert Float8PerHead().quantize(quantized) is quantized
+    value = torch.randn(2, 5, 3, 4, dtype=dtype)
+    entry = Float8PerHead().quantize(KVCacheEntry(key=key, value=value))
+    for quantized, expected in zip(entry, (key, value), strict=True):
+        assert isinstance(quantized, QuantizedTensor)
+        assert quantized.qdata.dtype == torch.float8_e4m3fn
+        assert quantized.scale.size() == (2, 1, 3, 1)
+        out = quantized.dequantize(dtype)
+        torch.testing.assert_close(out, expected, rtol=2**-4, atol=1e-2)
 
-    out = quantized.dequantize(dtype)
-    torch.testing.assert_close(out, key, rtol=2**-4, atol=1e-2)
 
-    cache = Cache(kv_cache_dtype="fp8_per_head")
-    assert isinstance(cache.kv_cache_dtype, Float8PerHead)
+def test_kv_cache_dtype_registry() -> None:
+    assert isinstance(KVCacheDType.from_registry(None), Unquantized)
+    assert isinstance(
+        KVCacheDType.from_registry("fp8_per_head"), Float8PerHead
+    )
     with pytest.raises(ValueError, match="Unsupported key/value cache dtype"):
-        Cache(kv_cache_dtype="unknown")
-    with pytest.raises(TypeError, match="Unsupported key/value cache dtype"):
-        Cache(kv_cache_dtype=8)
+        KVCacheDType.from_registry("unknown")

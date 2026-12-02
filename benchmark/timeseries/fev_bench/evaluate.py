@@ -22,8 +22,8 @@ output_root = benchmark_dir / "evals" / "fev_bench"
 
 dfs = []
 for config in MODEL_CONFIGS.values():
-    path = result_root / config.name / "results.csv"
-    if path.exists():
+    # Runs with non-default attention are named "<name>-<attention>":
+    for path in sorted(result_root.glob(f"{config.name}*/results.csv")):
         dfs.append(pd.read_csv(path))
 tasks = set.intersection(*(set(df["task_name"]) for df in dfs))
 

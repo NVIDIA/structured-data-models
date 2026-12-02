@@ -14,12 +14,13 @@ from torch import Tensor
 from torch.nn import Identity, Linear, ModuleDict
 
 from sdm import Recipe, RelatedTables, Stype, TableTensor, Task, TaskLike
-from sdm.cache import Cache
+from sdm.cache import Cache, KVCacheDType
 from sdm.models import ECOC, ICLModel
 from sdm.models._huggingface import download_checkpoint
 from sdm.models.kumo.tabular.icl import ICLBlock
 from sdm.models.kumo.tabular.recipe import default_recipe
 from sdm.models.kumo.tabular.row_embedding import RowEmbedding
+from sdm.nn import AttentionBackend
 
 MODEL_KWARGS: dict[str, dict[str, Any]] = {
     "small": {
@@ -102,6 +103,12 @@ class KumoTabular(ICLModel):
         pretrained: Whether to load pretrained checkpoints.
         device: The device for model parameters. If ``None``, uses PyTorch's
             default device.
+        attention_backend: The attention backend of all attention layers, or
+            a mapping from glob patterns over their names to backends; see
+            :meth:`~sdm.models.ICLModel.set_attention`.
+        kv_cache_dtype: The key/value cache dtype of all attention layers, or
+            a mapping from glob patterns over their names to dtypes; see
+            :meth:`~sdm.models.ICLModel.set_attention`.
     """
 
     supported_feature_stypes: ClassVar[frozenset[Stype]] = frozenset(
@@ -145,6 +152,14 @@ class KumoTabular(ICLModel):
         size: Literal["small", "medium", "large"] = "large",
         pretrained: bool = True,
         device: torch.device | str | None = None,
+        *,
+        attention_backend: str
+        | AttentionBackend
+        | Mapping[str, str | AttentionBackend] = "torch",
+        kv_cache_dtype: str
+        | KVCacheDType
+        | Mapping[str, str | KVCacheDType | None]
+        | None = None,
     ) -> None:
         super().__init__(task=task)
         self.size = size
@@ -164,6 +179,9 @@ class KumoTabular(ICLModel):
         if pretrained:
             self._load_from_pretrained(size, device=device)
 
+        self.set_attention(
+            backend=attention_backend, kv_cache_dtype=kv_cache_dtype
+        )
         self.eval()
 
     def default_recipe(self) -> Recipe:

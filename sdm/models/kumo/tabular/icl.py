@@ -101,9 +101,6 @@ class ICLBlock(torch.nn.Module):
                     ),
                     seqused_key_value=train_size,
                     return_key_value=cache is not None and cache.is_recording,
-                    kv_cache_dtype=None
-                    if cache is None
-                    else cache.kv_cache_dtype,
                     out=None
                     if torch.is_grad_enabled() or train_size is not None
                     else x[..., R_train:, :]
@@ -142,9 +139,8 @@ class ICLBlock(torch.nn.Module):
                 if last_layer
                 else x[..., :R_train, :],
             )
-            key_value = KVCacheEntry(
-                key=entry.key[..., : self.kv_heads, :].contiguous(),
-                value=entry.value[..., : self.kv_heads, :].contiguous(),
+            key_value = entry._apply_tensor(
+                lambda t: t[..., : self.kv_heads, :].contiguous()
             )
             del entry
             x_query = layer(

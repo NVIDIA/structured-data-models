@@ -3,6 +3,7 @@
 
 r"""Evaluate SDM tabular model results on BeyondArena."""
 
+from dataclasses import replace
 from pathlib import Path
 
 from tabarena.contexts import BeyondArenaContext
@@ -17,9 +18,18 @@ output_root = benchmark_dir / "beyondarena_evals"
 
 runs = []
 for model_config in MODEL_CONFIGS.values():
-    result_dir = result_root / model_config.name / "outer_model"
-    if next(result_dir.rglob("results.pkl"), None) is not None:
-        runs.append((model_config, result_dir))
+    # Runs with non-default attention are named "<name>-<attention>":
+    variants = [model_config] + [
+        replace(
+            model_config,
+            attention=path.name.removeprefix(f"{model_config.name}-"),
+        )
+        for path in sorted(result_root.glob(f"{model_config.name}-*"))
+    ]
+    for variant in variants:
+        result_dir = result_root / variant.run_name / "outer_model"
+        if next(result_dir.rglob("results.pkl"), None) is not None:
+            runs.append((variant, result_dir))
 
 if not runs:
     raise FileNotFoundError(
@@ -29,7 +39,7 @@ if not runs:
 base_context = BeyondArenaContext()
 methods = []
 for model_config, result_dir in runs:
-    output_dir = output_root / model_config.name
+    output_dir = output_root / model_config.run_name
     output_dir.mkdir(parents=True, exist_ok=True)
 
     method_metadata = MethodMetadata.baseline(
@@ -41,6 +51,7 @@ for model_config, result_dir in runs:
         path_raw=result_dir,
         method_metadata=method_metadata,
         task_metadata=base_context.task_metadata_collection,
+        name_suffix=model_config.suffix or None,
         backend="native",
     )
     results = processed.get_results(new_result_prefix="[SDM] ")

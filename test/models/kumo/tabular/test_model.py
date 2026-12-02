@@ -17,8 +17,8 @@ from sdm import (
     Stype,
     TableTensor,
 )
+from sdm.cache import Float8PerHead, Unquantized
 from sdm.models import Callback, KumoTabular
-from sdm.nn.attention_backend import FP8AttentionBackend
 from sdm.testing import onlyCUDA, onlyMPS
 
 
@@ -267,6 +267,8 @@ def test_fit_predict(
     reg_model: KumoTabular,
     kv_cache_dtype: str | None,
 ) -> None:
+    cls_model.set_attention(kv_cache_dtype=kv_cache_dtype)
+    reg_model.set_attention(kv_cache_dtype=kv_cache_dtype)
     x_context, x_query = _features()
     for num_classes in (3, 11):
         target = _cls_target(num_classes)
@@ -282,7 +284,6 @@ def test_fit_predict(
             y=target,
             recipe=_recipe(),
             generator=torch.Generator().manual_seed(0),
-            kv_cache_dtype=kv_cache_dtype,
         )
         actual = cls_model.predict(x_query)
 
@@ -297,12 +298,7 @@ def test_fit_predict(
     target = _reg_target()
     recipe = _recipe()
     expected = reg_model(x_context, target, x_query, recipe=recipe)
-    reg_model.fit(
-        x=x_context,
-        y=target,
-        recipe=recipe,
-        kv_cache_dtype=kv_cache_dtype,
-    )
+    reg_model.fit(x=x_context, y=target, recipe=recipe)
     actual = reg_model.predict(x_query)
 
     torch.testing.assert_close(
@@ -322,23 +318,18 @@ def test_fit_predict_fp8_attention_backend() -> None:
     model = _build("regression", "small").cuda()
     x = torch.randn(300, 6, device="cuda")
     y = x.sum(dim=-1, keepdim=True)
+    icl = "*icl_block.layers.*"
 
-    model.fit(
-        x=x[:200],
-        y=y[:200],
-        recipe=_recipe(),
-        kv_cache_dtype="fp8_per_head",
-    )
+    model.set_attention(kv_cache_dtype={icl: "fp8_per_head"})
+    model.fit(x=x[:200], y=y[:200], recipe=_recipe())
     expected = model.predict(x[200:])
-    for layer in model.models["regression"].icl_block.layers:
-        layer.attn.sdpa.backend = FP8AttentionBackend()
-    model.fit(
-        x=x[:200],
-        y=y[:200],
-        recipe=_recipe(),
-        kv_cache_dtype="fp8_per_head",
+    model.set_attention(
+        backend={icl: "fp8"},
+        kv_cache_dtype={icl: "fp8_per_head"},
     )
+    model.fit(x=x[:200], y=y[:200], recipe=_recipe())
     actual = model.predict(x[200:])
+    forward = model(x[:200], y[:200], x[200:], recipe=_recipe())
 
     assert not actual.numerical.equal(expected.numerical)
     torch.testing.assert_close(
@@ -347,6 +338,37 @@ def test_fit_predict_fp8_attention_backend() -> None:
         atol=0.1,
         rtol=0.02,
     )
+    # The forward pass runs the FP8 backend, too (queries get FP8 scales of
+    # their own):
+    torch.testing.assert_close(
+        actual=forward.numerical,
+        expected=actual.numerical,
+        atol=0.1,
+        rtol=0.02,
+    )
+
+
+def test_set_attention() -> None:
+    model = _build("regression", "small")
+    x = torch.randn(30, 4)
+    y = x.sum(dim=-1, keepdim=True)
+    model.fit(x=x[:20], y=y[:20], recipe=_recipe())
+    expected = model.predict(x[20:])
+
+    # Predictions replay the fit with the same backends and K/V dtypes:
+    layer = model.models["regression"].icl_block.layers[0].attn
+    layer.kv_cache_dtype = Float8PerHead()
+    with pytest.raises(RuntimeError, match=r"changed since 'fit\(\)'"):
+        model.predict(x[20:])
+    layer.kv_cache_dtype = Unquantized()
+    torch.testing.assert_close(
+        actual=model.predict(x[20:]).numerical,
+        expected=expected.numerical,
+    )
+
+    model.set_attention(kv_cache_dtype={"*icl_block.layers.*": "fp8_per_head"})
+    with pytest.raises(RuntimeError, match="not yet fitted"):
+        model.predict(x[20:])
 
 
 def test_missing_values_pass_through_fit_predict(
@@ -587,6 +609,7 @@ def test_compile_predict_category_counts() -> None:
 @pytest.mark.usefixtures("compilation")
 def test_compile_predict_offloaded_fp8_cache() -> None:
     model = _build("regression", "small").cuda()
+    model.set_attention(kv_cache_dtype="fp8_per_head")
     x = torch.randn(48, 4, device="cuda")
     # On discrete GPUs, fits of more than one estimator offload the cache to
     # the CPU, and compiled predictions copy it back.
@@ -594,7 +617,6 @@ def test_compile_predict_offloaded_fp8_cache() -> None:
         x=x[:40],
         y=torch.randn(40, 1, device="cuda"),
         num_estimators=2,
-        kv_cache_dtype="fp8_per_head",
     )
 
     counter = CompileCounter()

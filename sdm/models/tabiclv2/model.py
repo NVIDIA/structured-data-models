@@ -16,13 +16,14 @@ from torch import Tensor
 from torch.nn import ModuleDict
 
 from sdm import Recipe, RelatedTables, Stype, TableTensor, Task, TaskLike
-from sdm.cache import Cache
+from sdm.cache import Cache, KVCacheDType
 from sdm.models import ICLModel
 from sdm.models._huggingface import download_checkpoint
 from sdm.models.tabiclv2.ckpt import remap_ckpt
 from sdm.models.tabiclv2.icl import ICLBlock
 from sdm.models.tabiclv2.recipe import default_recipe
 from sdm.models.tabiclv2.row_embedding import RowEmbedding
+from sdm.nn import AttentionBackend
 
 
 class TabICLv2(ICLModel):
@@ -115,6 +116,12 @@ class TabICLv2(ICLModel):
             model are initialized.
         pretrained: Whether to load the pretrained checkpoint.
         device: The device.
+        attention_backend: The attention backend of all attention layers, or
+            a mapping from glob patterns over their names to backends; see
+            :meth:`~sdm.models.ICLModel.set_attention`.
+        kv_cache_dtype: The key/value cache dtype of all attention layers, or
+            a mapping from glob patterns over their names to dtypes; see
+            :meth:`~sdm.models.ICLModel.set_attention`.
     """
 
     supported_feature_stypes: ClassVar[frozenset[Stype]] = frozenset(
@@ -156,6 +163,14 @@ class TabICLv2(ICLModel):
         task: TaskLike | Iterable[TaskLike] | None = None,
         pretrained: bool = True,
         device: torch.device | str | None = None,
+        *,
+        attention_backend: str
+        | AttentionBackend
+        | Mapping[str, str | AttentionBackend] = "torch",
+        kv_cache_dtype: str
+        | KVCacheDType
+        | Mapping[str, str | KVCacheDType | None]
+        | None = None,
     ) -> None:
         super().__init__(task=task)
 
@@ -171,6 +186,9 @@ class TabICLv2(ICLModel):
         if pretrained:
             self._load_from_pretrained(device=device)
 
+        self.set_attention(
+            backend=attention_backend, kv_cache_dtype=kv_cache_dtype
+        )
         self.eval()
 
     def default_recipe(self) -> Recipe:

@@ -22,9 +22,10 @@ from sdm import (
 )
 from sdm._inference import inference_mode
 from sdm._memory import set_pinned_max_round_threshold
-from sdm.cache import Cache
+from sdm.cache import Cache, KVCacheDType
 from sdm.models.base import Callback, Model
 from sdm.models.base.compile import compile_predict
+from sdm.nn import Attention, AttentionBackend, set_attention
 from sdm.processing.execution import (
     MemberContext,
     MemberQuery,
@@ -296,7 +297,6 @@ class ICLModel(Model):
             )
 
         callbacks = () if callbacks is None else callbacks
-        kv_cache_dtype = kwargs.pop("kv_cache_dtype", None)
 
         self.clear()
 
@@ -339,6 +339,7 @@ class ICLModel(Model):
             recipe_execution=recipe_execution,
             kwargs=kwargs,
             num_batches=len(batches),
+            attention=_attention(self),
         )
         for i, batch in enumerate(batches):
             with inference_mode("no_grad"):
@@ -359,7 +360,6 @@ class ICLModel(Model):
                     ),
                     class_values=class_values[batch],
                     categorical_mask=categorical_mask,
-                    kv_cache_dtype=kv_cache_dtype,
                 )
                 self._forward(
                     x_context=context.x,
@@ -451,6 +451,14 @@ class ICLModel(Model):
                 f"{self.__class__.__name__!r} not yet fitted. Make sure to "
                 f"call '{self.__class__.__name__}.fit()' before."
             )
+        if not torch.compiler.is_compiling() and self._cache[
+            "attention"
+        ] != _attention(self):
+            raise RuntimeError(
+                f"The attention backends or key/value cache dtypes of "
+                f"{self.__class__.__name__!r} changed since 'fit()'. Make "
+                f"sure to call '{self.__class__.__name__}.fit()' again."
+            )
 
         if related_tables is not None:
             if cast(Cache, self._cache[0])["related_tables_schema"] is None:
@@ -537,6 +545,37 @@ class ICLModel(Model):
             inference_mode("grad" if requires_grad else "inference"),
         ):
             return recipe_execution.transform_output(outs)
+
+    def set_attention(
+        self,
+        *,
+        backend: str
+        | AttentionBackend
+        | Mapping[str, str | AttentionBackend] = "torch",
+        kv_cache_dtype: str
+        | KVCacheDType
+        | Mapping[str, str | KVCacheDType | None]
+        | None = None,
+    ) -> None:
+        r"""Sets the backend and key/value cache dtype of each attention layer
+        and clears the fitted context.
+
+        Each argument takes one value for all layers, or a mapping from glob
+        patterns over layer names to values, as in
+        :func:`sdm.nn.set_attention`. *E.g.*,
+        ``{"*icl_block.layers.*": "fp8"}`` selects the in-context learning
+        layers of tabular models. An argument left out resets to its default.
+
+        Args:
+            backend: The attention backend, or the name it is registered
+                under, *e.g.*, ``"torch"``, ``"fa3"`` or ``"fp8"``.
+            kv_cache_dtype: The storage dtype of key and value projections
+                computed without gradients, or the name it is registered
+                under, *e.g.*, ``"fp8_per_head"``. ``None`` leaves them
+                unquantized.
+        """  # noqa: D205
+        set_attention(self, backend=backend, kv_cache_dtype=kv_cache_dtype)
+        self.clear()
 
     def _compile_predict(self, **kwargs: Any) -> Callable[..., TableTensor]:
         r"""Compile :meth:`predict` using :func:`torch.compile`.
@@ -854,6 +893,14 @@ class ICLModel(Model):
                     "Expected related context and query tables to share the "
                     "same schema"
                 )
+
+
+def _attention(model: torch.nn.Module) -> tuple[tuple[type, type], ...]:
+    return tuple(
+        (type(layer.sdpa.backend), type(layer.kv_cache_dtype))
+        for layer in model.modules()
+        if isinstance(layer, Attention)
+    )
 
 
 def _stack(tables: Sequence[TableTensor]) -> TableTensor:

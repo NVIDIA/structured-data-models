@@ -22,8 +22,8 @@ root = Path(__file__).parent.parent / "gift_eval_out"
 
 dfs = []
 for config in MODEL_CONFIGS.values():
-    path = root / config.name / "all_results.csv"
-    if path.exists():
+    # Runs with non-default attention are named "<name>-<attention>":
+    for path in sorted(root.glob(f"{config.name}*/all_results.csv")):
         dfs.append(pd.read_csv(path))
 datasets = set.intersection(*(set(df["dataset"]) for df in dfs))
 

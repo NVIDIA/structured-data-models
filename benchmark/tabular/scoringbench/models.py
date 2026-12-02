@@ -21,6 +21,7 @@ from scoringbench.univariate.wrappers import (
 )
 
 import sdm
+from benchmark.attention import parse_attention
 from benchmark.tabular.finetune import (
     FINETUNE_CONTEXT_FRAC,
     FINETUNE_EPOCHS,
@@ -100,6 +101,7 @@ class SDMQuantileWrapper(ProbabilisticWrapper, abc.ABC):
         finetune_train_size: int = FINETUNE_TRAIN_SIZE,
         finetune_context_frac: float = FINETUNE_CONTEXT_FRAC,
         finetune_val_frac: float = FINETUNE_VAL_FRAC,
+        attention: str = "torch",
     ) -> None:
         if device is None:
             device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -114,6 +116,7 @@ class SDMQuantileWrapper(ProbabilisticWrapper, abc.ABC):
         self.finetune_train_size = finetune_train_size
         self.finetune_context_frac = finetune_context_frac
         self.finetune_val_frac = finetune_val_frac
+        _, self.attention = parse_attention(attention)
         self.model = self.config.factory(self.device)
 
     def fit(self, X: pd.DataFrame, y: pd.Series) -> SDMQuantileWrapper:
@@ -135,6 +138,7 @@ class SDMQuantileWrapper(ProbabilisticWrapper, abc.ABC):
         generator = torch.Generator(device=self.device).manual_seed(self.seed)
 
         if self.finetune:
+            self.model.set_attention()  # Fine-tune with the default attention.
             full_finetune(
                 self.model,
                 x_context,
@@ -150,6 +154,7 @@ class SDMQuantileWrapper(ProbabilisticWrapper, abc.ABC):
                 generator=generator,
             )
 
+        self.model.set_attention(**self.attention)
         with torch.amp.autocast(
             self.device.type,
             self.config.autocast_dtype,

@@ -5,6 +5,8 @@ r"""Run an SDM tabular model on BeyondArena."""
 
 import argparse
 import gc
+import json
+from dataclasses import replace
 from pathlib import Path
 
 import torch
@@ -12,6 +14,7 @@ from tabarena.benchmark.experiment import BeyondArenaExperimentBundle
 from tabarena.contexts import BeyondArenaContext
 from tabarena.utils.config_utils import ConfigGenerator
 
+from benchmark.attention import add_attention_arg, parse_attention
 from benchmark.tabular.model import (
     MODEL_CONFIGS,
     add_finetune_args,
@@ -50,15 +53,15 @@ parser.add_argument(
     help="Prediction batch size.",
 )
 add_finetune_args(parser)
+add_attention_arg(parser)
 args = parser.parse_args()
 
-model_config = MODEL_CONFIGS[args.model]
-result_dir = (
-    Path(__file__).parent.parent
-    / "beyondarena_out"
-    / model_config.name
-    / "outer_model"
+attention, attention_kwargs = parse_attention(args.attention)
+model_config = replace(MODEL_CONFIGS[args.model], attention=attention)
+run_dir = (
+    Path(__file__).parent.parent / "beyondarena_out" / model_config.run_name
 )
+result_dir = run_dir / "outer_model"
 
 config = {
     "max_context_size": args.max_context_size,
@@ -83,6 +86,11 @@ if finetune_overrides:
     )
     result_dir = result_dir / variant
 result_dir.mkdir(parents=True, exist_ok=True)
+if attention != "torch":
+    config["attention"] = args.attention
+    (run_dir / "attention.json").write_text(
+        json.dumps({"name": attention, **attention_kwargs}, indent=2) + "\n"
+    )
 
 generator = ConfigGenerator(
     search_space={},

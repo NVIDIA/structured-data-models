@@ -70,8 +70,6 @@ suppress_warnings = ["config.cache"]
 nitpick_ignore = [
     ("py:class", "QuantizedTensor"),
     ("py:class", "sdm.cache.QuantizedTensor"),
-    ("py:class", "sdm.nn.attention_backend.AttentionBackend"),
-    ("py:class", "sdm.nn.attention_backend.TorchAttentionBackend"),
 ]
 intersphinx_mapping = {
     "cudf": ("https://docs.rapids.ai/api/cudf/stable", None),
@@ -195,6 +193,8 @@ _reference_aliases = {
     "Processor": "sdm.processing.base.Processor",
     "EnsembleProcessor": "sdm.processing.ensemble.EnsembleProcessor",
     "SDPA": "sdm.nn.SDPA",
+    "AttentionBackend": "sdm.nn.AttentionBackend",
+    "sdm.nn.attention_backend.AttentionBackend": "sdm.nn.AttentionBackend",
     "Stype.categorical": "sdm.Stype.categorical",
     "Stype.text": "sdm.Stype.text",
     "Activation": "sdm.prior.Activation",

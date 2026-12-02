@@ -154,14 +154,11 @@ class KVCacheDType(abc.ABC):
         return KVCacheDType._registry[name]()
 
     @abc.abstractmethod
-    def quantize(
-        self,
-        tensor: Tensor | QuantizedTensor,
-    ) -> Tensor | QuantizedTensor:
-        r"""Returns ``tensor`` in this storage dtype, or as is if quantized.
+    def quantize(self, entry: KVCacheEntry) -> KVCacheEntry:
+        r"""Returns ``entry`` in this storage dtype.
 
         Args:
-            tensor: Key or value projections as computed by attention.
+            entry: Key and value projections as computed by attention.
         """
 
 
@@ -169,24 +166,20 @@ class KVCacheDType(abc.ABC):
 class Unquantized(KVCacheDType):
     r"""Leaves key/value projections as computed."""
 
-    def quantize(  # noqa: D102
-        self,
-        tensor: Tensor | QuantizedTensor,
-    ) -> Tensor | QuantizedTensor:
-        return tensor
+    def quantize(self, entry: KVCacheEntry) -> KVCacheEntry:  # noqa: D102
+        return entry
 
 
 @KVCacheDType.register("fp8_per_head")
 class Float8PerHead(KVCacheDType):
     r"""Quantizes key/value to FP8 (E4M3) with one FP32 scale per head."""
 
-    def quantize(  # noqa: D102
-        self,
-        tensor: Tensor | QuantizedTensor,
-    ) -> QuantizedTensor:
-        if isinstance(tensor, QuantizedTensor):
-            return tensor
-        return QuantizedTensor.quantize(tensor, dim=(-3, -1))  # [..., 1, H, 1]
+    def quantize(self, entry: KVCacheEntry) -> KVCacheEntry:  # noqa: D102
+        key, value = cast(tuple[Tensor, Tensor], entry)
+        return KVCacheEntry(  # Scales of shape [..., 1, H, 1]:
+            key=QuantizedTensor.quantize(key, dim=(-3, -1)),
+            value=QuantizedTensor.quantize(value, dim=(-3, -1)),
+        )
 
 
 class Cache(MutableMapping[Hashable, object], DeviceMixin):
@@ -214,15 +207,6 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
         **kwargs: object,
     ) -> None:
         self._mode = Cache.Mode.record
-        kv_cache_dtype = kwargs.pop("kv_cache_dtype", None)
-        if isinstance(kv_cache_dtype, KVCacheDType):
-            self._kv_cache_dtype: KVCacheDType = kv_cache_dtype
-        elif isinstance(kv_cache_dtype, str | None):
-            self._kv_cache_dtype = KVCacheDType.from_registry(kv_cache_dtype)
-        else:
-            raise TypeError(
-                f"Unsupported key/value cache dtype '{kv_cache_dtype}'"
-            )
         self._items: dict[Hashable, object] = dict(*args, **kwargs)
         # The dimensions of entries that follow the fitted data; see `_record`.
         self._dims: dict[Hashable, Mapping[int | None, int]] = {}
@@ -237,11 +221,6 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
     def is_replaying(self) -> bool:
         r"""Whether the cache is in replaying mode."""
         return self._mode == Cache.Mode.replay
-
-    @property
-    def kv_cache_dtype(self) -> KVCacheDType:
-        r"""The storage dtype of cached key/value projections."""
-        return self._kv_cache_dtype
 
     def size(self) -> int:
         r"""The size in bytes of tensor data stored in this cache."""
@@ -427,7 +406,6 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
         out = self.__class__(
             {key: _apply(value) for key, value in self.items()}
         )
-        out._kv_cache_dtype = self._kv_cache_dtype
         out._mode = self._mode
         out._dims = dict(self._dims)
         return out

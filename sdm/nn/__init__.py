@@ -11,7 +11,13 @@ from sdm.nn.softplus import SoftplusScale
 from sdm.nn.rms_norm import RMSNorm
 from sdm.nn.revin import RevIN
 from sdm.nn.scaling import QueryScaling, QASSMax, LogScale, GatedLogScale
-from sdm.nn.attention import SDPA, Attention, TransformerBlock
+from sdm.nn.attention_backend import (
+    AttentionBackend,
+    TorchAttentionBackend,
+    FlashAttention3Backend,
+    FP8AttentionBackend,
+)
+from sdm.nn.attention import SDPA, Attention, TransformerBlock, set_attention
 from sdm.nn.set_transformer import InducedTransformerBlock
 
 
@@ -27,8 +33,13 @@ __all__ = [
     "QASSMax",
     "LogScale",
     "GatedLogScale",
+    "AttentionBackend",
+    "TorchAttentionBackend",
+    "FlashAttention3Backend",
+    "FP8AttentionBackend",
     "SDPA",
     "Attention",
     "TransformerBlock",
     "InducedTransformerBlock",
+    "set_attention",
 ]

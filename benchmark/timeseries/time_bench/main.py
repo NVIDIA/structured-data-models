@@ -23,6 +23,7 @@ from timebench.evaluation.data import (
 from timebench.evaluation.saver import save_window_predictions
 from timebench.evaluation.utils import get_available_terms
 
+from benchmark.attention import add_attention_arg, parse_attention
 from benchmark.timeseries.model import MODEL_CONFIGS
 from benchmark.timeseries.predictor import SDMPredictor
 
@@ -38,11 +39,15 @@ parser.add_argument(
     action="append",
     help="Run only the selected TIME dataset; repeat to combine.",
 )
+add_attention_arg(parser)
 args = parser.parse_args()
 
 warnings.filterwarnings("ignore", message=r"'.*' is deprecated.*")
 
+attention, attention_kwargs = parse_attention(args.attention)
 config = replace(MODEL_CONFIGS[args.model], cross_learning=False)
+if attention != "torch":
+    config = replace(config, name=f"{config.name}-{attention}")
 dataset_config = load_dataset_config()
 path = Path(__file__).parent.parent / "time_bench_out" / config.name
 
@@ -57,6 +62,7 @@ if not os.getenv("TIME_DATASET"):
 
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 model = config.factory(device)
+model.set_attention(**attention_kwargs)
 
 for name in names:
     for term in get_available_terms(name, dataset_config):

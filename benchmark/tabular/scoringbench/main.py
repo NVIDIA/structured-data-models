@@ -10,6 +10,8 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
+from benchmark.attention import add_attention_arg, parse_attention
+
 BENCHMARK_DIR = Path(__file__).parent.parent
 MODEL_NAMES = (
     "tabiclv2",
@@ -73,6 +75,7 @@ def _parser() -> argparse.ArgumentParser:
         type=Path,
         default=BENCHMARK_DIR / "scoringbench_out" / "univariate",
     )
+    add_attention_arg(parser)
     return parser
 
 
@@ -160,9 +163,13 @@ def main() -> None:
         seed=seed,
         batch_size=args.batch_size,
         finetune=args.finetune,
+        attention=args.attention,
         **finetune_kwargs,
     )
     method_name = model_config.method + ("_finetuned" if args.finetune else "")
+    attention, _ = parse_attention(args.attention)
+    if attention != "torch":
+        method_name = f"{method_name}_attention={attention}"
     if finetune_kwargs:
         # The runner caches by model_name+fold alone, so different configs
         # need different names or a rerun reuses the first run's result.

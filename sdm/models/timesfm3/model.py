@@ -29,7 +29,7 @@ from torch import Tensor
 from torch.nn import ReLU
 
 from sdm import Recipe, RelatedTables, Stype, TableTensor, Task
-from sdm.cache import Cache
+from sdm.cache import Cache, KVCacheDType
 from sdm.models._huggingface import download_checkpoint
 from sdm.models.base import ICLModel
 from sdm.models.timesfm3.ckpt import remap_ckpt
@@ -39,7 +39,7 @@ from sdm.models.timesfm3.util import (
     crossfade_patches,
     gather_future_patches,
 )
-from sdm.nn import ResidualMLP, RevIN
+from sdm.nn import AttentionBackend, ResidualMLP, RevIN
 from sdm.tensor.table import TableSchema
 
 
@@ -90,6 +90,12 @@ class TimesFM3(ICLModel):
             v1.0 <https://huggingface.co/google/timesfm-3.0-pytorch/blob/main/
             LICENSE>`__ without showing the interactive license prompt.
         device: The device.
+        attention_backend: The attention backend of all attention layers, or
+            a mapping from glob patterns over their names to backends; see
+            :meth:`~sdm.models.ICLModel.set_attention`.
+        kv_cache_dtype: The key/value cache dtype of all attention layers, or
+            a mapping from glob patterns over their names to dtypes; see
+            :meth:`~sdm.models.ICLModel.set_attention`.
     """
 
     supported_feature_stypes: ClassVar[frozenset[Stype]] = frozenset(
@@ -130,6 +136,14 @@ class TimesFM3(ICLModel):
         pretrained: bool = True,
         accept_license: bool = False,
         device: torch.device | str | None = None,
+        *,
+        attention_backend: str
+        | AttentionBackend
+        | Mapping[str, str | AttentionBackend] = "torch",
+        kv_cache_dtype: str
+        | KVCacheDType
+        | Mapping[str, str | KVCacheDType | None]
+        | None = None,
     ) -> None:
         super().__init__(task=Task.regression)
 
@@ -138,6 +152,9 @@ class TimesFM3(ICLModel):
         if pretrained:
             self._load_from_pretrained(accept_license, device=device)
 
+        self.set_attention(
+            backend=attention_backend, kv_cache_dtype=kv_cache_dtype
+        )
         self.eval()
 
     def default_recipe(self) -> Recipe:

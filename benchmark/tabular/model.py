@@ -25,6 +25,7 @@ from tabarena.models.warmup import warmup_torch
 
 import sdm
 import sdm.processing as sp
+from benchmark.attention import attention_layers, parse_attention
 from benchmark.tabular.finetune import (
     FINETUNE_CONTEXT_FRAC,
     FINETUNE_ITERS_PER_EPOCH,
@@ -34,6 +35,7 @@ from benchmark.tabular.finetune import (
     full_finetune,
     kumo_small_binary_epochs,
 )
+from sdm.nn import set_attention
 
 Task = Literal["classification", "regression"]
 KumoTabularSize = Literal["small", "medium", "large"]
@@ -97,6 +99,7 @@ class SDMModel(AbstractTorchModel, abc.ABC):
         self._set_default_param_value("max_columns", None)
         self._set_default_param_value("kv_cache", True)
         self._set_default_param_value("estimator_batch_size", "auto")
+        self._set_default_param_value("attention", "torch")
         self._set_default_param_value("finetune", False)
         self._set_default_param_value("finetune_epochs", None)
         self._set_default_param_value(
@@ -166,8 +169,10 @@ class SDMModel(AbstractTorchModel, abc.ABC):
 
         self._num_estimators = params["num_estimators"]
         max_context_size = params["max_context_size"]
+        attention, attention_kwargs = parse_attention(params["attention"])
 
         if params["finetune"]:
+            self.model.set_attention()  # Fine-tune with the default attention.
             finetune_epochs = kumo_small_binary_epochs(
                 params["finetune_epochs"],
                 is_kumo_small=self.ag_key == "SDM-KUMO-TABULAR-SMALL-FT",
@@ -192,6 +197,13 @@ class SDMModel(AbstractTorchModel, abc.ABC):
             print(
                 f"[finetune] ag_key={self.ag_key} lr={params['finetune_lr']} "
                 f"best_val_metric={val_metric}"
+            )
+
+        self.model.set_attention(**attention_kwargs)
+        if attention != "torch":
+            print(
+                f"[attention] ag_key={self.ag_key} {attention}: "
+                f"{attention_layers(self.model)}"
             )
 
         num_estimators: int | None = self._num_estimators
@@ -431,6 +443,11 @@ class SDMKumoTabularModel(SDMModel):
                 size=self.size,
                 device=self._device,
             )
+        # Restore the attention of the fit without clearing it:
+        _, attention_kwargs = parse_attention(
+            self._get_model_params()["attention"]
+        )
+        set_attention(served, **attention_kwargs)
 
 
 class SDMKumoTabularSmallModel(SDMKumoTabularModel):
@@ -514,14 +531,24 @@ class SDMTabFMFinetunedModel(_FinetunedMixin, SDMTabFMModel):
 class ModelConfig:
     name: str
     model_cls: type[SDMModel]
+    attention: str = "torch"
+
+    @property
+    def suffix(self) -> str:
+        """The suffix of runs and methods with non-default attention."""
+        return "" if self.attention == "torch" else f"-{self.attention}"
+
+    @property
+    def run_name(self) -> str:
+        return f"{self.name}{self.suffix}"
 
     @property
     def tabarena_method_name(self) -> str:
-        return f"{self.model_cls.ag_name}_c1_default"
+        return f"{self.model_cls.ag_name}_c1_default{self.suffix}"
 
     @property
     def beyondarena_method_name(self) -> str:
-        return f"{self.model_cls.ag_name}_c1"
+        return f"{self.model_cls.ag_name}_c1{self.suffix}"
 
 
 MODEL_CONFIGS = {

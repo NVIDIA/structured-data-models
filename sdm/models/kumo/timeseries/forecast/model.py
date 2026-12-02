@@ -13,7 +13,7 @@ from torch import Tensor
 
 from sdm import Recipe, RelatedTables, Stype, TableTensor, Task
 from sdm._warnings import warn_once
-from sdm.cache import Cache
+from sdm.cache import Cache, KVCacheDType
 from sdm.models import ICLModel
 from sdm.models._huggingface import download_checkpoint
 from sdm.models.kumo.timeseries.forecast.ckpt import (
@@ -32,7 +32,7 @@ from sdm.models.kumo.timeseries.forecast.missingness import (
     CrossChannelAttention as MissingnessCrossChannelAttention,
 )
 from sdm.models.kumo.timeseries.forecast.recipe import default_recipe
-from sdm.nn import RevIN, SinusoidalEmbedding
+from sdm.nn import AttentionBackend, RevIN, SinusoidalEmbedding
 
 
 class KumoForecast(ICLModel):
@@ -72,6 +72,12 @@ class KumoForecast(ICLModel):
             (using 96-step context and 24-step forecast blocks).
         pretrained: Whether to load the pretrained checkpoint.
         device: The device.
+        attention_backend: The attention backend of all attention layers, or
+            a mapping from glob patterns over their names to backends; see
+            :meth:`~sdm.models.ICLModel.set_attention`.
+        kv_cache_dtype: The key/value cache dtype of all attention layers, or
+            a mapping from glob patterns over their names to dtypes; see
+            :meth:`~sdm.models.ICLModel.set_attention`.
 
     Additional Forward Parameters:
         alpha (float): Blend weight between direct and retrieved forecasts.
@@ -122,6 +128,14 @@ class KumoForecast(ICLModel):
         missingness: bool = False,
         pretrained: bool = True,
         device: torch.device | str | None = None,
+        *,
+        attention_backend: str
+        | AttentionBackend
+        | Mapping[str, str | AttentionBackend] = "torch",
+        kv_cache_dtype: str
+        | KVCacheDType
+        | Mapping[str, str | KVCacheDType | None]
+        | None = None,
     ) -> None:
         super().__init__(task=Task.regression)
         self.cross_channel = cross_channel
@@ -154,6 +168,9 @@ class KumoForecast(ICLModel):
                 device=device,
             )
 
+        self.set_attention(
+            backend=attention_backend, kv_cache_dtype=kv_cache_dtype
+        )
         self.eval()
 
     def default_recipe(self) -> Recipe:

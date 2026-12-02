@@ -137,6 +137,44 @@ with torch.amp.autocast("cuda", dtype=torch.float16):
 Preprocessing and postprocessing routines remain outside the model’s autocast policy.
 They will run with the dtypes of the model inputs.
 
+## Attention Backends and Key/Value Cache Dtypes
+
+Each attention layer of an {py:class}`~sdm.models.ICLModel` has its own attention backend and its own storage dtype for keys and values that it computes without gradients, *e.g.*, those cached by {py:meth}`~sdm.models.ICLModel.fit`.
+By default, every layer uses PyTorch's scaled dot-product attention (`"torch"`) and leaves keys and values unquantized (`None`).
+Models take both as `attention_backend` and `kv_cache_dtype` arguments, and {py:meth}`~sdm.models.ICLModel.set_attention` changes them and clears the fitted context.
+Each takes one value for all layers, or a mapping from glob patterns over layer names to values, in which later patterns take precedence and `*` also matches dots.
+For example, to store the cached keys and values of the in-context learning layers in FP8 and attend over them with FP8 matrix multiplications:
+
+```python
+icl = "*icl_block.layers.*"
+model = sdm.models.KumoTabular(
+    device="cuda",
+    attention_backend={icl: "fp8"},
+    kv_cache_dtype={icl: "fp8_per_head"},
+)
+```
+
+| Backend   | Class                                      | Runs                                                          |
+| --------- | ------------------------------------------ | ------------------------------------------------------------- |
+| `"torch"` | {py:class}`~sdm.nn.TorchAttentionBackend`  | Every attention call                                          |
+| `"fa3"`   | {py:class}`~sdm.nn.FlashAttention3Backend` | FP16/BF16 attention without masks on Hopper GPUs              |
+| `"fp8"`   | {py:class}`~sdm.nn.FP8AttentionBackend`    | Inference over `"fp8_per_head"` keys and values without masks |
+
+The key/value cache dtype `"fp8_per_head"` stores FP8 (E4M3) values with one scale per head.
+Backends that cannot read them, such as `"torch"`, attend over dequantized values, which saves memory but not time.
+A layer whose backend cannot run a call raises a `RuntimeError` instead of falling back to another backend.
+New backends and key/value cache dtypes register their names with {py:meth}`~sdm.nn.AttentionBackend.register` and {py:meth}`~sdm.cache.KVCacheDType.register`.
+The attention layers are named as follows:
+
+| Model                                                | Attention layers                                                                                    |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `KumoTabular`, `TabICLv2`, `TabFM`, `KumoRelational` | `models.<task>.icl_block.layers.<i>.attn` (in-context learning) and `models.<task>.row_embedding.*` |
+| `Chronos2`                                           | `model.icl_block.time_blocks.<i>.attn` and `model.icl_block.group_blocks.<i>.attn`                  |
+| `TimesFM3`                                           | `model.icl_block.time_blocks.<i>.attn` and `model.icl_block.var_blocks.<i>.attn`                    |
+| `KumoForecast`                                       | `model.icl.layers.<i>.attn` and `model.cross_channel.block.attn`                                    |
+
+{py:func}`sdm.nn.set_attention` sets the same for the attention layers of any module.
+
 ## Context Selection
 
 The context determines which labeled examples the model can use for prediction.

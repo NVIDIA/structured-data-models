@@ -30,6 +30,7 @@ from TALENT.model.method_registry import (
 from TALENT.model.methods.base import Method
 
 import sdm
+from benchmark.attention import parse_attention
 from benchmark.tabular.finetune import (
     FINETUNE_CONTEXT_FRAC,
     FINETUNE_ITERS_PER_EPOCH,
@@ -187,6 +188,7 @@ class SDMMethod(Method):
         self._finetune_val_frac = general.get(
             "finetune_val_frac", FINETUNE_VAL_FRAC
         )
+        _, self._attention = parse_attention(general.get("attention", "torch"))
         self._numerical_stypes: list[str] = []
 
     def data_format(
@@ -345,6 +347,7 @@ class SDMMethod(Method):
 
         tic = time.perf_counter()
         if self._finetune:
+            self.model.set_attention()  # Fine-tune with the default attention.
             finetune_epochs = kumo_small_binary_epochs(
                 self._finetune_epochs,
                 is_kumo_small=self._config
@@ -366,6 +369,8 @@ class SDMMethod(Method):
                 generator=generator,
             )
 
+        # `factory` shares models across datasets, so set it for every fit:
+        self.model.set_attention(**self._attention)
         with torch.amp.autocast(
             self._device.type,
             self._config.autocast_dtype,

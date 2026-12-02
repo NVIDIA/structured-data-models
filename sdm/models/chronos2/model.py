@@ -30,14 +30,14 @@ from torch import Tensor
 from torch.nn import ReLU
 
 from sdm import Recipe, RelatedTables, Stype, TableTensor, Task
-from sdm.cache import Cache
+from sdm.cache import Cache, KVCacheDType
 from sdm.models._huggingface import download_checkpoint
 from sdm.models.base import ICLModel
 from sdm.models.chronos2.ckpt import remap_ckpt
 from sdm.models.chronos2.icl import ICLBlock
 from sdm.models.chronos2.recipe import default_recipe
 from sdm.models.chronos2.util import rollout_quantiles
-from sdm.nn import ResidualMLP
+from sdm.nn import AttentionBackend, ResidualMLP
 from sdm.tensor.table import TableSchema
 
 QUANTILES = (0.01, *[i / 100 for i in range(5, 100, 5)], 0.99)
@@ -83,6 +83,12 @@ class Chronos2(ICLModel):
     Args:
         pretrained: Whether to load the pretrained checkpoint.
         device: The device.
+        attention_backend: The attention backend of all attention layers, or
+            a mapping from glob patterns over their names to backends; see
+            :meth:`~sdm.models.ICLModel.set_attention`.
+        kv_cache_dtype: The key/value cache dtype of all attention layers, or
+            a mapping from glob patterns over their names to dtypes; see
+            :meth:`~sdm.models.ICLModel.set_attention`.
 
     Additional Forward Parameters:
         cross_learning (bool): Whether examples in a batch will share
@@ -127,6 +133,14 @@ class Chronos2(ICLModel):
         self,
         pretrained: bool = True,
         device: torch.device | str | None = None,
+        *,
+        attention_backend: str
+        | AttentionBackend
+        | Mapping[str, str | AttentionBackend] = "torch",
+        kv_cache_dtype: str
+        | KVCacheDType
+        | Mapping[str, str | KVCacheDType | None]
+        | None = None,
     ) -> None:
         super().__init__(task=Task.regression)
 
@@ -135,6 +149,9 @@ class Chronos2(ICLModel):
         if pretrained:
             self._load_from_pretrained(device)
 
+        self.set_attention(
+            backend=attention_backend, kv_cache_dtype=kv_cache_dtype
+        )
         self.eval()
 
     def forward(
