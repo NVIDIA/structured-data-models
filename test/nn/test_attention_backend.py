@@ -54,12 +54,13 @@ def test_torch_attention_backend(num_key_value_heads: int, mask: str) -> None:
 class MyAttentionBackend(TorchAttentionBackend):
     def forward(
         self,
-        query: Tensor,
+        query: Tensor | QuantizedTensor,
         key: Tensor | QuantizedTensor,
         value: Tensor | QuantizedTensor,
         **kwargs: object,
     ) -> Tensor:
-        return torch.zeros_like(query, dtype=cast(Tensor, value).dtype)
+        query, value = cast(Tensor, query), cast(Tensor, value)
+        return torch.zeros_like(query, dtype=value.dtype)
 
 
 def test_sdpa_backend() -> None:
@@ -74,11 +75,13 @@ def test_sdpa_backend() -> None:
     with pytest.raises(RuntimeError, match="FlashAttention3Backend does not"):
         fa3(query, key, value, is_causal=True)
 
-    # Backends that can't read quantized keys or values get them dequantized:
+    # Backends that can't read quantized inputs get them dequantized:
     torch_sdpa = SDPA(num_query_heads=4)
     fp8 = Float8PerHead()
+    quantized_query = fp8.quantize(query)
     quantized_key = fp8.quantize(key)
     quantized_value = fp8.quantize(value)
+    dequantized_query = quantized_query.dequantize(query.dtype)
     dequantized_key = quantized_key.dequantize(query.dtype)
     dequantized_value = quantized_value.dequantize(query.dtype)
     assert sdpa(query, quantized_key, quantized_value).eq(0).all()
@@ -93,6 +96,10 @@ def test_sdpa_backend() -> None:
     torch.testing.assert_close(
         actual=torch_sdpa(query, key, quantized_value),
         expected=torch_sdpa(query, key, dequantized_value),
+    )
+    torch.testing.assert_close(
+        actual=torch_sdpa(quantized_query, key, value),
+        expected=torch_sdpa(dequantized_query, key, value),
     )
 
 
@@ -137,6 +144,12 @@ def test_fp8_attention_backend(channels: int, context: int) -> None:
         **options,
     )
     assert not backend.supports(
+        query=QuantizedTensor.quantize(query, dim=(0, 1, 2, 3)),
+        key=quantized_key,
+        value=quantized_value,
+        **options,
+    )
+    assert not backend.supports(
         query=query.detach().requires_grad_(),
         key=quantized_key,
         value=quantized_value,
@@ -157,6 +170,12 @@ def test_fp8_attention_backend(channels: int, context: int) -> None:
     )
     assert backend.supports(
         query=query,
+        key=quantized_key,
+        value=quantized_value,
+        **options,
+    )
+    assert backend.supports(
+        query=fp8.quantize(query),
         key=quantized_key,
         value=quantized_value,
         **options,

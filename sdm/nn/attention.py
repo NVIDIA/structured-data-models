@@ -26,7 +26,7 @@ class SDPA(torch.nn.Module):
 
     This module wraps :func:`torch.nn.functional.scaled_dot_product_attention`
     and extends it by arbitrary batch dimensions, optional inference-time
-    batch chunking, query-scaling, and padding support for key/value pairs.
+    batch chunking, and padding support for key/value pairs.
 
     Args:
         num_query_heads: The number of query attention heads.
@@ -35,8 +35,6 @@ class SDPA(torch.nn.Module):
             attention (GQA); setting it to ``1`` enables multi-query attention
             (MQA). Must divide ``num_query_heads``. Defaults to
             ``num_query_heads`` (standard multi-head attention).
-        query_scaling: Query scaling module to scale projected query heads
-            before scaled dot-product attention, *e.g.*, :class:`QASSMax`.
         scale: Scaling factor passed to
             :func:`torch.nn.functional.scaled_dot_product_attention`.
             ``None`` uses the default value of ``1 / sqrt(channels)``.
@@ -49,7 +47,6 @@ class SDPA(torch.nn.Module):
         self,
         num_query_heads: int,
         num_key_value_heads: int | None = None,
-        query_scaling: QueryScaling | None = None,
         scale: float | None = None,
         dropout: float = 0.0,
         backend: Literal["torch", "fa3"] = "torch",
@@ -65,7 +62,6 @@ class SDPA(torch.nn.Module):
 
         self.num_query_heads = num_query_heads
         self.num_key_value_heads = num_key_value_heads
-        self.query_scaling = query_scaling
         self.scale = scale
         self.dropout = dropout
 
@@ -79,7 +75,7 @@ class SDPA(torch.nn.Module):
 
     def forward(
         self,
-        query: Tensor,  # [..., Q, Hq, C]
+        query: Tensor | QuantizedTensor,  # [..., Q, Hq, C]
         key: Tensor | QuantizedTensor,  # [..., KV, Hkv, C]
         value: Tensor | QuantizedTensor,  # [..., KV, Hkv, C]
         seqused_key_value: Tensor | None = None,  # [...]
@@ -108,7 +104,7 @@ class SDPA(torch.nn.Module):
         Returns:
             Tensor with shape ``[..., Q, Hq, C]``.
         """
-        if query.numel() == 0:
+        if isinstance(query, Tensor) and query.numel() == 0:
             return query
 
         if attn_mask is not None and seqused_key_value is not None:
@@ -129,23 +125,6 @@ class SDPA(torch.nn.Module):
             batch_shapes.append(attn_mask.size()[:-3])
         batch_shape = torch.broadcast_shapes(*batch_shapes)
 
-        if self.query_scaling is not None:
-            if attn_mask is not None and attn_mask.dtype != torch.bool:
-                raise ValueError(
-                    "Query scaling requires boolean attention mask"
-                )
-            if attn_mask is not None and attn_mask.size(-3) != 1:
-                raise ValueError(
-                    "Per-head `attn_mask` is not supported with query scaling"
-                )
-            if seqused_key_value is not None:
-                key_len = seqused_key_value.unsqueeze(-1)
-            elif attn_mask is not None and attn_mask.size(-1) > 1:
-                key_len = attn_mask.sum(dim=-1).squeeze(-2)
-            else:
-                key_len = key.size(-3)
-            query = self.query_scaling(query, key_len=key_len)
-
         # Broadcast and flatten batch dimensions => [B, S, H, C].
         query_size = query.size()[-3:]
         key_size = key.size()[-3:]
@@ -153,10 +132,13 @@ class SDPA(torch.nn.Module):
 
         # FlashAttention rejects empty batches before PyTorch 2.10.
         if key_size[0] == 0 or 0 in batch_shape:
-            out = query.new_zeros(
-                batch_shape + query_size[:-1] + value_size[-1:]
+            out = torch.zeros(
+                batch_shape + query_size[:-1] + value_size[-1:],
+                dtype=query.dtype,
+                device=query.device,
             )
             if torch.is_grad_enabled():
+                assert isinstance(query, Tensor), "Quantization not supported"
                 assert isinstance(key, Tensor), "Quantization not supported"
                 assert isinstance(value, Tensor), "Quantization not supported"
                 # Summing an empty slice gives zero and keeps backward working.
@@ -210,6 +192,8 @@ class SDPA(torch.nn.Module):
                 if torch.is_autocast_enabled(device)
                 else query.dtype
             )
+            if isinstance(query, QuantizedTensor):
+                query = query.dequantize(dtype)
             if isinstance(key, QuantizedTensor):
                 key = key.dequantize(dtype)
             if isinstance(value, QuantizedTensor):
@@ -294,10 +278,10 @@ class Attention(torch.nn.Module):
         )
         self.query_transform = query_transform
         self.key_transform = key_transform
+        self.query_scaling = query_scaling
         self.sdpa = SDPA(
             num_query_heads=num_query_heads,
             num_key_value_heads=num_key_value_heads,
-            query_scaling=query_scaling,
             scale=scale,
             dropout=dropout,
         )
@@ -394,7 +378,9 @@ class Attention(torch.nn.Module):
                 is.
             kv_cache_dtype: The storage dtype of the computed key and value
                 projections. Attention uses the stored values, as when
-                replaying them.
+                replaying them. Backends that read quantized queries get
+                queries quantized per head, with the scales of this call
+                stored for replay.
 
         Returns:
             Tensor with shape ``[..., Q, C]`` when ``return_key_value`` is
@@ -474,8 +460,39 @@ class Attention(torch.nn.Module):
             entry = KVCacheEntry(key=key, value=value)
         key, value = entry.key, entry.value
 
+        if self.query_scaling is not None:
+            if attn_mask is not None and attn_mask.dtype != torch.bool:
+                raise ValueError(
+                    "Query scaling requires boolean attention mask"
+                )
+            if attn_mask is not None and attn_mask.size(-3) != 1:
+                raise ValueError(
+                    "Per-head `attn_mask` is not supported with query scaling"
+                )
+            if seqused_key_value is not None:
+                key_len = seqused_key_value.unsqueeze(-1)
+            elif attn_mask is not None and attn_mask.size(-1) > 1:
+                key_len = attn_mask.sum(dim=-1).squeeze(-2)
+            else:
+                key_len = key.size(-3)
+            query = self.query_scaling(query, key_len=key_len)
+
+        sdpa_query: Tensor | QuantizedTensor = query
+        if (
+            isinstance(key, QuantizedTensor)
+            and self.sdpa.backend.quantized_query
+            and query.numel() > 0
+        ):
+            sdpa_query = QuantizedTensor.quantize(
+                tensor=query,
+                dim=(-3, -1),  # [..., 1, Hq, 1]
+                scale=entry.query_scale,
+            )
+            if not isinstance(key_value, KVCacheEntry):
+                entry = entry._replace(query_scale=sdpa_query.scale)
+
         out = self.sdpa(
-            query=query,  # [..., Q, Hq, C // Hq]
+            query=sdpa_query,  # [..., Q, Hq, C // Hq]
             key=key,  # [..., KV, Hkv, C // Hq]
             value=value,  # [..., KV, Hkv, C // Hq]
             seqused_key_value=seqused_key_value,  # [...]

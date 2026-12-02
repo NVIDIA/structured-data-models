@@ -14,7 +14,7 @@ from torch.nn import GELU, Linear, Parameter, Sequential
 
 
 class QueryScaling(torch.nn.Module, abc.ABC):
-    r"""Base class for query scaling modules in :class:`SDPA`.
+    r"""Base class for query scaling modules in :class:`Attention`.
 
     Query scaling modules transform projected query heads before scaled
     dot-product attention. They may use the effective key length to implement

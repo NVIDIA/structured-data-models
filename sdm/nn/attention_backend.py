@@ -3,7 +3,7 @@
 
 import abc
 from collections.abc import Callable
-from typing import cast
+from typing import ClassVar, cast
 
 import torch
 from torch import Tensor
@@ -26,10 +26,14 @@ else:
 class AttentionBackend(abc.ABC):
     r"""Base class for attention kernels of an attention layer."""
 
+    #: Whether this backend reads queries quantized per head when keys and
+    #: values are quantized.
+    quantized_query: ClassVar[bool] = False
+
     @abc.abstractmethod
     def supports(
         self,
-        query: Tensor,
+        query: Tensor | QuantizedTensor,
         key: Tensor | QuantizedTensor,
         value: Tensor | QuantizedTensor,
         *,
@@ -57,7 +61,7 @@ class AttentionBackend(abc.ABC):
     @abc.abstractmethod
     def forward(
         self,
-        query: Tensor,
+        query: Tensor | QuantizedTensor,
         key: Tensor | QuantizedTensor,
         value: Tensor | QuantizedTensor,
         *,
@@ -75,7 +79,7 @@ class TorchAttentionBackend(AttentionBackend):
 
     def supports(  # noqa: D102
         self,
-        query: Tensor,
+        query: Tensor | QuantizedTensor,
         key: Tensor | QuantizedTensor,
         value: Tensor | QuantizedTensor,
         *,
@@ -85,11 +89,15 @@ class TorchAttentionBackend(AttentionBackend):
         dropout_p: float,
         scale: float | None,
     ) -> bool:
-        return isinstance(key, Tensor) and isinstance(value, Tensor)
+        return (
+            isinstance(query, Tensor)
+            and isinstance(key, Tensor)
+            and isinstance(value, Tensor)
+        )
 
     def forward(  # noqa: D102
         self,
-        query: Tensor,  # [B, Q, Hq, C]
+        query: Tensor | QuantizedTensor,  # [B, Q, Hq, C]
         key: Tensor | QuantizedTensor,  # [B, KV, Hkv, C]
         value: Tensor | QuantizedTensor,  # [B, KV, Hkv, Cv]
         *,
@@ -99,6 +107,7 @@ class TorchAttentionBackend(AttentionBackend):
         dropout_p: float,
         scale: float | None,
     ) -> Tensor:  # [B, Q, Hq, Cv]
+        query = cast(Tensor, query)
         key, value = cast(Tensor, key), cast(Tensor, value)
         if seqused_key_value is not None:
             key_index = torch.arange(key.size(-3), device=key.device)
@@ -132,7 +141,7 @@ class FlashAttention3Backend(AttentionBackend):
 
     def supports(  # noqa: D102
         self,
-        query: Tensor,
+        query: Tensor | QuantizedTensor,
         key: Tensor | QuantizedTensor,
         value: Tensor | QuantizedTensor,
         *,
@@ -143,7 +152,8 @@ class FlashAttention3Backend(AttentionBackend):
         scale: float | None,
     ) -> bool:
         return (
-            isinstance(key, Tensor)
+            isinstance(query, Tensor)
+            and isinstance(key, Tensor)
             and isinstance(value, Tensor)
             and attn_mask is None
             and not is_causal
@@ -152,7 +162,7 @@ class FlashAttention3Backend(AttentionBackend):
 
     def forward(  # noqa: D102
         self,
-        query: Tensor,  # [B, Q, Hq, C]
+        query: Tensor | QuantizedTensor,  # [B, Q, Hq, C]
         key: Tensor | QuantizedTensor,  # [B, KV, Hkv, C]
         value: Tensor | QuantizedTensor,  # [B, KV, Hkv, C]
         *,
@@ -163,7 +173,7 @@ class FlashAttention3Backend(AttentionBackend):
         scale: float | None,
     ) -> Tensor:  # [B, Q, Hq, C]
         return flash_attention(
-            query=query,
+            query=cast(Tensor, query),
             key=cast(Tensor, key),
             value=cast(Tensor, value),
             lengths=seqused_key_value,
@@ -174,16 +184,21 @@ class FlashAttention3Backend(AttentionBackend):
 class FP8AttentionBackend(AttentionBackend):
     r"""Attention backend with FP8 (E4M3) matrix multiplications.
 
-    It reads keys and values quantized with ``Float8PerHead`` and quantizes
-    queries with one scale per batch element and head. It runs on GPUs with
+    It reads keys and values quantized with ``Float8PerHead`` and queries
+    quantized with one scale per batch element and head, which it computes
+    for queries that are not quantized. Set it before recording a key/value
+    cache, so that replays reuse the recorded query scales and their outputs
+    do not depend on the other queries in a call. It runs on GPUs with
     compute capability 8.9, 9.0, 12.0 or 12.1 and 32, 64, 128 or 256 channels
     per head, and declines masks, padding, causal attention, dropout,
     gradients, and ``torch.compile``.
     """
 
+    quantized_query = True
+
     def supports(  # noqa: D102
         self,
-        query: Tensor,
+        query: Tensor | QuantizedTensor,
         key: Tensor | QuantizedTensor,
         value: Tensor | QuantizedTensor,
         *,
@@ -201,6 +216,11 @@ class FP8AttentionBackend(AttentionBackend):
             and key.scale.size() == (*key.size()[:-3], 1, key.size(-2), 1)
             and value.scale.size()
             == (*value.size()[:-3], 1, value.size(-2), 1)
+            and (
+                isinstance(query, Tensor)
+                or query.scale.size()
+                == (*query.size()[:-3], 1, query.size(-2), 1)
+            )
             and query.is_cuda
             and torch.cuda.get_device_capability(query.device)
             in {(8, 9), (9, 0), (12, 0), (12, 1)}
@@ -213,7 +233,14 @@ class FP8AttentionBackend(AttentionBackend):
             and not (
                 torch.is_grad_enabled()
                 and (
-                    query.requires_grad
+                    (
+                        query.requires_grad
+                        if isinstance(query, Tensor)
+                        else (
+                            query.qdata.requires_grad
+                            or query.scale.requires_grad
+                        )
+                    )
                     or key.qdata.requires_grad
                     or key.scale.requires_grad
                     or value.qdata.requires_grad
@@ -224,7 +251,7 @@ class FP8AttentionBackend(AttentionBackend):
 
     def forward(  # noqa: D102
         self,
-        query: Tensor,  # [B, Q, Hq, C]
+        query: Tensor | QuantizedTensor,  # [B, Q, Hq, C]
         key: Tensor | QuantizedTensor,  # [B, KV, Hkv, C]
         value: Tensor | QuantizedTensor,  # [B, KV, Hkv, C]
         *,
@@ -242,7 +269,11 @@ class FP8AttentionBackend(AttentionBackend):
             if torch.is_autocast_enabled(device)
             else query.dtype
         )
-        fp8_query = QuantizedTensor.quantize(query, dim=(-3, -1))
+        fp8_query = (
+            query
+            if isinstance(query, QuantizedTensor)
+            else QuantizedTensor.quantize(query, dim=(-3, -1))
+        )
 
         # Launch settings measured to avoid register spills:
         channels, context = query.size(-1), key.size(-3)

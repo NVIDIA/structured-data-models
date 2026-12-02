@@ -226,6 +226,10 @@ class KumoRelational(ICLModel):
                 config_filename="config.json",
             )
             ckpt = torch.load(path, map_location=device, weights_only=True)
+            ckpt = {
+                key.replace(".sdpa.query_scaling.", ".query_scaling."): value
+                for key, value in ckpt.items()
+            }
             model.load_state_dict(ckpt, assign=True)
 
         return self

@@ -15,11 +15,11 @@ def _map_transformer(prefix: str, tail: str) -> list[str]:
     tail = tail.replace("attn.out_proj.", "attn.out_lin.")
     tail = tail.replace(
         "attn.ssmax_layer.base_mlp.",
-        "attn.sdpa.query_scaling.scale.",
+        "attn.query_scaling.scale.",
     )
     tail = tail.replace(
         "attn.ssmax_layer.query_mlp.",
-        "attn.sdpa.query_scaling.gate.",
+        "attn.query_scaling.gate.",
     )
 
     if tail.startswith("norm1."):

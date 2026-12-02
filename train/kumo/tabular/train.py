@@ -244,7 +244,11 @@ def main() -> None:
                 weights_only=True,
             )
         if args.resume is not None or args.init_checkpoint is not None:
-            model.load_state_dict(checkpoint["model"])
+            state_dict = {
+                key.replace(".sdpa.query_scaling.", ".query_scaling."): value
+                for key, value in checkpoint["model"].items()
+            }
+            model.load_state_dict(state_dict)
         if args.attention_backend == "fa3":
             if (
                 device.type != "cuda"
