@@ -3,7 +3,7 @@
 
 """Compare feature importances of TabICLv2 across explanation methods.
 
-Requires ``pip install "structured-data-models[explain]" captum scikit-learn``.
+Requires ``pip install shapiq captum scikit-learn``.
 """
 
 import numpy as np

@@ -163,23 +163,9 @@ Larger values indicate greater local sensitivity.
 
 ## Captum
 
-[`captum`](https://captum.ai/) works with any fitted {py:class}`~sdm.models.ICLModel` whose query features are numerical.
-It needs a forward function that maps a feature tensor to one output per row.
-Perturbation-based methods, *e.g.*, `FeatureAblation`, can call {py:meth}`~sdm.models.ICLModel.predict` on the raw query features with any number of estimators:
-
-```python
-from captum.attr import FeatureAblation
-
-def forward(values):  # [R, D] -> [R]
-    x = sdm.TableTensor.from_tensor(values, columns=x_query.numerical_columns)
-    return model.predict(x)["True"].numerical.squeeze(-1)  # Probability of class "True".
-
-attributions = FeatureAblation(forward).attribute(x_query.numerical)
-```
-
-Gradient-based methods, *e.g.*, `IntegratedGradients`, should instead differentiate the model output with respect to the features that the model receives.
-{py:meth}`~sdm.models.ICLModel.preprocess` returns these preprocessed features, and {py:meth}`~sdm.models.ICLModel.predict_preprocessed` returns the model output before {py:meth}`~sdm.models.ICLModel.postprocess`.
-Since every estimator preprocesses the features differently, *e.g.*, by shuffling columns, this requires a single estimator:
+[`captum`](https://captum.ai/) needs a forward function that maps a feature tensor to one output per row.
+{py:meth}`~sdm.models.ICLModel.preprocess` returns the features that the model receives, and {py:meth}`~sdm.models.ICLModel.predict_preprocessed` returns the model output before {py:meth}`~sdm.models.ICLModel.postprocess`.
+Since every estimator preprocesses the features differently, *e.g.*, by shuffling columns, fit a single estimator:
 
 ```python
 from captum.attr import IntegratedGradients
@@ -195,12 +181,5 @@ def forward(values):  # [R, D] -> [R]
 attributions = IntegratedGradients(forward).attribute(x.numerical, baselines=0.0)
 ```
 
-The attributions then refer to the preprocessed features in `x.numerical_columns`.
-
-Captum complements the methods above with:
-
-- **Path attributions** such as `IntegratedGradients` and `GradientShap`, which attribute the difference to a baseline instead of local sensitivity like {py:class}`~sdm.explain.SaliencyExplainer`, including a convergence check.
-- **Smoothed gradients** via `NoiseTunnel`, *e.g.*, SmoothGrad.
-- **Grouped perturbations** via `FeatureAblation` and `Occlusion` with feature masks, and surrogate models via `Lime` and `KernelShap`.
-- **Layer and neuron attributions**, *e.g.*, `LayerIntegratedGradients`, for internal modules of the model.
-- **Evaluation metrics** for explanations, *e.g.*, `infidelity` and `sensitivity_max`.
+The attributions refer to the preprocessed features in `x.numerical_columns`.
+Beyond the methods above, Captum offers, *e.g.*, path attributions such as `GradientShap`, smoothed gradients via `NoiseTunnel`, and attributions of internal layers.
