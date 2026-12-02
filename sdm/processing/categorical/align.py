@@ -400,7 +400,6 @@ class AlignCategories(EnsembleProcessor):
         single_table = codes.dim() == 2
         if single_table:
             codes = codes.unsqueeze(0)
-        aligned_codes = torch.full_like(codes, -1)
         # Keyed by the fitted categories themselves, as `id()` would bind
         # compiled code to the tensors of a single fit.
         lookups_by_column: list[dict[Tensor, Tensor]] = [
@@ -466,25 +465,40 @@ class AlignCategories(EnsembleProcessor):
         ):
             lookups_by_column[column_index][column_categories] = lookup
 
-        for column_index, input_categories in enumerate(
-            _iter_categories(table.categorical)
-        ):
-            if input_categories.numel() == 0:
-                continue
-            lookup_by_categories = lookups_by_column[column_index]
-            lookups = [
-                lookup_by_categories[batch_categories[column_index]]
+        if not fitted_categories:
+            return ()
+        # Look up all columns at once. For each table of the batch, the
+        # lookups of its columns side by side and one last entry, -1, for
+        # missing codes: [B, sum(sizes) + 1].
+        sizes = [c.numel() for c in _iter_categories(table.categorical)]
+        nonempty = [i for i, size in enumerate(sizes) if size]
+        missing = codes.new_full((1,), -1)
+        lookup = torch.stack(
+            [
+                torch.cat(
+                    [
+                        *(
+                            lookups_by_column[i][batch_categories[i]]
+                            for i in nonempty
+                        ),
+                        missing,
+                    ]
+                )
                 for batch_categories in fitted_categories
             ]
-            column_codes = codes[..., column_index]
-            mask = column_codes >= 0
-            lookup = torch.stack(lookups)
-            indices = column_codes.clamp_min(0).long()
-            aligned_codes[..., column_index] = torch.where(
-                mask,
-                lookup.gather(1, indices),
-                -1,
-            )
+        )
+        num_categories = codes.new_tensor(sizes, dtype=torch.long)  # [C]
+        # Shift each code to where the lookup of its column starts.
+        index = codes.to(torch.long, copy=True)
+        index += num_categories.cumsum(0) - num_categories
+        # A code outside the categories of its column indexes past the end,
+        # so that the gather fails, as a lookup of the column alone would.
+        index.masked_fill_(codes >= num_categories, lookup.size(1))
+        # Missing codes, and columns without categories, get -1.
+        index.masked_fill_(
+            (codes < 0) | (num_categories == 0), lookup.size(1) - 1
+        )
+        aligned_codes = lookup.gather(1, index.flatten(1)).view_as(codes)
 
         return tuple(
             (table if single_table else table[batch_index]).replace_blocks(
@@ -555,6 +569,64 @@ def _concatenate_strings(categories: tuple[StringTensor, ...]) -> StringTensor:
     return cast(StringTensor, _cat(contiguous))
 
 
+# TODO: Prototype, not yet reviewed for threads and CUDA streams. Keeps the
+# last eight results of the string category join, newest last, so that a
+# query with the same categories as a recent one skips the join.
+_LOOKUP_MEMO: list[tuple[object, list[Tensor | None], Tensor]] = []
+
+
+def _memo_key(
+    tensors: list[Tensor | None],
+    layout: list[int],
+    codes: Tensor,
+) -> object:
+    return (
+        tuple(layout),
+        codes.dtype,
+        codes.device,
+        tuple(
+            None if t is None else (tuple(t.shape), t.dtype) for t in tensors
+        ),
+    )
+
+
+def _memo_get(
+    tensors: list[Tensor | None],
+    layout: list[int],
+    codes: Tensor,
+) -> Tensor | None:
+    key = _memo_key(tensors, layout, codes)
+    for entry_key, snapshot, lookup in reversed(_LOOKUP_MEMO):
+        if entry_key != key:
+            continue
+        same = torch.stack(
+            [
+                (a == b).all()
+                for a, b in zip(snapshot, tensors, strict=True)
+                if a is not None and b is not None
+            ]
+        )
+        if bool(same.all()):
+            return lookup.clone()
+    return None
+
+
+def _memo_put(
+    tensors: list[Tensor | None],
+    layout: list[int],
+    codes: Tensor,
+    lookup: Tensor,
+) -> None:
+    _LOOKUP_MEMO.append(
+        (
+            _memo_key(tensors, layout, codes),
+            [None if t is None else t.clone() for t in tensors],
+            lookup.clone(),
+        )
+    )
+    del _LOOKUP_MEMO[:-8]  # Keep the newest eight.
+
+
 @torch.library.custom_op("sdm::string_category_lookup", mutates_args=())
 def _string_category_lookup(
     inputs: list[Tensor | None],
@@ -564,6 +636,12 @@ def _string_category_lookup(
     codes: Tensor,
 ) -> Tensor:
     """Keep the backend join's dynamic row pairs inside a fixed-size lookup."""
+    memo_tensors = [*inputs, *fitted]
+    # -1 separates the layouts of the input and of the fitted categories.
+    memo_layout = [*input_layout, -1, *fitted_layout]
+    cached = _memo_get(memo_tensors, memo_layout, codes)
+    if cached is not None:
+        return cached
     input_categories = _unflatten_strings(inputs, input_layout)
     fitted_categories = _unflatten_strings(fitted, fitted_layout)
     # Pair IDs for each input category: (total_input_categories,).
@@ -613,6 +691,7 @@ def _string_category_lookup(
         -1,
     )
     lookup[left_index] = fitted_codes[right_index]
+    _memo_put(memo_tensors, memo_layout, codes, lookup)
     return lookup
 
 
