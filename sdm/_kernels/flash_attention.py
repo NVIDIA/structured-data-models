@@ -73,3 +73,51 @@ def flash_attention(
         out = out[0] if isinstance(out, tuple) else out
         outputs.append(out.view(*q.shape[:-1], value.size(-1)))
     return outputs[0] if len(outputs) == 1 else torch.cat(outputs)
+
+
+def flash_attention_4(
+    query: Tensor,  # [B, Q, Hq, D]
+    key: Tensor,  # [B, K, Hkv, D]
+    value: Tensor,  # [B, K, Hkv, D]
+    *,
+    lengths: Tensor | None,
+    is_causal: bool,
+    scale: float | None,
+) -> Tensor:
+    from flash_attn.cute import (  # noqa: PLC0415  # ty: ignore[unresolved-import]
+        flash_attn_varlen_func,
+    )
+
+    # Match SDPA's autocast policy after FP32 query/key normalization.
+    if torch.is_autocast_enabled("cuda"):
+        dtype = torch.get_autocast_dtype("cuda")
+        query, key, value = query.to(dtype), key.to(dtype), value.to(dtype)
+
+    if lengths is not None and lengths.stride(0) != 1:
+        # FA4 rejects lengths with zero stride, which broadcasting produces.
+        lengths = lengths.clone(memory_format=torch.contiguous_format)
+
+    if (
+        lengths is not None
+        and torch.is_grad_enabled()
+        and (key.requires_grad or value.requires_grad)
+    ):
+        # FA4 leaves the gradients of padded keys and values unwritten.
+        valid = torch.arange(key.size(1), device=key.device) < lengths[:, None]
+        key = key.masked_fill(~valid[..., None, None], 0)
+        value = value.masked_fill(~valid[..., None, None], 0)
+
+    # FA4 fails to launch kernels for more than 65,535 batch entries.
+    outputs = []
+    for start in range(0, query.size(0), 65_535):
+        end = start + 65_535
+        out, _ = flash_attn_varlen_func(
+            q=query[start:end],
+            k=key[start:end],
+            v=value[start:end],
+            seqused_k=None if lengths is None else lengths[start:end],
+            softmax_scale=scale,
+            causal=is_causal,
+        )
+        outputs.append(out)
+    return outputs[0] if len(outputs) == 1 else torch.cat(outputs)

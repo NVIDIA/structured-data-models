@@ -10,7 +10,11 @@ from torch import Tensor
 
 from sdm.cache import Float8PerHead, QuantizedTensor
 from sdm.nn import SDPA
-from sdm.nn.attention_backend import FP8AttentionBackend, TorchAttentionBackend
+from sdm.nn.attention_backend import (
+    FlashAttention4Backend,
+    FP8AttentionBackend,
+    TorchAttentionBackend,
+)
 from sdm.testing import onlyCUDA
 
 
@@ -69,10 +73,13 @@ def test_sdpa_backend() -> None:
     sdpa = SDPA(num_query_heads=4, backend="torch")
     sdpa.backend = MyAttentionBackend()
     fa3 = SDPA(num_query_heads=4, backend="fa3")
+    fa4 = SDPA(num_query_heads=4, backend="fa4")
 
     assert sdpa(query, key, value).eq(0).all()
     with pytest.raises(RuntimeError, match="FlashAttention3Backend does not"):
         fa3(query, key, value, is_causal=True)
+    with pytest.raises(RuntimeError, match="FlashAttention4Backend does not"):
+        fa4(query, key, value, is_causal=True)
 
     # Backends that can't read quantized keys or values get them dequantized:
     torch_sdpa = SDPA(num_query_heads=4)
@@ -93,6 +100,160 @@ def test_sdpa_backend() -> None:
     torch.testing.assert_close(
         actual=torch_sdpa(query, key, quantized_value),
         expected=torch_sdpa(query, key, dequantized_value),
+    )
+
+
+def skip_unless_flash_attention_4() -> None:
+    pytest.importorskip("flash_attn.cute")
+    if torch.cuda.get_device_capability()[0] not in {9, 10, 11}:
+        pytest.skip("Requires compute capability 9.x to 11.x")
+
+
+@onlyCUDA
+@pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16])
+@pytest.mark.parametrize("mask", [None, "seqused_key_value", "is_causal"])
+def test_flash_attention_4_backend(
+    dtype: torch.dtype, mask: str | None
+) -> None:
+    skip_unless_flash_attention_4()
+    context = 129 if mask == "is_causal" else 513
+    inputs = [
+        torch.randn(3, 129, 8, 64, device="cuda", dtype=dtype),
+        torch.randn(3, context, 2, 64, device="cuda", dtype=dtype),
+        torch.randn(3, context, 2, 64, device="cuda", dtype=dtype),
+    ]
+    options = {
+        "attn_mask": None,
+        "seqused_key_value": torch.tensor(
+            [513, 100, 1], dtype=torch.int32, device="cuda"
+        )
+        if mask == "seqused_key_value"
+        else None,
+        "is_causal": mask == "is_causal",
+        "dropout_p": 0.0,
+        "scale": 0.5,
+    }
+    backend = FlashAttention4Backend()
+    assert backend.supports(*inputs, **options)
+
+    query, key, value = (x.detach().requires_grad_() for x in inputs)
+    out = backend.forward(query, key, value, **options)
+    grad = torch.randn_like(out)
+    out.backward(grad)
+    # Compare with FP32 attention on the same inputs:
+    expected_inputs = [x.detach().float().requires_grad_() for x in inputs]
+    expected = TorchAttentionBackend().forward(*expected_inputs, **options)
+    expected.backward(grad.float())
+
+    assert out.dtype == dtype
+    pairs = [(out, expected)] + [
+        (cast(Tensor, x.grad), cast(Tensor, y.grad))
+        for x, y in zip((query, key, value), expected_inputs, strict=True)
+    ]
+    for actual, target in pairs:  # Relative errors:
+        assert (actual.float() - target).norm() < 1e-2 * target.norm()
+
+
+@onlyCUDA
+def test_flash_attention_4_backend_large_batch() -> None:
+    skip_unless_flash_attention_4()
+    query = torch.randn(65_537, 2, 2, 64, device="cuda", dtype=torch.bfloat16)
+    key = torch.randn(65_537, 4, 1, 64, device="cuda", dtype=torch.bfloat16)
+    value = torch.randn_like(key)
+    options = {
+        "attn_mask": None,
+        "seqused_key_value": torch.randint(
+            1, 5, (65_537,), dtype=torch.int32, device="cuda"
+        ),
+        "is_causal": False,
+        "dropout_p": 0.0,
+        "scale": None,
+    }
+
+    with torch.inference_mode():
+        out = FlashAttention4Backend().forward(query, key, value, **options)
+        expected = TorchAttentionBackend().forward(
+            query=query, key=key, value=value, **options
+        )
+
+    assert (out - expected).float().norm() < 1e-2 * expected.float().norm()
+
+
+@onlyCUDA
+@pytest.mark.parametrize("batch_shape", [(1,), (2, 3)])
+def test_flash_attention_4_backend_broadcast_lengths(
+    batch_shape: tuple[int, ...],
+) -> None:
+    skip_unless_flash_attention_4()
+    query = torch.randn(
+        *batch_shape, 16, 4, 64, device="cuda", dtype=torch.bfloat16
+    )
+    key = torch.randn(
+        *batch_shape, 32, 2, 64, device="cuda", dtype=torch.bfloat16
+    )
+    value = torch.randn_like(key)
+    # One length broadcast over all batch elements:
+    lengths = torch.tensor(20, dtype=torch.int32, device="cuda")
+    fa4 = SDPA(num_query_heads=4, num_key_value_heads=2, backend="fa4")
+    torch_sdpa = SDPA(num_query_heads=4, num_key_value_heads=2)
+
+    with torch.inference_mode():
+        out = fa4(query, key, value, seqused_key_value=lengths)
+        expected = torch_sdpa(query, key, value, seqused_key_value=lengths)
+
+    assert (out - expected).float().norm() < 1e-2 * expected.float().norm()
+
+
+@onlyCUDA
+def test_flash_attention_4_backend_declines() -> None:
+    skip_unless_flash_attention_4()
+    query = torch.randn(2, 16, 4, 64, device="cuda", dtype=torch.bfloat16)
+    key = torch.randn(2, 32, 2, 64, device="cuda", dtype=torch.bfloat16)
+    value = torch.randn_like(key)
+    fp8 = Float8PerHead()
+
+    def supports(
+        query: Tensor = query,
+        key: Tensor | QuantizedTensor = key,
+        value: Tensor | QuantizedTensor = value,
+        attn_mask: Tensor | None = None,
+        seqused_key_value: Tensor | None = None,
+        is_causal: bool = False,
+        dropout_p: float = 0.0,
+    ) -> bool:
+        return FlashAttention4Backend().supports(
+            query=query,
+            key=key,
+            value=value,
+            attn_mask=attn_mask,
+            seqused_key_value=seqused_key_value,
+            is_causal=is_causal,
+            dropout_p=dropout_p,
+            scale=None,
+        )
+
+    assert supports()
+    assert not supports(key=fp8.quantize(key), value=fp8.quantize(value))
+    assert not supports(attn_mask=torch.ones(2, 4, 16, 32, dtype=torch.bool))
+    assert not supports(dropout_p=0.1)
+    if torch.cuda.get_device_capability()[0] == 9:
+        # FA4 4.0.0b41 gets query gradients wrong on Hopper with 40 channels:
+        assert supports(query[..., :40], key[..., :40], value[..., :40])
+        assert not supports(
+            query=query[..., :40].detach().requires_grad_(),
+            key=key[..., :40],
+            value=value[..., :40],
+        )
+    # FA4 aligns causal masks bottom-right, SDM upper-left:
+    assert supports(key=key[:, :16], value=value[:, :16], is_causal=True)
+    assert not supports(is_causal=True)
+    assert not supports(
+        key=key[:, :16],
+        value=value[:, :16],
+        seqused_key_value=torch.tensor(
+            [16, 8], dtype=torch.int32, device="cuda"
+        ),
+        is_causal=True,
     )
 
 

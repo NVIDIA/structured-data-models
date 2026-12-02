@@ -8,7 +8,7 @@ from typing import cast
 import torch
 from torch import Tensor
 
-from sdm._kernels.flash_attention import flash_attention
+from sdm._kernels.flash_attention import flash_attention, flash_attention_4
 from sdm._kernels.sdpa import sdpa
 from sdm.cache import QuantizedTensor
 
@@ -167,6 +167,80 @@ class FlashAttention3Backend(AttentionBackend):
             key=cast(Tensor, key),
             value=cast(Tensor, value),
             lengths=seqused_key_value,
+            scale=scale,
+        )
+
+
+class FlashAttention4Backend(AttentionBackend):
+    r"""Attention backend using FlashAttention-4 on Hopper and Blackwell GPUs.
+
+    It requires FP16/BF16 inputs on GPUs with compute capability 9.x to 11.x
+    and declines general masks, attention dropout, and causal attention with
+    padding or with different query and key/value lengths. With gradients on
+    9.x, it also declines up to 128 channels per head that round up to an odd
+    multiple of 16.
+    """
+
+    def supports(  # noqa: D102
+        self,
+        query: Tensor,
+        key: Tensor | QuantizedTensor,
+        value: Tensor | QuantizedTensor,
+        *,
+        attn_mask: Tensor | None,
+        seqused_key_value: Tensor | None,
+        is_causal: bool,
+        dropout_p: float,
+        scale: float | None,
+    ) -> bool:
+        return (
+            isinstance(key, Tensor)
+            and isinstance(value, Tensor)
+            and attn_mask is None
+            and dropout_p == 0.0
+            and (
+                not is_causal
+                or (
+                    seqused_key_value is None
+                    and query.size(-3) == key.size(-3)
+                )
+            )
+            # FlashAttention-4 4.0.0b41 computes wrong query gradients or
+            # fails on Hopper for up to 128 channels that round up to an odd
+            # multiple of 16 (Dao-AILab/flash-attention#2896):
+            and not (
+                query.size(-1) <= 128
+                and query.size(-1) % 32 in {8, 16}
+                and torch.is_grad_enabled()
+                and (
+                    query.requires_grad
+                    or key.requires_grad
+                    or value.requires_grad
+                )
+                and torch.cuda.get_device_capability(query.device)[0] == 9
+            )
+        )
+
+    def forward(  # noqa: D102
+        self,
+        query: Tensor,  # [B, Q, Hq, C]
+        key: Tensor | QuantizedTensor,  # [B, KV, Hkv, C]
+        value: Tensor | QuantizedTensor,  # [B, KV, Hkv, C]
+        *,
+        attn_mask: Tensor | None,
+        seqused_key_value: Tensor | None,  # [B]
+        is_causal: bool,
+        dropout_p: float,
+        scale: float | None,
+    ) -> Tensor:  # [B, Q, Hq, C]
+        # FA4 aligns causal masks bottom-right, which `supports` restricts to
+        # equal query and key/value lengths, where it matches upper-left.
+        return flash_attention_4(
+            query=query,
+            key=cast(Tensor, key),
+            value=cast(Tensor, value),
+            lengths=seqused_key_value,
+            is_causal=is_causal,
             scale=scale,
         )
 

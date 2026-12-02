@@ -17,6 +17,7 @@ from sdm.nn import QueryScaling
 from sdm.nn.attention_backend import (
     AttentionBackend,
     FlashAttention3Backend,
+    FlashAttention4Backend,
     TorchAttentionBackend,
 )
 
@@ -41,8 +42,9 @@ class SDPA(torch.nn.Module):
             :func:`torch.nn.functional.scaled_dot_product_attention`.
             ``None`` uses the default value of ``1 / sqrt(channels)``.
         dropout: Attention dropout probability.
-        backend: ``"torch"`` (default) or ``"fa3"`` for FlashAttention-3 on
-            Hopper with FP16/BF16 inputs.
+        backend: ``"torch"`` (default), ``"fa3"`` for FlashAttention-3 on
+            Hopper, or ``"fa4"`` for FlashAttention-4 on GPUs with compute
+            capability 9.x to 11.x, both with FP16/BF16 inputs.
     """
 
     def __init__(
@@ -52,7 +54,7 @@ class SDPA(torch.nn.Module):
         query_scaling: QueryScaling | None = None,
         scale: float | None = None,
         dropout: float = 0.0,
-        backend: Literal["torch", "fa3"] = "torch",
+        backend: Literal["torch", "fa3", "fa4"] = "torch",
     ) -> None:
         super().__init__()
         if num_key_value_heads is None:
@@ -74,6 +76,8 @@ class SDPA(torch.nn.Module):
             self.backend = TorchAttentionBackend()
         elif backend == "fa3":
             self.backend = FlashAttention3Backend()
+        elif backend == "fa4":
+            self.backend = FlashAttention4Backend()
         else:
             raise AssertionError(f"Unknown attention backend {backend!r}.")
 
