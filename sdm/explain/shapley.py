@@ -38,7 +38,6 @@ class ShapleyExplainer:
 
         import sdm
         import torch
-        import numpy as np
 
         x_context = sdm.TableTensor.from_tensor(
             torch.tensor([
@@ -75,7 +74,7 @@ class ShapleyExplainer:
         # Feature attributions for the first query row:
         dict(zip(out[0].feature_names, out[0].get_n_order_values(1)))
         # {"signal": -1.7216, "noise": -0.0402}
-        out[0].plot_waterfall(np.asarray(out[0].feature_names))
+        out[0].plot_waterfall(out[0].feature_names)
 
     Args:
         kwargs: Additional keyword arguments passed to
@@ -199,7 +198,6 @@ class RecontextualizedShapleyExplainer:
 
         import sdm
         import torch
-        import numpy as np
 
         x_context = sdm.TableTensor.from_tensor(
             torch.tensor([
@@ -236,7 +234,7 @@ class RecontextualizedShapleyExplainer:
         # Feature attributions for the first query row:
         dict(zip(out[0].feature_names, out[0].get_n_order_values(1)))
         # {"signal": -1.6604, "noise": -0.5296}
-        out[0].plot_waterfall(np.asarray(out[0].feature_names))
+        out[0].plot_waterfall(out[0].feature_names)
 
     Args:
         kwargs: Additional keyword arguments passed to

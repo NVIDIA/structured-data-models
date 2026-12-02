@@ -1354,6 +1354,11 @@ def _index_select(
     return _materialize(inp, lambda x: x.index_select(dim, index))
 
 
+@VarLenTensor.implements(aten.gather.default)
+def _gather(inp: VarLenTensor, dim: int, index: Tensor) -> VarLenTensor:
+    return _materialize(inp, lambda x: x.gather(dim, index))
+
+
 @VarLenTensor.implements(aten.take.default)
 def _take(inp: VarLenTensor, index: Tensor) -> VarLenTensor:
     return _materialize(inp, lambda x: x.take(index))
