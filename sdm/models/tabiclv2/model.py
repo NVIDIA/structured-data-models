@@ -28,7 +28,7 @@ from sdm.models.tabiclv2.row_embedding import RowEmbedding
 class TabICLv2(ICLModel):
     r"""The tabular foundation model from the `"TabICLv2: A Better, Faster,
     Scalable, and Open Tabular Foundation Model"
-    <https://arxiv.org/abs/2602.11139>`_ paper.
+    <https://arxiv.org/abs/2602.11139>`__ paper.
 
     .. figure:: /images/tabicl_light.svg
         :figclass: light-only
