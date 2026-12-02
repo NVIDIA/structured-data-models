@@ -11,7 +11,7 @@ from torch import Tensor
 from sdm.nn import TransformerBlock
 
 
-class CrossChannelBlock(TransformerBlock):
+class CrossChannelTransformerBlock(TransformerBlock):
     def peak_bytes_per_example(
         self,
         element_size: int,
@@ -33,7 +33,7 @@ class CrossChannelAttention(torch.nn.Module):
     ) -> None:
         super().__init__()
         factory_kwargs: dict[str, Any] = {"device": device, "dtype": dtype}
-        self.block = CrossChannelBlock(
+        self.block = CrossChannelTransformerBlock(
             channels=channels,
             num_query_heads=num_heads,
             mlp=None,
@@ -64,7 +64,7 @@ if __name__ == "__main__":
     from sdm.testing.memory import benchmark_transformer_block_memory_peak
 
     benchmark_transformer_block_memory_peak(
-        block=lambda channels, num_heads: CrossChannelBlock(
+        block=lambda channels, num_heads: CrossChannelTransformerBlock(
             channels=channels,
             num_query_heads=num_heads,
             mlp=None,
