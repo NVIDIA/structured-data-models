@@ -6,6 +6,7 @@ from itertools import repeat
 from typing import cast
 
 import torch
+from torch import Tensor
 from torch.nn import ModuleList
 
 from sdm import EnsembleTable, Stype
@@ -15,6 +16,7 @@ from sdm.processing import (
     InvertibleMixin,
     Processor,
 )
+from sdm.processing.base import TensorOp
 
 
 class EnsembleProcessorAdapter(EnsembleProcessor, EnsembleInvertibleMixin):
@@ -137,6 +139,29 @@ class EnsembleProcessorAdapter(EnsembleProcessor, EnsembleInvertibleMixin):
                 )
             outputs.append(processor.inverse_transform(group))
         return ensemble_table.replace_groups(outputs)
+
+    def _member_tensor_ops(
+        self,
+        member_id: int,
+        columns: tuple[str, ...],
+    ) -> tuple[tuple[TensorOp, ...], tuple[str, ...]] | None:
+        if not self.requires_fit:
+            op = self.processor._tensor_op()
+            return None if op is None else ((op,), columns)
+        if not self._fitted:
+            return None
+        group_id, position = self._fitted_locations[member_id]
+        op = self._processors[group_id]._tensor_op()
+        if op is None:
+            return None
+        # The fitted tensors hold one entry per table of the group along
+        # their first dimension. Take the entry of this member, and keep the
+        # dimension, as its tensor has shape `[1, R, C]`.
+        args = tuple(
+            arg[position : position + 1] if isinstance(arg, Tensor) else arg
+            for arg in op.args
+        )
+        return (TensorOp(op.fn, args),), columns
 
     def _aligned_processors(
         self,

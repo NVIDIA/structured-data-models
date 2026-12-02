@@ -5,9 +5,11 @@ import math
 from typing import Literal
 
 import torch
+from torch import Tensor
 
 from sdm import Stype, TableTensor
 from sdm.processing import InvertibleMixin, Processor
+from sdm.processing.base import TensorOp
 
 
 class Clip(Processor, InvertibleMixin):
@@ -63,19 +65,14 @@ class Clip(Processor, InvertibleMixin):
         self.method = method
 
     def _transform(self, table: TableTensor) -> TableTensor:
-        numerical = table.numerical
+        fn, args = self._tensor_op()
+        return table.replace_blocks(numerical=fn(table.numerical, *args))
+
+    def _tensor_op(self) -> TensorOp:
         if self.method == "hard":
-            return table.replace_blocks(
-                numerical=numerical.clamp(self.min_value, self.max_value)
-            )
+            return TensorOp(Tensor.clamp, (self.min_value, self.max_value))
         assert self.method == "saturate"
-        bound = self.max_value
-        # Clamping keeps `unit.square()` finite and maps infinities to the
-        # endpoints with zero gradient.
-        limit = torch.finfo(numerical.dtype).max ** 0.5 / 2
-        unit = numerical.div(bound).clamp_(-limit, limit)
-        clipped = unit.square().add_(1).rsqrt_().mul(unit).mul_(bound)
-        return table.replace_blocks(numerical=clipped)
+        return TensorOp(_saturate, (self.max_value,))
 
     def _inverse_transform(self, table: TableTensor) -> TableTensor:
         return table
@@ -86,3 +83,11 @@ class Clip(Processor, InvertibleMixin):
             f"{' ' * indent}{self.__class__.__name__}("
             f"{self.min_value}, {self.max_value}{extra})"
         )
+
+
+def _saturate(x: Tensor, bound: float) -> Tensor:
+    # Clamping keeps `unit.square()` finite and maps infinities to the
+    # endpoints with zero gradient.
+    limit = torch.finfo(x.dtype).max ** 0.5 / 2
+    unit = x.div(bound).clamp_(-limit, limit)
+    return unit.square().add_(1).rsqrt_().mul(unit).mul_(bound)

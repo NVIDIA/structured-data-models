@@ -9,6 +9,7 @@ from torch.nn import ModuleList
 
 from sdm import EnsembleTable
 from sdm.processing import EnsembleInvertibleMixin, EnsembleProcessor
+from sdm.processing.base import TensorOp
 
 
 class Choice(EnsembleProcessor, EnsembleInvertibleMixin):
@@ -154,6 +155,19 @@ class Choice(EnsembleProcessor, EnsembleInvertibleMixin):
             for option_id, table in self._tables_by_option(ensemble_table)
         }
         return self._gather_outputs(ensemble_table, outputs)
+
+    def _member_tensor_ops(
+        self,
+        member_id: int,
+        columns: tuple[str, ...],
+    ) -> tuple[tuple[TensorOp, ...], tuple[str, ...]] | None:
+        # Each option was fitted only on the members that chose it, numbered
+        # from zero. Find the number of this member within its option.
+        option_id = self._option_ids[member_id]
+        option_member_id = self._option_ids[:member_id].count(option_id)
+        return self.options[option_id]._member_tensor_ops(
+            option_member_id, columns
+        )
 
     def _inverse_transform_ensemble(
         self,

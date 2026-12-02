@@ -4,8 +4,8 @@
 from __future__ import annotations
 
 import abc
-from collections.abc import Iterator, Mapping, Sequence
-from typing import TYPE_CHECKING, Any, Self
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, NamedTuple, Self
 
 import torch
 from torch import Tensor
@@ -14,6 +14,31 @@ from sdm import Stype, TableTensor
 
 if TYPE_CHECKING:
     from sdm.processing import Sequential
+
+
+class TensorOp(NamedTuple):
+    r"""The transform of a processor as a function of plain tensors.
+
+    Compiled predict calls ``fn(x, *args)`` in place of the processor's
+    transform. ``x`` holds the numerical columns of a table as one tensor of
+    shape ``[..., R, C]``, of ``R`` rows and ``C`` columns, and ``fn`` returns
+    the transformed tensor with the same rows. The compiled code sees only
+    ``x`` and ``args``, never the table and the names of its columns, so
+    fits on other tables reuse it.
+
+    Pass what a fit learns, *e.g.*, statistics or column indices, as
+    tensors. Settings of the processor can be Python values: numbers, *e.g.*,
+    a bound, may change between fits, while another value of any other kind,
+    *e.g.*, a dtype, or another ``fn`` compiles the code again.
+
+    Args:
+        fn: The function, defined once, *e.g.*, at module level, so that all
+            fits share it.
+        args: The settings and the fitted tensors.
+    """
+
+    fn: Callable[..., Tensor]
+    args: tuple[Any, ...] = ()
 
 
 class Processor(torch.nn.Module, abc.ABC):
@@ -162,6 +187,20 @@ class Processor(torch.nn.Module, abc.ABC):
     @abc.abstractmethod
     def _transform(self, table: TableTensor) -> TableTensor:
         pass
+
+    def _tensor_op(self) -> TensorOp | None:
+        r"""Return :meth:`transform` as a :class:`TensorOp`, or ``None``.
+
+        Implement it if the transform only changes the values of the
+        numerical columns and keeps the columns themselves, so that compiled
+        predict can run it on a tensor. The fitted tensors in its ``args``
+        start with the batch dimensions of the fitted table, and each
+        ensemble member gets its own entry of them. A transform that adds,
+        drops or reorders columns, or that differs between ensemble members,
+        implements :meth:`~sdm.processing.EnsembleProcessor._member_tensor_ops`
+        instead.
+        """
+        return None
 
     def _fit_transform(
         self,

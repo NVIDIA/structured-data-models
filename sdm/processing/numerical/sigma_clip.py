@@ -10,6 +10,7 @@ from torch import Tensor
 from sdm import Stype, TableTensor
 from sdm._memory import _split_tensor, split_size
 from sdm.processing import Processor
+from sdm.processing.base import TensorOp
 from sdm.processing.numerical._stats import _isfinite
 
 
@@ -101,13 +102,14 @@ class ClipSigma(Processor):
                 numerical=numerical.clamp(self.lower_bound, self.upper_bound)
             )
         assert self.method == "log"
-        dtype = torch.promote_types(numerical.dtype, self.lower_bound.dtype)
         if torch.is_grad_enabled():
-            log_abs = numerical.abs().log1p().to(dtype)
-            clipped = torch.maximum(self.lower_bound - log_abs, numerical)
-            clipped = torch.minimum(log_abs + self.upper_bound, clipped)
-            return table.replace_blocks(numerical=clipped)
+            return table.replace_blocks(
+                numerical=_log_clip(
+                    numerical, self.lower_bound, self.upper_bound
+                )
+            )
 
+        dtype = torch.promote_types(numerical.dtype, self.lower_bound.dtype)
         out = torch.empty_like(numerical, dtype=dtype)
         # Chunks of rows bound the temporary besides the output.
         size = split_size(
@@ -122,11 +124,17 @@ class ClipSigma(Processor):
             _split_tensor(out, size, dim=-2),
             strict=True,
         ):
+            # As `_log_clip`, but in place and into the output, to save
+            # memory:
             log_abs = inp.abs().log1p_().to(dtype)
             torch.sub(self.lower_bound, log_abs, out=clipped)
             torch.maximum(clipped, inp, out=clipped)
             torch.minimum(log_abs.add_(self.upper_bound), clipped, out=clipped)
         return table.replace_blocks(numerical=out)
+
+    def _tensor_op(self) -> TensorOp:
+        fn = Tensor.clamp if self.method == "hard" else _log_clip
+        return TensorOp(fn, (self.lower_bound, self.upper_bound))
 
     def __repr__(self, *, indent: int = 0) -> str:
         extra = "" if self.method == "hard" else f", method={self.method!r}"
@@ -134,3 +142,10 @@ class ClipSigma(Processor):
             f"{' ' * indent}{self.__class__.__name__}("
             f"threshold={self.threshold}{extra})"
         )
+
+
+def _log_clip(x: Tensor, lower_bound: Tensor, upper_bound: Tensor) -> Tensor:
+    dtype = torch.promote_types(x.dtype, lower_bound.dtype)
+    log_abs = x.abs().log1p().to(dtype)
+    clipped = torch.maximum(lower_bound - log_abs, x)
+    return torch.minimum(log_abs + upper_bound, clipped)

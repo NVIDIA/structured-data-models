@@ -9,6 +9,7 @@ from torch import Tensor
 from sdm import Stype, TableTensor
 from sdm._memory import _split_tensor, split_size
 from sdm.processing import Processor
+from sdm.processing.base import TensorOp
 from sdm.processing.numerical._stats import _isfinite, _ndtri
 from sdm.processing.numerical.quantile import _batched_interp
 
@@ -150,38 +151,50 @@ class RankGaussian(Processor):
 
     def _transform(self, table: TableTensor) -> TableTensor:
         numerical = table.numerical
-        columns = numerical.movedim(-1, -2)  # [..., C, R]
-        values = self._values.flatten(end_dim=-2)
-        probabilities = self._probabilities.flatten(end_dim=-2)
         output = torch.empty_like(numerical)
         # Rows transform on their own, so chunks of rows bound the
         # interpolation temporaries of about a dozen values per cell.
         size = split_size(
-            num_items=columns.size(-1),
-            item_bytes=columns[..., :1].numel() * 12 * values.itemsize,
+            num_items=numerical.size(-2),
+            item_bytes=numerical[..., :1, :].numel()
+            * 12
+            * self._values.itemsize,
             device=numerical.device,
         )
         for rows, out in zip(
-            _split_tensor(columns, size, dim=-1),
+            _split_tensor(numerical, size, dim=-2),
             _split_tensor(output, size, dim=-2),
             strict=True,
         ):
-            missing = rows.isnan()
-            if rows.requires_grad:
-                # Zero missing values so that their gradients are zero, not
-                # NaN.
-                rows = rows.masked_fill(missing, 0.0)
-            quantiles = _batched_interp(
-                rows.flatten(end_dim=-2).to(values.dtype).contiguous(),
-                values,
-                probabilities,
-            )
-            normal = _ndtri(quantiles).reshape(rows.shape)
-            out.copy_(normal.mT).masked_fill_(missing.mT, torch.nan)
+            out.copy_(_rank_gaussian(rows, self._values, self._probabilities))
         return table.replace_blocks(numerical=output)
+
+    def _tensor_op(self) -> TensorOp:
+        return TensorOp(_rank_gaussian, (self._values, self._probabilities))
 
     def __repr__(self, *, indent: int = 0) -> str:
         return (
             f"{' ' * indent}{self.__class__.__name__}("
             f"max_knots={self.max_knots})"
         )
+
+
+def _rank_gaussian(
+    x: Tensor,  # [..., R, C]
+    values: Tensor,  # [..., C, K]
+    probabilities: Tensor,  # [..., C, K]
+) -> Tensor:  # [..., R, C]
+    columns = x.movedim(-1, -2)  # [..., C, R]
+    missing = columns.isnan()
+    if columns.requires_grad:
+        # Zero missing values so that their gradients are zero, not NaN.
+        columns = columns.masked_fill(missing, 0.0)
+    quantiles = _batched_interp(
+        columns.flatten(end_dim=-2).to(values.dtype).contiguous(),
+        values.flatten(end_dim=-2),
+        probabilities.flatten(end_dim=-2),
+    )
+    normal = _ndtri(quantiles).reshape(columns.shape)
+    # The fitted knots are at least float32; return the dtype of `x`. Not in
+    # place, as the gradient of `_ndtri` reads its output.
+    return normal.mT.to(x.dtype).masked_fill(missing.mT, torch.nan)

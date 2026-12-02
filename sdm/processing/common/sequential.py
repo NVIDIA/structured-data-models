@@ -11,6 +11,7 @@ from sdm.processing import (
     EnsembleInvertibleMixin,
     EnsembleProcessor,
 )
+from sdm.processing.base import TensorOp
 
 
 class Sequential(EnsembleProcessor, EnsembleInvertibleMixin):
@@ -121,6 +122,13 @@ class Sequential(EnsembleProcessor, EnsembleInvertibleMixin):
             out = child.transform_ensemble(out)
         return out
 
+    def _member_tensor_ops(
+        self,
+        member_id: int,
+        columns: tuple[str, ...],
+    ) -> tuple[tuple[TensorOp, ...], tuple[str, ...]] | None:
+        return _chain_tensor_ops(self, member_id, columns)
+
     def _inverse_transform_ensemble(
         self,
         ensemble_table: EnsembleTable,
@@ -154,3 +162,24 @@ class Sequential(EnsembleProcessor, EnsembleInvertibleMixin):
         return (
             f"{' ' * indent}{self.__class__.__name__}(\n{reprs}{' ' * indent})"
         )
+
+
+def _chain_tensor_ops(
+    processors: Iterable[EnsembleProcessor],
+    member_id: int,
+    columns: tuple[str, ...],
+) -> tuple[tuple[TensorOp, ...], tuple[str, ...]] | None:
+    # The ops of `processors`, one after the other, and the names of the
+    # columns after them. `None` if a processor has no ops, or once the member
+    # has no numerical columns left: `transform_ensemble` skips a processor
+    # without columns to handle, so it was never fitted for this member.
+    ops: list[TensorOp] = []
+    for processor in processors:
+        if not columns:
+            return None
+        out = processor._member_tensor_ops(member_id, columns)
+        if out is None:
+            return None
+        member_ops, columns = out
+        ops.extend(member_ops)
+    return tuple(ops), columns

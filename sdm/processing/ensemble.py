@@ -11,6 +11,7 @@ import torch
 
 from sdm import EnsembleTable, Stype, TableTensor
 from sdm.processing import InvertibleMixin, Processor
+from sdm.processing.base import TensorOp
 
 
 class EnsembleProcessor(Processor):
@@ -96,6 +97,37 @@ class EnsembleProcessor(Processor):
         generator: torch.Generator | None = None,
     ) -> None:
         raise NotImplementedError
+
+    def _member_tensor_ops(
+        self,
+        member_id: int,
+        columns: tuple[str, ...],
+    ) -> tuple[tuple[TensorOp, ...], tuple[str, ...]] | None:
+        r"""Return :meth:`transform_ensemble` for one member as tensor ops.
+
+        Compiled predict runs these ops in place of
+        :meth:`transform_ensemble`, see :class:`~sdm.processing.base.TensorOp`.
+        Implement it if the transform only works on the numerical columns:
+        it may change their values, drop them or reorder them. The names of
+        the columns are worked out here, in plain Python, and never reach the
+        compiled code. A transform that keeps the columns and treats all
+        members alike implements
+        :meth:`~sdm.processing.base.Processor._tensor_op` instead.
+
+        Args:
+            member_id: The ensemble member, *i.e.*, the estimator.
+            columns: The names of the numerical columns of the member before
+                the transform.
+
+        Returns:
+            The ops, applied one after the other to the numerical columns of
+            the member as a tensor of shape ``[1, R, C]``, and the names of
+            the columns after them. The tensors in the ops are those of this
+            member alone. No ops, ``()``, leave the tensor as it is. ``None``
+            if the transform cannot run as tensor ops and has to run on
+            tables.
+        """
+        return None
 
     @abc.abstractmethod
     def _transform_ensemble(
