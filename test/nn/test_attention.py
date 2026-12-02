@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 from collections.abc import Callable
-from typing import cast
+from typing import Literal, cast
 from unittest.mock import patch
 
 import pytest
@@ -557,6 +557,41 @@ def test_transformer_block_batch_size_limit(
     handle.remove()
 
     assert batch_sizes == ([5] if requires_grad else [2, 2, 1])
+
+
+@withCUDA
+@pytest.mark.parametrize("batch_size_limit", [None, "auto"])
+def test_transformer_block_batch_above_kernel_limit(
+    device: torch.device,
+    batch_size_limit: Literal["auto"] | None,
+) -> None:
+    module = TransformerBlock(
+        channels=16,
+        num_query_heads=2,
+        mlp=torch.nn.Identity(),
+        query_norm=torch.nn.LayerNorm(16, device=device),
+        device=device,
+    ).eval()
+    torch.nn.init.normal_(module.attn.out_lin.weight)
+    query = torch.randn(65_536, 2, 16, device=device)
+    batch_sizes: list[int] = []
+    assert module.query_norm is not None
+    handle = module.query_norm.register_forward_pre_hook(
+        lambda _module, args: batch_sizes.append(args[0].size(0))
+    )
+
+    with torch.no_grad():
+        out = module(query=query, batch_size_limit=batch_size_limit)
+    handle.remove()
+
+    assert batch_sizes == (
+        [65_535, 1]
+        if batch_size_limit == "auto" and device.type != "cuda"
+        else [65_536]
+    )
+    with torch.no_grad():
+        expected = module(query=query, batch_size_limit=65_535)
+    torch.testing.assert_close(out, expected)
 
 
 def test_return_key_value_positional_compatibility() -> None:
