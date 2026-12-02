@@ -42,7 +42,8 @@ def flash_attention(
         dtype = torch.get_autocast_dtype("cuda")
         query, key, value = query.to(dtype), key.to(dtype), value.to(dtype)
 
-    # FA3's backward preprocessing uses CUDA grid.z for the batch axis.
+    # FlashAttention-3's backward preprocessing maps the batch to grid.z,
+    # so keep each call within that dimension's 65,535-block limit.
     outputs = []
     for start in range(0, query.size(0), 65_535):
         q = query[start : start + 65_535]

@@ -156,8 +156,8 @@ def test_periodic_attention_matches_cached_query_slice(
 
 
 def test_launch_over_grid_limit() -> None:
-    # 8,193 batch elements x 8 heads exceed the 65,535 programs CUDA allows
-    # along the batch-head grid axis, so the last 2 run in a second launch.
+    # With 8 heads per batch entry on grid.y, only 8,191 entries fit in the
+    # first launch. The remaining 2 go in a second launch.
     with torch.inference_mode():
         q = torch.randn(8193, 8, 1, 64, device="cuda", dtype=torch.float16)
         k = torch.randn(8193, 8, 16, 64, device="cuda", dtype=torch.float16)

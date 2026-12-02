@@ -21,7 +21,8 @@ def _sdpa(
     is_causal: bool,
     scale: float | None,
 ) -> Tensor:  # [B, Q, Hq, C]
-    # CUDA attention kernels accept at most 65,535 batch entries per call.
+    # PyTorch's memory-efficient CUDA SDPA maps the batch to grid.z, which
+    # is capped at 65,535 blocks. Use that chunk size for all backends.
     queries = _split_tensor(query, 65_535, dim=0)
     masks = (
         (None,) * len(queries)

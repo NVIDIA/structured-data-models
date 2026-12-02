@@ -167,7 +167,7 @@ def attn_fwd__qk_e4m3__pv_e4m3__scale_head(
     n = k.size(-2)
     # Q/K are [batch, heads, sequence, channels]; V is transposed.
     output = q.new_empty(q.shape, dtype=dtype)
-    # CUDA grids allow at most 65,535 programs along the batch-head axis.
+    # Keep batch x heads within grid.y's limit of 65,535 blocks.
     batch_tile = 65_535 // h
     with torch.cuda.device(q.device):
         for start in range(0, b, batch_tile):

@@ -185,7 +185,7 @@ def test_sdpa_compile_dynamic_batch() -> None:
     torch.testing.assert_close(out, expected)
 
 
-def test_sdpa_compile_batch_above_kernel_limit() -> None:
+def test_sdpa_compile_batch_crosses_chunk_boundary() -> None:
     module = SDPA(num_query_heads=2).eval()
     counter = CompileCounter()
     compiled = torch.compile(module, fullgraph=True, backend=counter)
