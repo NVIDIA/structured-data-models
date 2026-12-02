@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 import abc
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from functools import partial
 from typing import ClassVar, Literal
@@ -21,6 +21,7 @@ from scoringbench.univariate.wrappers import (
 )
 
 import sdm
+from benchmark.attention import apply_attention
 from benchmark.tabular.finetune import (
     FINETUNE_CONTEXT_FRAC,
     FINETUNE_EPOCHS,
@@ -100,6 +101,8 @@ class SDMQuantileWrapper(ProbabilisticWrapper, abc.ABC):
         finetune_train_size: int = FINETUNE_TRAIN_SIZE,
         finetune_context_frac: float = FINETUNE_CONTEXT_FRAC,
         finetune_val_frac: float = FINETUNE_VAL_FRAC,
+        attention_backend: Sequence[str] = (),
+        kv_cache_dtype: Sequence[str] = (),
     ) -> None:
         if device is None:
             device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -115,6 +118,11 @@ class SDMQuantileWrapper(ProbabilisticWrapper, abc.ABC):
         self.finetune_context_frac = finetune_context_frac
         self.finetune_val_frac = finetune_val_frac
         self.model = self.config.factory(self.device)
+        apply_attention(
+            self.model,
+            attention_backend=attention_backend,
+            kv_cache_dtype=kv_cache_dtype,
+        )
 
     def fit(self, X: pd.DataFrame, y: pd.Series) -> SDMQuantileWrapper:
         self._set_train_range(y)

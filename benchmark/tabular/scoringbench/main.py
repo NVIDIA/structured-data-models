@@ -10,6 +10,8 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
+from benchmark.attention import add_attention_args, attention_label
+
 BENCHMARK_DIR = Path(__file__).parent.parent
 MODEL_NAMES = (
     "tabiclv2",
@@ -73,6 +75,7 @@ def _parser() -> argparse.ArgumentParser:
         type=Path,
         default=BENCHMARK_DIR / "scoringbench_out" / "univariate",
     )
+    add_attention_args(parser)
     return parser
 
 
@@ -160,6 +163,8 @@ def main() -> None:
         seed=seed,
         batch_size=args.batch_size,
         finetune=args.finetune,
+        attention_backend=args.attention_backend,
+        kv_cache_dtype=args.kv_cache_dtype,
         **finetune_kwargs,
     )
     method_name = model_config.method + ("_finetuned" if args.finetune else "")
@@ -170,6 +175,8 @@ def main() -> None:
             f"{key}={value}" for key, value in sorted(finetune_kwargs.items())
         )
         method_name = f"{method_name}_{variant}"
+    if label := attention_label(args.attention_backend, args.kv_cache_dtype):
+        method_name = f"{method_name}@{label}"
     runner_module.run_benchmark(
         datasets_config=datasets,
         model_factories={method_name: factory},

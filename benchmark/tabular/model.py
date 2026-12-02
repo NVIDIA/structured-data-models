@@ -25,6 +25,7 @@ from tabarena.models.warmup import warmup_torch
 
 import sdm
 import sdm.processing as sp
+from benchmark.attention import apply_attention
 from benchmark.tabular.finetune import (
     FINETUNE_CONTEXT_FRAC,
     FINETUNE_ITERS_PER_EPOCH,
@@ -110,6 +111,8 @@ class SDMModel(AbstractTorchModel, abc.ABC):
             "finetune_context_frac", FINETUNE_CONTEXT_FRAC
         )
         self._set_default_param_value("finetune_val_frac", FINETUNE_VAL_FRAC)
+        self._set_default_param_value("attention_backend", [])
+        self._set_default_param_value("kv_cache_dtype", [])
 
     def _fit(
         self,
@@ -139,6 +142,11 @@ class SDMModel(AbstractTorchModel, abc.ABC):
             else "classification"
         )
         self.model = self._create_model(task=task, device=self._device)
+        apply_attention(
+            self.model,
+            attention_backend=params["attention_backend"],
+            kv_cache_dtype=params["kv_cache_dtype"],
+        )
 
         generator: torch.Generator | None = None
         if self.random_seed is not None:
@@ -431,6 +439,12 @@ class SDMKumoTabularModel(SDMModel):
                 size=self.size,
                 device=self._device,
             )
+        params = self._get_model_params()
+        apply_attention(
+            served,
+            attention_backend=params["attention_backend"],
+            kv_cache_dtype=params["kv_cache_dtype"],
+        )
 
 
 class SDMKumoTabularSmallModel(SDMKumoTabularModel):

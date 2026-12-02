@@ -137,6 +137,26 @@ with torch.amp.autocast("cuda", dtype=torch.float16):
 Preprocessing and postprocessing routines remain outside the model’s autocast policy.
 They will run with the dtypes of the model inputs.
 
+## Attention Backends
+
+Each attention layer has its own attention backend and its own storage dtype for key/value projections.
+By default, every layer runs PyTorch's scaled dot-product attention on unquantized keys and values.
+{py:func}`~sdm.nn.set_attention_backend` and {py:func}`~sdm.nn.set_kv_cache_dtype` change them for the layers whose qualified names match a regular expression, *e.g.*, FP8 keys and values and the FP8 attention backend for the in-context learning layers of {py:class}`~sdm.models.KumoTabular`:
+
+```python
+sdm.nn.set_kv_cache_dtype(model, "fp8_per_head", pattern="icl_block")
+sdm.nn.set_attention_backend(model, "fp8", pattern="icl_block")
+
+with torch.amp.autocast("cuda", dtype=torch.float16):
+    model.fit(x, y)
+    out = model.predict(x_test)
+```
+
+Both functions return the names of the selected layers, and later calls override earlier ones.
+Configure layers before {py:meth}`~sdm.models.ICLModel.fit`, so that fitting and prediction use the same settings.
+Keys and values computed without gradients are stored in the dtype of their layer, also in forward passes, and attention uses the stored values.
+Backends that can't read the stored dtype get dequantized keys and values, and a layer whose backend can't run a call raises a `RuntimeError`.
+
 ## Context Selection
 
 The context determines which labeled examples the model can use for prediction.

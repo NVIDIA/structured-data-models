@@ -4,12 +4,18 @@
 r"""Run an SDM time series forecasting model on fev-bench."""
 
 import argparse
+from dataclasses import replace
 from pathlib import Path
 
 import fev
 import pandas as pd
 import torch
 
+from benchmark.attention import (
+    add_attention_args,
+    apply_attention,
+    attention_label,
+)
 from benchmark.timeseries.fev_bench import FEV_BENCH_URL
 from benchmark.timeseries.fev_bench.predictor import SDMPredictor
 from benchmark.timeseries.model import MODEL_CONFIGS
@@ -31,18 +37,24 @@ parser.add_argument(
     action="append",
     help="Run only the selected fev-bench task; repeat to combine.",
 )
+add_attention_args(parser)
 args = parser.parse_args()
 
 config = MODEL_CONFIGS[args.model]
+if label := attention_label(args.attention_backend, args.kv_cache_dtype):
+    config = replace(config, name=f"{config.name}@{label}")
 path = Path(__file__).parent.parent
 path = path / "fev_bench_out" / config.name / "results.csv"
 path.parent.mkdir(parents=True, exist_ok=True)
 
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-model = SDMPredictor(
-    model=config.factory(device),
-    config=config,
+sdm_model = config.factory(device)
+apply_attention(
+    sdm_model,
+    attention_backend=args.attention_backend,
+    kv_cache_dtype=args.kv_cache_dtype,
 )
+model = SDMPredictor(model=sdm_model, config=config)
 
 completed = set(pd.read_csv(path)["task_name"]) if path.exists() else set()
 filename = "tasks_mini.yaml" if args.mini else "tasks.yaml"

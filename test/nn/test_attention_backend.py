@@ -8,9 +8,15 @@ import torch
 import torch.nn.functional as F
 from torch import Tensor
 
-from sdm.cache import Float8PerHead, QuantizedTensor
-from sdm.nn import SDPA
-from sdm.nn.attention_backend import FP8AttentionBackend, TorchAttentionBackend
+from sdm.cache import QuantizedTensor
+from sdm.nn import (
+    SDPA,
+    AttentionBackend,
+    FlashAttention3Backend,
+    Float8PerHead,
+    FP8AttentionBackend,
+    TorchAttentionBackend,
+)
 from sdm.testing import onlyCUDA
 
 
@@ -51,6 +57,7 @@ def test_torch_attention_backend(num_key_value_heads: int, mask: str) -> None:
     torch.testing.assert_close(out, expected)
 
 
+@AttentionBackend.register("zeros")
 class MyAttentionBackend(TorchAttentionBackend):
     def forward(
         self,
@@ -62,12 +69,27 @@ class MyAttentionBackend(TorchAttentionBackend):
         return torch.zeros_like(query, dtype=cast(Tensor, value).dtype)
 
 
+def test_attention_backend_registry() -> None:
+    assert isinstance(SDPA(num_query_heads=4).backend, TorchAttentionBackend)
+    for name, backend in (
+        ("torch", TorchAttentionBackend),
+        ("fa3", FlashAttention3Backend),
+        ("fp8", FP8AttentionBackend),
+        ("zeros", MyAttentionBackend),
+    ):
+        assert isinstance(AttentionBackend.from_registry(name), backend)
+        assert isinstance(
+            SDPA(num_query_heads=4, backend=name).backend, backend
+        )
+    with pytest.raises(ValueError, match="Unsupported attention backend 'x'"):
+        SDPA(num_query_heads=4, backend="x")
+
+
 def test_sdpa_backend() -> None:
     query = torch.randn(2, 3, 5, 4, 8)  # [..., Q, Hq, C]
     key = torch.randn(2, 3, 7, 4, 8)  # [..., KV, Hkv, C]
     value = torch.randn_like(key)
-    sdpa = SDPA(num_query_heads=4, backend="torch")
-    sdpa.backend = MyAttentionBackend()
+    sdpa = SDPA(num_query_heads=4, backend=MyAttentionBackend())
     fa3 = SDPA(num_query_heads=4, backend="fa3")
 
     assert sdpa(query, key, value).eq(0).all()

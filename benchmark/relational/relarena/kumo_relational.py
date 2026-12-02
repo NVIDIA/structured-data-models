@@ -1,8 +1,9 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+import argparse
 import math
-import sys
+from collections.abc import Sequence
 from functools import lru_cache
 from typing import Literal, cast
 
@@ -16,6 +17,11 @@ from relarena_core.search_space import SearchSpace, TaskStats
 from relbench.base import Database, EntityTask, Table, TaskType
 
 import sdm
+from benchmark.attention import (
+    add_attention_args,
+    apply_attention,
+    attention_label,
+)
 
 
 def search_space(stats: TaskStats) -> SearchSpace:
@@ -174,6 +180,8 @@ def get_model(device: torch.device | str) -> sdm.models.KumoRelational:
 @register_model(search_space=search_space)
 class KumoRelationalModel(RelArenaModel):
     name = "kumo-relational"
+    attention_backend: Sequence[str] = ()
+    kv_cache_dtype: Sequence[str] = ()
 
     def fit(
         self,
@@ -249,6 +257,11 @@ class KumoRelationalModel(RelArenaModel):
         ).to(self.device)
 
         self.model = get_model(self.device)
+        apply_attention(
+            self.model,
+            attention_backend=self.attention_backend,
+            kv_cache_dtype=self.kv_cache_dtype,
+        )
         with torch.amp.autocast(self.device.type, torch.float16):
             self.model.fit(
                 x=context.drop_columns(task.target_col),
@@ -305,4 +318,13 @@ class KumoRelationalModel(RelArenaModel):
 if __name__ == "__main__":
     from relarena.cli import main
 
-    main(["--model", KumoRelationalModel.name, *sys.argv[1:]])
+    parser = argparse.ArgumentParser(add_help=False)
+    add_attention_args(parser)
+    args, argv = parser.parse_known_args()
+    if label := attention_label(args.attention_backend, args.kv_cache_dtype):
+        # Results name the model, so register it under a name with the flags:
+        KumoRelationalModel.name += f"@{label}"
+        KumoRelationalModel.attention_backend = args.attention_backend
+        KumoRelationalModel.kv_cache_dtype = args.kv_cache_dtype
+        register_model(search_space=search_space)(KumoRelationalModel)
+    main(["--model", KumoRelationalModel.name, *argv])

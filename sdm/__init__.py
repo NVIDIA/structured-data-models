@@ -31,6 +31,7 @@ from sdm.relational import (
 )
 from sdm.processing import Recipe
 from sdm import prior
+import sdm.nn as nn
 import sdm.models as models
 import sdm.evaluation as evaluation
 import sdm.explain as explain
@@ -63,6 +64,7 @@ __all__ = [
     "RelatedTables",
     "Recipe",
     "prior",
+    "nn",
     "models",
     "evaluation",
     "explain",

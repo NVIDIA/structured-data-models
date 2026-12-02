@@ -3,7 +3,7 @@
 
 import abc
 from collections.abc import Callable
-from typing import cast
+from typing import ClassVar, TypeVar, cast
 
 import torch
 from torch import Tensor
@@ -23,8 +23,38 @@ else:
     _attn_fwd__qk_e4m3__pv_e4m3__scale_head = _attn_fwd_impl
 
 
+T = TypeVar("T", bound="AttentionBackend")
+
+
 class AttentionBackend(abc.ABC):
     r"""Base class for attention kernels of an attention layer."""
+
+    _registry: ClassVar[dict[str, type["AttentionBackend"]]] = {}
+
+    @staticmethod
+    def register(name: str) -> Callable[[type[T]], type[T]]:
+        r"""Registers a subclass under ``name`` for :meth:`from_registry`.
+
+        Args:
+            name: The name of the backend.
+        """
+
+        def decorator(subclass: type[T]) -> type[T]:
+            AttentionBackend._registry[name] = subclass
+            return subclass
+
+        return decorator
+
+    @staticmethod
+    def from_registry(name: str) -> "AttentionBackend":
+        r"""Returns the backend registered under ``name``.
+
+        Args:
+            name: The name of the backend.
+        """
+        if name not in AttentionBackend._registry:
+            raise ValueError(f"Unsupported attention backend '{name}'")
+        return AttentionBackend._registry[name]()
 
     @abc.abstractmethod
     def supports(
@@ -70,6 +100,7 @@ class AttentionBackend(abc.ABC):
         r"""Returns the attention output with shape ``[B, Q, Hq, Cv]``."""
 
 
+@AttentionBackend.register("torch")
 class TorchAttentionBackend(AttentionBackend):
     r"""Attention backend using PyTorch's scaled dot-product attention."""
 
@@ -123,6 +154,7 @@ class TorchAttentionBackend(AttentionBackend):
         )
 
 
+@AttentionBackend.register("fa3")
 class FlashAttention3Backend(AttentionBackend):
     r"""Attention backend using FlashAttention-3 on Hopper GPUs.
 
@@ -171,6 +203,7 @@ class FlashAttention3Backend(AttentionBackend):
         )
 
 
+@AttentionBackend.register("fp8")
 class FP8AttentionBackend(AttentionBackend):
     r"""Attention backend with FP8 (E4M3) matrix multiplications.
 

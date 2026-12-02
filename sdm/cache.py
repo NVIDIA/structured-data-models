@@ -214,15 +214,6 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
         **kwargs: object,
     ) -> None:
         self._mode = Cache.Mode.record
-        kv_cache_dtype = kwargs.pop("kv_cache_dtype", None)
-        if isinstance(kv_cache_dtype, KVCacheDType):
-            self._kv_cache_dtype: KVCacheDType = kv_cache_dtype
-        elif isinstance(kv_cache_dtype, str | None):
-            self._kv_cache_dtype = KVCacheDType.from_registry(kv_cache_dtype)
-        else:
-            raise TypeError(
-                f"Unsupported key/value cache dtype '{kv_cache_dtype}'"
-            )
         self._items: dict[Hashable, object] = dict(*args, **kwargs)
         # The dimensions of entries that follow the fitted data; see `_record`.
         self._dims: dict[Hashable, Mapping[int | None, int]] = {}
@@ -237,11 +228,6 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
     def is_replaying(self) -> bool:
         r"""Whether the cache is in replaying mode."""
         return self._mode == Cache.Mode.replay
-
-    @property
-    def kv_cache_dtype(self) -> KVCacheDType:
-        r"""The storage dtype of cached key/value projections."""
-        return self._kv_cache_dtype
 
     def size(self) -> int:
         r"""The size in bytes of tensor data stored in this cache."""
@@ -427,7 +413,6 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
         out = self.__class__(
             {key: _apply(value) for key, value in self.items()}
         )
-        out._kv_cache_dtype = self._kv_cache_dtype
         out._mode = self._mode
         out._dims = dict(self._dims)
         return out

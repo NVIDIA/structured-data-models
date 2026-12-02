@@ -7,6 +7,7 @@ import argparse
 import logging
 import os
 import warnings
+from dataclasses import replace
 from functools import partial
 from itertools import islice
 from pathlib import Path
@@ -21,6 +22,11 @@ from gluonts.time_feature import get_seasonality
 from huggingface_hub import snapshot_download
 from tqdm.auto import tqdm
 
+from benchmark.attention import (
+    add_attention_args,
+    apply_attention,
+    attention_label,
+)
 from benchmark.timeseries.gift_eval import GIFT_EVAL_URL
 from benchmark.timeseries.gift_eval.datasets import (
     DATASETS,
@@ -42,6 +48,7 @@ parser.add_argument(
     action="append",
     help="Run only the selected GIFT-Eval dataset; repeat to combine.",
 )
+add_attention_args(parser)
 args = parser.parse_args()
 
 warnings.filterwarnings("ignore", message=r"'.*' is deprecated.*")
@@ -66,6 +73,8 @@ METRICS = [
 ]
 
 config = MODEL_CONFIGS[args.model]
+if label := attention_label(args.attention_backend, args.kv_cache_dtype):
+    config = replace(config, name=f"{config.name}@{label}")
 path = Path(__file__).parent.parent
 path = path / "gift_eval_out" / config.name / "all_results.csv"
 path.parent.mkdir(parents=True, exist_ok=True)
@@ -80,6 +89,11 @@ if not os.getenv("GIFT_EVAL"):
 
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 model = config.factory(device)
+apply_attention(
+    model,
+    attention_backend=args.attention_backend,
+    kv_cache_dtype=args.kv_cache_dtype,
+)
 
 completed = set(pd.read_csv(path)["dataset"]) if path.exists() else set()
 properties = pd.read_json(f"{GIFT_EVAL_URL}/notebooks/dataset_properties.json")

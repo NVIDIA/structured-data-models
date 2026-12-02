@@ -30,6 +30,7 @@ from TALENT.model.method_registry import (
 from TALENT.model.methods.base import Method
 
 import sdm
+from benchmark.attention import apply_attention
 from benchmark.tabular.finetune import (
     FINETUNE_CONTEXT_FRAC,
     FINETUNE_ITERS_PER_EPOCH,
@@ -187,6 +188,8 @@ class SDMMethod(Method):
         self._finetune_val_frac = general.get(
             "finetune_val_frac", FINETUNE_VAL_FRAC
         )
+        self._attention_backend = general.get("attention_backend", [])
+        self._kv_cache_dtype = general.get("kv_cache_dtype", [])
         self._numerical_stypes: list[str] = []
 
     def data_format(
@@ -331,6 +334,11 @@ class SDMMethod(Method):
         y_train = self._to_target(self.y["train"])
         task: Task = "regression" if self.is_regression else "classification"
         self.model = self._config.factory(task, self._device)
+        apply_attention(
+            self.model,
+            attention_backend=self._attention_backend,
+            kv_cache_dtype=self._kv_cache_dtype,
+        )
         generator = torch.Generator(device=self._device).manual_seed(
             self.args.seed
         )

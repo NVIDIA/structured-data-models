@@ -22,9 +22,13 @@ root = Path(__file__).parent.parent / "gift_eval_out"
 
 dfs = []
 for config in MODEL_CONFIGS.values():
-    path = root / config.name / "all_results.csv"
-    if path.exists():
-        dfs.append(pd.read_csv(path))
+    # Runs with attention flags are in "<name>@<label>":
+    for path in (
+        root / config.name / "all_results.csv",
+        *sorted(root.glob(f"{config.name}@*/all_results.csv")),
+    ):
+        if path.exists():
+            dfs.append(pd.read_csv(path))
 datasets = set.intersection(*(set(df["dataset"]) for df in dfs))
 
 for name in REFERENCES:

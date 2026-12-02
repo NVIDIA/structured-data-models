@@ -17,10 +17,15 @@ REFERENCES = ("TimesFM-3", "TimesFM-2.5", "Chronos-2", BASELINE)
 METRICS = ("MASE", "CRPS")
 
 runs = {}
+result_root = Path(__file__).parent.parent / "time_bench_out"
 for config in MODEL_CONFIGS.values():
-    path = Path(__file__).parent.parent / "time_bench_out" / config.name
-    if any(path.glob("**/metrics.npz")):
-        runs[f"[SDM] {config.name}"] = path
+    # Runs with attention flags are in "<name>@<label>":
+    for path in (
+        result_root / config.name,
+        *sorted(result_root.glob(f"{config.name}@*")),
+    ):
+        if any(path.glob("**/metrics.npz")):
+            runs[f"[SDM] {path.name}"] = path
 
 configs = set.intersection(
     *(

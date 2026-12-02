@@ -13,6 +13,7 @@ from tabarena.benchmark.experiment import TabArenaV0pt1ExperimentBundle
 from tabarena.contexts import TabArenaContext
 from tabarena.utils.config_utils import ConfigGenerator
 
+from benchmark.attention import add_attention_args, attention_label
 from benchmark.tabular.model import (
     MODEL_CONFIGS,
     add_finetune_args,
@@ -51,15 +52,17 @@ parser.add_argument(
     help="Prediction batch size.",
 )
 add_finetune_args(parser)
+add_attention_args(parser)
 args = parser.parse_args()
 
 os.environ["SDM_ENABLE_CATEGORY_CHECKS"] = "0"
 
 model_config = MODEL_CONFIGS[args.model]
+label = attention_label(args.attention_backend, args.kv_cache_dtype)
 result_dir = (
     Path(__file__).parent.parent
     / "tabarena_out"
-    / model_config.name
+    / (f"{model_config.name}@{label}" if label else model_config.name)
     / "outer_model"
 )
 
@@ -86,6 +89,9 @@ if finetune_overrides:
     )
     result_dir = result_dir / variant
 result_dir.mkdir(parents=True, exist_ok=True)
+if label:
+    config["attention_backend"] = args.attention_backend
+    config["kv_cache_dtype"] = args.kv_cache_dtype
 
 generator = ConfigGenerator(
     search_space={},

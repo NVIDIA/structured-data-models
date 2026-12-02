@@ -4,7 +4,8 @@
 """Attention modules for structured tensor models."""
 
 import math
-from typing import Any, Literal, overload
+import re
+from typing import Any, Literal, TypeVar, overload
 
 import torch
 import torch.nn.functional as F
@@ -14,11 +15,7 @@ from torch.nn import Linear
 from sdm._memory import chunk_memory_limit
 from sdm.cache import KVCacheDType, KVCacheEntry, QuantizedTensor
 from sdm.nn import QueryScaling
-from sdm.nn.attention_backend import (
-    AttentionBackend,
-    FlashAttention3Backend,
-    TorchAttentionBackend,
-)
+from sdm.nn.attention_backend import AttentionBackend
 
 
 class SDPA(torch.nn.Module):
@@ -41,8 +38,8 @@ class SDPA(torch.nn.Module):
             :func:`torch.nn.functional.scaled_dot_product_attention`.
             ``None`` uses the default value of ``1 / sqrt(channels)``.
         dropout: Attention dropout probability.
-        backend: ``"torch"`` (default) or ``"fa3"`` for FlashAttention-3 on
-            Hopper with FP16/BF16 inputs.
+        backend: The attention backend, or its registered name, *e.g.*,
+            ``"torch"``, ``"fa3"`` or ``"fp8"``.
     """
 
     def __init__(
@@ -52,7 +49,7 @@ class SDPA(torch.nn.Module):
         query_scaling: QueryScaling | None = None,
         scale: float | None = None,
         dropout: float = 0.0,
-        backend: Literal["torch", "fa3"] = "torch",
+        backend: AttentionBackend | str = "torch",
     ) -> None:
         super().__init__()
         if num_key_value_heads is None:
@@ -68,14 +65,11 @@ class SDPA(torch.nn.Module):
         self.query_scaling = query_scaling
         self.scale = scale
         self.dropout = dropout
-
-        self.backend: AttentionBackend
-        if backend == "torch":
-            self.backend = TorchAttentionBackend()
-        elif backend == "fa3":
-            self.backend = FlashAttention3Backend()
-        else:
-            raise AssertionError(f"Unknown attention backend {backend!r}.")
+        self.backend = (
+            backend
+            if isinstance(backend, AttentionBackend)
+            else AttentionBackend.from_registry(backend)
+        )
 
     def forward(
         self,
@@ -252,6 +246,12 @@ class Attention(torch.nn.Module):
             ``None`` uses ``1 / sqrt(channels_per_head)``.
         dropout: Attention dropout probability.
         bias: If set to ``False``, the module will not learn an additive bias.
+        backend: The attention backend of :class:`SDPA`, or its registered
+            name.
+        kv_cache_dtype: The storage dtype of key/value projections computed
+            without gradients, or its registered name, *e.g.*,
+            ``"fp8_per_head"``. Attention uses the stored values, as when
+            replaying them. ``None`` keeps them unquantized.
         device: The device.
         dtype: The dtype.
     """
@@ -268,6 +268,8 @@ class Attention(torch.nn.Module):
         scale: float | None = None,
         dropout: float = 0.0,
         bias: bool = True,
+        backend: AttentionBackend | str = "torch",
+        kv_cache_dtype: KVCacheDType | str | None = None,
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:
@@ -300,6 +302,12 @@ class Attention(torch.nn.Module):
             query_scaling=query_scaling,
             scale=scale,
             dropout=dropout,
+            backend=backend,
+        )
+        self.kv_cache_dtype = (
+            kv_cache_dtype
+            if isinstance(kv_cache_dtype, KVCacheDType)
+            else KVCacheDType.from_registry(kv_cache_dtype)
         )
         self.gate = gate
         self.out_lin = Linear(channels, channels, bias=bias, **factory_kwargs)
@@ -320,7 +328,6 @@ class Attention(torch.nn.Module):
         *,
         is_causal: bool = False,
         return_key_value: Literal[False] = False,
-        kv_cache_dtype: KVCacheDType | None = None,
     ) -> Tensor: ...
 
     @overload
@@ -335,7 +342,6 @@ class Attention(torch.nn.Module):
         *,
         is_causal: bool = False,
         return_key_value: Literal[True],
-        kv_cache_dtype: KVCacheDType | None = None,
     ) -> tuple[Tensor, KVCacheEntry]: ...
 
     @overload
@@ -350,7 +356,6 @@ class Attention(torch.nn.Module):
         *,
         is_causal: bool = False,
         return_key_value: bool,
-        kv_cache_dtype: KVCacheDType | None = None,
     ) -> Tensor | tuple[Tensor, KVCacheEntry]: ...
 
     def forward(
@@ -364,7 +369,6 @@ class Attention(torch.nn.Module):
         *,
         is_causal: bool = False,
         return_key_value: bool = False,
-        kv_cache_dtype: KVCacheDType | None = None,
     ) -> Tensor | tuple[Tensor, KVCacheEntry]:  # [..., Q, C]
         r"""The forward pass.
 
@@ -392,9 +396,6 @@ class Attention(torch.nn.Module):
                 alongside the attention output. A
                 :class:`~sdm.cache.KVCacheEntry` ``key_value`` is returned as
                 is.
-            kv_cache_dtype: The storage dtype of the computed key and value
-                projections. Attention uses the stored values, as when
-                replaying them.
 
         Returns:
             Tensor with shape ``[..., Q, C]`` when ``return_key_value`` is
@@ -460,18 +461,17 @@ class Attention(torch.nn.Module):
 
         if isinstance(key_value, KVCacheEntry):
             entry = key_value
-        elif return_key_value:
+        else:
             # CUDA autocast runs RMSNorm in fp32, so cast explicitly before
             # caching: https://github.com/pytorch/pytorch/blob/v2.13.0/aten/src/ATen/autocast_mode.h#L875
             entry = KVCacheEntry(key=key.to(value.dtype), value=value)
-            if kv_cache_dtype is not None:
+            if not torch.is_grad_enabled():
                 entry = KVCacheEntry(
-                    key=kv_cache_dtype.quantize(entry.key),
-                    value=kv_cache_dtype.quantize(entry.value),
+                    key=self.kv_cache_dtype.quantize(entry.key),
+                    value=self.kv_cache_dtype.quantize(entry.value),
                 )
-            entry = entry._apply_tensor(lambda tensor: tensor.contiguous())
-        else:
-            entry = KVCacheEntry(key=key, value=value)
+            if return_key_value:
+                entry = entry._apply_tensor(lambda tensor: tensor.contiguous())
         key, value = entry.key, entry.value
 
         out = self.sdpa(
@@ -518,6 +518,10 @@ class TransformerBlock(torch.nn.Module):
             ``None`` uses ``1 / sqrt(channels_per_head)``.
         dropout: Attention dropout probability.
         bias: If set to ``False``, the module will not learn an additive bias.
+        backend: The attention backend of :class:`SDPA`, or its registered
+            name.
+        kv_cache_dtype: The storage dtype of key/value projections of
+            :class:`Attention`, or its registered name.
         device: The device.
         dtype: The dtype.
     """
@@ -538,6 +542,8 @@ class TransformerBlock(torch.nn.Module):
         scale: float | None = None,
         dropout: float = 0.0,
         bias: bool = True,
+        backend: AttentionBackend | str = "torch",
+        kv_cache_dtype: KVCacheDType | str | None = None,
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:
@@ -560,6 +566,8 @@ class TransformerBlock(torch.nn.Module):
             scale=scale,
             dropout=dropout,
             bias=bias,
+            backend=backend,
+            kv_cache_dtype=kv_cache_dtype,
             **factory_kwargs,
         )
 
@@ -575,7 +583,6 @@ class TransformerBlock(torch.nn.Module):
         *,
         is_causal: bool = False,
         return_key_value: Literal[False] = False,
-        kv_cache_dtype: KVCacheDType | None = None,
         batch_size_limit: int | Literal["auto"] | None = None,
         out: Tensor | None = None,
     ) -> Tensor: ...
@@ -592,7 +599,6 @@ class TransformerBlock(torch.nn.Module):
         *,
         is_causal: bool = False,
         return_key_value: Literal[True],
-        kv_cache_dtype: KVCacheDType | None = None,
         batch_size_limit: int | Literal["auto"] | None = None,
         out: Tensor | None = None,
     ) -> tuple[Tensor, KVCacheEntry]: ...
@@ -609,7 +615,6 @@ class TransformerBlock(torch.nn.Module):
         *,
         is_causal: bool = False,
         return_key_value: bool,
-        kv_cache_dtype: KVCacheDType | None = None,
         batch_size_limit: int | Literal["auto"] | None = None,
         out: Tensor | None = None,
     ) -> Tensor | tuple[Tensor, KVCacheEntry]: ...
@@ -625,7 +630,6 @@ class TransformerBlock(torch.nn.Module):
         *,
         is_causal: bool = False,
         return_key_value: bool = False,
-        kv_cache_dtype: KVCacheDType | None = None,
         batch_size_limit: int | Literal["auto"] | None = None,
         out: Tensor | None = None,
     ) -> Tensor | tuple[Tensor, KVCacheEntry]:  # [..., Q, C]
@@ -653,9 +657,6 @@ class TransformerBlock(torch.nn.Module):
             is_causal: Apply an upper-left causal attention mask.
             return_key_value: Whether to return the computed key and value
                 projections alongside the block output.
-            kv_cache_dtype: The storage dtype of the returned key and value
-                projections. Attention uses the stored values, as when
-                replaying them.
             batch_size_limit: Maximum number of batch elements processed at
                 once. Only an integer limit applies in compiled code, which
                 would otherwise recompile when the number of chunks changes.
@@ -693,7 +694,6 @@ class TransformerBlock(torch.nn.Module):
                 key_pos=key_pos,
                 is_causal=is_causal,
                 return_key_value=return_key_value,
-                kv_cache_dtype=kv_cache_dtype,
                 out=out,
             )
 
@@ -749,7 +749,6 @@ class TransformerBlock(torch.nn.Module):
                 key_pos=key_pos,
                 is_causal=is_causal,
                 return_key_value=return_key_value,
-                kv_cache_dtype=kv_cache_dtype,
                 out=out,
             )
 
@@ -777,7 +776,6 @@ class TransformerBlock(torch.nn.Module):
                 key_pos=_chunk(key_pos, batch_shape, 1, start, end),
                 is_causal=is_causal,
                 return_key_value=return_key_value,
-                kv_cache_dtype=kv_cache_dtype,
                 out=flat_out[start:end] if flat_out is not None else None,
             )
 
@@ -834,7 +832,6 @@ class TransformerBlock(torch.nn.Module):
         *,
         is_causal: bool = False,
         return_key_value: bool = False,
-        kv_cache_dtype: KVCacheDType | None = None,
         out: Tensor | None = None,
     ) -> Tensor | tuple[Tensor, KVCacheEntry]:  # [..., Q, C]
 
@@ -857,7 +854,6 @@ class TransformerBlock(torch.nn.Module):
             key_pos=key_pos,
             is_causal=is_causal,
             return_key_value=return_key_value,
-            kv_cache_dtype=kv_cache_dtype,
         )
         del key_value
 
@@ -908,6 +904,79 @@ class TransformerBlock(torch.nn.Module):
         )
         limit = chunk_memory_limit(device) // max(bytes_per_example, 1)
         return min(max(limit, 1), 65_535)
+
+
+def set_attention_backend(
+    module: torch.nn.Module,
+    backend: AttentionBackend | str,
+    pattern: str | None = None,
+) -> list[str]:
+    r"""Sets the attention backend of the attention layers in a module.
+
+    Args:
+        module: The module, *e.g.*, a model.
+        backend: The attention backend, or its registered name.
+        pattern: A regular expression searched for in the qualified names of
+            the :class:`SDPA` modules, *e.g.*, ``"icl_block"``. ``None``
+            selects all of them.
+
+    Returns:
+        The qualified names of the selected modules.
+    """
+    if not isinstance(backend, AttentionBackend):
+        backend = AttentionBackend.from_registry(backend)
+    layers = _select(module, SDPA, pattern)
+    for layer in layers.values():
+        layer.backend = backend
+    return list(layers)
+
+
+def set_kv_cache_dtype(
+    module: torch.nn.Module,
+    kv_cache_dtype: KVCacheDType | str | None,
+    pattern: str | None = None,
+) -> list[str]:
+    r"""Sets the key/value storage dtype of the attention layers in a module.
+
+    Args:
+        module: The module, *e.g.*, a model.
+        kv_cache_dtype: The storage dtype, or its registered name. ``None``
+            keeps key/value projections unquantized.
+        pattern: A regular expression searched for in the qualified names of
+            the :class:`Attention` modules, *e.g.*, ``"icl_block"``. ``None``
+            selects all of them.
+
+    Returns:
+        The qualified names of the selected modules.
+    """
+    if not isinstance(kv_cache_dtype, KVCacheDType):
+        kv_cache_dtype = KVCacheDType.from_registry(kv_cache_dtype)
+    layers = _select(module, Attention, pattern)
+    for layer in layers.values():
+        layer.kv_cache_dtype = kv_cache_dtype
+    return list(layers)
+
+
+M = TypeVar("M", bound=torch.nn.Module)
+
+
+def _select(
+    module: torch.nn.Module,
+    cls: type[M],
+    pattern: str | None,
+) -> dict[str, M]:
+    layers: dict[str, M] = {
+        name: layer
+        for name, layer in module.named_modules()
+        if isinstance(layer, cls)
+        and (pattern is None or re.search(pattern, name) is not None)
+    }
+    if not layers:
+        raise ValueError(
+            f"No '{cls.__name__}' module in '{type(module).__name__}' "
+            f"matches '{pattern}'"
+        )
+    return layers
 
 
 def _flatten(tensor: Tensor | QuantizedTensor, batch_shape: torch.Size) -> Any:

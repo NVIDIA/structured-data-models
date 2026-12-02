@@ -10,15 +10,20 @@ import torch
 import torch.nn.functional as F
 from torch import Tensor
 
-from sdm.cache import Float8PerHead, QuantizedTensor
+from sdm.cache import QuantizedTensor
 from sdm.nn import (
     SDPA,
     Attention,
+    Float8PerHead,
+    FP8AttentionBackend,
     QASSMax,
     SoftplusScale,
+    TorchAttentionBackend,
     TransformerBlock,
+    Unquantized,
+    set_attention_backend,
+    set_kv_cache_dtype,
 )
-from sdm.nn.attention_backend import FP8AttentionBackend, TorchAttentionBackend
 from sdm.testing import onlyCUDA, withCUDA
 
 
@@ -758,13 +763,28 @@ def test_transformer_block_kv_cache() -> None:
     torch.testing.assert_close(cache_out, direct_out)
     torch.testing.assert_close(cached_out, direct_out)
 
+    module.attn.kv_cache_dtype = Float8PerHead()
+    # Key/value projections computed with gradients stay unquantized:
+    torch.testing.assert_close(
+        actual=module(
+            query=query,
+            key_value=key_value,
+            seqused_key_value=seqused_key_value,
+        ),
+        expected=direct_out,
+    )
     with torch.no_grad():  # Use no grad context to enable chunking
         fp8_out, fp8_kv = module(
             query=query,
             key_value=key_value,
             seqused_key_value=seqused_key_value,
             return_key_value=True,
-            kv_cache_dtype=Float8PerHead(),
+            batch_size_limit=1,
+        )
+        fp8_direct_out = module(
+            query=query,
+            key_value=key_value,
+            seqused_key_value=seqused_key_value,
             batch_size_limit=1,
         )
         fp8_cached_out = module(
@@ -773,9 +793,61 @@ def test_transformer_block_kv_cache() -> None:
             seqused_key_value=seqused_key_value,
             batch_size_limit=1,
         )
+
     assert isinstance(fp8_kv.key, QuantizedTensor)
     torch.testing.assert_close(fp8_out, direct_out, atol=0.25, rtol=0)
+    torch.testing.assert_close(fp8_direct_out, fp8_out)
     torch.testing.assert_close(fp8_cached_out, fp8_out)
+
+
+def test_set_attention_backend_and_kv_cache_dtype() -> None:
+    row = TransformerBlock(channels=8, num_query_heads=2, mlp=None)
+    icl = [
+        TransformerBlock(channels=8, num_query_heads=2, mlp=None)
+        for _ in range(2)
+    ]
+    module = torch.nn.ModuleDict({"row": row, "icl": torch.nn.ModuleList(icl)})
+    for layer in module.modules():
+        if isinstance(layer, Attention):
+            assert isinstance(layer.sdpa.backend, TorchAttentionBackend)
+            assert isinstance(layer.kv_cache_dtype, Unquantized)
+
+    assert set_kv_cache_dtype(module, "fp8_per_head", pattern="icl") == [
+        "icl.0.attn",
+        "icl.1.attn",
+    ]
+    assert set_attention_backend(module, "fp8", pattern="icl") == [
+        "icl.0.attn.sdpa",
+        "icl.1.attn.sdpa",
+    ]
+    # Later calls override earlier ones on the layers they select:
+    assert set_kv_cache_dtype(module, None, pattern=r"icl\.0\.") == [
+        "icl.0.attn"
+    ]
+    backend = TorchAttentionBackend()
+    assert set_attention_backend(module, backend, pattern=r"icl\.0\.") == [
+        "icl.0.attn.sdpa"
+    ]
+    assert icl[0].attn.sdpa.backend is backend
+    assert isinstance(icl[0].attn.kv_cache_dtype, Unquantized)
+    assert isinstance(icl[1].attn.sdpa.backend, FP8AttentionBackend)
+    assert isinstance(icl[1].attn.kv_cache_dtype, Float8PerHead)
+    assert isinstance(row.attn.sdpa.backend, TorchAttentionBackend)
+    assert isinstance(row.attn.kv_cache_dtype, Unquantized)
+
+    with pytest.raises(ValueError, match="No 'SDPA' module in 'ModuleDict'"):
+        set_attention_backend(module, "fa3", pattern="col")
+    with pytest.raises(ValueError, match="Unsupported attention backend"):
+        set_attention_backend(module, "unknown")
+    with pytest.raises(ValueError, match="Unsupported key/value cache dtype"):
+        set_kv_cache_dtype(module, "unknown")
+
+    # A layer whose backend can't serve a call raises when called:
+    x = torch.randn(3, 8)
+    with torch.no_grad():
+        icl[0](x)
+        with pytest.raises(RuntimeError, match="FP8AttentionBackend does not"):
+            icl[1](x)
 
 
 @onlyCUDA
@@ -794,16 +866,18 @@ def test_attention_fp8_backend() -> None:
     with torch.inference_mode(), torch.autocast("cuda", dtype=torch.float16):
         expected = module(query=query, key_value=key_value)
         module.sdpa.backend = FP8AttentionBackend()
+        module.kv_cache_dtype = Float8PerHead()
         out, cache = module(
             query=query,
             key_value=key_value,
             return_key_value=True,
-            kv_cache_dtype=Float8PerHead(),
         )
+        direct_out = module(query=query, key_value=key_value)
         cached_out = module(query=query, key_value=cache)
         module.sdpa.backend = TorchAttentionBackend()
         dequantized_out = module(query=query, key_value=cache)
 
+    torch.testing.assert_close(direct_out, out)
     torch.testing.assert_close(cached_out, out)
     assert not torch.equal(out, dequantized_out)
     error = (out.float() - expected.float()).square().mean().sqrt()
