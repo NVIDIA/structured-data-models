@@ -481,6 +481,8 @@ class Attention(torch.nn.Module):
                 key_len = key.size(-3)
             query = self.query_scaling(query, key_len=key_len)
 
+        # TODO: Take the scale from the context rows only once forward
+        # quantizes keys and values in one call with the test rows.
         if (
             isinstance(key, QuantizedTensor)
             and not isinstance(key_value, KVCacheEntry)
