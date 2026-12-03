@@ -9,6 +9,7 @@ from typing import Any, ClassVar, cast
 
 import torch
 from torch import Tensor
+from torch.nn import ModuleList
 
 from sdm import (
     EnsembleTable,
@@ -25,6 +26,7 @@ from sdm._memory import set_pinned_max_round_threshold
 from sdm.cache import Cache
 from sdm.models.base import Callback, Model
 from sdm.models.base.compile import compile_predict
+from sdm.nn import TransformerBlock
 from sdm.processing.execution import (
     MemberContext,
     MemberQuery,
@@ -1019,3 +1021,28 @@ def _unstack(
         )
         for member_out, classes in zip(outs, stacked, strict=True)
     ]
+
+
+def _quantizes_kv(icl_block: torch.nn.Module) -> bool:
+    return not torch.is_grad_enabled() and any(
+        cast(TransformerBlock, layer).attn.kv_cache_dtype is not None
+        for layer in cast(ModuleList, icl_block.layers)
+    )
+
+
+def _record_and_replay(
+    network: torch.nn.Module,
+    x: Tensor,  # [..., R, C]
+    y: Tensor,  # [..., R_train]
+    **kwargs: Any,
+) -> Tensor:  # [..., R_test, *]
+    # Run the context rows alone as `fit` does, so that quantized keys and
+    # values match those that `predict` replays for the test rows.
+    cache = Cache()
+    network(x=x[..., : y.size(-1), :], y=y, cache=cache, **kwargs)
+    return network(
+        x=x[..., y.size(-1) :, :],
+        y=y[..., :0],
+        cache=cache.freeze(),
+        **kwargs,
+    )
