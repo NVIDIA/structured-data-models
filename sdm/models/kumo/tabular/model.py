@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from contextlib import ContextDecorator
 from typing import Any, ClassVar, Literal, cast
 
@@ -17,6 +17,7 @@ from sdm import Recipe, RelatedTables, Stype, TableTensor, Task, TaskLike
 from sdm.cache import Cache
 from sdm.models import ECOC, ICLModel
 from sdm.models._huggingface import download_checkpoint
+from sdm.models.kumo.tabular.block import _SUPPORTS_COLUMN_MLP_REGION
 from sdm.models.kumo.tabular.icl import ICLBlock
 from sdm.models.kumo.tabular.recipe import default_recipe
 from sdm.models.kumo.tabular.row_embedding import RowEmbedding
@@ -102,6 +103,10 @@ class KumoTabular(ICLModel):
         pretrained: Whether to load pretrained checkpoints.
         device: The device for model parameters. If ``None``, uses PyTorch's
             default device.
+        fuse_encoder: Enable experimental column MLP tuning, paired rotary
+            embedding and normalization, and Inductor combo kernels in
+            compiled large-model BF16 inference on NVIDIA SM120 with PyTorch
+            2.14.0.
     """
 
     supported_feature_stypes: ClassVar[frozenset[Stype]] = frozenset(
@@ -145,9 +150,14 @@ class KumoTabular(ICLModel):
         size: Literal["small", "medium", "large"] = "large",
         pretrained: bool = True,
         device: torch.device | str | None = None,
+        *,
+        fuse_encoder: bool = False,
     ) -> None:
         super().__init__(task=task)
         self.size = size
+        self._fuse_encoder = (
+            fuse_encoder and size == "large" and _SUPPORTS_COLUMN_MLP_REGION
+        )
 
         if Task.classification in self.tasks:
             self.ecoc = ECOC(max_classes=10)
@@ -158,6 +168,7 @@ class KumoTabular(ICLModel):
                 num_classes=10 if task == Task.classification else 0,
                 num_quantiles=999 if task == Task.regression else 0,
                 device="meta" if pretrained else device,
+                fuse_encoder=self._fuse_encoder,
                 **MODEL_KWARGS[size],
             )
 
@@ -181,8 +192,26 @@ class KumoTabular(ICLModel):
         # of the context that `fit` saved.
         return (-2,)
 
+    def _compile_predict(self, **kwargs: Any) -> Callable[..., TableTensor]:
+        if (
+            self._fuse_encoder
+            and kwargs.get("backend", "inductor") == "inductor"
+        ):
+            device = next(self.parameters()).device
+            if device.type == "cuda" and torch.cuda.get_device_capability(
+                device
+            ) == (12, 0):
+                options = kwargs.get("options")
+                if options is None:
+                    mode = kwargs.pop("mode", None)
+                    options = torch._inductor.list_mode_options(
+                        mode or "default", dynamic=kwargs.get("dynamic")
+                    )
+                kwargs["options"] = {"combo_kernels": True, **options}
+        return super()._compile_predict(**kwargs)
+
     def _dynamic_compile_patches(self) -> list[ContextDecorator]:
-        return [
+        patches = [
             torch._dynamo.config.patch(
                 # Keep the marks on buffers, such as those of `RankGaussian`.
                 force_parameter_static_shapes=False,
@@ -194,6 +223,13 @@ class KumoTabular(ICLModel):
             # cost time and memory after fits of other sizes.
             torch._inductor.config.patch(reorder_for_peak_memory=False),
         ]
+        if self._fuse_encoder:
+            patches.append(
+                torch._dynamo.config.patch(
+                    enable_invoke_subgraph_regional_compile=True
+                )
+            )
+        return patches
 
     def _load_from_pretrained(
         self,
@@ -321,6 +357,8 @@ class _KumoTabular(torch.nn.Module):
         num_icl_key_value_heads_for_query: int | None = None,
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
+        *,
+        fuse_encoder: bool = False,
     ) -> None:
         super().__init__()
         factory_kwargs: dict[str, Any] = {"device": device, "dtype": dtype}
@@ -334,6 +372,7 @@ class _KumoTabular(torch.nn.Module):
             num_frequencies=num_frequencies,
             num_inducing_points=num_inducing_points,
             num_readout_tokens=num_readout_tokens,
+            fuse_encoder=fuse_encoder,
             **factory_kwargs,
         )
         if cell_channels * num_readout_tokens != icl_channels:
