@@ -715,8 +715,6 @@ class TransformerBlock(torch.nn.Module):
                 key_value_length=key_value_length,
             )
 
-        batch_size_limit = min(batch_size_limit or 65_535, 65_535)
-
         batch_shape = _batch_shape(
             query=query,
             key_value=key_value,
@@ -726,6 +724,7 @@ class TransformerBlock(torch.nn.Module):
             key_pos=key_pos,
         )
         batch_size = math.prod(batch_shape)
+        batch_size_limit = batch_size_limit or batch_size
 
         disable_chunking = False
         if batch_size <= batch_size_limit or query.size(-2) == 0:
@@ -907,7 +906,7 @@ class TransformerBlock(torch.nn.Module):
             key_value_length=key_value_length,
         )
         limit = chunk_memory_limit(device) // max(bytes_per_example, 1)
-        return min(max(limit, 1), 65_535)
+        return max(limit, 1)
 
 
 def _flatten(tensor: Tensor | QuantizedTensor, batch_shape: torch.Size) -> Any:
