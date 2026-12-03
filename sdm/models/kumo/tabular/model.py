@@ -110,20 +110,21 @@ class KumoTabular(ICLModel):
             :class:`RuntimeError`.
         device: The device for model parameters. If ``None``, uses PyTorch's
             default device.
-        compile_predict: Whether :meth:`predict` runs the model of each task
+        compile_predict: Whether
+            :meth:`~sdm.models.ICLModel.predict` runs the model of each task
             compiled with :func:`torch.compile`, or the settings to compile it
             with. Only the model is compiled: it sees tensors only, not the
             names of the columns or of the classes, so later fits on other
             tables reuse it. The feature processors, the output step,
-            :meth:`fit` and :meth:`forward` run uncompiled. The setting
+            :meth:`~sdm.models.ICLModel.fit` and
+            :meth:`~sdm.models.ICLModel.forward` run uncompiled. The setting
             ``"dynamic_dims"`` holds the dimensions of the query, ``[R, D]``,
             whose size may change without compiling again, by default
             ``(-2, -1)``: the rows, of the query and of the context, and the
             columns. With any dynamic dimension, the number of estimators of a
             batch is dynamic as well, except that a batch of one estimator
             compiles once more; ``()`` makes all sizes static. The other
-            settings are passed to
-            :func:`~sdm.models.base.compile.compile_model`.
+            settings are passed to :func:`torch.compile`.
     """
 
     supported_feature_stypes: ClassVar[frozenset[Stype]] = frozenset(
