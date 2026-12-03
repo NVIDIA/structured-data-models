@@ -12,7 +12,7 @@ from torch import Tensor
 from torch.nn import Linear
 
 from sdm._memory import chunk_memory_limit
-from sdm.cache import KVCacheDType, KVCacheEntry, QuantizedTensor
+from sdm.cache import KVCacheDType, KVCacheEntry, QuantizedTensor, _fp8_scale
 from sdm.nn import QueryScaling
 from sdm.nn.attention_backend import (
     AttentionBackend,
@@ -82,6 +82,7 @@ class SDPA(torch.nn.Module):
         attn_mask: Tensor | None = None,  # [..., Hq, Q, KV]
         *,
         is_causal: bool = False,
+        query_scale: Tensor | None = None,  # [..., 1, Hq, 1]
     ) -> Tensor:  # [..., Q, Hq, C]
         r"""The forward pass.
 
@@ -100,6 +101,8 @@ class SDPA(torch.nn.Module):
                 For boolean masks, entries set to ``True`` participate in
                 attention. Floating-point masks act as additive bias.
             is_causal: Apply an upper-left causal attention mask.
+            query_scale: Scales with shape ``[..., 1, Hq, 1]`` for backends
+                that quantize queries.
 
         Returns:
             Tensor with shape ``[..., Q, Hq, C]``.
@@ -166,6 +169,8 @@ class SDPA(torch.nn.Module):
         query = _flatten(query, batch_shape)
         key = _flatten(key, batch_shape)
         value = _flatten(value, batch_shape)
+        if query_scale is not None:
+            query_scale = _flatten(query_scale, batch_shape)
         if attn_mask is not None:
             attn_mask = attn_mask.expand(batch_shape + attn_mask.size()[-3:])
             attn_mask = attn_mask.reshape(-1, *attn_mask.size()[-3:])
@@ -199,7 +204,13 @@ class SDPA(torch.nn.Module):
                     "this SDPA call."
                 )
 
-        out = backend.forward(query, key, value, **kwargs)
+        out = backend.forward(
+            query=query,
+            key=key,
+            value=value,
+            query_scale=query_scale,  # [B, 1, Hq, 1]
+            **kwargs,
+        )
         return out.view(batch_shape + out.size()[-3:])  # [..., Q, Hq, C]
 
 
@@ -470,6 +481,16 @@ class Attention(torch.nn.Module):
                 key_len = key.size(-3)
             query = self.query_scaling(query, key_len=key_len)
 
+        if (
+            isinstance(key, QuantizedTensor)
+            and not isinstance(key_value, KVCacheEntry)
+            and query.size()[:-3] == key.size()[:-3]
+            and query.numel() > 0
+        ):
+            entry = entry._replace(
+                query_scale=_fp8_scale(query, dim=(-3, -1)).float()
+            )
+
         out = self.sdpa(
             query=query,  # [..., Q, Hq, C // Hq]
             key=key,  # [..., KV, Hkv, C // Hq]
@@ -477,6 +498,7 @@ class Attention(torch.nn.Module):
             seqused_key_value=seqused_key_value,  # [...]
             attn_mask=attn_mask,  # [..., Hq, Q, KV]
             is_causal=is_causal,
+            query_scale=entry.query_scale,  # [..., 1, Hq, 1]
         )  # [..., Q, Hq, C // Hq]
 
         out = out.flatten(-2, -1)  # [..., Q, C]

@@ -126,6 +126,21 @@ def test_kv_cache_entry_scales() -> None:
     entry = KVCacheEntry(key=quantized, value=quantized)
     assert Cache(entry=entry).size() == 2 * 24 * 1 + 2 * 2 * 4
 
+    entry = entry._replace(query_scale=torch.ones(2, 1, 1, 1))
+    assert Cache(entry=entry).size() == 2 * 24 * 1 + 3 * 2 * 4
+    query_scale = entry.to("meta").query_scale
+    assert query_scale is not None
+    assert query_scale.is_meta
+
+
+def test_quantized_tensor_quantize_with_scale() -> None:
+    x = torch.tensor([1.0, -2.0, 1000.0])
+    quantized = QuantizedTensor.quantize(x, dim=-1, scale=torch.tensor([0.5]))
+    torch.testing.assert_close(
+        actual=quantized.dequantize(torch.float32),
+        expected=torch.tensor([1.0, -2.0, 224.0]),
+    )
+
 
 def test_quantized_tensor_rejects_invalid_data() -> None:
     x = torch.randn(2, 3, 1, 4)
