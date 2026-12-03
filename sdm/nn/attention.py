@@ -20,7 +20,11 @@ from sdm.cache import (
     _fp8_scale,
 )
 from sdm.nn import QueryScaling
-from sdm.nn.attention_backend import AttentionBackend, TorchAttentionBackend
+from sdm.nn.attention_backend import (
+    AttentionBackend,
+    TorchAttentionBackend,
+    _output_dtype,
+)
 
 
 class AttentionState(NamedTuple):
@@ -233,12 +237,7 @@ class SDPA(torch.nn.Module):
         }
         backend = self.backend
         if not backend.supports(query, key, value, **kwargs):
-            device = query.device.type
-            dtype = (
-                torch.get_autocast_dtype(device)
-                if torch.is_autocast_enabled(device)
-                else query.dtype
-            )
+            dtype = _output_dtype(query)
             if isinstance(key, QuantizedTensor):
                 key = key.dequantize(dtype)
             if isinstance(value, QuantizedTensor):
@@ -460,13 +459,7 @@ class Attention(torch.nn.Module):
             )
         else:
             query = self._project_query(query)
-            key, value = F.linear(
-                key_value,
-                weight=self.qkv_lin.weight[self.q_dim :],
-                bias=self.qkv_lin.bias[self.q_dim :]
-                if self.qkv_lin.bias is not None
-                else None,
-            ).chunk(2, -1)
+            key, value = self._project_key_value(key_value)
 
         # [..., S, C] -> [..., S, H, C // H], with separate query/kv heads.
         query = self._transform_query(query, query_pos=query_pos)
@@ -536,24 +529,137 @@ class Attention(torch.nn.Module):
             query_scale=entry.query_scale,  # [..., 1, Hq, 1]
         )  # [..., Q, Hq, C // Hq]
 
-        out = out.flatten(-2, -1)  # [..., Q, C]
-        if gate is not None:
-            out = out * gate
-        out = self.out_lin(out)  # [..., Q, C]
+        out = self._project_out(out, gate=gate)  # [..., Q, C]
         if return_key_value:
             return out, entry
         return out
+
+    def partial(
+        self,
+        query: Tensor,  # [..., Q, C]
+        key_value: Tensor,  # [..., KV, C]
+        state: AttentionState | None = None,  # [..., Q, Hq, C // Hq]
+        *,
+        key_len: int | Tensor,  # [..., 1] or [..., Q] or scalar
+        query_pos: Tensor | None = None,  # [..., Q]
+        key_pos: Tensor | None = None,  # [..., KV]
+    ) -> AttentionState:  # [..., Q, Hq, C // Hq]
+        r"""Attends from ``query`` to one chunk of keys and merges the result
+        into ``state``.
+
+        Folding this method over the chunks of a key/value sequence and
+        passing the final state to :meth:`finish` gives the output of
+        :meth:`forward` over the whole sequence, so long sequences can be
+        attended to one chunk at a time.
+        Every query attends to every key, without masks, padding, causal
+        masking or attention dropout.
+
+        Args:
+            query: The query tensor with shape ``[..., Q, C]``.
+                ``Q`` is the query sequence length, ``C`` is the number of
+                channels.
+            key_value: One chunk of the key/value tensor with shape
+                ``[..., KV, C]``.
+                ``KV`` is the number of key/value elements in the chunk.
+            state: The :class:`AttentionState` over the previous chunks.
+                ``None`` starts from no keys.
+            key_len: The number of keys over all chunks, which
+                ``query_scaling`` scales the query for. An ``int`` or a
+                tensor with shape ``[..., 1]`` or ``[..., Q]``.
+            query_pos: Query positions with shape ``[..., Q]`` passed to
+                ``query_transform``.
+            key_pos: Positions of this chunk's keys with shape ``[..., KV]``
+                passed to ``key_transform``.
+
+        Returns:
+            The :class:`AttentionState` over the keys of ``state`` and
+            ``key_value``, with output shape ``[..., Q, Hq, C // Hq]``, where
+            ``Hq`` is the number of query heads.
+        """  # noqa: D205
+        query = self._scaled_query(query, key_len=key_len, query_pos=query_pos)
+        key, value = self._project_key_value(key_value)
+
+        # [..., KV, C] -> [..., KV, Hkv, C // Hq]
+        key = key.unflatten(-1, [self.num_key_value_heads, self.head_dim])
+        value = value.unflatten(-1, [self.num_key_value_heads, self.head_dim])
+        if self.key_transform is not None:
+            if key_pos is None:
+                key = self.key_transform(key)
+            else:
+                key = self.key_transform(key, pos=key_pos)
+
+        chunk_state = _sdpa_with_lse(
+            query=query,  # [..., Q, Hq, C // Hq]
+            key=key,  # [..., KV, Hkv, C // Hq]
+            value=value,  # [..., KV, Hkv, C // Hq]
+            backend=self.sdpa.backend,
+            scale=self.sdpa.scale,
+        )  # [..., Q, Hq, C // Hq]
+        return chunk_state if state is None else state.merge(chunk_state)
+
+    def finish(
+        self,
+        query: Tensor,  # [..., Q, C]
+        state: AttentionState,  # [..., Q, Hq, C // Hq]
+    ) -> Tensor:  # [..., Q, C]
+        r"""Returns the attention output from an :class:`AttentionState`
+        built by :meth:`partial`.
+
+        Args:
+            query: The query tensor with shape ``[..., Q, C]`` passed to
+                :meth:`partial`.
+            state: The :class:`AttentionState` over all keys, with output
+                shape ``[..., Q, Hq, C // Hq]``.
+
+        Returns:
+            Tensor with shape ``[..., Q, C]``.
+        """  # noqa: D205
+        gate = self.gate(query) if self.gate is not None else None
+        out = state.out.to(_output_dtype(query))  # [..., Q, Hq, C // Hq]
+        return self._project_out(out, gate=gate)  # [..., Q, C]
+
+    def _project_key_value(
+        self,
+        key_value: Tensor,  # [..., KV, C]
+    ) -> tuple[Tensor, Tensor]:  # [..., KV, Hkv * C // Hq] each
+        bias = self.qkv_lin.bias
+        key, value = F.linear(
+            key_value,
+            weight=self.qkv_lin.weight[self.q_dim :],
+            bias=None if bias is None else bias[self.q_dim :],
+        ).chunk(2, dim=-1)
+        return key, value
+
+    def _project_out(
+        self,
+        out: Tensor,  # [..., Q, Hq, C // Hq]
+        gate: Tensor | None,  # [..., Q, C]
+    ) -> Tensor:  # [..., Q, C]
+        out = out.flatten(-2, -1)  # [..., Q, C]
+        if gate is not None:
+            out = out * gate
+        return self.out_lin(out)
 
     def _query_scale(
         self,
         query: Tensor,  # [..., Q, C]
         key_len: Tensor | int,
     ) -> Tensor:  # [..., 1, Hq, 1]
+        query = self._scaled_query(query, key_len=key_len)
+        return _fp8_scale(query, dim=(-3, -1)).float()
+
+    def _scaled_query(
+        self,
+        query: Tensor,  # [..., Q, C]
+        key_len: Tensor | int,
+        query_pos: Tensor | None = None,  # [..., Q]
+    ) -> Tensor:  # [..., Q, Hq, C // Hq]
+        # The query heads that attend to `key_len` keys.
         query = self._project_query(query)
-        query = self._transform_query(query, query_pos=None)
+        query = self._transform_query(query, query_pos=query_pos)
         if self.query_scaling is not None:
             query = self.query_scaling(query, key_len=key_len)
-        return _fp8_scale(query, dim=(-3, -1)).float()
+        return query
 
     def _project_query(self, query: Tensor) -> Tensor:  # [..., Q, C]
         return F.linear(
@@ -786,23 +892,16 @@ class TransformerBlock(torch.nn.Module):
                 out=out,
             )
 
-        if batch_size_limit == "auto":
-            key_value_length: int | None = None
-            if isinstance(key_value, Tensor):
-                key_value_length = key_value.size(-2)
-            elif isinstance(key_value, KVCacheEntry):
-                key_value_length = key_value.key.size(-3)
-
-            batch_size_limit = self.auto_batch_size_limit(
-                device=query.device,
-                element_size=torch.get_autocast_dtype(
-                    query.device.type
-                ).itemsize
-                if torch.is_autocast_enabled(query.device.type)
-                else query.element_size(),
-                query_length=query.size(-2),
-                key_value_length=key_value_length,
-            )
+        key_value_length: int | None = None
+        if isinstance(key_value, Tensor):
+            key_value_length = key_value.size(-2)
+        elif isinstance(key_value, KVCacheEntry):
+            key_value_length = key_value.key.size(-3)
+        batch_size_limit = self._batch_size_limit(
+            batch_size_limit,
+            query=query,
+            key_value_length=key_value_length,
+        )
 
         batch_shape = _batch_shape(
             query=query,
@@ -954,6 +1053,178 @@ class TransformerBlock(torch.nn.Module):
         else:
             attn_out = result
 
+        out = self._residual(query, attn_out=attn_out, out=out)
+        return (out, kv) if return_key_value else out
+
+    def partial(
+        self,
+        query: Tensor,  # [..., Q, C]
+        key_value: Tensor,  # [..., KV, C]
+        state: AttentionState | None = None,  # [..., Q, Hq, C // Hq]
+        *,
+        key_len: int | Tensor,  # [..., 1] or [..., Q] or scalar
+        query_pos: Tensor | None = None,  # [..., Q]
+        key_pos: Tensor | None = None,  # [..., KV]
+        batch_size_limit: int | Literal["auto"] | None = None,
+    ) -> AttentionState:  # [..., Q, Hq, C // Hq]
+        r"""Attends from ``query`` to one chunk of keys and merges the result
+        into ``state``.
+
+        Folding this method over the chunks of a key/value sequence and
+        passing the final state to :meth:`finish` gives the output of
+        :meth:`forward` over the whole sequence, so long sequences can be
+        attended to one chunk at a time.
+        See :meth:`Attention.partial` for the supported attention.
+
+        Args:
+            query: The query tensor with shape ``[..., Q, C]``.
+                ``Q`` is the query sequence length, ``C`` is the number of
+                channels.
+            key_value: One chunk of the key/value tensor with shape
+                ``[..., KV, C]``.
+                ``KV`` is the number of key/value elements in the chunk.
+            state: The :class:`AttentionState` over the previous chunks.
+                ``None`` starts from no keys.
+            key_len: The number of keys over all chunks, which
+                ``query_scaling`` scales the query for. An ``int`` or a
+                tensor with shape ``[..., 1]`` or ``[..., Q]``.
+            query_pos: Query positions with shape ``[..., Q]`` passed to
+                ``query_transform``.
+            key_pos: Positions of this chunk's keys with shape ``[..., KV]``
+                passed to ``key_transform``.
+            batch_size_limit: Maximum number of batch elements processed at
+                once. Only an integer limit applies in compiled code.
+
+        Returns:
+            The :class:`AttentionState` over the keys of ``state`` and
+            ``key_value``, with output shape ``[..., Q, Hq, C // Hq]``, where
+            ``Hq`` is the number of query heads.
+        """  # noqa: D205
+        if torch.is_grad_enabled() or (
+            not isinstance(batch_size_limit, int)
+            and torch.compiler.is_dynamo_compiling()
+        ):
+            return self._partial(
+                query,
+                key_value,
+                state,
+                key_len=key_len,
+                query_pos=query_pos,
+                key_pos=key_pos,
+            )
+
+        batch_size_limit = self._batch_size_limit(
+            batch_size_limit,
+            query=query,
+            key_value_length=key_value.size(-2),
+        )
+        batch_shapes = [query.size()[:-2], key_value.size()[:-2]]
+        if state is not None:
+            batch_shapes.append(state.lse.size()[:-2])
+        for tensor in (key_len, query_pos, key_pos):
+            if isinstance(tensor, Tensor):
+                batch_shapes.append(tensor.size()[:-1])
+        batch_shape = torch.broadcast_shapes(*batch_shapes)
+        batch_size = math.prod(batch_shape)
+        batch_size_limit = batch_size_limit or batch_size
+
+        if batch_size <= batch_size_limit:
+            return self._partial(
+                query,
+                key_value,
+                state,
+                key_len=key_len,
+                query_pos=query_pos,
+                key_pos=key_pos,
+            )
+
+        flat_state: AttentionState | None = None  # [B, Q, Hq, C // Hq]
+        for start in range(0, batch_size, batch_size_limit):
+            end = min(start + batch_size_limit, batch_size)
+
+            chunk_state = self._partial(
+                query=_chunk(query, batch_shape, 2, start, end),
+                key_value=_chunk(key_value, batch_shape, 2, start, end),
+                state=None
+                if state is None
+                else AttentionState(
+                    out=_chunk(state.out, batch_shape, 3, start, end),
+                    lse=_chunk(state.lse, batch_shape, 2, start, end),
+                ),
+                key_len=_chunk(key_len, batch_shape, 1, start, end)
+                if isinstance(key_len, Tensor)
+                else key_len,
+                query_pos=_chunk(query_pos, batch_shape, 1, start, end),
+                key_pos=_chunk(key_pos, batch_shape, 1, start, end),
+            )
+
+            if flat_state is None:
+                flat_state = AttentionState._make(
+                    t.new_empty(batch_size, *t.size()[1:]) for t in chunk_state
+                )
+            flat_state.out[start:end] = chunk_state.out
+            flat_state.lse[start:end] = chunk_state.lse
+            del chunk_state
+
+        assert flat_state is not None
+        return AttentionState._make(
+            t.view(*batch_shape, *t.size()[1:]) for t in flat_state
+        )
+
+    def finish(
+        self,
+        query: Tensor,  # [..., Q, C]
+        state: AttentionState,  # [..., Q, Hq, C // Hq]
+        *,
+        out: Tensor | None = None,
+    ) -> Tensor:  # [..., Q, C]
+        r"""Returns the block output from an :class:`AttentionState` built
+        by :meth:`partial`.
+
+        Args:
+            query: The query tensor with shape ``[..., Q, C]`` passed to
+                :meth:`partial`.
+            state: The :class:`AttentionState` over all keys, with output
+                shape ``[..., Q, Hq, C // Hq]``.
+            out: The output tensor.
+
+        Returns:
+            Tensor with shape ``[..., Q, C]``.
+        """  # noqa: D205
+        attn_out = self.attn.finish(
+            query=query if self.query_norm is None else self.query_norm(query),
+            state=state,
+        )
+        return self._residual(query, attn_out=attn_out, out=out)
+
+    def _partial(
+        self,
+        query: Tensor,  # [..., Q, C]
+        key_value: Tensor,  # [..., KV, C]
+        state: AttentionState | None,  # [..., Q, Hq, C // Hq]
+        *,
+        key_len: int | Tensor,  # [..., 1] or [..., Q] or scalar
+        query_pos: Tensor | None = None,  # [..., Q]
+        key_pos: Tensor | None = None,  # [..., KV]
+    ) -> AttentionState:  # [..., Q, Hq, C // Hq]
+        if self.key_value_norm is not None:
+            key_value = self.key_value_norm(key_value)
+        return self.attn.partial(
+            query=query if self.query_norm is None else self.query_norm(query),
+            key_value=key_value,
+            state=state,
+            key_len=key_len,
+            query_pos=query_pos,
+            key_pos=key_pos,
+        )
+
+    def _residual(
+        self,
+        query: Tensor,  # [..., Q, C]
+        attn_out: Tensor,  # [..., Q, C]
+        out: Tensor | None,  # [..., Q, C]
+    ) -> Tensor:  # [..., Q, C]
+        # Adds the attention output to `query`, then the MLP output.
         if self.post_attn_norm is not None:
             attn_out = self.post_attn_norm(attn_out)
 
@@ -964,13 +1235,27 @@ class TransformerBlock(torch.nn.Module):
                 # hidden layer to view it as 2-D.
                 tmp += self.mlp(tmp.flatten(0, -2)).view_as(tmp)
             out.copy_(tmp)
-        else:
-            tmp = torch.add(attn_out, query, out=out)
-            if self.mlp is not None:
-                tmp = torch.add(tmp, self.mlp(tmp), out=out)
-            out = tmp
+            return out
 
-        return (out, kv) if return_key_value else out
+        tmp = torch.add(attn_out, query, out=out)
+        if self.mlp is not None:
+            tmp = torch.add(tmp, self.mlp(tmp), out=out)
+        return tmp
+
+    def _batch_size_limit(
+        self,
+        batch_size_limit: int | Literal["auto"] | None,
+        query: Tensor,  # [..., Q, C]
+        key_value_length: int | None,
+    ) -> int | None:
+        if batch_size_limit != "auto":
+            return batch_size_limit
+        return self.auto_batch_size_limit(
+            device=query.device,
+            element_size=_output_dtype(query).itemsize,
+            query_length=query.size(-2),
+            key_value_length=key_value_length,
+        )
 
     def _query_scale(
         self,

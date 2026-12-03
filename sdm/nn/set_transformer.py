@@ -12,7 +12,7 @@ from torch import Tensor
 from torch.nn import Parameter
 
 from sdm.cache import KVCacheDType, KVCacheEntry
-from sdm.nn import TransformerBlock
+from sdm.nn import AttentionState, TransformerBlock
 
 
 class InducedTransformerBlock(torch.nn.Module):
@@ -168,3 +168,83 @@ class InducedTransformerBlock(torch.nn.Module):
             batch_size_limit=batch_size_limit,
             out=out,
         )  # [..., Q, C]
+
+    def partial_induce(
+        self,
+        key_value: Tensor,  # [..., KV, C]
+        state: AttentionState | None = None,  # [..., M, Hq, C // Hq]
+        *,
+        key_len: int | Tensor,  # [..., 1] or scalar
+        batch_size_limit: int | Literal["auto"] | None = None,
+    ) -> AttentionState:  # [..., M, Hq, C // Hq]
+        r"""Attends from the inducing points to one chunk of the key/value
+        context and merges the result into ``state``.
+
+        Folding this method over the chunks of a context and calling
+        :meth:`finish_induce` returns the key/value entry that
+        ``forward(query, key_value, return_key_value=True,
+        kv_cache_dtype=...)`` returns for the whole context, except for any
+        query scale that :meth:`forward` computes from ``query``, so a long
+        context can be induced one chunk at a time.
+        See :meth:`TransformerBlock.partial` for the supported attention.
+
+        Args:
+            key_value: One chunk of the key/value tensor with shape
+                ``[..., KV, C]``.
+                ``KV`` is the number of key/value elements in the chunk,
+                ``C`` is the number of channels.
+            state: The :class:`~sdm.nn.AttentionState` over the previous
+                chunks. ``None`` starts from no keys.
+            key_len: The number of key/value elements over all chunks. An
+                ``int`` or a tensor with shape ``[..., 1]``.
+            batch_size_limit: Maximum number of batch elements processed at
+                once.
+
+        Returns:
+            The :class:`~sdm.nn.AttentionState` of the inducing block over the
+            keys of ``state`` and ``key_value``, with output shape
+            ``[..., M, Hq, C // Hq]``, where ``M`` is the number of inducing
+            points and ``Hq`` is the number of query heads of the inducing
+            block.
+        """  # noqa: D205
+        return self.inducing_block.partial(
+            query=self.inducing_points,  # [M, C]
+            key_value=key_value,  # [..., KV, C]
+            state=state,  # [..., M, Hq, C // Hq]
+            key_len=key_len,
+            batch_size_limit=batch_size_limit,
+        )
+
+    def finish_induce(
+        self,
+        state: AttentionState,  # [..., M, Hq, C // Hq]
+        *,
+        kv_cache_dtype: KVCacheDType | None = None,
+    ) -> KVCacheEntry:  # [..., M, Hkv, C // Hq]
+        r"""Returns the key and value projections of the output block over
+        the induced context from an :class:`~sdm.nn.AttentionState` built by
+        :meth:`partial_induce`.
+
+        Args:
+            state: The :class:`~sdm.nn.AttentionState` over the whole context,
+                with output shape ``[..., M, Hq, C // Hq]``.
+            kv_cache_dtype: The storage dtype of the returned key and value
+                projections.
+
+        Returns:
+            A :class:`~sdm.cache.KVCacheEntry` with key and value projections
+            of shape ``[..., M, Hkv, C // Hq]``, where ``Hkv`` is the number
+            of key/value heads of the output block.
+        """  # noqa: D205
+        induced = self.inducing_block.finish(
+            query=self.inducing_points,  # [M, C]
+            state=state,  # [..., M, Hq, C // Hq]
+        )  # [..., M, C]
+        # An empty query leaves only the output block's key/value projections.
+        _, entry = self.output_block(
+            query=induced[..., :0, :],  # [..., 0, C]
+            key_value=induced,  # [..., M, C]
+            return_key_value=True,
+            kv_cache_dtype=kv_cache_dtype,
+        )
+        return entry

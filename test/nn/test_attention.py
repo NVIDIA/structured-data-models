@@ -22,7 +22,9 @@ from sdm.nn import (
     SDPA,
     Attention,
     AttentionState,
+    LogScale,
     QASSMax,
+    RotaryEmbedding,
     SoftplusScale,
     TransformerBlock,
 )
@@ -1235,6 +1237,227 @@ def test_transformer_block_chunked_quantized_cache(
         torch.empty(0, dtype=torch.uint8).set_(whole.untyped_storage()),
     )
     torch.testing.assert_close(actual=outs[1], expected=outs[0])
+
+
+@withCUDA
+@pytest.mark.parametrize("plain", [True, False])
+@pytest.mark.parametrize("num_key_value_heads", [None, 1])
+def test_transformer_block_partial(
+    device: torch.device,
+    plain: bool,
+    num_key_value_heads: int | None,
+) -> None:
+    channels = 8
+    num_heads = 2
+    if plain:
+        module = TransformerBlock(
+            channels=channels,
+            num_query_heads=num_heads,
+            mlp=None,
+            num_key_value_heads=num_key_value_heads,
+            device=device,
+        )
+    else:
+        module = TransformerBlock(
+            channels=channels,
+            num_query_heads=num_heads,
+            mlp=torch.nn.Linear(channels, channels, device=device),
+            num_key_value_heads=num_key_value_heads,
+            query_norm=torch.nn.LayerNorm(channels, device=device),
+            key_value_norm=torch.nn.LayerNorm(channels, device=device),
+            post_attn_norm=torch.nn.LayerNorm(channels, device=device),
+            query_transform=torch.nn.RMSNorm(4, device=device),
+            key_transform=torch.nn.RMSNorm(4, device=device),
+            query_scaling=QASSMax(4, num_heads, device=device),
+            gate=torch.nn.Sequential(
+                torch.nn.Linear(channels, channels, device=device),
+                torch.nn.Sigmoid(),
+            ),
+            scale=0.7,
+            device=device,
+        )
+    for param in module.parameters():
+        torch.nn.init.normal_(param, std=0.5)
+    query = torch.randn(2, 3, 4, channels, device=device)
+    key_value = torch.randn(2, 3, 9, channels, device=device)
+    expected = module(query=query, key_value=key_value)
+
+    state: AttentionState | None = None
+    for chunk in key_value.split([4, 0, 5], dim=-2):
+        state = module.partial(query, chunk, state, key_len=9)
+    assert state is not None
+    assert state.out.size() == (2, 3, 4, num_heads, 4)
+    torch.testing.assert_close(
+        actual=module.finish(query, state),
+        expected=expected,
+        rtol=1e-4,
+        atol=1e-4,
+    )
+
+    with torch.no_grad():
+        chunked_state: AttentionState | None = None
+        for chunk in key_value.split([2, 7], dim=-2):
+            chunked_state = module.partial(
+                query=query,
+                key_value=chunk,
+                state=chunked_state,
+                key_len=9,
+                batch_size_limit=4,
+            )
+        assert chunked_state is not None
+        torch.testing.assert_close(chunked_state, state, rtol=1e-4, atol=1e-4)
+
+        out = torch.empty_like(expected)
+        assert module.finish(query, chunked_state, out=out) is out
+    torch.testing.assert_close(out, expected, rtol=1e-4, atol=1e-4)
+
+
+@withCUDA
+def test_transformer_block_partial_empty(device: torch.device) -> None:
+    channels = 8
+    module = TransformerBlock(
+        channels=channels,
+        num_query_heads=2,
+        mlp=torch.nn.Linear(channels, channels, device=device),
+        post_attn_norm=torch.nn.LayerNorm(channels, device=device),
+        query_scaling=LogScale(num_heads=2, device=device),
+        gate=torch.nn.Sequential(
+            torch.nn.Linear(channels, channels, device=device),
+            torch.nn.Sigmoid(),
+        ),
+        device=device,
+    )
+    for param in module.parameters():
+        torch.nn.init.normal_(param, std=0.5)
+    query = torch.randn(2, 3, channels, device=device)
+    key_value = torch.randn(2, 0, channels, device=device)
+
+    # Attention over no keys gives what attending to an empty sequence gives.
+    state = module.partial(query, key_value, key_len=0)
+    torch.testing.assert_close(
+        actual=state,
+        expected=AttentionState(
+            out=torch.zeros(2, 3, 2, 4, device=device),
+            lse=torch.full((2, 3, 2), -torch.inf, device=device),
+        ),
+        rtol=0,
+        atol=0,
+    )
+    torch.testing.assert_close(
+        actual=module.finish(query, state),
+        expected=module(query=query, key_value=key_value),
+        rtol=0,
+        atol=0,
+    )
+
+    # An empty chunk of keys leaves the state unchanged.
+    state = module.attn.partial(query, torch.randn_like(query), key_len=3)
+    torch.testing.assert_close(
+        actual=module.attn.partial(query, key_value, state, key_len=3),
+        expected=state,
+        rtol=0,
+        atol=0,
+    )
+
+
+@withCUDA
+@torch.no_grad()
+def test_transformer_block_partial_positions(device: torch.device) -> None:
+    channels = 8
+    module = TransformerBlock(
+        channels=channels,
+        num_query_heads=2,
+        mlp=None,
+        query_transform=RotaryEmbedding(
+            4, layout="split_half", requires_grad=False, device=device
+        ),
+        key_transform=RotaryEmbedding(
+            4, layout="split_half", requires_grad=False, device=device
+        ),
+        device=device,
+    )
+    for param in module.parameters():
+        if param.requires_grad:
+            torch.nn.init.normal_(param, std=0.5)
+    query = torch.randn(2, 3, 4, channels, device=device)
+    key_value = torch.randn(2, 3, 9, channels, device=device)
+    query_pos = torch.randint(20, (2, 3, 4), device=device)
+    key_pos = torch.randint(20, (2, 3, 9), device=device)
+    expected = module(
+        query=query,
+        key_value=key_value,
+        query_pos=query_pos,
+        key_pos=key_pos,
+    )
+
+    # Each chunk of keys passes its positions:
+    for batch_size_limit in (None, 1):
+        state: AttentionState | None = None
+        for chunk, pos in zip(
+            key_value.split([2, 7], dim=-2),
+            key_pos.split([2, 7], dim=-1),
+            strict=True,
+        ):
+            state = module.partial(
+                query=query,
+                key_value=chunk,
+                state=state,
+                key_len=9,
+                query_pos=query_pos,
+                key_pos=pos,
+                batch_size_limit=batch_size_limit,
+            )
+        assert state is not None
+        torch.testing.assert_close(
+            actual=module.finish(query, state),
+            expected=expected,
+            rtol=1e-4,
+            atol=1e-4,
+        )
+
+
+@withCUDA
+@pytest.mark.parametrize("autocast", [True, False])
+@torch.no_grad()
+def test_transformer_block_partial_autocast(
+    device: torch.device,
+    autocast: bool,
+) -> None:
+    channels = 8
+    num_heads = 2
+    # Under autocast, the key transform can return keys in a wider dtype than
+    # the values.
+    module = TransformerBlock(
+        channels=channels,
+        num_query_heads=num_heads,
+        mlp=torch.nn.Linear(channels, channels, device=device),
+        query_norm=torch.nn.LayerNorm(channels, device=device),
+        key_value_norm=torch.nn.LayerNorm(channels, device=device),
+        query_transform=torch.nn.RMSNorm(4, elementwise_affine=False),
+        key_transform=torch.nn.RMSNorm(4, elementwise_affine=False),
+        query_scaling=LogScale(num_heads=num_heads, device=device),
+        device=device,
+    )
+    for param in module.parameters():
+        torch.nn.init.normal_(param, std=0.5)
+    query = torch.randn(2, 4, channels, device=device)
+    key_value = torch.randn(2, 9, channels, device=device)
+
+    dtype = torch.float16 if device.type == "cuda" else torch.bfloat16
+    if not autocast:
+        # Attention runs in the dtype of the parameters:
+        dtype = torch.bfloat16
+        module = module.to(dtype)
+        query, key_value = query.to(dtype), key_value.to(dtype)
+    with torch.autocast(device.type, dtype=dtype, enabled=autocast):
+        expected = module(query=query, key_value=key_value)
+        state: AttentionState | None = None
+        for chunk in key_value.split([4, 5], dim=-2):
+            state = module.partial(query, chunk, state, key_len=9)
+        assert state is not None
+        out = module.finish(query, state)
+    assert out.dtype == expected.dtype
+    torch.testing.assert_close(out, expected, rtol=5e-2, atol=5e-2)
 
 
 @onlyCUDA
