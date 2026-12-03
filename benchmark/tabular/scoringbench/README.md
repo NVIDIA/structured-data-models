@@ -59,6 +59,11 @@ python -m benchmark.tabular.scoringbench.main \
   --finetune-lr 1e-6
 ```
 
+## Attention backend
+
+`--attention_backend` and `--kv_cache_dtype` work as for [TabArena](../README.md#attention-backend).
+Their values are appended to the method name.
+
 ## Evaluate
 
 Aggregate the SDM runs and compare them with the official results:

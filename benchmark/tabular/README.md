@@ -61,6 +61,21 @@ python -m benchmark.tabular.tabarena.main \
   --finetune_lr 1e-6
 ```
 
+### Attention backend
+
+`--attention_backend NAME` sets the attention backend of every layer: `torch` (default), `fa3`, or `fp8_sdm_triton`.
+Repeat `--attention_backend GROUP=NAME` to set the `icl` and `row_embedding` layer groups one at a time; groups left out use `torch`.
+`--kv_cache_dtype fp8_per_head` caches keys and values in FP8 during fit, which `fp8_sdm_triton` needs:
+
+```bash
+python -m benchmark.tabular.tabarena.main \
+  --model kumo-tabular-large \
+  --attention_backend icl=fp8_sdm_triton \
+  --kv_cache_dtype fp8_per_head
+```
+
+Results of runs with these flags go to a subfolder named after them, and evaluate reports each such run as its own method with the flags appended to its name.
+
 ### Evaluate
 
 Evaluate all available model results with:
@@ -124,6 +139,10 @@ Same `-ft` model variants and `--finetune_*` flags as TabArena above:
 ```bash
 python -m benchmark.tabular.beyondarena.main --model kumo-tabular-small-ft --subset lite
 ```
+
+### Attention backend
+
+Same `--attention_backend` and `--kv_cache_dtype` flags as TabArena above.
 
 ### Evaluate
 

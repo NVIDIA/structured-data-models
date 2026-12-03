@@ -13,6 +13,7 @@ from tabarena.benchmark.experiment import TabArenaV0pt1ExperimentBundle
 from tabarena.contexts import TabArenaContext
 from tabarena.utils.config_utils import ConfigGenerator
 
+from benchmark.tabular.attention import add_attention_args, attention_flags
 from benchmark.tabular.model import (
     MODEL_CONFIGS,
     add_finetune_args,
@@ -51,6 +52,7 @@ parser.add_argument(
     help="Prediction batch size.",
 )
 add_finetune_args(parser)
+add_attention_args(parser)
 args = parser.parse_args()
 
 os.environ["SDM_ENABLE_CATEGORY_CHECKS"] = "0"
@@ -77,10 +79,12 @@ if finetune_overrides and not args.model.endswith("-ft"):
         "silently have no effect; pass the matching '-ft' model instead."
     )
 config.update(finetune_overrides)
+attention = attention_flags(args)
+config.update(attention)
 
-if finetune_overrides:
+if finetune_overrides or attention:
     # tabarena's cache key is positional, not content-based; key by
-    # hyperparameters so different LRs don't silently collide.
+    # hyperparameters so different settings don't silently collide.
     variant = "_".join(
         f"{key}={value}" for key, value in sorted(config.items())
     )

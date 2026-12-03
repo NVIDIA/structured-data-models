@@ -25,6 +25,7 @@ from tabarena.models.warmup import warmup_torch
 
 import sdm
 import sdm.processing as sp
+from benchmark.tabular.attention import parse_attention_backend
 from benchmark.tabular.finetune import (
     FINETUNE_CONTEXT_FRAC,
     FINETUNE_ITERS_PER_EPOCH,
@@ -85,6 +86,7 @@ class SDMModel(AbstractTorchModel, abc.ABC):
     def _create_model(
         task: Task,
         device: torch.device,
+        attention_backend: str,
     ) -> sdm.models.ICLModel:
         pass
 
@@ -96,6 +98,8 @@ class SDMModel(AbstractTorchModel, abc.ABC):
         self._set_default_param_value("max_context_size", None)
         self._set_default_param_value("max_columns", None)
         self._set_default_param_value("kv_cache", True)
+        self._set_default_param_value("attention_backend", "torch")
+        self._set_default_param_value("kv_cache_dtype", None)
         self._set_default_param_value("estimator_batch_size", "auto")
         self._set_default_param_value("finetune", False)
         self._set_default_param_value("finetune_epochs", None)
@@ -138,7 +142,11 @@ class SDMModel(AbstractTorchModel, abc.ABC):
             if self.problem_type == REGRESSION
             else "classification"
         )
-        self.model = self._create_model(task=task, device=self._device)
+        self.model = self._create_model(
+            task=task,
+            device=self._device,
+            attention_backend=params["attention_backend"],
+        )
 
         generator: torch.Generator | None = None
         if self.random_seed is not None:
@@ -235,6 +243,7 @@ class SDMModel(AbstractTorchModel, abc.ABC):
                     num_estimators=num_estimators,
                     estimator_batch_size=self._estimator_batch_size(x_context),
                     generator=generator,
+                    kv_cache_dtype=params["kv_cache_dtype"],
                 )
             return
 
@@ -345,19 +354,26 @@ class SDMTabICLv2Model(SDMModel):
     def _create_model(
         task: Task,
         device: torch.device,
+        attention_backend: str,
     ) -> sdm.models.TabICLv2:
-        return sdm.models.TabICLv2(task=task, device=device)
+        return sdm.models.TabICLv2(
+            task=task,
+            attention_backend=parse_attention_backend(attention_backend),
+            device=device,
+        )
 
 
 def _load_kumo_network(
     *,
     task: str,
     size: KumoTabularSize,
+    attention_backend: str,
     device: torch.device,
 ) -> torch.nn.Module:
     return sdm.models.KumoTabular(
         task=task,
         size=size,
+        attention_backend=parse_attention_backend(attention_backend),
         device=device,
     ).models[task]
 
@@ -373,7 +389,7 @@ class SDMKumoTabularModel(SDMModel):
     }
     shared_weights: ClassVar[SharedWeights] = SharedWeights(
         loader="benchmark.tabular.model:_load_kumo_network",
-        key=("task", "size"),
+        key=("task", "size", "attention_backend"),
     )
 
     @classmethod
@@ -393,6 +409,7 @@ class SDMKumoTabularModel(SDMModel):
         cls,
         task: Task,
         device: torch.device,
+        attention_backend: str,
     ) -> sdm.models.KumoTabular:
         model = sdm.models.KumoTabular(
             task=task,
@@ -403,6 +420,7 @@ class SDMKumoTabularModel(SDMModel):
         model.models[task] = _load_kumo_network(
             task=task,
             size=cls.size,
+            attention_backend=attention_backend,
             device=device,
         )
         return model
@@ -429,6 +447,7 @@ class SDMKumoTabularModel(SDMModel):
             served.models[task] = _load_kumo_network(
                 task=task,
                 size=self.size,
+                attention_backend=self.params["attention_backend"],
                 device=self._device,
             )
 
@@ -497,10 +516,12 @@ class SDMTabFMModel(SDMModel):
     def _create_model(
         task: Task,
         device: torch.device,
+        attention_backend: str,
     ) -> sdm.models.TabFM:
         return sdm.models.TabFM(
             task=task,
             accept_license=True,
+            attention_backend=parse_attention_backend(attention_backend),
             device=device,
         )
 

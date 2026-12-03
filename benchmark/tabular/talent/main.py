@@ -13,6 +13,7 @@ from pathlib import Path
 import TALENT
 import torch
 
+from benchmark.tabular.attention import add_attention_args, attention_flags
 from benchmark.tabular.finetune import (
     FINETUNE_CONTEXT_FRAC,
     FINETUNE_ITERS_PER_EPOCH,
@@ -65,6 +66,7 @@ parser.add_argument(
 parser.add_argument(
     "--finetune-val-frac", type=float, default=FINETUNE_VAL_FRAC
 )
+add_attention_args(parser)
 args = parser.parse_args()
 
 register_sdm_method()
@@ -82,8 +84,12 @@ if not datasets:
     raise FileNotFoundError(f"No TALENT datasets found under {root}")
 
 model = MODEL_CONFIGS[args.model]
-model_label = args.model + ("-finetuned" if args.finetune else "")
-method = f"[SDM] {model.name}" + ("-FT" if args.finetune else "")
+attention = attention_flags(args)
+variant = "".join(
+    f"_{key}={value}" for key, value in sorted(attention.items())
+)
+model_label = args.model + ("-finetuned" if args.finetune else "") + variant
+method = f"[SDM] {model.name}" + ("-FT" if args.finetune else "") + variant
 config = {
     "model": {},
     "training": {"n_bins": 2},
@@ -98,6 +104,7 @@ config = {
         "finetune_train_size": args.finetune_train_size,
         "finetune_context_frac": args.finetune_context_frac,
         "finetune_val_frac": args.finetune_val_frac,
+        **attention,
     },
 }
 

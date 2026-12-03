@@ -10,6 +10,8 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
+from benchmark.tabular.attention import add_attention_args, attention_flags
+
 BENCHMARK_DIR = Path(__file__).parent.parent
 MODEL_NAMES = (
     "tabiclv2",
@@ -73,6 +75,7 @@ def _parser() -> argparse.ArgumentParser:
         type=Path,
         default=BENCHMARK_DIR / "scoringbench_out" / "univariate",
     )
+    add_attention_args(parser)
     return parser
 
 
@@ -155,19 +158,20 @@ def main() -> None:
         else args.n_repeats_cv
     )
     n_folds = 2 if args.lite else config_module.N_FOLDS
+    kwargs = finetune_kwargs | attention_flags(args)
     factory = partial(
         wrapper,
         seed=seed,
         batch_size=args.batch_size,
         finetune=args.finetune,
-        **finetune_kwargs,
+        **kwargs,
     )
     method_name = model_config.method + ("_finetuned" if args.finetune else "")
-    if finetune_kwargs:
+    if kwargs:
         # The runner caches by model_name+fold alone, so different configs
         # need different names or a rerun reuses the first run's result.
         variant = "_".join(
-            f"{key}={value}" for key, value in sorted(finetune_kwargs.items())
+            f"{key}={value}" for key, value in sorted(kwargs.items())
         )
         method_name = f"{method_name}_{variant}"
     runner_module.run_benchmark(

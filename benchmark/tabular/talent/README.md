@@ -63,6 +63,11 @@ python -m benchmark.tabular.talent.main \
 
 Fine-tuned results use `<model>-finetuned` as their output folder and model label, keeping them separate from baseline results and the capped `kumo-tabular-small-ft` variant.
 
+## Attention backend
+
+`--attention_backend` and `--kv_cache_dtype` work as for [TabArena](../README.md#attention-backend).
+Their values are appended to the output folder and method name.
+
 ## Evaluate
 
 Evaluate all available model results with:
