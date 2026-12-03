@@ -24,25 +24,23 @@ from sdm.tensor.mixin import DeviceMixin
 
 def _mark_dynamic(
     tensor: Tensor,
-    follows: Mapping[int, int],
-    dims: Collection[int],
+    dims: Mapping[int, int],
+    dynamic_dims: Collection[int],
 ) -> None:
-    r"""Mark the dimensions of ``tensor`` that follow ``dims`` as dynamic.
+    r"""Mark the dimensions of ``tensor`` that follow ``dynamic_dims``.
 
-    The size of a dynamic dimension may change without compiling again. A
-    dimension that ``tensor`` does not have is skipped, *e.g.*, that of the
-    estimators in a tensor of a single estimator.
+    A dimension that ``tensor`` lacks, *e.g.*, that of the estimators of a
+    single estimator, is skipped.
 
     Args:
         tensor: The tensor.
-        follows: The dimensions of ``tensor``, counted from its last one, by
-            the dimension of the table that they follow.
-        dims: The dimensions of the table to mark, counted from its last one.
+        dims: The dimensions of ``tensor`` by the dimension of the table that
+            they follow, both counted from the last one.
+        dynamic_dims: The dimensions of the table to mark.
     """
     rank = tensor.dim()
-    for table_dim, dim in follows.items():
-        if table_dim in dims and -dim <= rank:
-            # A size of zero or one stays static.
+    for table_dim, dim in dims.items():
+        if table_dim in dynamic_dims and -dim <= rank:
             torch._dynamo.maybe_mark_dynamic(tensor, rank + dim)
 
 
@@ -342,32 +340,24 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
         self[key] = value
         self._dims[key] = dims
 
-    def _mark_dynamic(self, dims: Collection[int]) -> None:
-        r"""Mark the declared dimensions that follow ``dims`` as dynamic.
+    def _mark_dynamic(self, dynamic_dims: Collection[int]) -> None:
+        r"""Mark the recorded dimensions that follow ``dynamic_dims``.
 
         Marks for :func:`torch.compile` stay on the tensors, so a copy of the
-        cache, *e.g.*, on another device, is marked again. Nested caches are
-        marked as well.
+        cache, *e.g.*, on another device, is marked again.
 
         Args:
-            dims: The dimensions of a table, ``[E, R, D]``, counted from its
-                last one, *e.g.*, ``{-2}`` for the rows.
+            dynamic_dims: The dimensions of a table, ``[E, R, D]``, counted
+                from its last one, *e.g.*, ``{-2}`` for the rows.
         """
-        for key, value in self.items():
-            if isinstance(value, Cache):
-                value._mark_dynamic(dims)
-            follows = self._dims.get(key)
-            if follows is None:
-                continue
-            # Quantized keys and values with their scales, which keep the
-            # dimensions before the rows, e.g., of the columns.
+        for key, dims in self._dims.items():
+            value = cast(Tensor | KVCacheEntry, self[key])
+            # Quantized keys and values with their scales.
             tensors = (
-                value._tensors()
-                if isinstance(value, KVCacheEntry)
-                else [cast(Tensor, value)]
+                [value] if isinstance(value, Tensor) else value._tensors()
             )
             for tensor in tensors:
-                _mark_dynamic(tensor, follows, dims)
+                _mark_dynamic(tensor, dims, dynamic_dims)
 
     def __setitem__(self, key: Hashable, value: object) -> None:
         if not self.is_recording:

@@ -18,15 +18,8 @@ def compile_model(
 ) -> Callable[..., Tensor]:
     r"""Compile the model of one task using :func:`torch.compile`.
 
-    Compiled predict calls it once per estimator batch, see
-    :meth:`~sdm.models.ICLModel._predict`, and runs the rest of predict as
-    plain Python: the checks of the input, the feature processors, the loop
-    over estimator batches, the copy of the fitted cache to the device and the
-    output step.
-
-    The compiled code assumes the Python values among its inputs and sizes of
-    zero and one, and compiles again when they change. The model sees
-    tensors only, so fits on other data reuse the compiled code.
+    The compiled code specializes on the Python values among its inputs and
+    on sizes of zero and one.
 
     Args:
         model: The model.
@@ -34,12 +27,12 @@ def compile_model(
             ``dynamic`` defaults to ``False``, so that only the sizes that
             are marked, *e.g.*, by :func:`torch._dynamo.maybe_mark_dynamic`,
             may change without compiling again. ``isolate_recompiles``
-            defaults to ``True``, as the models of two tasks, compiled from
-            one function, would otherwise share one limit on the number of
-            compilations.
+            defaults to ``True``, so that the models of the tasks do not
+            share one limit on the number of compilations.
     """
     kwargs = {"dynamic": False, "isolate_recompiles": True} | kwargs
-    # A copy, as `torch.compile` removes some entries of the options.
+    # A copy, as `torch.compile` removes entries of the options, which the
+    # models of all tasks share.
     if kwargs.get("options") is not None:
         kwargs["options"] = dict(kwargs["options"])
     # Each size on its own: sizes that are equal in the first call, e.g., 8
