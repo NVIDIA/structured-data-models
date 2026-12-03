@@ -3,10 +3,12 @@
 
 # ruff: noqa: D101, D102
 
+from collections.abc import Callable
 from typing import Any, cast
 
 import torch
 from torch import Tensor
+from torch._inductor import config as inductor_config
 from torch.nn import Embedding, Linear, ModuleList, Parameter
 
 from sdm.cache import Cache, KVCacheEntry
@@ -19,6 +21,61 @@ from sdm.nn import (
     RMSNorm,
     RotaryEmbedding,
 )
+
+_triton_gated_query: Callable[..., Tensor] | None = None
+try:
+    from sdm._kernels.triton.gated_query import (
+        gated_query as _gated_query_impl,
+    )
+except ImportError:
+    pass
+else:
+    _triton_gated_query = _gated_query_impl
+
+
+class _RowGatedLogScale(GatedLogScale):
+    def forward(self, query: Tensor, *, key_len: Tensor | int) -> Tensor:
+        if (
+            _triton_gated_query is not None
+            and torch.compiler.is_compiling()
+            and not torch.is_grad_enabled()
+            and query.is_cuda
+            and torch.is_autocast_enabled("cuda")
+            and torch.get_autocast_dtype("cuda") == torch.bfloat16
+            and query.dtype == torch.bfloat16
+            and query.ndim == 4
+            and query.shape[-2:] == (4, 64)
+            and query.is_contiguous()
+            and query.numel() > 0
+            and isinstance(key_len, int)
+            and key_len in (29, 57)
+            and self.head_scale.shape == (4,)
+            and self.head_scale.dtype == torch.float32
+            and self.head_scale.is_contiguous()
+            # The kernel reproduces Inductor's default query-scale arithmetic.
+            and not getattr(inductor_config, "emulate_precision_casts", False)
+            and torch.cuda.get_device_capability(query.device) == (12, 0)
+        ):
+            up = cast(Linear, self.gate[0])
+            down = cast(Linear, self.gate[2])
+            if (
+                up.weight.is_contiguous()
+                and down.weight.is_contiguous()
+                and up.bias is not None
+                and down.bias is not None
+                and up.bias.is_contiguous()
+                and down.bias.is_contiguous()
+            ):
+                return _triton_gated_query(
+                    query=query,
+                    up_weight=up.weight,
+                    up_bias=up.bias,
+                    down_weight=down.weight,
+                    down_bias=down.bias,
+                    head_scale=self.head_scale,
+                    key_len=key_len,
+                )
+        return super().forward(query, key_len=key_len)
 
 
 class RowEmbedding(torch.nn.Module):
@@ -93,7 +150,7 @@ class RowEmbedding(torch.nn.Module):
             KumoTabularTransformerBlock(
                 channels=channels,
                 num_heads=num_heads,
-                query_scaling=GatedLogScale(
+                query_scaling=_RowGatedLogScale(
                     channels=channels // num_heads,
                     num_heads=num_heads,
                     hidden_channels=64,
