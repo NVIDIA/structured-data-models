@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from contextlib import ContextDecorator
 from typing import Any, ClassVar, Literal, cast
 
@@ -180,6 +180,30 @@ class KumoTabular(ICLModel):
         # Mark the rows (`-2`) of the query as dynamic, and with them the rows
         # of the context that `fit` saved.
         return (-2,)
+
+    def _compile_predict(
+        self, *, combo_kernels: bool = False, **kwargs: Any
+    ) -> Callable[..., TableTensor]:
+        """Compile predict with optional combo kernels on PyTorch 2.14.0.
+
+        Args:
+            combo_kernels: Group independent kernels into one launch. Explicit
+                Inductor options take precedence.
+            kwargs: Arguments for :meth:`ICLModel._compile_predict`.
+        """
+        if (
+            combo_kernels
+            and torch.__version__.partition("+")[0] == "2.14.0"
+            and kwargs.get("backend", "inductor") == "inductor"
+        ):
+            options = kwargs.get("options")
+            if options is None:
+                mode = kwargs.pop("mode", None)
+                options = torch._inductor.list_mode_options(
+                    mode or "default", dynamic=kwargs.get("dynamic")
+                )
+            kwargs["options"] = {"combo_kernels": True, **options}
+        return super()._compile_predict(**kwargs)
 
     def _dynamic_compile_patches(self) -> list[ContextDecorator]:
         return [
