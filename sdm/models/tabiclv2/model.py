@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from typing import Any, ClassVar, Literal, cast
+from typing import Any, ClassVar, cast
 
 import torch
 from torch import Tensor
@@ -116,15 +116,12 @@ class TabICLv2(ICLModel):
             model are initialized.
         pretrained: Whether to load the pretrained checkpoint.
         attention_backend: The attention backend of all attention layers, or
-            its name: ``"torch"`` (default), ``"fa3"`` or
-            ``"fp8_sdm_triton"``. A mapping sets it per layer group,
-            ``"icl"`` (in-context learning) or ``"row_embedding"``; groups
-            left out use ``"torch"``, and unknown groups raise a
-            :class:`ValueError`. ``"fp8_sdm_triton"`` applies to ``"icl"``
-            and needs keys and values cached in FP8 by
-            ``fit(kv_cache_dtype="fp8_per_head")``, *e.g.*,
-            ``attention_backend={"icl": "fp8_sdm_triton"}``. A call that
-            the backend can't run raises a :class:`RuntimeError`.
+            its name. To list available attention backends, call
+            ``AttentionBackend.list_registry()``. A mapping sets it per layer
+            group, ``"icl"`` (in-context learning) or ``"row_embedding"``;
+            groups left out use ``"torch"``, and unknown groups raise a
+            :class:`ValueError`. A call that the backend can't run raises a
+            :class:`RuntimeError`.
         device: The device.
     """
 
@@ -168,10 +165,7 @@ class TabICLv2(ICLModel):
         pretrained: bool = True,
         attention_backend: str
         | AttentionBackend
-        | Mapping[
-            Literal["icl", "row_embedding"],
-            str | AttentionBackend,
-        ] = "torch",
+        | Mapping[str, str | AttentionBackend] = "torch",
         device: torch.device | str | None = None,
     ) -> None:
         super().__init__(task=task)
@@ -289,10 +283,7 @@ class _TabICLv2(torch.nn.Module):
         norm_bias: bool = True,
         attention_backend: str
         | AttentionBackend
-        | Mapping[
-            Literal["icl", "row_embedding"],
-            str | AttentionBackend,
-        ] = "torch",
+        | Mapping[str, str | AttentionBackend] = "torch",
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:

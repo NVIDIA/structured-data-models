@@ -3,7 +3,7 @@
 
 import abc
 from collections.abc import Callable, Mapping
-from typing import Any, ClassVar, TypeVar, cast
+from typing import ClassVar, TypeVar, cast
 
 import torch
 from torch import Tensor
@@ -326,7 +326,7 @@ class FP8AttentionBackend(AttentionBackend):
 def _backend_per_group(
     attention_backend: str
     | AttentionBackend
-    | Mapping[Any, str | AttentionBackend],
+    | Mapping[str, str | AttentionBackend],
     groups: tuple[str, ...],
 ) -> dict[str, str | AttentionBackend]:
     if not isinstance(attention_backend, Mapping):

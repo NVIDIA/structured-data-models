@@ -370,7 +370,7 @@ class HeadSizes(TorchAttentionBackend):
     [(None, {32, 64}), ("icl", {64}), ("row_embedding", {32})],
 )
 def test_attention_backend(
-    group: Literal["icl", "row_embedding"] | None,
+    group: str | None,
     head_sizes: set[int],
 ) -> None:
     backend = HeadSizes()
@@ -391,7 +391,7 @@ def test_attention_backend_unknown_group() -> None:
         KumoTabular(
             size="small",
             pretrained=False,
-            attention_backend=cast(Any, {"icll": "torch"}),
+            attention_backend={"icll": "torch"},
         )
 
 
