@@ -30,6 +30,7 @@ from sdm import Recipe, RelatedTables, Stype, TableTensor, Task, TaskLike
 from sdm.cache import Cache
 from sdm.models._huggingface import download_checkpoint
 from sdm.models.base import ICLModel
+from sdm.models.base.icl import _embed_rows, _quantizes_kv
 from sdm.models.tabfm.ckpt import remap_ckpt
 from sdm.models.tabfm.icl import ICLBlock
 from sdm.models.tabfm.recipe import default_recipe
@@ -316,5 +317,13 @@ class _TabFM(torch.nn.Module):
         *,
         cache: Cache | None = None,
     ) -> Tensor:  # [..., R_test, 1 or num_classes]
-        x = self.row_embedding(x, y, categorical_mask, cache=cache)
+        if cache is None and _quantizes_kv(self.icl_block):
+            x = _embed_rows(
+                self.row_embedding,
+                x=x,
+                y=y,
+                categorical_mask=categorical_mask,
+            )
+        else:
+            x = self.row_embedding(x, y, categorical_mask, cache=cache)
         return self.icl_block(x, y, cache=cache)

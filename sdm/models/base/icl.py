@@ -9,6 +9,7 @@ from typing import Any, ClassVar, cast
 
 import torch
 from torch import Tensor
+from torch.nn import ModuleList
 
 from sdm import (
     EnsembleTable,
@@ -22,9 +23,10 @@ from sdm import (
 )
 from sdm._inference import inference_mode
 from sdm._memory import set_pinned_max_round_threshold
-from sdm.cache import Cache
+from sdm.cache import Cache, KVCacheEntry
 from sdm.models.base import Callback, Model
 from sdm.models.base.compile import compile_predict
+from sdm.nn import TransformerBlock
 from sdm.processing.execution import (
     MemberContext,
     MemberQuery,
@@ -1019,3 +1021,45 @@ def _unstack(
         )
         for member_out, classes in zip(outs, stacked, strict=True)
     ]
+
+
+def _quantizes_kv(icl_block: torch.nn.Module) -> bool:
+    # The last ICL layer stands for all of them, which keeps the check cheap.
+    if torch.is_grad_enabled():
+        return False
+    layer = cast(ModuleList, icl_block.layers)[-1]
+    return cast(TransformerBlock, layer).attn.kv_cache_dtype is not None
+
+
+def _embed_rows(
+    row_embedding: Callable[..., Tensor],
+    x: Tensor,  # [..., R, C]
+    y: Tensor,  # [..., R_train]
+    **kwargs: Any,
+) -> Tensor:  # [..., R, D]
+    # Embed the context rows alone and then the test rows, as `fit` and
+    # `predict` do, so that the ICL layers see the same context rows.
+    R_train = y.size(-1)
+    cache = Cache()
+    x_train = row_embedding(x[..., :R_train, :], y, cache=cache, **kwargs)
+    x_test = row_embedding(
+        x[..., R_train:, :],
+        y[..., :0],
+        cache=cache.freeze(),
+        **kwargs,
+    )
+    return torch.cat([x_train, x_test], dim=-2)
+
+
+def _last_key_value(
+    layer: TransformerBlock,
+    x: Tensor,  # [..., R_train, D]
+) -> Tensor | KVCacheEntry:
+    # The last ICL layer only queries test rows, so quantize its keys and
+    # values with the query scale of the context rows, as `fit` does.
+    if torch.is_grad_enabled() or layer.attn.kv_cache_dtype is None:
+        return x
+    _, entry = layer(query=x[..., :0, :], key_value=x, return_key_value=True)
+    return entry._replace(
+        query_scale=layer._query_scale(x, key_len=x.size(-2)),
+    )

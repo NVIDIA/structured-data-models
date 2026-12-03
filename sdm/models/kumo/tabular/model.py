@@ -17,6 +17,7 @@ from sdm import Recipe, RelatedTables, Stype, TableTensor, Task, TaskLike
 from sdm.cache import Cache
 from sdm.models import ECOC, ICLModel
 from sdm.models._huggingface import download_checkpoint
+from sdm.models.base.icl import _embed_rows, _quantizes_kv
 from sdm.models.kumo.tabular.icl import ICLBlock
 from sdm.models.kumo.tabular.recipe import default_recipe
 from sdm.models.kumo.tabular.row_embedding import RowEmbedding
@@ -396,8 +397,18 @@ class _KumoTabular(torch.nn.Module):
         *,
         cache: Cache | None = None,
     ) -> Tensor:  # [..., R_test, num_classes or num_quantiles]
-        x = self.row_embedding(x, y, categorical_mask, cache=cache)
-        x = self.row_project(x)
+        if cache is None and _quantizes_kv(self.icl_block):
+            x = _embed_rows(
+                lambda x_part, y_part, **kwargs: self.row_project(
+                    self.row_embedding(x_part, y_part, **kwargs)
+                ),
+                x=x,
+                y=y,
+                categorical_mask=categorical_mask,
+            )
+        else:
+            x = self.row_embedding(x, y, categorical_mask, cache=cache)
+            x = self.row_project(x)
         return self.icl_block(x=x, y=y, cache=cache)
 
     def forward_train(

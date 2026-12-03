@@ -19,6 +19,7 @@ from sdm import Recipe, RelatedTables, Stype, TableTensor, Task, TaskLike
 from sdm.cache import Cache
 from sdm.models import ICLModel
 from sdm.models._huggingface import download_checkpoint
+from sdm.models.base.icl import _embed_rows, _quantizes_kv
 from sdm.models.tabiclv2.ckpt import remap_ckpt
 from sdm.models.tabiclv2.icl import ICLBlock
 from sdm.models.tabiclv2.recipe import default_recipe
@@ -342,7 +343,15 @@ class _TabICLv2(torch.nn.Module):
         if not y.is_floating_point():
             assert num_classes is not None
 
-        x = self.row_embedding(x, y, num_classes=num_classes, cache=cache)
+        if cache is None and _quantizes_kv(self.icl_block):
+            x = _embed_rows(
+                self.row_embedding,
+                x=x,
+                y=y,
+                num_classes=num_classes,
+            )
+        else:
+            x = self.row_embedding(x, y, num_classes=num_classes, cache=cache)
         return self.icl_block(
             x=x,
             y=y,
