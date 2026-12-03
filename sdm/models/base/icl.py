@@ -3,7 +3,7 @@
 
 import abc
 import copy
-from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
+from collections.abc import Hashable, Iterable, Mapping, Sequence
 from typing import Any, ClassVar, cast
 
 import torch
@@ -415,21 +415,6 @@ class ICLModel(Model):
             The processed prediction after applying ``recipe.output`` to the
             stacked estimator outputs with shape ``[E, ..., R, *]``.
         """
-        return self._predict(x, related_tables, callbacks=callbacks)
-
-    def _predict(
-        self,
-        x: Tensor | TableTensor,  # [..., R, D]
-        related_tables: RelatedTables | None = None,
-        *,
-        callbacks: Sequence[Callback] | None = None,
-        models: Mapping[TaskLike, Callable[..., Tensor]] | None = None,
-    ) -> TableTensor:
-        r"""Run :meth:`predict`, optionally with other models of the tasks.
-
-        Compiled predict passes compiled models; ``None`` keeps the models of
-        the tasks, see :meth:`_forward`.
-        """
         if self.training:
             raise RuntimeError(
                 f"{self.__class__.__name__!r}.predict() does not support "
@@ -477,9 +462,6 @@ class ICLModel(Model):
             RecipeExecution,
             self._cache["recipe_execution"],
         )
-        kwargs = cast(dict[str, Any], self._cache["kwargs"])
-        if models is not None:
-            kwargs = kwargs | {"models": models}
         with self._prefetch(
             items=[
                 cast(Cache, self._cache[i])
@@ -533,7 +515,7 @@ class ICLModel(Model):
                     callbacks=callbacks,
                     requires_grad=requires_grad,
                     generator=None,
-                    **kwargs,
+                    **cast(dict[str, Any], self._cache["kwargs"]),
                 )
 
         # Regression: invert target before stacking estimator outputs.
