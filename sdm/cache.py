@@ -49,13 +49,19 @@ class KVCacheEntry(_KVCacheEntry, DeviceMixin):
 
     def _apply_tensor(self, fn: Callable[[Tensor], Tensor]) -> Self:
         def apply(
-            tensor: Tensor | QuantizedTensor | None,
-        ) -> Tensor | QuantizedTensor | None:
+            tensor: Tensor | QuantizedTensor,
+        ) -> Tensor | QuantizedTensor:
             if isinstance(tensor, QuantizedTensor):
                 return tensor._apply_tensor(fn)
-            return None if tensor is None else fn(tensor)
+            return fn(tensor)
 
-        return self._make(apply(tensor) for tensor in self)
+        return self.__class__(
+            key=apply(self.key),
+            value=apply(self.value),
+            query_scale=None
+            if self.query_scale is None
+            else fn(self.query_scale),
+        )
 
 
 @dataclass(frozen=True, eq=False)
