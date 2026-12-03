@@ -46,7 +46,7 @@ def test_torch_attention_backend(num_key_value_heads: int, mask: str) -> None:
         "dropout_p": 0.0,
         "scale": 0.5,
     }
-    assert backend.supports(query, key, value, **options)
+    assert backend.unsupported_reason(query, key, value, **options) is None
     out = backend.forward(query, key, value, query_scale=None, **options)
     torch.testing.assert_close(out, expected)
 
@@ -71,9 +71,9 @@ def test_sdpa_backend() -> None:
     fp8_sdm_triton = SDPA(num_query_heads=4, backend="fp8_sdm_triton")
 
     assert sdpa(query, key, value).eq(0).all()
-    with pytest.raises(RuntimeError, match="FlashAttention3Backend does not"):
+    with pytest.raises(RuntimeError, match="causal attention is requested"):
         fa3(query, key, value, is_causal=True)
-    with pytest.raises(RuntimeError, match="FP8AttentionBackend does not"):
+    with pytest.raises(RuntimeError, match="the query is on cpu, not CUDA"):
         fp8_sdm_triton(query, key, value)
 
     # Backends that can't read quantized keys or values get them dequantized:
@@ -130,38 +130,43 @@ def test_fp8_attention_backend(channels: int, context: int) -> None:
         "scale": None,
     }
     backend = FP8AttentionBackend()
-    assert not backend.supports(query, key, value, **options)
-    assert not backend.supports(query, quantized_key, value, **options)
-    assert not backend.supports(
+    assert backend.unsupported_reason(query, key, value, **options)
+    assert backend.unsupported_reason(query, quantized_key, value, **options)
+    assert backend.unsupported_reason(
         query=query,
         key=QuantizedTensor.quantize(key, dim=(0, 1, 2, 3)),
         value=quantized_value,
         **options,
     )
-    assert not backend.supports(
+    assert backend.unsupported_reason(
         query=query.detach().requires_grad_(),
         key=quantized_key,
         value=quantized_value,
         **options,
     )
-    assert not backend.supports(
+    assert backend.unsupported_reason(
         query=query,
         key=fp8.quantize(key.detach().requires_grad_()),
         value=quantized_value,
         **options,
     )
-    supports = torch.compile(backend.supports, fullgraph=True)
-    assert not supports(
+    unsupported_reason = torch.compile(
+        backend.unsupported_reason, fullgraph=True
+    )
+    assert unsupported_reason(
         query=query,
         key=quantized_key,
         value=quantized_value,
         **options,
     )
-    assert backend.supports(
-        query=query,
-        key=quantized_key,
-        value=quantized_value,
-        **options,
+    assert (
+        backend.unsupported_reason(
+            query=query,
+            key=quantized_key,
+            value=quantized_value,
+            **options,
+        )
+        is None
     )
 
     with torch.inference_mode():

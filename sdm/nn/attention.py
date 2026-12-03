@@ -195,7 +195,8 @@ class SDPA(torch.nn.Module):
             "scale": self.scale,
         }
         backend = self.backend
-        if not backend.supports(query, key, value, **kwargs):
+        reason = backend.unsupported_reason(query, key, value, **kwargs)
+        if reason is not None:
             device = query.device.type
             dtype = (
                 torch.get_autocast_dtype(device)
@@ -206,10 +207,13 @@ class SDPA(torch.nn.Module):
                 key = key.dequantize(dtype)
             if isinstance(value, QuantizedTensor):
                 value = value.dequantize(dtype)
-            if not backend.supports(query, key, value, **kwargs):
+            if (
+                backend.unsupported_reason(query, key, value, **kwargs)
+                is not None
+            ):
                 raise RuntimeError(
-                    f"{type(backend).__name__} does not support "
-                    "this SDPA call."
+                    f"{type(backend).__name__} does not support this SDPA "
+                    f"call: {reason}."
                 )
 
         out = backend.forward(

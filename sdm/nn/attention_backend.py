@@ -29,7 +29,7 @@ class AttentionBackend(abc.ABC):
     r"""Base class for attention kernels of an attention layer."""
 
     @abc.abstractmethod
-    def supports(
+    def unsupported_reason(
         self,
         query: Tensor,
         key: Tensor | QuantizedTensor,
@@ -40,8 +40,8 @@ class AttentionBackend(abc.ABC):
         is_causal: bool,
         dropout_p: float,
         scale: float | None,
-    ) -> bool:
-        r"""Returns whether this backend can compute the attention call.
+    ) -> str | None:
+        r"""Returns why this backend declines the attention call, or ``None``.
 
         Args:
             query: Queries with shape ``[B, Q, Hq, C]``.
@@ -80,7 +80,7 @@ class AttentionBackend(abc.ABC):
 class TorchAttentionBackend(AttentionBackend):
     r"""Attention backend using PyTorch's scaled dot-product attention."""
 
-    def supports(  # noqa: D102
+    def unsupported_reason(  # noqa: D102
         self,
         query: Tensor,
         key: Tensor | QuantizedTensor,
@@ -91,8 +91,12 @@ class TorchAttentionBackend(AttentionBackend):
         is_causal: bool,
         dropout_p: float,
         scale: float | None,
-    ) -> bool:
-        return isinstance(key, Tensor) and isinstance(value, Tensor)
+    ) -> str | None:
+        if isinstance(key, QuantizedTensor) or isinstance(
+            value, QuantizedTensor
+        ):
+            return "keys or values are quantized"
+        return None
 
     def forward(  # noqa: D102
         self,
@@ -138,7 +142,7 @@ class FlashAttention3Backend(AttentionBackend):
     attention, and attention dropout.
     """
 
-    def supports(  # noqa: D102
+    def unsupported_reason(  # noqa: D102
         self,
         query: Tensor,
         key: Tensor | QuantizedTensor,
@@ -149,14 +153,18 @@ class FlashAttention3Backend(AttentionBackend):
         is_causal: bool,
         dropout_p: float,
         scale: float | None,
-    ) -> bool:
-        return (
-            isinstance(key, Tensor)
-            and isinstance(value, Tensor)
-            and attn_mask is None
-            and not is_causal
-            and dropout_p == 0.0
-        )
+    ) -> str | None:
+        if attn_mask is not None:
+            return "an attention mask is given"
+        if is_causal:
+            return "causal attention is requested"
+        if dropout_p != 0.0:
+            return f"the attention dropout is {dropout_p}, not 0"
+        if isinstance(key, QuantizedTensor) or isinstance(
+            value, QuantizedTensor
+        ):
+            return "keys or values are quantized"
+        return None
 
     def forward(  # noqa: D102
         self,
@@ -191,7 +199,7 @@ class FP8AttentionBackend(AttentionBackend):
     and ``torch.compile``.
     """
 
-    def supports(  # noqa: D102
+    def unsupported_reason(  # noqa: D102
         self,
         query: Tensor,
         key: Tensor | QuantizedTensor,
@@ -202,35 +210,51 @@ class FP8AttentionBackend(AttentionBackend):
         is_causal: bool,
         dropout_p: float,
         scale: float | None,
-    ) -> bool:
-        return (
-            _attn_fwd__qk_e4m3__pv_e4m3__scale_head is not None
-            and not torch.compiler.is_compiling()
-            and isinstance(key, QuantizedTensor)
+    ) -> str | None:
+        if torch.compiler.is_compiling():
+            return "it is traced by torch.compile"
+        if not query.is_cuda:
+            return f"the query is on {query.device.type}, not CUDA"
+        capability = torch.cuda.get_device_capability(query.device)
+        if capability not in {(8, 9), (9, 0), (12, 0), (12, 1)}:
+            return (
+                f"the GPU has compute capability {capability[0]}."
+                f"{capability[1]}, not 8.9, 9.0, 12.0 or 12.1"
+            )
+        if _attn_fwd__qk_e4m3__pv_e4m3__scale_head is None:
+            return "Triton is not available"
+        if not (
+            isinstance(key, QuantizedTensor)
             and isinstance(value, QuantizedTensor)
             and key.scale.size() == (*key.size()[:-3], 1, key.size(-2), 1)
             and value.scale.size()
             == (*value.size()[:-3], 1, value.size(-2), 1)
-            and query.is_cuda
-            and torch.cuda.get_device_capability(query.device)
-            in {(8, 9), (9, 0), (12, 0), (12, 1)}
-            and query.size(-1) in {32, 64, 128, 256}
-            and value.size(-1) == query.size(-1)
-            and attn_mask is None
-            and seqused_key_value is None
-            and not is_causal
-            and dropout_p == 0.0
-            and not (
-                torch.is_grad_enabled()
-                and (
-                    query.requires_grad
-                    or key.qdata.requires_grad
-                    or key.scale.requires_grad
-                    or value.qdata.requires_grad
-                    or value.scale.requires_grad
-                )
+        ):
+            return "keys and values are not FP8 with one scale per head"
+        if query.size(-1) not in {32, 64, 128, 256}:
+            return f"the head size is {query.size(-1)}, not 32, 64, 128 or 256"
+        if value.size(-1) != query.size(-1):
+            return (
+                f"the value head size {value.size(-1)} differs from the "
+                f"query head size {query.size(-1)}"
             )
-        )
+        if attn_mask is not None:
+            return "an attention mask is given"
+        if seqused_key_value is not None:
+            return "key/value padding (seqused_key_value) is given"
+        if is_causal:
+            return "causal attention is requested"
+        if dropout_p != 0.0:
+            return f"the attention dropout is {dropout_p}, not 0"
+        if torch.is_grad_enabled() and (
+            query.requires_grad
+            or key.qdata.requires_grad
+            or key.scale.requires_grad
+            or value.qdata.requires_grad
+            or value.scale.requires_grad
+        ):
+            return "gradients are required"
+        return None
 
     def forward(  # noqa: D102
         self,
