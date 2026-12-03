@@ -4,7 +4,6 @@
 import abc
 import copy
 from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
-from contextlib import ContextDecorator
 from typing import Any, ClassVar, cast
 
 import torch
@@ -24,7 +23,6 @@ from sdm._inference import inference_mode
 from sdm._memory import set_pinned_max_round_threshold
 from sdm.cache import Cache
 from sdm.models.base import Callback, Model
-from sdm.models.base.compile import compile_predict
 from sdm.processing.execution import (
     MemberContext,
     MemberQuery,
@@ -394,10 +392,6 @@ class ICLModel(Model):
 
         self._cache = cache.freeze()
 
-        # Prepare the stream before compiled predict to avoid recompilation.
-        if x.is_cuda and x.device not in self._transfer_streams:
-            self._transfer_streams[x.device] = torch.cuda.Stream(x.device)
-
     def predict(
         self,
         x: Tensor | TableTensor,  # [..., R, D]
@@ -420,6 +414,21 @@ class ICLModel(Model):
         Returns:
             The processed prediction after applying ``recipe.output`` to the
             stacked estimator outputs with shape ``[E, ..., R, *]``.
+        """
+        return self._predict(x, related_tables, callbacks=callbacks)
+
+    def _predict(
+        self,
+        x: Tensor | TableTensor,  # [..., R, D]
+        related_tables: RelatedTables | None = None,
+        *,
+        callbacks: Sequence[Callback] | None = None,
+        models: Mapping[TaskLike, Callable[..., Tensor]] | None = None,
+    ) -> TableTensor:
+        r"""Run :meth:`predict`, optionally with other models of the tasks.
+
+        Compiled predict passes compiled models; ``None`` keeps the models of
+        the tasks, see :meth:`_forward`.
         """
         if self.training:
             raise RuntimeError(
@@ -468,6 +477,9 @@ class ICLModel(Model):
             RecipeExecution,
             self._cache["recipe_execution"],
         )
+        kwargs = cast(dict[str, Any], self._cache["kwargs"])
+        if models is not None:
+            kwargs = kwargs | {"models": models}
         with self._prefetch(
             items=[
                 cast(Cache, self._cache[i])
@@ -521,7 +533,7 @@ class ICLModel(Model):
                     callbacks=callbacks,
                     requires_grad=requires_grad,
                     generator=None,
-                    **cast(dict[str, Any], self._cache["kwargs"]),
+                    **kwargs,
                 )
 
         # Regression: invert target before stacking estimator outputs.
@@ -537,27 +549,6 @@ class ICLModel(Model):
             inference_mode("grad" if requires_grad else "inference"),
         ):
             return recipe_execution.transform_output(outs)
-
-    def _compile_predict(self, **kwargs: Any) -> Callable[..., TableTensor]:
-        r"""Compile :meth:`predict` using :func:`torch.compile`.
-
-        Args:
-            kwargs: Keyword arguments passed to
-                :func:`~sdm.models.base.compile.compile_predict`.
-
-        Returns:
-            The compiled function, which is called like :meth:`predict`.
-            :meth:`predict` itself is not compiled.
-        """
-        return compile_predict(self, **kwargs)
-
-    def _default_dynamic_dims(self) -> tuple[int, ...]:
-        r"""Return the default dynamic dimensions of a compiled query."""
-        return ()
-
-    def _dynamic_compile_patches(self) -> list[ContextDecorator]:
-        r"""Return the compiler settings for dynamic dimensions."""
-        return []
 
     # Abstract Methods ########################################################
 

@@ -559,6 +559,60 @@ def test_compile_predict(
 
 
 @pytest.mark.usefixtures("compilation")
+@pytest.mark.parametrize("task", ["classification", "regression"])
+def test_compile_predict_refit(
+    task: Literal["classification", "regression"],
+) -> None:
+    model = _build(task, "small")
+    counter = CompileCounter()
+    predict = model._compile_predict(backend=counter, fullgraph=True)
+    # Fits on tables with other numbers of rows, other numbers and names of
+    # columns, other batches of estimators and, in classification, more
+    # classes than the model has outputs (ECOC) share one graph of the model.
+    fits = (
+        # (rows, columns, prefix, estimator batch size, classes)
+        (48, 4, "a", 2, 3),
+        (36, 6, "b", 3, 3),
+        (60, 9, "c", 6, 12),
+    )
+    for rows, columns, prefix, estimator_batch_size, classes in fits:
+        code = torch.arange(rows).remainder(classes).unsqueeze(-1)
+        x = torch.cat(
+            [
+                TableTensor.from_tensor(
+                    torch.randn(rows, columns),
+                    columns=[f"{prefix}{i}" for i in range(columns)],
+                ),
+                TableTensor(
+                    columns={Stype.categorical: (f"{prefix}_categorical",)},
+                    categorical=CategoricalTensor.from_tensor(code),
+                ),
+            ],
+            dim=-1,
+        )
+        context = rows - 8
+        y = torch.randn(context, 1)
+        if task == "classification":
+            y = TableTensor(
+                columns={Stype.categorical: ("target",)},
+                categorical=CategoricalTensor.from_tensor(code[:context]),
+            )
+        model.fit(
+            x[:context],
+            y,
+            num_estimators=6,
+            estimator_batch_size=estimator_batch_size,
+        )
+        torch.testing.assert_close(
+            actual=predict(x[context:]).numerical,
+            expected=model.predict(x[context:]).numerical,
+            atol=1e-4,
+            rtol=1e-4,
+        )
+    assert counter.frame_count == 1
+
+
+@pytest.mark.usefixtures("compilation")
 def test_compile_predict_query_categories() -> None:
     def table(colors: list[str]) -> TableTensor:
         df = pd.DataFrame(

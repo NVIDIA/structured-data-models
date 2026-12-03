@@ -5,8 +5,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
-from contextlib import ContextDecorator
+from collections.abc import Callable, Iterable, Mapping
+from functools import partial
 from typing import Any, ClassVar, Literal, cast
 
 import torch
@@ -14,9 +14,10 @@ from torch import Tensor
 from torch.nn import Identity, Linear, ModuleDict
 
 from sdm import Recipe, RelatedTables, Stype, TableTensor, Task, TaskLike
-from sdm.cache import Cache
+from sdm.cache import Cache, _mark_dynamic
 from sdm.models import ECOC, ICLModel
 from sdm.models._huggingface import download_checkpoint
+from sdm.models.base.compile import compile_model
 from sdm.models.kumo.tabular.icl import ICLBlock
 from sdm.models.kumo.tabular.recipe import default_recipe
 from sdm.models.kumo.tabular.row_embedding import RowEmbedding
@@ -186,24 +187,53 @@ class KumoTabular(ICLModel):
         """  # noqa: D212
         return default_recipe()
 
-    def _default_dynamic_dims(self) -> tuple[int, ...]:
-        # Mark the rows (`-2`) of the query as dynamic, and with them the rows
-        # of the context that `fit` saved.
-        return (-2,)
+    def _compile_predict(
+        self,
+        dynamic_dims: tuple[int, ...] = (-2, -1),
+        **kwargs: Any,
+    ) -> Callable[..., TableTensor]:
+        r"""Compile the model of :meth:`predict` using :func:`torch.compile`.
 
-    def _dynamic_compile_patches(self) -> list[ContextDecorator]:
-        return [
-            torch._dynamo.config.patch(
-                # Keep the marks on buffers, such as those of `RankGaussian`.
-                force_parameter_static_shapes=False,
-                # Avoid a failure of PyTorch 2.14.1 on CUDA when the copies of
-                # the cache to the device join the graph.
-                inline_single_use_invoke_subgraph=False,
-            ),
-            # Do not order kernels for the sizes of the first fit, which would
-            # cost time and memory after fits of other sizes.
-            torch._inductor.config.patch(reorder_for_peak_memory=False),
-        ]
+        Only the model of each task is compiled, see
+        :func:`~sdm.models.base.compile.compile_model`. The rest of
+        :meth:`predict`, *e.g.*, the feature processors and the output step,
+        runs as plain Python. The model sees tensors only, not the names of
+        the columns or of the classes, so later fits on other tables reuse the
+        compiled model. Compiled code assumes sizes of zero and one, so the
+        model of a query without rows runs uncompiled, and that of a query of
+        one row runs on two copies of the row if the rows are dynamic.
+
+        Args:
+            dynamic_dims: The dimensions of the query, ``[R, D]``, whose size
+                may change without compiling the model again: ``-2`` for the
+                rows, of the query and of the context, and ``-1`` for the
+                columns. Every other size of a dimension that is left out
+                compiles the model again. With any dynamic dimension, the
+                number of estimators of a batch is dynamic as well, except
+                that a batch of one estimator compiles the model once more.
+                ``()`` makes all sizes of the model static.
+            kwargs: Keyword arguments passed to :func:`torch.compile`, see
+                :func:`~sdm.models.base.compile.compile_model`.
+
+        Returns:
+            The compiled function, which is called like :meth:`predict`.
+        """
+        if not set(dynamic_dims) <= {-2, -1}:
+            raise ValueError(
+                f"'dynamic_dims' must hold -2 (rows) and -1 (columns) only "
+                f"(got {dynamic_dims})"
+            )
+        # The model takes tensors of shape `[E, R, D]` of estimators, rows and
+        # columns. The number of estimators (-3) follows the estimator batch
+        # size, not the query, and is dynamic along with any other dimension.
+        dims = (-3, *dynamic_dims) if dynamic_dims else ()
+        models = {
+            task: partial(
+                _call_compiled, model, compile_model(model, **kwargs), dims
+            )
+            for task, model in self.models.items()
+        }
+        return partial(self._predict, models=models)
 
     def _load_from_pretrained(
         self,
@@ -246,6 +276,7 @@ class KumoTabular(ICLModel):
         generator: torch.Generator | None,
         *,
         categorical_mask: Tensor,
+        models: Mapping[TaskLike, Callable[..., Tensor]] | None = None,
         **kwargs: Any,
     ) -> TableTensor:  # [..., R_query, num_classes or 999]
 
@@ -273,9 +304,10 @@ class KumoTabular(ICLModel):
             )
 
         categorical_mask = categorical_mask.expand(*x.size()[:-2], -1)
+        models = self.models if models is None else models
 
         if classes is None:
-            out = self.models[Task.regression](
+            out = models[Task.regression](
                 x=x,
                 y=y,
                 categorical_mask=categorical_mask,
@@ -287,7 +319,7 @@ class KumoTabular(ICLModel):
             )
 
         out = self.ecoc(
-            model=self.models[Task.classification],
+            model=models[Task.classification],
             x=x,
             y=y,
             num_classes=len(classes),
@@ -403,3 +435,60 @@ class _KumoTabular(torch.nn.Module):
         )
         x = self.row_project(x)
         return self.icl_block(x=x, y=y, train_size=train_size)
+
+
+def _call_compiled(
+    model: Callable[..., Tensor],
+    compiled: Callable[..., Tensor],
+    dynamic_dims: tuple[int, ...],
+    x: Tensor,  # [..., R, C]
+    y: Tensor,  # [..., R_context]
+    categorical_mask: Tensor,  # [..., C]
+    cache: Cache | None = None,
+) -> Tensor:  # [..., R, *]
+    # Compiled code assumes sizes of zero and one, and would compile again
+    # for them. A query without rows runs uncompiled.
+    if x.size(-2) == 0:
+        return model(x=x, y=y, categorical_mask=categorical_mask, cache=cache)
+    if x.size(-2) == 1 and -2 in dynamic_dims:
+        # Two copies of the row, of which the first result is kept. Each row
+        # of the query attends to the context only, not to other rows.
+        x = torch.cat([x, x], dim=-2)
+        out = _call_compiled(
+            model, compiled, dynamic_dims, x, y, categorical_mask, cache
+        )
+        return out[..., :1, :]
+
+    batch = x.size()[:-2]
+    categorical_mask = categorical_mask.expand(*batch, -1)
+    if len(batch) > 1:
+        # ECOC, for many classes, adds a batch dimension of its subtasks.
+        # Merge it with the estimators into one, so that the model compiled
+        # for `[E, R, D]` serves it as well.
+        def flatten(tensor: Tensor) -> Tensor:
+            if tensor.size()[: len(batch)] != batch:
+                return tensor
+            return tensor.reshape(batch.numel(), *tensor.size()[len(batch) :])
+
+        x, categorical_mask = flatten(x), flatten(categorical_mask)
+        # Detached, so that they are not views: compiled code depends on the
+        # tensor that a view was made from.
+        y = flatten(y).detach()
+        if cache is not None:
+            cache = cache._apply_tensor(lambda t: flatten(t).detach())
+    # Compiled code depends on the layout of the inputs, e.g., on the zero
+    # strides of the query that ECOC expands for a single estimator, and on
+    # whether the mask is a view.
+    x = x.contiguous()
+    categorical_mask = categorical_mask.clone()
+    # Mark the dimensions whose size may change without compiling again:
+    # those of the inputs, and those of the fitted cache that follow the
+    # table, see `Cache._record`. Each call gets a new copy of the cache,
+    # without marks, so every call marks it.
+    _mark_dynamic(x, {-3: -3, -2: -2, -1: -1}, dynamic_dims)
+    _mark_dynamic(y, {-3: -2}, dynamic_dims)
+    _mark_dynamic(categorical_mask, {-3: -2, -1: -1}, dynamic_dims)
+    if cache is not None:
+        cache._mark_dynamic(dynamic_dims)
+    out = compiled(x=x, y=y, categorical_mask=categorical_mask, cache=cache)
+    return out.reshape(*batch, *out.size()[-2:])
