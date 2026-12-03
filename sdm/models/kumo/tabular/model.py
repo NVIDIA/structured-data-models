@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
+from functools import partial
 from typing import Any, ClassVar, Literal, cast
 
 import torch
@@ -182,7 +183,9 @@ class KumoTabular(ICLModel):
             self._compile_kwargs = dict(compile_predict)
         # The compiled model of each task, built on the first prediction, see
         # `_forward`.
-        self._compiled_models: dict[TaskLike, _CompiledModel] | None = None
+        self._compiled_models: dict[TaskLike, Callable[..., Tensor]] | None = (
+            None
+        )
 
         if Task.classification in self.tasks:
             self.ecoc = ECOC(max_classes=10)
@@ -216,13 +219,15 @@ class KumoTabular(ICLModel):
         self,
         dynamic_dims: tuple[Literal[-2, -1], ...] = (-2, -1),
         **kwargs: Any,
-    ) -> dict[TaskLike, _CompiledModel]:
+    ) -> dict[TaskLike, Callable[..., Tensor]]:
         # The model takes tensors of shape `[E, R, D]` of estimators, rows and
         # columns. The number of estimators (-3) follows the estimator batch
         # size, not the query, and is dynamic along with any other dimension.
         dims = (-3, *dynamic_dims) if dynamic_dims else ()
         return {
-            task: _CompiledModel(model, dims, **kwargs)
+            task: partial(
+                _call_compiled, model, compile_model(model, **kwargs), dims
+            )
             for task, model in self.models.items()
         }
 
@@ -445,71 +450,48 @@ class _KumoTabular(torch.nn.Module):
         return self.icl_block(x=x, y=y, train_size=train_size)
 
 
-class _CompiledModel:
-    r"""The compiled model of a task, called like the model in predictions.
+def _call_compiled(
+    model: Callable[..., Tensor],
+    compiled: Callable[..., Tensor],
+    dynamic_dims: tuple[int, ...],
+    x: Tensor,  # [..., R, C]
+    y: Tensor,  # [..., R_context]
+    categorical_mask: Tensor,  # [..., C]
+    cache: Cache | None = None,
+) -> Tensor:  # [..., R, *]
+    # Compiled code assumes sizes of zero and one: a query without rows runs
+    # uncompiled, and a single row runs as two copies of it, as each row
+    # attends to the context only.
+    rows = x.size(-2)
+    if rows == 0:
+        return model(x=x, y=y, categorical_mask=categorical_mask, cache=cache)
+    if rows == 1 and -2 in dynamic_dims:
+        x = torch.cat([x, x], dim=-2)
 
-    Args:
-        model: The model.
-        dynamic_dims: The dimensions of the table, ``[E, R, D]``, to mark as
-            dynamic, counted from its last one.
-        kwargs: Keyword arguments passed to
-            :func:`~sdm.models.base.compile.compile_model`.
-    """
+    batch = x.size()[:-2]
+    categorical_mask = categorical_mask.expand(*batch, -1)
+    if len(batch) > 1:
+        # ECOC adds a dimension of subtasks before the estimators. Merge them,
+        # so that the model compiled for `[E, R, D]` serves it as well.
+        def flatten(tensor: Tensor) -> Tensor:
+            if tensor.size()[: len(batch)] == batch:
+                tensor = tensor.flatten(0, len(batch) - 1)
+            # Not a view, as compiled code depends on the tensor that a view
+            # was made from.
+            return tensor.detach()
 
-    def __init__(
-        self,
-        model: Callable[..., Tensor],
-        dynamic_dims: tuple[int, ...],
-        **kwargs: Any,
-    ) -> None:
-        self.model = model
-        self.compiled = compile_model(model, **kwargs)
-        self.dynamic_dims = dynamic_dims
-
-    def __call__(
-        self,
-        x: Tensor,  # [..., R, C]
-        y: Tensor,  # [..., R_context]
-        categorical_mask: Tensor,  # [..., C]
-        cache: Cache | None = None,
-    ) -> Tensor:  # [..., R, *]
-        # Compiled code assumes sizes of zero and one: a query without rows
-        # runs uncompiled, and a single row runs as two copies of it, as each
-        # row attends to the context only.
-        rows = x.size(-2)
-        if rows == 0:
-            return self.model(
-                x=x, y=y, categorical_mask=categorical_mask, cache=cache
-            )
-        if rows == 1 and -2 in self.dynamic_dims:
-            x = torch.cat([x, x], dim=-2)
-
-        batch = x.size()[:-2]
-        categorical_mask = categorical_mask.expand(*batch, -1)
-        if len(batch) > 1:
-            # ECOC adds a dimension of subtasks before the estimators. Merge
-            # them, so that the model compiled for `[E, R, D]` serves it too.
-            def flatten(tensor: Tensor) -> Tensor:
-                if tensor.size()[: len(batch)] == batch:
-                    tensor = tensor.flatten(0, len(batch) - 1)
-                # Not a view, as compiled code depends on the tensor that a
-                # view was made from.
-                return tensor.detach()
-
-            x, y, categorical_mask = map(flatten, (x, y, categorical_mask))
-            if cache is not None:
-                cache = cache._apply_tensor(flatten)
-        # Compiled code guards strides and dispatch keys: ECOC expands the
-        # query of a single estimator with zero strides, and the fitted mask is
-        # not an inference tensor.
-        x = x.contiguous()
-        categorical_mask = categorical_mask.clone()
-        _mark_dynamic(x, {-3: -3, -2: -2, -1: -1}, self.dynamic_dims)
-        _mark_dynamic(y, {-3: -2}, self.dynamic_dims)
-        _mark_dynamic(categorical_mask, {-3: -2, -1: -1}, self.dynamic_dims)
+        x, y, categorical_mask = map(flatten, (x, y, categorical_mask))
         if cache is not None:
-            cache._mark_dynamic(self.dynamic_dims)
-        out = self.compiled(
-            x=x, y=y, categorical_mask=categorical_mask, cache=cache
-        )
-        return out.reshape(*batch, *out.size()[-2:])[..., :rows, :]
+            cache = cache._apply_tensor(flatten)
+    # Compiled code guards strides and dispatch keys: ECOC expands the query
+    # of a single estimator with zero strides, and the fitted mask is not an
+    # inference tensor.
+    x = x.contiguous()
+    categorical_mask = categorical_mask.clone()
+    _mark_dynamic(x, {-3: -3, -2: -2, -1: -1}, dynamic_dims)
+    _mark_dynamic(y, {-3: -2}, dynamic_dims)
+    _mark_dynamic(categorical_mask, {-3: -2, -1: -1}, dynamic_dims)
+    if cache is not None:
+        cache._mark_dynamic(dynamic_dims)
+    out = compiled(x=x, y=y, categorical_mask=categorical_mask, cache=cache)
+    return out.reshape(*batch, *out.size()[-2:])[..., :rows, :]
