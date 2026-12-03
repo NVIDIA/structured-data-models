@@ -24,8 +24,7 @@ def _attn_fwd__qk_e4m3__pv_e4m3__scale_head_kernel(
     n_q_heads: tl.constexpr,
     n_kv_heads: tl.constexpr,
     n_queries,
-    # A runtime context length costs registers and spills; it is fixed per fit.
-    n_context: tl.constexpr,
+    n_context,
     head_dim: tl.constexpr,
     attn_scale: tl.constexpr,
     block_q: tl.constexpr,
