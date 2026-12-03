@@ -474,18 +474,21 @@ def test_attention_fp8_kv_cache_query_scale(
     )
     backend = FP8QueryBackend()
     module.sdpa.backend = backend
+    query = torch.randn(2, 5, 8)
 
     with torch.no_grad():
         _, kv = module(
-            query=torch.randn(2, 5, 8),
+            query=query,
             return_key_value=True,
             kv_cache_dtype=Float8PerHead(),
         )
+        query_scale = module.query_scale(query, key_len=5)
 
     torch.testing.assert_close(
         actual=kv.query_scale,
         expected=backend.query.abs().amax(dim=(-3, -1), keepdim=True) / 448,
     )
+    torch.testing.assert_close(actual=query_scale, expected=kv.query_scale)
 
 
 def test_attention_fp8_kv_cache_batch_invariance() -> None:

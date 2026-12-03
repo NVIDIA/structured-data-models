@@ -398,13 +398,7 @@ class Attention(torch.nn.Module):
             key_pos = query_pos
 
         if isinstance(key_value, KVCacheEntry):
-            query = F.linear(
-                query,
-                weight=self.qkv_lin.weight[: self.q_dim],
-                bias=self.qkv_lin.bias[: self.q_dim]
-                if self.qkv_lin.bias is not None
-                else None,
-            )
+            query = self._project_query(query)
             for tensor in (key_value.key, key_value.value):
                 if isinstance(tensor, Tensor) and tensor.dtype != query.dtype:
                     raise ValueError(
@@ -425,19 +419,13 @@ class Attention(torch.nn.Module):
             query = F.linear(query, q_weight, q_bias)
             key, value = F.linear(key_value, kv_weight, kv_bias).chunk(2, -1)
 
+        query = self._transform_query(query, query_pos=query_pos)
         # [..., S, C] -> [..., S, H, C // H], with separate query/kv heads.
-        query = query.unflatten(-1, [self.num_query_heads, self.head_dim])
         if not isinstance(key_value, KVCacheEntry):
             key = key.unflatten(-1, [self.num_key_value_heads, self.head_dim])
             value = value.unflatten(
                 -1, [self.num_key_value_heads, self.head_dim]
             )
-
-        if self.query_transform is not None:
-            if query_pos is None:
-                query = self.query_transform(query)
-            else:
-                query = self.query_transform(query, pos=query_pos)
 
         if (
             not isinstance(key_value, KVCacheEntry)
@@ -510,6 +498,49 @@ class Attention(torch.nn.Module):
         if return_key_value:
             return out, entry
         return out
+
+    def query_scale(
+        self,
+        query: Tensor,  # [..., Q, C]
+        key_len: Tensor | int,
+        query_pos: Tensor | None = None,
+    ) -> Tensor:  # [..., 1, Hq, 1]
+        r"""Returns the FP8 scales of the attention queries per head.
+
+        Args:
+            query: The query tensor with shape ``[..., Q, C]``.
+            key_len: The number of keys the queries attend to.
+            query_pos: Query positions with shape ``[..., Q]`` passed to
+                ``query_transform``.
+        """
+        query = self._transform_query(
+            self._project_query(query),
+            query_pos=query_pos,
+        )
+        if self.query_scaling is not None:
+            query = self.query_scaling(query, key_len=key_len)
+        return _fp8_scale(query, dim=(-3, -1)).float()
+
+    def _project_query(self, query: Tensor) -> Tensor:  # [..., Q, C]
+        return F.linear(
+            query,
+            weight=self.qkv_lin.weight[: self.q_dim],
+            bias=self.qkv_lin.bias[: self.q_dim]
+            if self.qkv_lin.bias is not None
+            else None,
+        )
+
+    def _transform_query(
+        self,
+        query: Tensor,  # [..., Q, C]
+        query_pos: Tensor | None,
+    ) -> Tensor:  # [..., Q, Hq, C // Hq]
+        query = query.unflatten(-1, [self.num_query_heads, self.head_dim])
+        if self.query_transform is None:
+            return query
+        if query_pos is None:
+            return self.query_transform(query)
+        return self.query_transform(query, pos=query_pos)
 
 
 class TransformerBlock(torch.nn.Module):
@@ -900,6 +931,27 @@ class TransformerBlock(torch.nn.Module):
             out = tmp
 
         return (out, kv) if return_key_value else out
+
+    def query_scale(
+        self,
+        query: Tensor,  # [..., Q, C]
+        key_len: Tensor | int,
+        query_pos: Tensor | None = None,
+    ) -> Tensor:  # [..., 1, Hq, 1]
+        r"""Returns the FP8 scales of the attention queries per head.
+
+        Args:
+            query: The query tensor with shape ``[..., Q, C]``.
+            key_len: The number of keys the queries attend to.
+            query_pos: Query positions with shape ``[..., Q]``.
+        """
+        if self.query_norm is not None:
+            query = self.query_norm(query)
+        return self.attn.query_scale(
+            query,
+            key_len=key_len,
+            query_pos=query_pos,
+        )
 
     def peak_bytes_per_example(
         self,

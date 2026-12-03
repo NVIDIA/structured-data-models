@@ -23,7 +23,7 @@ import torch
 from torch import Tensor
 from torch.nn import GELU, Embedding, Linear, ModuleList, RMSNorm, Sequential
 
-from sdm.cache import Cache, KVCacheEntry, Unquantized
+from sdm.cache import Cache, KVCacheEntry, QuantizedTensor
 from sdm.models.tabfm.block import TabFMTransformerBlock
 
 
@@ -81,16 +81,9 @@ class ICLBlock(torch.nn.Module):
                 y_emb = self.y_mlp(y.unsqueeze(-1))  # [..., R_train, D]
             x[..., :R_train, :] += y_emb.to(x.dtype)
 
-        # Quantized caches record query scales from the context rows, so the
-        # last layer runs on them too.
-        record_scales = (
-            cache is not None
-            and cache.is_recording
-            and not isinstance(cache.kv_cache_dtype, Unquantized)
-        )
         for i, layer in enumerate(self.layers):
             key = f"icl_block.layer{i}"
-            last_layer = i == len(self.layers) - 1 and not record_scales
+            last_layer = i == len(self.layers) - 1
             result = layer(
                 query=x[..., R_train:, :] if last_layer else x,
                 key_value=(
@@ -108,11 +101,19 @@ class ICLBlock(torch.nn.Module):
             )  # [..., R, D] or [..., R_test, D]
 
             if cache is not None and cache.is_recording:
-                x, cache[key] = result
+                x_train = x[..., :R_train, :]
+                x, entry = result
+                if last_layer and isinstance(entry.key, QuantizedTensor):
+                    # The last layer skips the context queries, so take their
+                    # scale separately.
+                    entry = entry._replace(
+                        query_scale=cast(
+                            TabFMTransformerBlock, layer
+                        ).query_scale(x_train, key_len=R_train)
+                    )
+                cache[key] = entry
             else:
                 x = result
             del result
 
-        if record_scales:
-            x = x[..., R_train:, :]
         return self.head(self.norm(x))  # [..., R_test, out_channels]

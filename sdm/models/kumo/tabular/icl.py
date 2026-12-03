@@ -9,7 +9,7 @@ import torch
 from torch import Tensor
 from torch.nn import GELU, Embedding, Linear, ModuleList, Sequential
 
-from sdm.cache import Cache, KVCacheEntry, Unquantized
+from sdm.cache import Cache, KVCacheEntry, QuantizedTensor
 from sdm.models.kumo.tabular.block import KumoTabularTransformerBlock
 from sdm.nn import LogScale, RMSNorm
 
@@ -85,16 +85,9 @@ class ICLBlock(torch.nn.Module):
             x[..., :R_train, :] += y_emb.to(x.dtype)
             del y_emb
 
-        # Quantized caches record query scales from the context rows, so the
-        # last layer runs on them too.
-        record_scales = (
-            cache is not None
-            and cache.is_recording
-            and not isinstance(cache.kv_cache_dtype, Unquantized)
-        )
         for i, layer in enumerate(self.layers):
             cache_key = f"icl_block.layer{i}"
-            last_layer = i == len(self.layers) - 1 and not record_scales
+            last_layer = i == len(self.layers) - 1
 
             if self.kv_heads is None or cache is not None:
                 result = layer(
@@ -119,7 +112,20 @@ class ICLBlock(torch.nn.Module):
                 )
 
                 if cache is not None and cache.is_recording:
+                    x_train = x[..., :R_train, :]
                     x, entry = result
+                    if (
+                        last_layer
+                        and train_size is None
+                        and isinstance(entry.key, QuantizedTensor)
+                    ):
+                        # The last layer skips the context queries, so take
+                        # their scale separately.
+                        entry = entry._replace(
+                            query_scale=cast(
+                                KumoTabularTransformerBlock, layer
+                            ).query_scale(x_train, key_len=R_train)
+                        )
                     kv_heads = self.kv_heads
                     if kv_heads is not None and kv_heads < entry.key.size(-2):
                         # TODO: The query scale has one value per query head,
@@ -176,8 +182,6 @@ class ICLBlock(torch.nn.Module):
             elif torch.is_grad_enabled():
                 x = torch.cat([x_context, x_query], -2)
 
-        if record_scales and train_size is None:
-            x = x[..., R_train:, :]
         return self.head(self.norm(x))
 
 
