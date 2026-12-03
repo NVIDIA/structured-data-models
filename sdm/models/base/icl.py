@@ -22,9 +22,10 @@ from sdm import (
 )
 from sdm._inference import inference_mode
 from sdm._memory import set_pinned_max_round_threshold
-from sdm.cache import Cache
+from sdm.cache import Cache, KVCacheEntry
 from sdm.models.base import Callback, Model
 from sdm.models.base.compile import compile_predict
+from sdm.nn import TransformerBlock
 from sdm.processing.execution import (
     MemberContext,
     MemberQuery,
@@ -1019,3 +1020,17 @@ def _unstack(
         )
         for member_out, classes in zip(outs, stacked, strict=True)
     ]
+
+
+def _last_key_value(
+    layer: TransformerBlock,
+    x: Tensor,  # [..., R_train, D]
+) -> Tensor | KVCacheEntry:
+    # The last ICL layer only queries test rows, so quantize its keys and
+    # values with the query scale of the context rows, as `fit` does.
+    if torch.is_grad_enabled() or layer.attn.kv_cache_dtype is None:
+        return x
+    _, entry = layer(query=x[..., :0, :], key_value=x, return_key_value=True)
+    return entry._replace(
+        query_scale=layer._query_scale(x, key_len=x.size(-2)),
+    )

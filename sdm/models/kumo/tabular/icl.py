@@ -10,6 +10,7 @@ from torch import Tensor
 from torch.nn import GELU, Embedding, Linear, ModuleList, Sequential
 
 from sdm.cache import Cache, KVCacheEntry, QuantizedTensor
+from sdm.models.base.icl import _last_key_value
 from sdm.models.kumo.tabular.block import KumoTabularTransformerBlock
 from sdm.nn import LogScale, RMSNorm
 from sdm.nn.attention_backend import AttentionBackend, AttentionBackendName
@@ -93,20 +94,27 @@ class ICLBlock(torch.nn.Module):
             last_layer = i == len(self.layers) - 1
 
             if self.kv_heads is None or cache is not None:
+                key_value = (
+                    cast(KVCacheEntry, cache[cache_key])
+                    if cache is not None and cache.is_replaying
+                    else x[..., :R_train, :]
+                )
+                if last_layer and cache is None and train_size is None:
+                    key_value = _last_key_value(
+                        layer=cast(KumoTabularTransformerBlock, layer),
+                        x=x[..., :R_train, :],
+                    )
                 result = layer(
                     query=x[..., R_train:, :]
                     if last_layer and train_size is None
                     else x,
-                    key_value=(
-                        cast(KVCacheEntry, cache[cache_key])
-                        if cache is not None and cache.is_replaying
-                        else x[..., :R_train, :]
-                    ),
+                    key_value=key_value,
                     seqused_key_value=train_size,
                     return_key_value=cache is not None and cache.is_recording,
                     kv_cache_dtype=None
                     if cache is None
                     else cache.kv_cache_dtype,
+                    num_context_queries=R_train,
                     out=None
                     if torch.is_grad_enabled() or train_size is not None
                     else x[..., R_train:, :]
@@ -161,9 +169,20 @@ class ICLBlock(torch.nn.Module):
                 if last_layer
                 else x[..., :R_train, :],
             )
-            key_value = KVCacheEntry(
-                key=entry.key[..., : self.kv_heads, :].contiguous(),
-                value=entry.value[..., : self.kv_heads, :].contiguous(),
+            if last_layer and isinstance(entry.key, QuantizedTensor):
+                # The last layer only queries test rows, so take the query
+                # scale of the context rows here.
+                entry = entry._replace(
+                    query_scale=cast(
+                        KumoTabularTransformerBlock, layer
+                    )._query_scale(x[..., :R_train, :], key_len=R_train)
+                )
+            key_value = (
+                entry._replace(query_scale=None)
+                ._apply_tensor(
+                    lambda t: t[..., : self.kv_heads, :].contiguous()
+                )
+                ._replace(query_scale=entry.query_scale)
             )
             del entry
             x_query = layer(
