@@ -16,6 +16,7 @@ from sdm import Recipe, RelatedTables, Stype, TableTensor, Task, TaskLike
 from sdm.cache import Cache
 from sdm.models import ECOC, CompilationConfig, ICLModel
 from sdm.models._huggingface import download_checkpoint
+from sdm.models.base.icl import _quantizes_kv, _record_and_replay
 from sdm.models.kumo.tabular.icl import ICLBlock
 from sdm.models.kumo.tabular.recipe import default_recipe
 from sdm.models.kumo.tabular.row_embedding import RowEmbedding
@@ -368,6 +369,14 @@ class _KumoTabular(torch.nn.Module):
         *,
         cache: Cache | None = None,
     ) -> Tensor:  # [..., R_test, num_classes or num_quantiles]
+        if cache is None and _quantizes_kv(self.icl_block):
+            return _record_and_replay(
+                network=self,
+                x=x,
+                y=y,
+                categorical_mask=categorical_mask,
+            )
+
         x = self.row_embedding(x, y, categorical_mask, cache=cache)
         x = self.row_project(x)
         return self.icl_block(x=x, y=y, cache=cache)

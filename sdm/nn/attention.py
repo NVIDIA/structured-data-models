@@ -4,7 +4,7 @@
 """Attention modules for structured tensor models."""
 
 import math
-from typing import Any, Literal, overload
+from typing import Any, ClassVar, Literal, overload
 
 import torch
 import torch.nn.functional as F
@@ -252,6 +252,10 @@ class Attention(torch.nn.Module):
         dtype: The dtype.
     """
 
+    # Whether any layer was given a key/value storage format, so that 16-bit
+    # models need not look for one in every call.
+    _any_kv_cache_format: ClassVar[bool] = False
+
     def __init__(
         self,
         channels: int,
@@ -292,6 +296,8 @@ class Attention(torch.nn.Module):
         self.query_transform = query_transform
         self.key_transform = key_transform
         self.query_scaling = query_scaling
+        # The storage format of keys and values computed without gradients.
+        self.kv_cache_format: KVCacheFormat | None = None
         self.sdpa = SDPA(
             num_query_heads=num_query_heads,
             num_key_value_heads=num_key_value_heads,
@@ -305,6 +311,11 @@ class Attention(torch.nn.Module):
         torch.nn.init.zeros_(self.out_lin.weight)
         if self.out_lin.bias is not None:
             torch.nn.init.zeros_(self.out_lin.bias)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        if name == "kv_cache_format" and value is not None:
+            Attention._any_kv_cache_format = True
+        super().__setattr__(name, value)
 
     @overload
     def forward(
@@ -445,9 +456,12 @@ class Attention(torch.nn.Module):
             else:
                 key = self.key_transform(key, pos=key_pos)
 
+        if self.kv_cache_format is not None and not torch.is_grad_enabled():
+            kv_cache_format = self.kv_cache_format
+
         if isinstance(key_value, KVCacheEntry):
             entry = key_value
-        elif return_key_value:
+        elif return_key_value or kv_cache_format is not None:
             # CUDA autocast runs RMSNorm in fp32, so cast explicitly before
             # caching: https://github.com/pytorch/pytorch/blob/v2.13.0/aten/src/ATen/autocast_mode.h#L875
             entry = KVCacheEntry(key=key.to(value.dtype), value=value)

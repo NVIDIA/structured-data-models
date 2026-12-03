@@ -10,9 +10,12 @@ import torch
 from torch._dynamo.testing import CompileCounter
 
 from sdm import CategoricalTensor, TableTensor
+from sdm.cache import Float8PerHead
 from sdm.models import CompilationConfig, TabFM
 from sdm.models.tabfm import model as tabfm_module
-from sdm.testing import withCUDA
+from sdm.nn import InducedTransformerBlock
+from sdm.nn.attention_backend import FP8AttentionBackend
+from sdm.testing import onlyCUDA, withCUDA
 
 
 @withCUDA
@@ -168,3 +171,59 @@ def test_compile_predict(
             )
         assert reference._compiled_models is None
     assert counter.frame_count == 1
+
+
+@onlyCUDA
+@pytest.mark.parametrize("backend", ["torch", "fp8"])
+def test_forward_matches_fit_predict_fp8_kv_cache(
+    backend: Literal["torch", "fp8"],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if backend == "fp8":
+        pytest.importorskip("triton")
+        capability = torch.cuda.get_device_capability()
+        if capability not in {(8, 9), (9, 0), (12, 0), (12, 1)}:
+            pytest.skip("FP8AttentionBackend does not support this GPU")
+    monkeypatch.setattr(
+        tabfm_module,
+        "_TabFM",
+        functools.partial(
+            tabfm_module._TabFM,
+            channels=64,
+            num_inducing_points=128,
+            num_readout_tokens=4,
+            num_icl_layers=4,
+        ),
+    )
+    model = TabFM(task="classification", pretrained=False, device="cuda")
+    for parameter in model.parameters():
+        if not parameter.any():
+            torch.nn.init.normal_(parameter, std=0.02)
+    for module in model.modules():
+        if isinstance(module, InducedTransformerBlock):
+            module.output_block.attn.kv_cache_format = Float8PerHead()
+    for layer in model.models["classification"].icl_block.layers:
+        layer.attn.kv_cache_format = Float8PerHead()
+        if backend == "fp8":
+            layer.attn.sdpa.backend = FP8AttentionBackend()
+    x = torch.randn(300, 6, device="cuda")
+    y = (x.sum(dim=-1, keepdim=True) > 0).long()
+
+    with torch.autocast("cuda", dtype=torch.float16):
+        expected = model(
+            x_context=x[:200],
+            y_context=y[:200],
+            x_query=x[200:],
+            generator=torch.Generator("cuda").manual_seed(0),
+        )
+        model.fit(
+            x=x[:200],
+            y=y[:200],
+            generator=torch.Generator("cuda").manual_seed(0),
+        )
+        actual = model.predict(x[200:])
+
+    torch.testing.assert_close(
+        actual=actual.numerical,
+        expected=expected.numerical,
+    )

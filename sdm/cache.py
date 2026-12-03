@@ -207,7 +207,14 @@ class Int8Tensor(QuantizedTensor):
 
 
 def _fp8_scale(tensor: Tensor, dim: int | tuple[int, ...]) -> Tensor:
-    amax = tensor.abs().amax(dim=dim, keepdim=True).clamp_min(1e-12)
+    # The infinity norm is the absolute maximum, without a copy of `tensor`.
+    amax = torch.linalg.vector_norm(
+        tensor,
+        ord=float("inf"),
+        dim=dim,
+        keepdim=True,
+        dtype=tensor.dtype,
+    ).clamp_min(1e-12)
     return amax / 448
 
 
