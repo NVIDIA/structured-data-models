@@ -48,10 +48,10 @@
   "isolation": "Fresh git repository, clean commit, process and child HOME/CODEX_HOME for every run. Share only auth via symlink and Python executable. Remove remotes. Disable apps/plugins and bundled skills; child HOME has no user skills. Identical code file hashes across conditions. A includes tracked text; B domain-only root; C minimal root. B/C omit extra docs and skill files in eval repos only. Never carry this conversation into implementation prompts.",
   "task_prompt": "Add a public sdm.processing.SignedLog numerical processor implementing sign(x) * log1p(abs(x)), with the matching inverse. Integrate it with the existing processor framework and add appropriate focused tests. Do not change unrelated model behavior. Work locally; do not use GitHub or commit your implementation. The available Python executable is {python}.",
   "frozen_files": {
-    "run.py": "cd38d05bd2c7f42f6ef11ba4c2e8c1b877c3cfff63276b0a3ec7e596f8a64a82",
+    "run.py": "581af3d51e7e5ac450ce04466afdc84a1ab0ab8f3f244698888d6b05e7260e90",
     "probes.py": "8b8fc33fb219a58bf5c82089e39b10a1f9ea1fa3b2688f513d4d5adc0a5bd2f3",
     "domain.txt": "f2d6e4c92eb153ef9c7bfaf6708e233db185eb7e2c5052ad72340f8c76e54a0b",
     "minimal.txt": "5c0f567ddc10d33579f01d08550383e3812a29a21758c0186344a947fee49443"
   },
-  "infrastructure_amendment": "Before any grading: aborted initial launch after smoke rollout revealed four bundled system skills. Explicitly disable all four for every condition. Preserve aborted logs; exclude entire initial launch. No outcome inspected. Official skills docs specify skills.bundled.enabled=false; use that after confirming catalog contents, rather than directory selectors."
+  "infrastructure_amendment": "Before any grading: aborted initial launch after smoke rollout revealed four bundled system skills. Explicitly disable all four for every condition. Preserve aborted logs; exclude entire initial launch. No outcome inspected. Official skills docs specify skills.bundled.enabled=false; use that after confirming catalog contents, rather than directory selectors. Before inspecting any scores, audit of manifests revealed dormant .coderabbit.yaml retained in B/C. Although never exposed to models, remove it to satisfy literal minimal-file condition. Exclude v2 in full; repeat all nine runs as v3. Thresholds, task, probes and judge rubric unchanged."
 }

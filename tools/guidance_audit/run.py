@@ -40,6 +40,7 @@ def prepare(output: Path, python: str) -> None:
                     path.unlink()
                 elif path.is_file() and (
                     path.suffix in {'.md', '.mdc', '.rst'}
+                    or path.name == '.coderabbit.yaml'
                     or '.agents' in path.parts or 'skills' in path.parts
                 ):
                     path.unlink()
@@ -63,6 +64,7 @@ def prepare(output: Path, python: str) -> None:
             if p.is_file() and not p.is_symlink()
             and '.git' not in p.parts
             and p.suffix not in {'.md', '.mdc', '.rst'}
+            and p.name != '.coderabbit.yaml'
             and '.agents' not in p.parts and 'skills' not in p.parts
         }
         text = {
