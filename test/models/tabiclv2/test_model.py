@@ -1,14 +1,18 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+from typing import Literal
+
 import pytest
 import torch
 
 from sdm import Recipe
+from sdm.cache import Float8PerHead
 from sdm.models import TabICLv2
 from sdm.models.tabiclv2.model import _TabICLv2
 from sdm.models.tabiclv2.row_embedding import RowEmbedding
-from sdm.nn import Attention
+from sdm.nn import Attention, InducedTransformerBlock
+from sdm.nn.attention_backend import FP8AttentionBackend
 from sdm.testing import onlyCUDA, onlyFullTest, withCUDA
 
 
@@ -324,3 +328,55 @@ def test_compile(dtype: torch.dtype) -> None:
     predicted = model.predict(x_query)
     assert predicted.allclose(expected, atol=5e-4, rtol=5e-3)
     assert torch.is_inference(predicted)
+
+
+@onlyCUDA
+@pytest.mark.parametrize(
+    ("kv_cache_dtype", "backend"),
+    [
+        pytest.param(None, "torch", id="16bit"),
+        pytest.param(Float8PerHead(), "torch", id="fp8-torch"),
+        pytest.param(Float8PerHead(), "fp8", id="fp8-kernel"),
+    ],
+)
+def test_forward_matches_fit_predict(
+    kv_cache_dtype: Float8PerHead | None,
+    backend: Literal["torch", "fp8"],
+) -> None:
+    if backend == "fp8":
+        pytest.importorskip("triton")
+        capability = torch.cuda.get_device_capability()
+        if capability not in {(8, 9), (9, 0), (12, 0), (12, 1)}:
+            pytest.skip("FP8AttentionBackend does not support this GPU")
+    model = TabICLv2(pretrained=False, device="cuda")
+    for parameter in model.parameters():
+        if not parameter.any():
+            torch.nn.init.normal_(parameter, std=0.02)
+    for module in model.modules():
+        if isinstance(module, InducedTransformerBlock):
+            module.output_block.attn.kv_cache_dtype = kv_cache_dtype
+    for layer in model.models["classification"].icl_block.layers:
+        layer.attn.kv_cache_dtype = kv_cache_dtype
+        if backend == "fp8":
+            layer.attn.sdpa.backend = FP8AttentionBackend()
+    x = torch.randn(300, 6, device="cuda")
+    y = (x.sum(dim=-1, keepdim=True) > 0).long()
+
+    with torch.autocast("cuda", dtype=torch.float16):
+        expected = model(
+            x_context=x[:200],
+            y_context=y[:200],
+            x_query=x[200:],
+            generator=torch.Generator("cuda").manual_seed(0),
+        )
+        model.fit(
+            x=x[:200],
+            y=y[:200],
+            generator=torch.Generator("cuda").manual_seed(0),
+        )
+        actual = model.predict(x[200:])
+
+    torch.testing.assert_close(
+        actual=actual.numerical,
+        expected=expected.numerical,
+    )

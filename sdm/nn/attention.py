@@ -295,6 +295,8 @@ class Attention(torch.nn.Module):
         self.query_transform = query_transform
         self.key_transform = key_transform
         self.query_scaling = query_scaling
+        # The storage dtype of keys and values computed without gradients.
+        self.kv_cache_dtype: KVCacheDType | None = None
         self.sdpa = SDPA(
             num_query_heads=num_query_heads,
             num_key_value_heads=num_key_value_heads,
@@ -448,9 +450,12 @@ class Attention(torch.nn.Module):
             else:
                 key = self.key_transform(key, pos=key_pos)
 
+        if self.kv_cache_dtype is not None and not torch.is_grad_enabled():
+            kv_cache_dtype = self.kv_cache_dtype
+
         if isinstance(key_value, KVCacheEntry):
             entry = key_value
-        elif return_key_value:
+        elif return_key_value or kv_cache_dtype is not None:
             # CUDA autocast runs RMSNorm in fp32, so cast explicitly before
             # caching: https://github.com/pytorch/pytorch/blob/v2.13.0/aten/src/ATen/autocast_mode.h#L875
             entry = KVCacheEntry(key=key.to(value.dtype), value=value)

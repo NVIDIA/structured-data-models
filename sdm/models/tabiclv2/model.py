@@ -19,6 +19,7 @@ from sdm import Recipe, RelatedTables, Stype, TableTensor, Task, TaskLike
 from sdm.cache import Cache
 from sdm.models import ICLModel
 from sdm.models._huggingface import download_checkpoint
+from sdm.models.base.icl import _record_and_replay
 from sdm.models.tabiclv2.ckpt import remap_ckpt
 from sdm.models.tabiclv2.icl import ICLBlock
 from sdm.models.tabiclv2.recipe import default_recipe
@@ -341,6 +342,9 @@ class _TabICLv2(torch.nn.Module):
     ) -> Tensor:  # [..., R_test, out_channels or num_classes]
         if not y.is_floating_point():
             assert num_classes is not None
+
+        if cache is None and not torch.is_grad_enabled():
+            return _record_and_replay(self, x, y, num_classes=num_classes)
 
         x = self.row_embedding(x, y, num_classes=num_classes, cache=cache)
         return self.icl_block(

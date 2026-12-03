@@ -18,8 +18,10 @@ from sdm import (
     Stype,
     TableTensor,
 )
+from sdm.cache import Float8PerHead
 from sdm.models import Callback, KumoTabular
-from sdm.nn.attention_backend import TorchAttentionBackend
+from sdm.nn import InducedTransformerBlock
+from sdm.nn.attention_backend import FP8AttentionBackend, TorchAttentionBackend
 from sdm.testing import onlyCUDA, onlyMPS
 
 
@@ -683,3 +685,44 @@ def test_default_recipe_on_mps(
     assert out2.device == torch.device("mps", 0)
     assert out2.size() == out1.size()
     assert out2.numerical.isfinite().all()
+
+
+@onlyCUDA
+@pytest.mark.parametrize(
+    ("kv_cache_dtype", "backend"),
+    [
+        pytest.param(None, "torch", id="16bit"),
+        pytest.param(Float8PerHead(), "torch", id="fp8-torch"),
+        pytest.param(Float8PerHead(), "fp8", id="fp8-kernel"),
+    ],
+)
+def test_forward_matches_fit_predict(
+    size: Literal["small", "medium", "large"],
+    kv_cache_dtype: Float8PerHead | None,
+    backend: Literal["torch", "fp8"],
+) -> None:
+    if backend == "fp8":
+        pytest.importorskip("triton")
+        capability = torch.cuda.get_device_capability()
+        if capability not in {(8, 9), (9, 0), (12, 0), (12, 1)}:
+            pytest.skip("FP8AttentionBackend does not support this GPU")
+    model = _build("regression", size).cuda()
+    for module in model.modules():
+        if isinstance(module, InducedTransformerBlock):
+            module.output_block.attn.kv_cache_dtype = kv_cache_dtype
+    for layer in model.models["regression"].icl_block.layers:
+        layer.attn.kv_cache_dtype = kv_cache_dtype
+        if backend == "fp8":
+            layer.attn.sdpa.backend = FP8AttentionBackend()
+    x = torch.randn(300, 6, device="cuda")
+    y = x.sum(dim=-1, keepdim=True)
+
+    with torch.autocast("cuda", dtype=torch.float16):
+        expected = model(x[:200], y[:200], x[200:], recipe=_recipe())
+        model.fit(x=x[:200], y=y[:200], recipe=_recipe())
+        actual = model.predict(x[200:])
+
+    torch.testing.assert_close(
+        actual=actual.numerical,
+        expected=expected.numerical,
+    )

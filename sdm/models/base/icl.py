@@ -1019,3 +1019,21 @@ def _unstack(
         )
         for member_out, classes in zip(outs, stacked, strict=True)
     ]
+
+
+def _record_and_replay(
+    network: torch.nn.Module,
+    x: Tensor,  # [..., R, C]
+    y: Tensor,  # [..., R_train]
+    **kwargs: Any,
+) -> Tensor:  # [..., R_test, *]
+    # Run the context rows alone as `fit` does, so that the test rows see the
+    # same keys and values that `predict` replays.
+    cache = Cache()
+    network(x=x[..., : y.size(-1), :], y=y, cache=cache, **kwargs)
+    return network(
+        x=x[..., y.size(-1) :, :],
+        y=y[..., :0],
+        cache=cache.freeze(),
+        **kwargs,
+    )
