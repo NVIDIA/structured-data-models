@@ -12,6 +12,7 @@ from torch import Tensor
 from torch.nn import Linear
 
 from sdm.nn import RMSNorm, TransformerBlock
+from sdm.nn.attention_backend import AttentionBackend, AttentionBackendName
 
 
 class MLP(torch.nn.Module):
@@ -41,6 +42,7 @@ class KumoForecastTransformerBlock(TransformerBlock):
         channels: int,
         hidden_channels: int,
         num_heads: int,
+        backend: AttentionBackendName | AttentionBackend = "torch",
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:
@@ -54,6 +56,7 @@ class KumoForecastTransformerBlock(TransformerBlock):
             key_value_norm=norm,
             scale=1.0,
             bias=False,
+            backend=backend,
             **factory_kwargs,
         )
         self.hidden_channels = hidden_channels

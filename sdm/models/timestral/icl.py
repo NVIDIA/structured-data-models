@@ -13,6 +13,7 @@ from torch import Tensor
 
 from sdm.models.timestral.block import TimestralTransformerBlock
 from sdm.nn import RMSNorm, RotaryEmbedding
+from sdm.nn.attention_backend import AttentionBackend, AttentionBackendName
 
 
 class ICLBlock(torch.nn.Module):
@@ -23,6 +24,7 @@ class ICLBlock(torch.nn.Module):
         column_every: int,
         num_heads: int,
         hidden_channels: int,
+        backend: AttentionBackendName | AttentionBackend = "torch",
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:
@@ -47,6 +49,7 @@ class ICLBlock(torch.nn.Module):
                 if (i + 1) % column_every == 0
                 else hidden_channels,
                 rope=rope,
+                backend=backend,
                 **factory_kwargs,
             )
             for i in range(num_layers)
@@ -57,6 +60,7 @@ class ICLBlock(torch.nn.Module):
                 channels=channels,
                 num_heads=num_heads,
                 hidden_channels=hidden_channels,
+                backend=backend,
                 **factory_kwargs,
             )
             for _ in range(num_layers // column_every)

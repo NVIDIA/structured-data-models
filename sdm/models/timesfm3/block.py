@@ -24,6 +24,7 @@ import torch
 from torch.nn import Linear, ReLU, Sequential
 
 from sdm.nn import RMSNorm, RotaryEmbedding, SoftplusScale, TransformerBlock
+from sdm.nn.attention_backend import AttentionBackend, AttentionBackendName
 
 
 class TimesFM3TransformerBlock(TransformerBlock):
@@ -33,6 +34,7 @@ class TimesFM3TransformerBlock(TransformerBlock):
         num_heads: int,
         mlp: torch.nn.Module | None,
         rope: RotaryEmbedding | None = None,
+        backend: AttentionBackendName | AttentionBackend = "torch",
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:
@@ -65,6 +67,7 @@ class TimesFM3TransformerBlock(TransformerBlock):
             key_transform=Sequential(*key_transforms),
             scale=1.0,
             bias=False,
+            backend=backend,
             **factory_kwargs,
         )
 

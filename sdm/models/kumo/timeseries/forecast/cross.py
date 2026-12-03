@@ -9,6 +9,7 @@ import torch
 from torch import Tensor
 
 from sdm.nn import TransformerBlock
+from sdm.nn.attention_backend import AttentionBackend, AttentionBackendName
 
 
 class CrossChannelTransformerBlock(TransformerBlock):
@@ -28,6 +29,7 @@ class CrossChannelAttention(torch.nn.Module):
         self,
         channels: int,
         num_heads: int,
+        backend: AttentionBackendName | AttentionBackend = "torch",
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:
@@ -37,6 +39,7 @@ class CrossChannelAttention(torch.nn.Module):
             channels=channels,
             num_query_heads=num_heads,
             mlp=None,
+            backend=backend,
             **factory_kwargs,
         )
         torch.nn.init.xavier_uniform_(self.block.attn.qkv_lin.weight)

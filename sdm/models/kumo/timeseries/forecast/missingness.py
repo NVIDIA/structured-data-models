@@ -10,6 +10,7 @@ import torch.nn.functional as F
 from torch import Tensor
 
 from sdm.nn import Attention
+from sdm.nn.attention_backend import AttentionBackend, AttentionBackendName
 
 
 class AdaptiveRevIN(torch.nn.Module):
@@ -102,12 +103,18 @@ class CrossChannelAttention(torch.nn.Module):
         channels: int,
         num_heads: int,
         num_variates: int,
+        backend: AttentionBackendName | AttentionBackend = "torch",
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:
         super().__init__()
         factory_kwargs: dict[str, Any] = {"device": device, "dtype": dtype}
-        self.attn = Attention(channels, num_heads, **factory_kwargs)
+        self.attn = Attention(
+            channels=channels,
+            num_query_heads=num_heads,
+            backend=backend,
+            **factory_kwargs,
+        )
         self.norm = torch.nn.LayerNorm(channels, **factory_kwargs)
         self.channel_embed = torch.nn.Embedding(
             num_variates, channels, **factory_kwargs

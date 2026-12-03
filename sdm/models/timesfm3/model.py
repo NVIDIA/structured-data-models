@@ -40,6 +40,7 @@ from sdm.models.timesfm3.util import (
     gather_future_patches,
 )
 from sdm.nn import ResidualMLP, RevIN
+from sdm.nn.attention_backend import AttentionBackend, AttentionBackendName
 from sdm.tensor.table import TableSchema
 
 
@@ -89,6 +90,10 @@ class TimesFM3(ICLModel):
         accept_license: Whether to accept the `TimesFM Non-Commercial License
             v1.0 <https://huggingface.co/google/timesfm-3.0-pytorch/blob/main/
             LICENSE>`__ without showing the interactive license prompt.
+        attention_backend: The attention backend of all attention layers, or
+            its name: ``"torch"`` (default), ``"fa3"`` or
+            ``"fp8_sdm_triton"``. A call that the backend can't run raises a
+            :class:`RuntimeError`.
         device: The device.
     """
 
@@ -129,11 +134,15 @@ class TimesFM3(ICLModel):
         self,
         pretrained: bool = True,
         accept_license: bool = False,
+        attention_backend: AttentionBackendName | AttentionBackend = "torch",
         device: torch.device | str | None = None,
     ) -> None:
         super().__init__(task=Task.regression)
 
-        self.model = _TimesFM3(device="meta" if pretrained else device)
+        self.model = _TimesFM3(
+            attention_backend=attention_backend,
+            device="meta" if pretrained else device,
+        )
 
         if pretrained:
             self._load_from_pretrained(accept_license, device=device)
@@ -239,6 +248,7 @@ class _TimesFM3(torch.nn.Module):
         channels: int = 1280,
         num_layers: int = 20,
         num_heads: int = 16,
+        attention_backend: AttentionBackendName | AttentionBackend = "torch",
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
         refinement: bool = True,
@@ -265,6 +275,7 @@ class _TimesFM3(torch.nn.Module):
             out_channels=output_patch_size * num_quantiles,
             num_layers=num_layers,
             num_heads=num_heads,
+            backend=attention_backend,
             **factory_kwargs,
         )
 

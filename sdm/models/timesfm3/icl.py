@@ -25,6 +25,7 @@ from torch.nn import Linear, ModuleList, ReLU, RMSNorm, Sequential
 
 from sdm.models.timesfm3.block import TimesFM3TransformerBlock
 from sdm.nn import RotaryEmbedding
+from sdm.nn.attention_backend import AttentionBackend, AttentionBackendName
 
 
 class ICLBlock(torch.nn.Module):
@@ -34,6 +35,7 @@ class ICLBlock(torch.nn.Module):
         channels: int,
         num_layers: int,
         num_heads: int,
+        backend: AttentionBackendName | AttentionBackend = "torch",
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:
@@ -54,6 +56,7 @@ class ICLBlock(torch.nn.Module):
                 num_heads=num_heads,
                 mlp=None,
                 rope=rope,
+                backend=backend,
                 **factory_kwargs,
             )
             for _ in range(num_layers)
@@ -69,6 +72,7 @@ class ICLBlock(torch.nn.Module):
                     Linear(channels, channels, bias=False, **factory_kwargs),
                     RMSNorm(channels, **factory_kwargs),
                 ),
+                backend=backend,
                 **factory_kwargs,
             )
             for _ in range(num_layers)

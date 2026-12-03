@@ -23,6 +23,7 @@ import torch
 from torch.nn import Linear, ReLU, Sequential
 
 from sdm.nn import RMSNorm, RotaryEmbedding, TransformerBlock
+from sdm.nn.attention_backend import AttentionBackend, AttentionBackendName
 
 
 class Chronos2TransformerBlock(TransformerBlock):
@@ -32,6 +33,7 @@ class Chronos2TransformerBlock(TransformerBlock):
         num_heads: int,
         mlp: torch.nn.Module | None,
         rope: RotaryEmbedding | None = None,
+        backend: AttentionBackendName | AttentionBackend = "torch",
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:
@@ -47,6 +49,7 @@ class Chronos2TransformerBlock(TransformerBlock):
             mlp=mlp,
             scale=1.0,
             bias=False,
+            backend=backend,
             **factory_kwargs,
         )
 

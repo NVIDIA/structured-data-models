@@ -15,6 +15,7 @@ from torch import Tensor
 from torch.nn import Linear, Sequential, Sigmoid
 
 from sdm.nn import RMSNorm, RotaryEmbedding, SwiGLU, TransformerBlock
+from sdm.nn.attention_backend import AttentionBackend, AttentionBackendName
 
 
 class MonotoneQuantiles(torch.nn.Module):
@@ -63,6 +64,7 @@ class TimestralTransformerBlock(TransformerBlock):
         num_heads: int,
         hidden_channels: int | None,
         rope: RotaryEmbedding | None = None,
+        backend: AttentionBackendName | AttentionBackend = "torch",
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:
@@ -91,6 +93,7 @@ class TimestralTransformerBlock(TransformerBlock):
             if hidden_channels is not None
             else None,
             bias=False,
+            backend=backend,
             **factory_kwargs,
         )
 

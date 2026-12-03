@@ -38,6 +38,7 @@ from sdm.models.chronos2.icl import ICLBlock
 from sdm.models.chronos2.recipe import default_recipe
 from sdm.models.chronos2.util import rollout_quantiles
 from sdm.nn import ResidualMLP
+from sdm.nn.attention_backend import AttentionBackend, AttentionBackendName
 from sdm.tensor.table import TableSchema
 
 QUANTILES = (0.01, *[i / 100 for i in range(5, 100, 5)], 0.99)
@@ -82,6 +83,10 @@ class Chronos2(ICLModel):
 
     Args:
         pretrained: Whether to load the pretrained checkpoint.
+        attention_backend: The attention backend of all attention layers, or
+            its name: ``"torch"`` (default), ``"fa3"`` or
+            ``"fp8_sdm_triton"``. A call that the backend can't run raises a
+            :class:`RuntimeError`.
         device: The device.
 
     Additional Forward Parameters:
@@ -126,11 +131,15 @@ class Chronos2(ICLModel):
     def __init__(
         self,
         pretrained: bool = True,
+        attention_backend: AttentionBackendName | AttentionBackend = "torch",
         device: torch.device | str | None = None,
     ) -> None:
         super().__init__(task=Task.regression)
 
-        self.model = _Chronos2(device="meta" if pretrained else device)
+        self.model = _Chronos2(
+            attention_backend=attention_backend,
+            device="meta" if pretrained else device,
+        )
 
         if pretrained:
             self._load_from_pretrained(device)
@@ -273,6 +282,7 @@ class _Chronos2(torch.nn.Module):
         patch_size: int = 16,
         context_length: int = 8192,
         max_output_patches: int = 64,
+        attention_backend: AttentionBackendName | AttentionBackend = "torch",
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:
@@ -298,6 +308,7 @@ class _Chronos2(torch.nn.Module):
             num_layers=num_layers,
             num_heads=num_heads,
             hidden_channels=hidden_channels,
+            backend=attention_backend,
             **factory_kwargs,
         )
         self.head = ResidualMLP(

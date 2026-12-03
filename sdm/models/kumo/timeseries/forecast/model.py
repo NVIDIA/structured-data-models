@@ -33,6 +33,7 @@ from sdm.models.kumo.timeseries.forecast.missingness import (
 )
 from sdm.models.kumo.timeseries.forecast.recipe import default_recipe
 from sdm.nn import RevIN, SinusoidalEmbedding
+from sdm.nn.attention_backend import AttentionBackend, AttentionBackendName
 
 
 class KumoForecast(ICLModel):
@@ -71,6 +72,10 @@ class KumoForecast(ICLModel):
         missingness: Whether to select the missingness-aware model variant
             (using 96-step context and 24-step forecast blocks).
         pretrained: Whether to load the pretrained checkpoint.
+        attention_backend: The attention backend of all attention layers, or
+            its name: ``"torch"`` (default), ``"fa3"`` or
+            ``"fp8_sdm_triton"``. A call that the backend can't run raises a
+            :class:`RuntimeError`.
         device: The device.
 
     Additional Forward Parameters:
@@ -121,6 +126,7 @@ class KumoForecast(ICLModel):
         cross_channel: bool = True,
         missingness: bool = False,
         pretrained: bool = True,
+        attention_backend: AttentionBackendName | AttentionBackend = "torch",
         device: torch.device | str | None = None,
     ) -> None:
         super().__init__(task=Task.regression)
@@ -139,11 +145,13 @@ class KumoForecast(ICLModel):
         self.model: _KumoForecast | _KumoForecastMissingness
         if missingness:
             self.model = _KumoForecastMissingness(
+                attention_backend=attention_backend,
                 device="meta" if pretrained else device,
             )
         else:
             self.model = _KumoForecast(
                 cross_channel=cross_channel,
+                attention_backend=attention_backend,
                 device="meta" if pretrained else device,
             )
 
@@ -392,6 +400,7 @@ class _KumoForecast(torch.nn.Module):
         num_layers: int = 24,
         num_heads: int = 16,
         cross_channel_heads: int = 8,
+        attention_backend: AttentionBackendName | AttentionBackend = "torch",
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:
@@ -419,6 +428,7 @@ class _KumoForecast(torch.nn.Module):
             num_heads=num_heads,
             num_buckets=32,
             max_distance=128,
+            backend=attention_backend,
             **factory_kwargs,
         )
         self.cross_channel: CrossChannelAttention | None = None
@@ -426,6 +436,7 @@ class _KumoForecast(torch.nn.Module):
             self.cross_channel = CrossChannelAttention(
                 channels=channels,
                 num_heads=cross_channel_heads,
+                backend=attention_backend,
                 **factory_kwargs,
             )
 
@@ -503,6 +514,7 @@ class _KumoForecastMissingness(torch.nn.Module):
         num_layers: int = 24,
         num_heads: int = 16,
         cross_channel_heads: int = 8,
+        attention_backend: AttentionBackendName | AttentionBackend = "torch",
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:
@@ -534,12 +546,14 @@ class _KumoForecastMissingness(torch.nn.Module):
             num_heads=num_heads,
             num_buckets=32,
             max_distance=128,
+            backend=attention_backend,
             **factory_kwargs,
         )
         self.cross_channel = MissingnessCrossChannelAttention(
             channels=channels,
             num_heads=cross_channel_heads,
             num_variates=in_channels,
+            backend=attention_backend,
             **factory_kwargs,
         )
         self.missingness_adapter = MissingnessAdapter(

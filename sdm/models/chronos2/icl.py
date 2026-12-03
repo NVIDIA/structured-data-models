@@ -25,6 +25,7 @@ from torch.nn import Linear, ModuleList, ReLU, Sequential
 
 from sdm.models.chronos2.block import Chronos2TransformerBlock
 from sdm.nn import RMSNorm, RotaryEmbedding
+from sdm.nn.attention_backend import AttentionBackend, AttentionBackendName
 
 
 class ICLBlock(torch.nn.Module):
@@ -34,6 +35,7 @@ class ICLBlock(torch.nn.Module):
         num_layers: int,
         num_heads: int,
         hidden_channels: int,
+        backend: AttentionBackendName | AttentionBackend = "torch",
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:
@@ -53,6 +55,7 @@ class ICLBlock(torch.nn.Module):
                 num_heads=num_heads,
                 mlp=None,
                 rope=rope,
+                backend=backend,
                 **factory_kwargs,
             )
             for _ in range(num_layers)
@@ -67,6 +70,7 @@ class ICLBlock(torch.nn.Module):
                     ReLU(),
                     Linear(hidden_channels, channels, False, **factory_kwargs),
                 ),
+                backend=backend,
                 **factory_kwargs,
             )
             for _ in range(num_layers)

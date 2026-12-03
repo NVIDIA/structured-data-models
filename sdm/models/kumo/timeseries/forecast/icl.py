@@ -14,6 +14,7 @@ from sdm.models.kumo.timeseries.forecast.block import (
     KumoForecastTransformerBlock,
 )
 from sdm.nn import RMSNorm
+from sdm.nn.attention_backend import AttentionBackend, AttentionBackendName
 
 
 class ICLBlock(torch.nn.Module):
@@ -25,6 +26,7 @@ class ICLBlock(torch.nn.Module):
         num_heads: int,
         num_buckets: int,
         max_distance: int,
+        backend: AttentionBackendName | AttentionBackend = "torch",
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:
@@ -47,6 +49,7 @@ class ICLBlock(torch.nn.Module):
                     channels=channels,
                     hidden_channels=hidden_channels,
                     num_heads=num_heads,
+                    backend=backend,
                     **factory_kwargs,
                 )
                 for _ in range(num_layers)
