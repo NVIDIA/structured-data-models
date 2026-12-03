@@ -519,9 +519,10 @@ def _offload_inputs(
 # More than 10 classes run through ECOC codebooks.
 @pytest.mark.parametrize("num_classes", [0, 3, 12])
 def test_offload(num_classes: int, monkeypatch: pytest.MonkeyPatch) -> None:
-    # Stream the 7 query rows in 4 chunks, with batches of 2 and 1
-    # estimators:
+    # Stream the 24 context and 7 query rows in chunks of 2 rows, keeping 5
+    # context rows on the device, with batches of 2 and 1 estimators:
     monkeypatch.setenv("SDM_OFFLOAD_ROWS_PER_CHUNK", "2")
+    monkeypatch.setenv("SDM_OFFLOAD_RESIDENT_ROWS", "5")
     model = _build("classification" if num_classes else "regression", "small")
     x_context, target, x_query = _offload_inputs(num_classes)
 
@@ -563,20 +564,79 @@ def test_offload(num_classes: int, monkeypatch: pytest.MonkeyPatch) -> None:
         )
 
 
+@onlyCUDA
+@pytest.mark.parametrize("num_classes", [0, 3, 12])
+def test_offload_autocast(
+    num_classes: int,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Keep 10 of the 24 context rows on the device and stream the others
+    # through pinned host memory:
+    monkeypatch.setenv("SDM_OFFLOAD_ROWS_PER_CHUNK", "5")
+    monkeypatch.setenv("SDM_OFFLOAD_RESIDENT_ROWS", "10")
+    device = torch.device("cuda")
+    model = _build(
+        "classification" if num_classes else "regression", "small"
+    ).to(device)
+    x_context, target, x_query = (
+        table.to(device) for table in _offload_inputs(num_classes)
+    )
+
+    def fit_predict(offload: bool) -> TableTensor:
+        with torch.autocast("cuda", dtype=torch.float16):
+            model.fit(
+                x=x_context,
+                y=target,
+                num_estimators=2,
+                generator=torch.Generator(device).manual_seed(0),
+                offload=offload,
+            )
+            return model.predict(x_query)
+
+    torch.testing.assert_close(
+        actual=fit_predict(offload=True).numerical,
+        expected=fit_predict(offload=False).numerical,
+        atol=1e-2,
+        rtol=1e-2,
+    )
+
+
 def test_offload_memory(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SDM_OFFLOAD_ROWS_PER_CHUNK", "2")
     model = _build("regression", "small")
     # The cell tokens of many rows outweigh the other activations:
     x_context, x_query = torch.randn(512, 20).split(256)
     y_context = torch.randn(256, 1)
-    model.fit(x_context, y_context, num_estimators=2, estimator_batch_size=2)
 
-    def largest_allocation(offload: bool) -> int:
-        with LargestAllocation() as allocation:
-            model.predict(x_query, offload=offload)
-        return allocation.nbytes
+    def fit(offload: bool) -> None:
+        model.fit(
+            x=x_context,
+            y=y_context,
+            num_estimators=2,
+            estimator_batch_size=2,
+            offload=offload,
+        )
 
-    assert largest_allocation(offload=True) < largest_allocation(offload=False)
+    def predict(offload: bool) -> None:
+        model.predict(x_query, offload=offload)
+
+    def forward(offload: bool) -> None:
+        model(
+            x_context=x_context,
+            y_context=y_context,
+            x_query=x_query,
+            num_estimators=2,
+            estimator_batch_size=2,
+            offload=offload,
+        )
+
+    for call in (fit, predict, forward):
+        nbytes = []
+        for offload in (True, False):
+            with LargestAllocation() as allocation:
+                call(offload=offload)
+            nbytes.append(allocation.nbytes)
+        assert nbytes[0] < nbytes[1], call.__name__
 
 
 @pytest.mark.parametrize(
@@ -690,6 +750,28 @@ def test_compile_predict_offload(num_classes: int) -> None:
         atol=1e-4,
         rtol=1e-4,
     )
+
+
+@pytest.mark.usefixtures("compilation")
+def test_compile_predict_after_offloaded_fit() -> None:
+    counter = CompileCounter()
+    model = _build("regression", "small", compile={"backend": counter})
+    # Predictions without offloading after offloaded fits on tables with other
+    # numbers of rows and columns share one graph of the model.
+    for rows, columns in ((40, 4), (30, 6)):
+        x = torch.randn(rows + 8, columns)
+        model.fit(
+            x[:rows], torch.randn(rows, 1), num_estimators=2, offload=True
+        )
+        torch.testing.assert_close(
+            actual=model.predict(x[rows:], offload=False).numerical,
+            expected=_uncompiled(model)
+            .predict(x[rows:], offload=False)
+            .numerical,
+            atol=1e-4,
+            rtol=1e-4,
+        )
+    assert counter.frame_count == 1
 
 
 @pytest.mark.usefixtures("compilation")

@@ -20,6 +20,7 @@ def estimate_fit_batch_size(
     memory_budget: int,
     num_estimators: int = 1,
     dtype: torch.dtype = torch.float16,
+    offload: bool = False,
 ) -> int:
     """Estimate how many ensemble members to fit together.
 
@@ -34,6 +35,9 @@ def estimate_fit_batch_size(
         memory_budget: Available bytes excluding weights and inputs.
         num_estimators: Total number of ensemble members.
         dtype: Neural execution or autocast dtype.
+        offload: Whether to estimate for
+            :meth:`~sdm.models.KumoTabular.fit` with ``offload=True``, which
+            keeps the cell tokens of the context rows in host memory.
 
     Returns:
         At least one member, capped at ``num_estimators``. Pass this as
@@ -48,6 +52,7 @@ def estimate_fit_batch_size(
         num_columns=num_columns,
         num_classes=num_classes,
         dtype=dtype,
+        offload=offload,
     )
     capacity = (memory_budget // 2) // max(
         num_rows * (workspace + cache) + member, 1
@@ -107,6 +112,7 @@ def _row_bytes(
     num_columns: int,
     num_classes: int,
     dtype: torch.dtype,
+    offload: bool = False,
 ) -> tuple[int, int, int]:
     task = Task.classification if num_classes else Task.regression
     network = cast(_KumoTabular, model.models[task])
@@ -121,9 +127,12 @@ def _row_bytes(
         )
     # The default recipe adds count columns and keeps at most 500 features.
     columns = min(2 * num_columns, 500)
+    # Offloading keeps the readout tokens of the rows on the device, but not
+    # their cell tokens:
+    tokens = row.readout_token.size(0) + (0 if offload else columns)
     element_size = dtype.itemsize
     workspace = tasks * (
-        element_size * 4 * (columns + row.readout_token.size(0)) * row.channels
+        element_size * 4 * tokens * row.channels
         + layer.peak_bytes_per_example(
             element_size=element_size, query_length=1
         )

@@ -81,6 +81,38 @@ def rows_per_chunk(rows: int, row_bytes: int, device: torch.device) -> int:
     return max(min(size, rows), 1)
 
 
+def resident_rows(
+    rows: int,
+    row_bytes: int,
+    extra_bytes: int,
+    device: torch.device,
+) -> int:
+    r"""Rows of ``row_bytes`` bytes each to keep on ``device`` out of ``rows``.
+
+    On CUDA devices, the rows fit in the device memory available to this
+    process, less ``extra_bytes`` that the caller allocates next to them and
+    four times :func:`chunk_memory_limit` for the temporaries of the
+    operations that run next to them, each bounded by one chunk. Elsewhere,
+    device memory is host memory, so all rows stay on the device. The
+    ``SDM_OFFLOAD_RESIDENT_ROWS`` environment variable overrides both. The
+    result lies in ``[0, rows]``.
+    """
+    if "SDM_OFFLOAD_RESIDENT_ROWS" in os.environ:
+        size = int(os.environ["SDM_OFFLOAD_RESIDENT_ROWS"])
+    elif device.type == "cuda":
+        free, total = torch.cuda.mem_get_info(device)
+        limit = int(total * torch.cuda.get_per_process_memory_fraction(device))
+        reserved = torch.cuda.memory_reserved(device)
+        # Memory that the caching allocator reserves but does not use:
+        unused = reserved - torch.cuda.memory_allocated(device)
+        available = min(free, limit - reserved) + unused
+        available -= extra_bytes + 4 * chunk_memory_limit(device)
+        size = available // max(row_bytes, 1)
+    else:
+        size = rows
+    return max(min(size, rows), 0)
+
+
 def split_size(num_items: int, item_bytes: int, device: torch.device) -> int:
     r"""Split size of balanced chunks of items of ``item_bytes`` bytes each.
 

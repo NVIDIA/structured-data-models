@@ -137,11 +137,27 @@ with torch.amp.autocast("cuda", dtype=torch.float16):
 Preprocessing and postprocessing routines remain outside the model’s autocast policy.
 They will run with the dtypes of the model inputs.
 
+(offloading)=
+
+## Offloading
+
+Models that {py:attr}`~sdm.models.ICLModel.supports_offload`, such as {py:class}`~sdm.models.KumoTabular`, can fit and predict on contexts whose intermediate activations exceed GPU memory:
+
+```python
+model.fit(x_context, y_context, offload=True)
+out = model.predict(x_query)  # Offloads like fit; pass offload=False to override.
+```
+
+Offloading keeps per-row activations of the context in pinned host memory and streams them through the device in chunks of rows, and query rows run in chunks.
+Predictions are unchanged up to rounding but slower, so enable it only when the default path runs out of memory.
+It needs host memory for the activations that do not fit on the device.
+It is inference only, and offloaded predictions run uncompiled.
+
 ## Context Selection
 
 The context determines which labeled examples the model can use for prediction.
 Its size and composition affect accuracy, memory use, and latency.
-Using all available training rows as context is generally preferred, but may exceed your memory or latency budget.
+Using all available training rows as context is generally preferred, but may exceed your memory or latency budget; {ref}`offloading` trades latency for device memory in supported models.
 When a smaller context is needed, useful selection strategies include:
 
 - **Random sampling:** Use a representative subset as a baseline.

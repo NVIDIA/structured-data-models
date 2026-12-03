@@ -95,6 +95,10 @@ class KumoTabular(ICLModel):
     16 attention heads. Its four 256-channel readout tokens concatenate
     directly to that width without a projection layer.
 
+    With ``offload=True``, the row embedding keeps the cell tokens of the
+    context rows in host memory and processes rows in chunks; the in-context
+    learning stage and its cache stay on the device.
+
     Args:
         task: The tasks to initialize. If ``None``, all tasks supported by this
             model are initialized.

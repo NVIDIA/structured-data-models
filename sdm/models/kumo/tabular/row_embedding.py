@@ -3,6 +3,7 @@
 
 # ruff: noqa: D101, D102
 
+import itertools
 import math
 from collections.abc import Sequence
 from typing import Any, cast
@@ -11,17 +12,20 @@ import torch
 from torch import Tensor
 from torch.nn import Embedding, Linear, ModuleList, Parameter
 
-from sdm._memory import rows_per_chunk
-from sdm.cache import Cache, KVCacheEntry
+from sdm._memory import resident_rows, rows_per_chunk
+from sdm._offload import OffloadedTensor, active_workspace
+from sdm.cache import Cache, KVCacheDType, KVCacheEntry
 from sdm.models.kumo.tabular.block import KumoTabularTransformerBlock
 from sdm.models.kumo.tabular.cell_embedding import CellEmbedding
 from sdm.nn import (
+    AttentionState,
     GatedLogScale,
     InducedTransformerBlock,
     LogScale,
     RMSNorm,
     RotaryEmbedding,
 )
+from sdm.nn.attention import _new_like
 from sdm.nn.attention_backend import AttentionBackend
 
 
@@ -126,23 +130,11 @@ class RowEmbedding(torch.nn.Module):
         offload: bool = False,
     ) -> Tensor:  # [..., R, K * D]
 
-        if offload and cache is not None and cache.is_replaying:
+        if offload:
             # Offloading supports neither padded columns nor padded rows:
             assert num_columns is None
             assert train_size is None
-            out = self._replay_rows(
-                x=x,
-                categorical_mask=categorical_mask,
-                impute_mean=self.cell_embedding.impute_mean(
-                    x=x,
-                    train_size=None,
-                    cache=cache,
-                ),
-                entries=[
-                    cast(KVCacheEntry, cache[f"row_embedding.col_block{i}"])
-                    for i in range(len(self.col_blocks))
-                ],
-            )
+            out = self._forward_offload(x, y, categorical_mask, cache=cache)
             return self.norm(out).flatten(-2)
 
         *B, R, C = x.size()
@@ -184,11 +176,7 @@ class RowEmbedding(torch.nn.Module):
             )
 
         if y.numel() > 0:
-            if self.y_emb is not None:
-                y_emb = self.y_emb(y).unsqueeze(-2)  # [..., R_train, 1, D]
-            else:
-                assert self.y_lin is not None
-                y_emb = self.y_lin(y.unsqueeze(-1)).unsqueeze(-2)
+            y_emb = self._embed_labels(y)  # [..., R_train, 1, D]
             if train_size is not None:
                 context = torch.arange(R_train, device=y.device)
                 context = context < train_size[..., None]
@@ -265,32 +253,232 @@ class RowEmbedding(torch.nn.Module):
 
         return self.norm(buffer if buffer is not None else x).flatten(-2)
 
+    def _embed_labels(
+        self,
+        y: Tensor,  # [..., R_train]
+    ) -> Tensor:  # [..., R_train, 1, D]
+        if self.y_emb is not None:
+            return self.y_emb(y).unsqueeze(-2)
+        assert self.y_lin is not None
+        return self.y_lin(y.unsqueeze(-1)).unsqueeze(-2)
+
+    def _forward_offload(
+        self,
+        x: Tensor,  # [..., R, C]
+        y: Tensor,  # [..., R_train]
+        categorical_mask: Tensor,  # [..., C]
+        cache: Cache | None,
+    ) -> Tensor:  # [..., R, K, D]
+        # Given the keys and values of the column blocks, every row depends
+        # only on itself. Context rows build them in passes over offloaded
+        # tokens, and query rows replay them.
+        *B, R, C = x.size()
+        R_train = y.size(-1)
+        K = self.readout_token.size(-2)
+        D = self.channels
+        L = len(self.col_blocks)
+        keys = [f"row_embedding.col_block{i}" for i in range(L)]
+        readout = x.new_empty(
+            (*B, R, K, D),
+            dtype=torch.get_autocast_dtype(x.device.type)
+            if torch.is_autocast_enabled(x.device.type)
+            else x.dtype,
+        )
+
+        if cache is not None and cache.is_replaying:
+            self._replay_rows(
+                x=x,
+                categorical_mask=categorical_mask,
+                impute_mean=self.cell_embedding.impute_mean(
+                    x=x,
+                    train_size=None,
+                    cache=cache,
+                ),
+                entries=[cast(KVCacheEntry, cache[key]) for key in keys],
+                out=readout,
+            )
+            return readout
+
+        impute_mean = self.cell_embedding.impute_mean(
+            x=x,
+            train_size=R_train,
+            cache=cache,
+        )  # [..., 1, C]
+        categorical_mask = categorical_mask.expand(*B, C)
+        recording = cache is not None and cache.is_recording
+        kv_cache_dtype = None
+        if cache is not None:
+            kv_cache_dtype = cache.kv_cache_dtype.get("row_embedding")
+
+        # Chunks and resident rows are sized once for all leading indices.
+        # Next to the resident rows, the passes allocate the chunk buffers,
+        # the keys and values of one leading index and of the recorded ones,
+        # and the float32 summary with its merge:
+        row_bytes = (K + C) * D * readout.dtype.itemsize
+        step = rows_per_chunk(
+            rows=R_train,
+            row_bytes=row_bytes,
+            device=x.device,
+        )
+        col_block = cast(InducedTransformerBlock, self.col_blocks[0])
+        M = col_block.inducing_points.size(0)
+        entry_bytes = L * 2 * C * M * D * readout.dtype.itemsize
+        extra_bytes = OffloadedTensor.num_slots * step * row_bytes
+        extra_bytes += entry_bytes * (math.prod(B) + 1 if recording else 1)
+        extra_bytes += 3 * C * M * D * 4
+        resident = resident_rows(
+            rows=R_train,
+            row_bytes=row_bytes,
+            extra_bytes=extra_bytes,
+            device=x.device,
+        )
+
+        # Leading indices, such as estimators and codes, run one at a time:
+        recorded: list[KVCacheEntry] = []
+        for index in itertools.product(*map(range, B)):
+            entries = self._embed_context(
+                x=x[index][:R_train],
+                y=y[index],
+                categorical_mask=categorical_mask[index],
+                impute_mean=impute_mean[index],
+                step=step,
+                resident=resident,
+                kv_cache_dtype=kv_cache_dtype,
+                out=readout[index][:R_train],
+            )
+            self._replay_rows(
+                x=x[index][R_train:],
+                categorical_mask=categorical_mask[index],
+                impute_mean=impute_mean[index],
+                entries=entries,
+                out=readout[index][R_train:],
+            )
+
+            if recording:
+                if not recorded:
+                    # Keep the memory layout of quantized keys and values:
+                    recorded = [
+                        entry._apply_tensor(
+                            lambda t: _new_like(t[None], math.prod(B)).view(
+                                *B, *t.size()
+                            )
+                        )
+                        for entry in entries
+                    ]
+                for full, entry in zip(recorded, entries, strict=True):
+                    for tensor, part in zip(
+                        full._tensors(), entry._tensors(), strict=True
+                    ):
+                        tensor[index] = part
+            del entries
+
+        if cache is not None and recording:
+            for key, entry in zip(keys, recorded, strict=True):
+                # The estimators (-3) and the columns (-1) of the table in
+                # keys and values of shape `[E, C, I, H, D]`.
+                cache._record(key, entry, dims={-3: -5, -1: -4})
+        return readout
+
+    def _embed_context(
+        self,
+        x: Tensor,  # [R_train, C]
+        y: Tensor,  # [R_train]
+        categorical_mask: Tensor,  # [C]
+        impute_mean: Tensor,  # [1, C]
+        step: int,
+        resident: int,
+        kv_cache_dtype: KVCacheDType | None,
+        out: Tensor,  # [R_train, K, D]
+    ) -> list[KVCacheEntry]:  # [C, M, H, D // H] per layer
+        # Column block `p` summarizes the context rows after row block `p - 1`
+        # into keys and values. The rows take L + 1 passes over the offloaded
+        # tokens: pass `p` embeds the rows (p <= 1) or loads them, runs layer
+        # `p - 1` with its keys and values, and folds the rows into the
+        # summary of column block `p`, which is complete after the pass.
+        R, C = x.size()
+        K = self.readout_token.size(-2)
+        D = self.channels
+        L = len(self.col_blocks)
+        col_blocks = cast(Sequence[InducedTransformerBlock], self.col_blocks)
+
+        entries: list[KVCacheEntry] = []
+        with OffloadedTensor(
+            rows=R,
+            row_shape=(K + C, D),
+            dtype=out.dtype,
+            device=x.device,
+            rows_per_chunk=step,
+            resident_rows=resident,
+            workspace=active_workspace(),
+        ) as offloaded:
+            for p in range(L + 1):
+                last = p == L
+                state: AttentionState | None = None
+                for rows, tokens in offloaded.chunks(
+                    load=p >= 2,
+                    store=1 <= p < L,
+                ):  # [N, K + C, D]
+                    if p <= 1:
+                        self._embed_rows(
+                            x=x[rows],
+                            categorical_mask=categorical_mask,
+                            impute_mean=impute_mean,
+                            tokens=tokens,
+                        )
+                        y_emb = self._embed_labels(y[rows])  # [N, 1, D]
+                        tokens[:, K:, :] += y_emb.to(out.dtype)
+                    if p >= 1:
+                        self._apply_layer(
+                            i=p - 1,
+                            tokens=tokens,
+                            entry=entries[p - 1],
+                            out=out[rows] if last else None,
+                        )
+                    if not last:
+                        state = col_blocks[p].partial_induce(
+                            key_value=tokens[:, K:, :].transpose(0, 1),
+                            state=state,
+                            key_len=R,
+                            batch_size_limit="auto",
+                        )  # [C, M, H, D // H]
+
+                if not last:
+                    if state is None:  # Without context rows.
+                        state = col_blocks[p].partial_induce(
+                            key_value=out.new_empty((C, 0, D)),
+                            key_len=0,
+                            batch_size_limit="auto",
+                        )
+                    entries.append(
+                        col_blocks[p].finish_induce(
+                            state,
+                            kv_cache_dtype=kv_cache_dtype,
+                        )
+                    )
+
+        return entries
+
     def _replay_rows(
         self,
         x: Tensor,  # [..., R, C]
         categorical_mask: Tensor,  # [..., C]
         impute_mean: Tensor,  # [..., 1, C]
         entries: Sequence[KVCacheEntry],
-    ) -> Tensor:  # [..., R, K, D]
+        out: Tensor,  # [..., R, K, D]
+    ) -> None:
         # Every row depends only on itself given the keys and values of the
         # column blocks, so chunks of rows run through all layers in turn,
         # and only the readout tokens of all rows are kept.
         *B, R, C = x.size()
         K = self.readout_token.size(-2)
         D = self.channels
-        dtype = (
-            torch.get_autocast_dtype(x.device.type)
-            if torch.is_autocast_enabled(x.device.type)
-            else x.dtype
-        )
 
-        readout = x.new_empty((*B, R, K, D), dtype=dtype)
         step = rows_per_chunk(
             rows=R,
-            row_bytes=math.prod(B) * (K + C) * D * dtype.itemsize,
+            row_bytes=math.prod(B) * (K + C) * D * out.dtype.itemsize,
             device=x.device,
         )
-        buffer = x.new_empty((*B, min(step, R), K + C, D), dtype=dtype)
+        buffer = x.new_empty((*B, min(step, R), K + C, D), dtype=out.dtype)
         for start in range(0, R, step):
             end = min(start + step, R)
             tokens = buffer[..., : end - start, :, :]
@@ -306,10 +494,8 @@ class RowEmbedding(torch.nn.Module):
                     i=i,
                     tokens=tokens,
                     entry=entry,
-                    out=readout[..., start:end, :, :] if last else None,
+                    out=out[..., start:end, :, :] if last else None,
                 )
-
-        return readout
 
     def _embed_rows(
         self,

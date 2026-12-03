@@ -93,3 +93,27 @@ def test_estimate_batch_size_bounds() -> None:
         )
         == 16
     )
+
+
+@pytest.mark.parametrize("num_classes", [0, 100])
+def test_estimate_fit_batch_size_offload(num_classes: int) -> None:
+    task: Literal["classification", "regression"] = (
+        "classification" if num_classes else "regression"
+    )
+    model = KumoTabular(
+        task=task, size="large", pretrained=False, device="meta"
+    )
+    x, y = _context(500, num_classes)
+    # The cell tokens of the context rows do not count against the budget:
+    sizes = [
+        estimate_fit_batch_size(
+            model,
+            x,
+            y,
+            memory_budget=2**36,
+            num_estimators=64,
+            offload=offload,
+        )
+        for offload in (False, True)
+    ]
+    assert sizes[0] < sizes[1]
