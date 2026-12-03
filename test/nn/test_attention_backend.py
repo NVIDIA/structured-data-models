@@ -72,13 +72,13 @@ def test_sdpa_backend() -> None:
     value = torch.randn_like(key)
     sdpa = SDPA(num_query_heads=4, backend=MyAttentionBackend())
     fa3 = SDPA(num_query_heads=4, backend="fa3")
-    fp8_sdm_triton = SDPA(num_query_heads=4, backend="fp8_sdm_triton")
+    fp8_sdpa = SDPA(num_query_heads=4, backend="fp8")
 
     assert sdpa(query, key, value).eq(0).all()
     with pytest.raises(RuntimeError, match="FlashAttention3Backend does not"):
         fa3(query, key, value, is_causal=True)
     with pytest.raises(RuntimeError, match="FP8AttentionBackend does not"):
-        fp8_sdm_triton(query, key, value)
+        fp8_sdpa(query, key, value)
     with pytest.raises(ValueError, match="Unsupported attention backend"):
         SDPA(num_query_heads=4, backend="unknown")
 
@@ -106,7 +106,7 @@ def test_sdpa_backend() -> None:
 
 def test_attention_backend_list_registry() -> None:
     names = AttentionBackend.list_registry()
-    assert {"torch", "fa3", "fp8_sdm_triton"} <= set(names)
+    assert {"torch", "fa3", "fp8"} <= set(names)
 
 
 @onlyCUDA

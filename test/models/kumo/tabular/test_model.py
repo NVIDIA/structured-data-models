@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-from typing import Any, Literal, cast
+from typing import Any, ClassVar, Literal, cast
 
 import pandas as pd
 import pytest
@@ -19,7 +19,7 @@ from sdm import (
     TableTensor,
 )
 from sdm.models import Callback, KumoTabular
-from sdm.nn.attention_backend import TorchAttentionBackend
+from sdm.nn.attention_backend import AttentionBackend, TorchAttentionBackend
 from sdm.testing import onlyCUDA, onlyMPS
 
 
@@ -325,7 +325,7 @@ def test_fit_predict_fp8_attention_backend() -> None:
         task="regression",
         size="small",
         pretrained=False,
-        attention_backend={"icl": "fp8_sdm_triton"},
+        attention_backend={"icl": "fp8"},
         device="cuda",
     )
     fp8_model.load_state_dict(model.state_dict())
@@ -356,12 +356,12 @@ def test_fit_predict_fp8_attention_backend() -> None:
     )
 
 
+@AttentionBackend.register("head_sizes")
 class HeadSizes(TorchAttentionBackend):
-    def __init__(self) -> None:
-        self.head_sizes: set[int] = set()
+    head_sizes: ClassVar[set[int]] = set()
 
     def forward(self, query: Tensor, *args: Any, **kwargs: Any) -> Tensor:
-        self.head_sizes.add(query.size(-1))
+        HeadSizes.head_sizes.add(query.size(-1))
         return super().forward(query, *args, **kwargs)
 
 
@@ -373,17 +373,19 @@ def test_attention_backend(
     group: str | None,
     head_sizes: set[int],
 ) -> None:
-    backend = HeadSizes()
+    HeadSizes.head_sizes.clear()
     model = KumoTabular(
         task="regression",
         size="small",
         pretrained=False,
-        attention_backend=backend if group is None else {group: backend},
+        attention_backend="head_sizes"
+        if group is None
+        else {group: "head_sizes"},
     )
     x_context, x_query = _features(Stype.numerical)
     model(x_context, _reg_target(), x_query, recipe=_recipe())
 
-    assert backend.head_sizes == head_sizes
+    assert HeadSizes.head_sizes == head_sizes
 
 
 def test_attention_backend_unknown_group() -> None:

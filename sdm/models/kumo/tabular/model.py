@@ -101,8 +101,8 @@ class KumoTabular(ICLModel):
         size: The model size, one of ``"small"``, ``"medium"``, or
             ``"large"``. Defaults to ``"large"``.
         pretrained: Whether to load pretrained checkpoints.
-        attention_backend: The attention backend of all attention layers, or
-            its name. To list available attention backends, call
+        attention_backend: The name of the attention backend of all
+            attention layers. To list available attention backends, call
             ``AttentionBackend.list_registry()``. A mapping sets it per layer
             group, ``"icl"`` (in-context learning) or ``"row_embedding"``;
             groups left out use ``"torch"``, and unknown groups raise a
@@ -152,9 +152,7 @@ class KumoTabular(ICLModel):
         task: TaskLike | Iterable[TaskLike] | None = None,
         size: Literal["small", "medium", "large"] = "large",
         pretrained: bool = True,
-        attention_backend: str
-        | AttentionBackend
-        | Mapping[str, str | AttentionBackend] = "torch",
+        attention_backend: str | Mapping[str, str] = "torch",
         device: torch.device | str | None = None,
     ) -> None:
         super().__init__(task=task)

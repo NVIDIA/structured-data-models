@@ -214,7 +214,7 @@ class FlashAttention3Backend(AttentionBackend):
         )
 
 
-@AttentionBackend.register("fp8_sdm_triton")
+@AttentionBackend.register("fp8")
 class FP8AttentionBackend(AttentionBackend):
     r"""Attention backend with FP8 (E4M3) matrix multiplications.
 
