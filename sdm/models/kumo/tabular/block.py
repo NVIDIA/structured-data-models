@@ -8,8 +8,67 @@ from typing import Any, cast
 import torch
 from torch import Tensor
 from torch.nn import GELU, Linear, Sequential
+from torch.nn import functional as F
 
 from sdm.nn import QueryScaling, RMSNorm, RotaryEmbedding, TransformerBlock
+
+_SUPPORTS_COLUMN_MLP_REGION = torch.__version__.partition("+")[0] == "2.14.0"
+
+
+def _column_mlp(
+    value: Tensor,
+    expand_weight: Tensor,
+    expand_bias: Tensor | None,
+    project_weight: Tensor,
+    project_bias: Tensor | None,
+) -> Tensor:
+    hidden = F.linear(value, expand_weight, expand_bias)
+    hidden = F.gelu(hidden, approximate="none")
+    return F.linear(hidden, project_weight, project_bias)
+
+
+if _SUPPORTS_COLUMN_MLP_REGION:
+    from torch._higher_order_ops.invoke_subgraph import (
+        NestedCompileRegionOptions,
+    )
+
+    # PyTorch 2.14 also checks this setting when creating the region.
+    with torch._dynamo.config.patch(
+        enable_invoke_subgraph_regional_compile=True
+    ):
+        _column_mlp = torch.compiler.nested_compile_region(
+            _column_mlp,
+            options=NestedCompileRegionOptions(
+                inductor_config_patches={
+                    "max_autotune_gemm": True,
+                    "max_autotune_gemm_backends": "ATEN,TRITON",
+                },
+            ),
+        )
+
+
+class _ColumnMLP(Sequential):
+    def forward(self, input: Tensor) -> Tensor:  # noqa: A002
+        if (
+            torch.compiler.is_compiling()
+            and not self.training
+            and not torch.is_grad_enabled()
+            and input.is_cuda
+            and torch.cuda.get_device_capability(input.device) == (12, 0)
+            and torch.is_autocast_enabled("cuda")
+            and torch.get_autocast_dtype("cuda") == torch.bfloat16
+        ):
+            norm, expand, _, project = self
+            expand = cast(Linear, expand)
+            project = cast(Linear, project)
+            return _column_mlp(
+                norm(input),
+                expand.weight,
+                expand.bias,
+                project.weight,
+                project.bias,
+            )
+        return super().forward(input)
 
 
 class _RoPERMSNorm(Sequential):
@@ -27,6 +86,8 @@ class KumoTabularTransformerBlock(TransformerBlock):
         rope: RotaryEmbedding | None = None,
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
+        *,
+        fuse_mlp: bool = False,
     ) -> None:
         factory_kwargs: dict[str, Any] = {"device": device, "dtype": dtype}
 
@@ -52,7 +113,8 @@ class KumoTabularTransformerBlock(TransformerBlock):
             )
         )
 
-        mlp = Sequential(
+        mlp_type = _ColumnMLP if fuse_mlp else Sequential
+        mlp = mlp_type(
             RMSNorm(channels, **factory_kwargs),
             Linear(channels, 2 * channels, **factory_kwargs),
             GELU(),

@@ -34,6 +34,8 @@ class RowEmbedding(torch.nn.Module):
         num_readout_tokens: int,
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
+        *,
+        fuse_column_mlp: bool = False,
     ) -> None:
         super().__init__()
         factory_kwargs: dict[str, Any] = {"device": device, "dtype": dtype}
@@ -83,6 +85,7 @@ class RowEmbedding(torch.nn.Module):
                     channels=channels,
                     num_heads=num_heads,
                     query_scaling=None,
+                    fuse_mlp=fuse_column_mlp,
                     **factory_kwargs,
                 ),
                 **factory_kwargs,
