@@ -292,6 +292,8 @@ class Attention(torch.nn.Module):
         self.query_transform = query_transform
         self.key_transform = key_transform
         self.query_scaling = query_scaling
+        # The storage format of keys and values computed without gradients.
+        self.kv_cache_format: KVCacheFormat | None = None
         self.sdpa = SDPA(
             num_query_heads=num_query_heads,
             num_key_value_heads=num_key_value_heads,
@@ -319,6 +321,7 @@ class Attention(torch.nn.Module):
         is_causal: bool = False,
         return_key_value: Literal[False] = False,
         kv_cache_format: KVCacheFormat | None = None,
+        num_context_queries: int | None = None,
     ) -> Tensor: ...
 
     @overload
@@ -334,6 +337,7 @@ class Attention(torch.nn.Module):
         is_causal: bool = False,
         return_key_value: Literal[True],
         kv_cache_format: KVCacheFormat | None = None,
+        num_context_queries: int | None = None,
     ) -> tuple[Tensor, KVCacheEntry]: ...
 
     @overload
@@ -349,6 +353,7 @@ class Attention(torch.nn.Module):
         is_causal: bool = False,
         return_key_value: bool,
         kv_cache_format: KVCacheFormat | None = None,
+        num_context_queries: int | None = None,
     ) -> Tensor | tuple[Tensor, KVCacheEntry]: ...
 
     def forward(
@@ -363,6 +368,7 @@ class Attention(torch.nn.Module):
         is_causal: bool = False,
         return_key_value: bool = False,
         kv_cache_format: KVCacheFormat | None = None,
+        num_context_queries: int | None = None,
     ) -> Tensor | tuple[Tensor, KVCacheEntry]:  # [..., Q, C]
         r"""The forward pass.
 
@@ -393,6 +399,10 @@ class Attention(torch.nn.Module):
             kv_cache_format: The storage format of the computed key and value
                 projections. Attention uses the stored values, as when
                 replaying them.
+            num_context_queries: The number of leading queries that
+                ``key_value`` holds. Quantized keys and values take their
+                query scale from these queries only. ``None`` uses all
+                queries.
 
         Returns:
             Tensor with shape ``[..., Q, C]`` when ``return_key_value`` is
@@ -445,9 +455,12 @@ class Attention(torch.nn.Module):
             else:
                 key = self.key_transform(key, pos=key_pos)
 
+        if self.kv_cache_format is not None and not torch.is_grad_enabled():
+            kv_cache_format = self.kv_cache_format
+
         if isinstance(key_value, KVCacheEntry):
             entry = key_value
-        elif return_key_value:
+        elif return_key_value or kv_cache_format is not None:
             # CUDA autocast runs RMSNorm in fp32, so cast explicitly before
             # caching: https://github.com/pytorch/pytorch/blob/v2.13.0/aten/src/ATen/autocast_mode.h#L875
             entry = KVCacheEntry(key=key.to(value.dtype), value=value)
@@ -473,18 +486,17 @@ class Attention(torch.nn.Module):
                 key_len = key.size(-3)
             query = self.query_scaling(query, key_len=key_len)
 
-        # TODO: Take the scale from the context rows only once forward
-        # quantizes keys and values in one call with the test rows.
         if (
             isinstance(key, QuantizedTensor)
             and not isinstance(key_value, KVCacheEntry)
             and self.sdpa.backend.use_query_scale
             and query.size()[:-3] == key.size()[:-3]
-            and query.numel() > 0
         ):
-            entry = entry._replace(
-                query_scale=_fp8_scale(query, dim=(-3, -1)).float()
-            )
+            context_query = query[..., :num_context_queries, :, :]
+            if context_query.numel() > 0:
+                entry = entry._replace(
+                    query_scale=_fp8_scale(context_query, dim=(-3, -1)).float()
+                )
 
         out = self.sdpa(
             query=query,  # [..., Q, Hq, C // Hq]
@@ -625,6 +637,7 @@ class TransformerBlock(torch.nn.Module):
         is_causal: bool = False,
         return_key_value: Literal[False] = False,
         kv_cache_format: KVCacheFormat | None = None,
+        num_context_queries: int | None = None,
         batch_size_limit: int | Literal["auto"] | None = None,
         out: Tensor | None = None,
     ) -> Tensor: ...
@@ -642,6 +655,7 @@ class TransformerBlock(torch.nn.Module):
         is_causal: bool = False,
         return_key_value: Literal[True],
         kv_cache_format: KVCacheFormat | None = None,
+        num_context_queries: int | None = None,
         batch_size_limit: int | Literal["auto"] | None = None,
         out: Tensor | None = None,
     ) -> tuple[Tensor, KVCacheEntry]: ...
@@ -659,6 +673,7 @@ class TransformerBlock(torch.nn.Module):
         is_causal: bool = False,
         return_key_value: bool,
         kv_cache_format: KVCacheFormat | None = None,
+        num_context_queries: int | None = None,
         batch_size_limit: int | Literal["auto"] | None = None,
         out: Tensor | None = None,
     ) -> Tensor | tuple[Tensor, KVCacheEntry]: ...
@@ -675,6 +690,7 @@ class TransformerBlock(torch.nn.Module):
         is_causal: bool = False,
         return_key_value: bool = False,
         kv_cache_format: KVCacheFormat | None = None,
+        num_context_queries: int | None = None,
         batch_size_limit: int | Literal["auto"] | None = None,
         out: Tensor | None = None,
     ) -> Tensor | tuple[Tensor, KVCacheEntry]:  # [..., Q, C]
@@ -705,6 +721,10 @@ class TransformerBlock(torch.nn.Module):
             kv_cache_format: The storage format of the returned key and value
                 projections. Attention uses the stored values, as when
                 replaying them.
+            num_context_queries: The number of leading queries that
+                ``key_value`` holds. Quantized keys and values take their
+                query scale from these queries only. ``None`` uses all
+                queries.
             batch_size_limit: Maximum number of batch elements processed at
                 once. Only an integer limit applies in compiled code, which
                 would otherwise recompile when the number of chunks changes.
@@ -743,6 +763,7 @@ class TransformerBlock(torch.nn.Module):
                 is_causal=is_causal,
                 return_key_value=return_key_value,
                 kv_cache_format=kv_cache_format,
+                num_context_queries=num_context_queries,
                 out=out,
             )
 
@@ -798,6 +819,7 @@ class TransformerBlock(torch.nn.Module):
                 is_causal=is_causal,
                 return_key_value=return_key_value,
                 kv_cache_format=kv_cache_format,
+                num_context_queries=num_context_queries,
                 out=out,
             )
 
@@ -826,6 +848,7 @@ class TransformerBlock(torch.nn.Module):
                 is_causal=is_causal,
                 return_key_value=return_key_value,
                 kv_cache_format=kv_cache_format,
+                num_context_queries=num_context_queries,
                 out=flat_out[start:end] if flat_out is not None else None,
             )
 
@@ -883,6 +906,7 @@ class TransformerBlock(torch.nn.Module):
         is_causal: bool = False,
         return_key_value: bool = False,
         kv_cache_format: KVCacheFormat | None = None,
+        num_context_queries: int | None = None,
         out: Tensor | None = None,
     ) -> Tensor | tuple[Tensor, KVCacheEntry]:  # [..., Q, C]
 
@@ -906,6 +930,7 @@ class TransformerBlock(torch.nn.Module):
             is_causal=is_causal,
             return_key_value=return_key_value,
             kv_cache_format=kv_cache_format,
+            num_context_queries=num_context_queries,
         )
         del key_value
 

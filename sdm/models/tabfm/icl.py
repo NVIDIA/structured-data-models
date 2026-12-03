@@ -24,6 +24,7 @@ from torch import Tensor
 from torch.nn import GELU, Embedding, Linear, ModuleList, RMSNorm, Sequential
 
 from sdm.cache import Cache, KVCacheEntry, QuantizedTensor
+from sdm.models.base.icl import _last_key_value
 from sdm.models.tabfm.block import TabFMTransformerBlock
 from sdm.nn.attention_backend import AttentionBackend
 
@@ -92,17 +93,20 @@ class ICLBlock(torch.nn.Module):
             assert isinstance(layer, TabFMTransformerBlock)
             key = f"icl_block.layer{i}"
             last_layer = i == len(self.layers) - 1
+            if cache is not None and cache.is_replaying:
+                key_value = cast(KVCacheEntry, cache[key])
+            elif last_layer and cache is None:
+                key_value = _last_key_value(layer=layer, x=x[..., :R_train, :])
+            else:
+                key_value = x[..., :R_train, :]
             result = layer(
                 query=x[..., R_train:, :] if last_layer else x,
-                key_value=(
-                    cast(KVCacheEntry, cache[key])
-                    if cache is not None and cache.is_replaying
-                    else x[..., :R_train, :]
-                ),
+                key_value=key_value,
                 return_key_value=cache is not None and cache.is_recording,
                 kv_cache_format=None
                 if cache is None
                 else cache.kv_cache_format.get("icl"),
+                num_context_queries=R_train,
                 out=None
                 if torch.is_grad_enabled()
                 else x[..., R_train:, :]

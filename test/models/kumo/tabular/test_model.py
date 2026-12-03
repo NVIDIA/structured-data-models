@@ -20,9 +20,15 @@ from sdm import (
     Stype,
     TableTensor,
 )
+from sdm.cache import Float8PerHead
 from sdm.models import Callback, CompilationConfig, KumoTabular
-from sdm.nn.attention_backend import AttentionBackend, TorchAttentionBackend
-from sdm.testing import onlyCUDA, onlyMPS
+from sdm.nn import InducedTransformerBlock
+from sdm.nn.attention_backend import (
+    AttentionBackend,
+    FP8AttentionBackend,
+    TorchAttentionBackend,
+)
+from sdm.testing import onlyCUDA, onlyMPS, withCUDA
 
 
 def _build(
@@ -848,3 +854,47 @@ def test_default_recipe_on_mps(
     assert out2.device == torch.device("mps", 0)
     assert out2.size() == out1.size()
     assert out2.numerical.isfinite().all()
+
+
+@withCUDA
+@pytest.mark.parametrize("backend", ["torch", "fp8"])
+def test_forward_matches_fit_predict_fp8_kv_cache(
+    size: Literal["small", "medium", "large"],
+    backend: Literal["torch", "fp8"],
+    device: torch.device,
+) -> None:
+    if backend == "fp8":
+        if device.type != "cuda":
+            pytest.skip("FP8AttentionBackend requires CUDA")
+        pytest.importorskip("triton")
+        capability = torch.cuda.get_device_capability()
+        if capability not in {(8, 9), (9, 0), (12, 0), (12, 1)}:
+            pytest.skip("FP8AttentionBackend does not support this GPU")
+    model = _build("regression", size).to(device)
+    for module in model.modules():
+        if isinstance(module, InducedTransformerBlock):
+            module.output_block.attn.kv_cache_format = Float8PerHead()
+    for layer in model.models["regression"].icl_block.layers:
+        layer.attn.kv_cache_format = Float8PerHead()
+        if backend == "fp8":
+            layer.attn.sdpa.backend = FP8AttentionBackend()
+    x = torch.randn(300, 6, device=device)
+    y = x.sum(dim=-1, keepdim=True)
+
+    with torch.autocast(
+        device.type,
+        dtype=torch.float16,
+        enabled=device.type == "cuda",
+    ):
+        expected = model(x[:200], y[:200], x[200:], recipe=_recipe())
+        model.fit(x=x[:200], y=y[:200], recipe=_recipe())
+        actual = model.predict(x[200:])
+
+    # Forward runs the ICL layers over all rows at once, so fp16 rounds the
+    # context rows differently than `fit`.
+    torch.testing.assert_close(
+        actual=actual.numerical,
+        expected=expected.numerical,
+        atol=1e-5 if device.type == "cpu" else 5e-2,
+        rtol=1.3e-6 if device.type == "cpu" else 0,
+    )

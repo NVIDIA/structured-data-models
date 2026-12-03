@@ -525,6 +525,34 @@ def test_attention_fp8_kv_cache_batch_invariance() -> None:
     torch.testing.assert_close(actual=other_out[:, :3], expected=out[:, :3])
 
 
+def test_attention_fp8_num_context_queries() -> None:
+    module = Attention(
+        channels=8,
+        num_query_heads=2,
+        query_scaling=QASSMax(4, 2),
+    )
+    module.sdpa.backend = FP8QueryBackend()
+    module.kv_cache_format = Float8PerHead()
+    query = torch.randn(2, 4, 8)
+    # The same context rows next to another row of larger magnitude:
+    other_query = torch.cat([query[:, :3], 100 * query[:, 3:]], dim=1)
+
+    with torch.no_grad():
+        module.out_lin.weight.copy_(torch.eye(8))
+        out = module(
+            query=query,
+            key_value=query[:, :3],
+            num_context_queries=3,
+        )
+        other_out = module(
+            query=other_query,
+            key_value=other_query[:, :3],
+            num_context_queries=3,
+        )
+
+    torch.testing.assert_close(actual=other_out[:, :3], expected=out[:, :3])
+
+
 def test_attention_fp8_kv_cache_torch_backend() -> None:
     module = Attention(
         channels=8,
