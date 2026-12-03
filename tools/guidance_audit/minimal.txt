@@ -1,0 +1,1 @@
+SDM is a PyTorch-native research library. Preserve public model semantics and prevent training/query leakage. Keep changes focused and verify public behavior.

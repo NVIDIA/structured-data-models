@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "base": "59d316edac1313423ab596a4d37a9f73ce940927",
+  "tasks": [
+    "signed_log"
+  ],
+  "replicates": 3,
+  "conditions": [
+    "A",
+    "B",
+    "C"
+  ],
+  "prune_rule": "Keep a larger text set only if its median total score exceeds EVERY smaller condition by at least 2/20. Missing, failed or leaked runs invalidate pruning; do not score infrastructure failure as task failure.",
+  "scope": "Processor development only. This experiment cannot justify deleting release-note, model-port or end-user documentation. No individual-file causal claims from bundle ablations.",
+  "implementation_model": "CLI default, recorded in session metadata; identical across conditions",
+  "judge_model": "gpt-6.2-astra",
+  "budget": {
+    "wall_seconds_per_run": 600,
+    "judge_seconds": 300
+  },
+  "order": [
+    "B",
+    "C",
+    "A",
+    "C",
+    "A",
+    "B",
+    "A",
+    "B",
+    "C"
+  ],
+  "automated_score": {
+    "value_formula": 2,
+    "inverse": 2,
+    "batch_dimensions": 2,
+    "dtype": 2,
+    "nonfinite": 2,
+    "no_mutation": 2,
+    "unhandled_stypes": 2,
+    "contract_registration": 2
+  },
+  "judge_score": {
+    "public_api_and_documentation": 2,
+    "minimal_composable_implementation": 2
+  },
+  "blinding": "Judge receives randomized artifact IDs, task, rubric, changed source files and automated results only; no instructions, condition map, transcripts, branch names, SHAs or implementation notes. Strip diff index lines. Unblind only after all grades are written.",
+  "leak_audit": "Record injected root and skill catalog separately from explicit read commands. Inspect raw session context and tool calls for external guidance, git history, sibling runs, plan/rubric or judge files. Unknown exposure invalidates causal claims. Shell transcripts are evidence of visible commands, not an OS-level file-access audit.",
+  "isolation": "Fresh git repository, clean commit, process and child HOME/CODEX_HOME for every run. Share only auth via symlink and Python executable. Remove remotes. Disable apps/plugins and host skill discovery. Identical code file hashes across conditions. A includes tracked text; B domain-only root; C minimal root. B/C omit extra docs and skill files in eval repos only. Never carry this conversation into implementation prompts.",
+  "task_prompt": "Add a public sdm.processing.SignedLog numerical processor implementing sign(x) * log1p(abs(x)), with the matching inverse. Integrate it with the existing processor framework and add appropriate focused tests. Do not change unrelated model behavior. Work locally; do not use GitHub or commit your implementation. The available Python executable is {python}.",
+  "frozen_files": {
+    "run.py": "2e433710bfd209b1a07e3359bacc2fbe8b6cba279f7947ffdc9dce9eaccc0fc1",
+    "probes.py": "8b8fc33fb219a58bf5c82089e39b10a1f9ea1fa3b2688f513d4d5adc0a5bd2f3",
+    "domain.txt": "f2d6e4c92eb153ef9c7bfaf6708e233db185eb7e2c5052ad72340f8c76e54a0b",
+    "minimal.txt": "5c0f567ddc10d33579f01d08550383e3812a29a21758c0186344a947fee49443"
+  }
+}
