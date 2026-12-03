@@ -99,8 +99,9 @@ def test_icl_block_fp8_query_scales() -> None:
         out = block(x, y, cache=cache)
 
     assert out.size() == (2, 0, 4)
-    assert len(cache) == 3
-    for entry in cache.values():
-        query_scale = cast(KVCacheEntry, entry).query_scale
-        assert query_scale is not None
-        assert query_scale.size() == (2, 1, 2, 1)
+    *entries, last_entry = (cast(KVCacheEntry, e) for e in cache.values())
+    for entry in entries:
+        assert entry.query_scale is not None
+        assert entry.query_scale.size() == (2, 1, 2, 1)
+    # The last layer runs no queries at fit, so FP8 attention declines it.
+    assert last_entry.query_scale is None
