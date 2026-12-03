@@ -433,14 +433,29 @@ class Attention(torch.nn.Module):
                 -1, [self.num_key_value_heads, self.head_dim]
             )
 
-        if self.query_transform is not None:
+        fused = None
+        if (
+            torch.compiler.is_compiling()
+            and not torch.is_grad_enabled()
+            and query_pos is None
+            and key_pos is None
+            and not isinstance(key_value, KVCacheEntry)
+        ):
+            fuse = getattr(self.query_transform, "_compiled_pair", None)
+            if fuse is not None:
+                fused = fuse(query, key, self.key_transform)
+        if fused is not None:
+            query, key = fused
+
+        if fused is None and self.query_transform is not None:
             if query_pos is None:
                 query = self.query_transform(query)
             else:
                 query = self.query_transform(query, pos=query_pos)
 
         if (
-            not isinstance(key_value, KVCacheEntry)
+            fused is None
+            and not isinstance(key_value, KVCacheEntry)
             and self.key_transform is not None
         ):
             if key_pos is None:
