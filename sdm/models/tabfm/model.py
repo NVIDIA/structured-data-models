@@ -280,7 +280,7 @@ class _TabFM(torch.nn.Module):
             num_frequencies=num_frequencies,
             num_inducing_points=num_inducing_points,
             num_readout_tokens=num_readout_tokens,
-            backend=backend["row_embedding"],
+            attention_backend=backend["row_embedding"],
             **factory_kwargs,
         )
         self.icl_block = ICLBlock(
@@ -289,7 +289,7 @@ class _TabFM(torch.nn.Module):
             channels=num_readout_tokens * channels,
             num_layers=num_icl_layers,
             num_heads=num_icl_heads,
-            backend=backend["icl"],
+            attention_backend=backend["icl"],
             **factory_kwargs,
         )
 

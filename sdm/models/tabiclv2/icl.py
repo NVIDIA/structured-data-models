@@ -30,7 +30,7 @@ class ICLBlock(torch.nn.Module):
         num_heads: int,
         norm_bias: bool,
         temperature: float = 1.0,
-        backend: str | AttentionBackend = "torch",
+        attention_backend: str | AttentionBackend = "torch",
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:
@@ -53,7 +53,7 @@ class ICLBlock(torch.nn.Module):
                 num_heads=num_heads,
                 norm_bias=norm_bias,
                 qassmax=True,
-                backend=backend,
+                attention_backend=attention_backend,
                 **factory_kwargs,
             )
             for _ in range(num_layers)

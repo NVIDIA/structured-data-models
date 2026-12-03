@@ -351,7 +351,7 @@ class _KumoTabular(torch.nn.Module):
             num_frequencies=num_frequencies,
             num_inducing_points=num_inducing_points,
             num_readout_tokens=num_readout_tokens,
-            backend=backend["row_embedding"],
+            attention_backend=backend["row_embedding"],
             **factory_kwargs,
         )
         if cell_channels * num_readout_tokens != icl_channels:
@@ -369,7 +369,7 @@ class _KumoTabular(torch.nn.Module):
             num_layers=num_icl_layers,
             num_heads=num_icl_heads,
             num_key_value_heads_for_query=num_icl_key_value_heads_for_query,
-            backend=backend["icl"],
+            attention_backend=backend["icl"],
             **factory_kwargs,
         )
 

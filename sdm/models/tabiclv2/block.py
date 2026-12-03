@@ -23,7 +23,7 @@ class TabICLv2TransformerBlock(TransformerBlock):
         norm_bias: bool,
         qassmax: bool,
         rope: RotaryEmbedding | None = None,
-        backend: str | AttentionBackend = "torch",
+        attention_backend: str | AttentionBackend = "torch",
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:
@@ -54,7 +54,7 @@ class TabICLv2TransformerBlock(TransformerBlock):
             else None,
             query_transform=rope,
             key_transform=rope,
-            backend=backend,
+            attention_backend=attention_backend,
             **factory_kwargs,
         )
 

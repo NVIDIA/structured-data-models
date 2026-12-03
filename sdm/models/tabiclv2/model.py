@@ -301,7 +301,7 @@ class _TabICLv2(torch.nn.Module):
             num_inducing_points=num_inducing_points,
             num_readout_tokens=num_readout_tokens,
             norm_bias=norm_bias,
-            backend=backend["row_embedding"],
+            attention_backend=backend["row_embedding"],
             **factory_kwargs,
         )
         self.icl_block = ICLBlock(
@@ -312,7 +312,7 @@ class _TabICLv2(torch.nn.Module):
             num_heads=num_icl_heads,
             norm_bias=norm_bias,
             temperature=0.9,
-            backend=backend["icl"],
+            attention_backend=backend["icl"],
             **factory_kwargs,
         )
 

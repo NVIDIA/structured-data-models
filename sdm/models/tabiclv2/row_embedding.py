@@ -31,7 +31,7 @@ class RowEmbedding(torch.nn.Module):
         num_inducing_points: int,
         num_readout_tokens: int,
         norm_bias: bool,
-        backend: str | AttentionBackend = "torch",
+        attention_backend: str | AttentionBackend = "torch",
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:
@@ -57,7 +57,7 @@ class RowEmbedding(torch.nn.Module):
                     num_heads=num_heads,
                     norm_bias=norm_bias,
                     qassmax=True,
-                    backend=backend,
+                    attention_backend=attention_backend,
                     **factory_kwargs,
                 ),
                 output_block=TabICLv2TransformerBlock(
@@ -65,7 +65,7 @@ class RowEmbedding(torch.nn.Module):
                     num_heads=num_heads,
                     norm_bias=norm_bias,
                     qassmax=False,
-                    backend=backend,
+                    attention_backend=attention_backend,
                     **factory_kwargs,
                 ),
                 **factory_kwargs,
@@ -91,7 +91,7 @@ class RowEmbedding(torch.nn.Module):
                 norm_bias=norm_bias,
                 qassmax=False,
                 rope=rope,
-                backend=backend,
+                attention_backend=attention_backend,
                 **factory_kwargs,
             )
             for _ in range(num_layers)
