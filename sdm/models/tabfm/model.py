@@ -23,6 +23,7 @@ from collections.abc import Iterable, Mapping
 from typing import Any, ClassVar, cast
 
 import torch
+from safetensors.torch import load_file
 from torch import Tensor
 from torch.nn import ModuleDict
 
@@ -138,8 +139,6 @@ class TabFM(ICLModel):
         accept_license: bool,
         device: torch.device | str | None,
     ) -> TabFM:
-        from safetensors.torch import load_file  # noqa: PLC0415
-
         TABFM_LICENSE_PROMPT = (
             "TabFM pretrained weights are distributed under the TabFM "
             "Non-Commercial License v1.0 and may be used only for "

@@ -9,6 +9,7 @@ import warnings
 from collections.abc import Iterator
 from typing import TYPE_CHECKING, Any, Literal, Self, overload
 
+import huggingface_hub
 import numpy as np
 import pyarrow as pa
 import torch
@@ -221,7 +222,6 @@ class LLM(torch.nn.Module):
 
 
 def load_model(model: str, **kwargs: Any) -> SentenceTransformer:
-    import huggingface_hub  # noqa: PLC0415
     import sentence_transformers
     import transformers
 

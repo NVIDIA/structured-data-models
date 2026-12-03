@@ -382,3 +382,32 @@ def test_processor_state_moves_to_cuda(case: ProcessorCase) -> None:
             equal_nan=True,
         )
         assert actual_table.categorical.cpu().equal(expected_table.categorical)
+
+
+@pytest.mark.parametrize(
+    "processor",
+    [sp.Asinh(), sp.Clip(-2.0, 20.0), sp.Standardize(), sp.MinMaxScale()],
+    ids=lambda processor: type(processor).__name__,
+)
+def test_numerical_processors_keep_batches_independent(
+    processor: sp.Processor,
+) -> None:
+    numerical = torch.arange(120, dtype=torch.float64).reshape(2, 3, 5, 4)
+    snapshot = numerical.clone()
+    table = TableTensor.from_tensor(numerical)
+    expected = torch.stack(
+        [
+            torch.stack(
+                [
+                    deepcopy(processor)
+                    .fit_transform(TableTensor.from_tensor(member))
+                    .numerical
+                    for member in batch
+                ]
+            )
+            for batch in numerical
+        ]
+    )
+    actual = processor.fit_transform(table)
+    torch.testing.assert_close(actual.numerical, expected)
+    torch.testing.assert_close(table.numerical, snapshot)

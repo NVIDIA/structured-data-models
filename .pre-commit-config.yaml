@@ -5,6 +5,15 @@ default_language_version:
 exclude: '^skills/[^/]+/(BENCHMARK\.md|skill-card\.md|skill\.oms\.sig)$'
 
 repos:
+  - repo: local
+    hooks:
+      - id: required-imports
+        name: Check required dependency imports
+        entry: python tools/check_required_imports.py
+        language: python
+        pass_filenames: false
+        files: '^(sdm/.*\.py|pyproject\.toml|tools/check_required_imports\.py)$'
+
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
     hooks:

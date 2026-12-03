@@ -25,6 +25,7 @@ from itertools import product
 from typing import Any, ClassVar, cast
 
 import torch
+from safetensors.torch import load_file
 from torch import Tensor
 from torch.nn import ReLU
 
@@ -149,8 +150,6 @@ class TimesFM3(ICLModel):
         accept_license: bool,
         device: torch.device | str | None,
     ) -> TimesFM3:
-        from safetensors.torch import load_file  # noqa: PLC0415
-
         TIMESFM_LICENSE_PROMPT = (
             "TimesFM 3.0 pretrained weights are distributed under the TimesFM "
             "Non-Commercial License v1.0 and may be used only for "
