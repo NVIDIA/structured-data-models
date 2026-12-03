@@ -11,7 +11,7 @@ from collections.abc import (
     Mapping,
     MutableMapping,
 )
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import ClassVar, NamedTuple, Self, TypeVar, cast, overload
 
@@ -87,23 +87,27 @@ class KVCacheEntry(_KVCacheEntry, DeviceMixin):
 
 @dataclass(frozen=True, eq=False)
 class QuantizedTensor(DeviceMixin):
-    r"""A tensor stored as FP8 (E4M3) values and FP32 scales.
+    r"""A tensor stored as FP8 (E4M3) or INT8 values and FP32 scales.
 
     Args:
         qdata: The quantized values.
-        scale: The scales of ``qdata``, broadcastable to it.
+        scale: The scales of ``qdata``, broadcastable to it once each is
+            repeated ``block_size`` times along dimension ``-3``.
+        block_size: Number of consecutive rows along dimension ``-3`` that
+            share a scale.
     """
 
     qdata: Tensor
     scale: Tensor
+    block_size: int = 1
 
     def __post_init__(self) -> None:
         if (
-            self.qdata.dtype != torch.float8_e4m3fn
+            self.qdata.dtype not in {torch.float8_e4m3fn, torch.int8}
             or self.scale.dtype != torch.float32
         ):
             raise ValueError(
-                f"Expected FP8 (E4M3) values and FP32 scales (got "
+                f"Expected FP8 (E4M3) or INT8 values and FP32 scales (got "
                 f"'{self.qdata.dtype}' and '{self.scale.dtype}')"
             )
 
@@ -151,14 +155,20 @@ class QuantizedTensor(DeviceMixin):
         Args:
             dtype: The target dtype.
         """
-        return self.qdata.to(dtype).mul_(self.scale)
+        scale = self.scale
+        if self.block_size > 1:
+            scale = scale.repeat_interleave(self.block_size, dim=-3)
+            scale = scale[..., : self.size(-3), :, :]
+        # Fused attention kernels require channels with unit stride:
+        qdata = self.qdata.to(dtype, memory_format=torch.contiguous_format)
+        return qdata.mul_(scale)
 
     def _tensors(self) -> Iterator[Tensor]:
         yield self.qdata
         yield self.scale
 
     def _apply_tensor(self, fn: Callable[[Tensor], Tensor]) -> Self:
-        return self.__class__(qdata=fn(self.qdata), scale=fn(self.scale))
+        return replace(self, qdata=fn(self.qdata), scale=fn(self.scale))
 
 
 def _fp8_scale(tensor: Tensor, dim: int | tuple[int, ...]) -> Tensor:
@@ -218,7 +228,7 @@ class Unquantized(KVCacheDType):
     r"""Leaves key/value projections as computed."""
 
     def quantize(self, entry: KVCacheEntry) -> KVCacheEntry:  # noqa: D102
-        return entry
+        return entry._apply_tensor(lambda tensor: tensor.contiguous())
 
 
 @KVCacheDType.register("fp8_per_head")
@@ -234,7 +244,55 @@ class Float8PerHead(KVCacheDType):
         mean = key.mean(dim=-3, keepdim=True, dtype=torch.float32)
         key = QuantizedTensor.quantize(key - mean.to(key.dtype), dim=(-3, -1))
         value = QuantizedTensor.quantize(value, dim=(-3, -1))  # [..., 1, H, 1]
-        return entry._replace(key=key, value=value)
+        return entry._replace(key=key, value=value)._apply_tensor(
+            lambda tensor: tensor.contiguous()
+        )
+
+
+@KVCacheDType.register("int8_fp8")
+class Int8KeyFloat8Value(KVCacheDType):
+    """Quantizes keys to INT8 and values to FP8 as in `SageAttention2 <https://arxiv.org/abs/2411.10958>`_.
+
+    Keys share one FP32 scale per head and block of 64 keys, and values one
+    per head and channel. Dequantized keys lack their mean per head, which
+    softmax attention ignores.
+    """
+
+    block_size: ClassVar[int] = 64
+
+    def quantize(self, entry: KVCacheEntry) -> KVCacheEntry:  # noqa: D102
+        key, value = cast(Tensor, entry.key), cast(Tensor, entry.value)
+        key = (
+            key.detach()
+            .transpose(-3, -2)
+            .clone(memory_format=torch.contiguous_format)
+        )  # [..., H, KV, C]
+        key -= key.mean(dim=-2, keepdim=True, dtype=torch.float32).to(key)
+        n, padding = key.size(-2), -key.size(-2) % self.block_size
+        amax = key.new_zeros(*key.size()[:-2], n + padding, dtype=torch.float)
+        amax[..., :n] = key.abs().amax(dim=-1)  # [..., H, KV']
+        scale = amax.unflatten(-1, (-1, self.block_size)).amax(dim=-1)
+        scale = scale.div_(127).clamp_min_(1e-12)  # [..., H, KV' / 64]
+        rows = scale.repeat_interleave(self.block_size, dim=-1)[..., :n]
+        qkey = key.div_(rows[..., None]).round_().to(torch.int8)
+
+        fp8_value = QuantizedTensor.quantize(value.detach(), dim=-3)
+        qvalue = fp8_value.qdata.new_zeros(
+            *value.size()[:-3], *value.size()[-2:], n + padding
+        )  # [..., H, C, KV']
+        qvalue[..., :n] = fp8_value.qdata.movedim(-3, -1)
+
+        return KVCacheEntry(
+            key=QuantizedTensor(
+                qdata=qkey.transpose(-3, -2),  # [..., KV, H, C]
+                scale=scale.transpose(-2, -1)[..., None],
+                block_size=self.block_size,
+            ),
+            value=QuantizedTensor(
+                qdata=qvalue[..., :n].movedim(-1, -3),  # [..., KV, H, C]
+                scale=fp8_value.scale,  # [..., 1, H, C]
+            ),
+        )
 
 
 class Cache(MutableMapping[Hashable, object], DeviceMixin):

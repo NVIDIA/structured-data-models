@@ -10,7 +10,13 @@ import torch
 import torch.nn.functional as F
 from torch import Tensor
 
-from sdm.cache import Float8PerHead, KVCacheEntry, QuantizedTensor
+from sdm.cache import (
+    Float8PerHead,
+    Int8KeyFloat8Value,
+    KVCacheDType,
+    KVCacheEntry,
+    QuantizedTensor,
+)
 from sdm.nn import (
     SDPA,
     Attention,
@@ -18,7 +24,12 @@ from sdm.nn import (
     SoftplusScale,
     TransformerBlock,
 )
-from sdm.nn.attention_backend import FP8AttentionBackend, TorchAttentionBackend
+from sdm.nn.attention_backend import (
+    AttentionBackend,
+    FP8AttentionBackend,
+    Int8AttentionBackend,
+    TorchAttentionBackend,
+)
 from sdm.testing import onlyCUDA, withCUDA
 
 
@@ -956,11 +967,79 @@ def test_transformer_block_kv_cache() -> None:
 
 
 @onlyCUDA
-def test_attention_fp8_backend() -> None:
+@pytest.mark.parametrize(
+    ("kv_cache_dtype", "backend"),
+    [
+        (Float8PerHead(), FP8AttentionBackend()),
+        (Int8KeyFloat8Value(), Int8AttentionBackend()),
+    ],
+)
+def test_transformer_block_chunked_quantized_cache(
+    kv_cache_dtype: KVCacheDType,
+    backend: AttentionBackend,
+) -> None:
     pytest.importorskip("triton")
     capability = torch.cuda.get_device_capability()
     if capability not in {(8, 9), (9, 0), (12, 0), (12, 1)}:
-        pytest.skip("FP8AttentionBackend does not support this GPU")
+        pytest.skip(f"{type(backend).__name__} does not support this GPU")
+    module = TransformerBlock(
+        channels=128,
+        num_query_heads=2,
+        mlp=None,
+        device="cuda",
+    )
+    module.attn.sdpa.backend = backend
+    query = torch.randn(3, 7, 128, device="cuda")
+    key_value = torch.randn(3, 513, 128, device="cuda")
+    with torch.no_grad():
+        outs = []
+        for batch_size_limit in (None, 1):  # Chunked when 1
+            # Leave NaN bytes in memory that the cache allocations reuse:
+            garbage = torch.full(
+                size=(1 << 19,),
+                fill_value=-1,
+                dtype=torch.int8,
+                device="cuda",
+            )
+            del garbage
+            _, kv = module(
+                query=query,
+                key_value=key_value,
+                return_key_value=True,
+                kv_cache_dtype=kv_cache_dtype,
+                batch_size_limit=batch_size_limit,
+            )
+            assert backend.supports(
+                query=query.view(3, 7, 2, 64),
+                key=kv.key,
+                value=kv.value,
+                attn_mask=None,
+                seqused_key_value=None,
+                is_causal=False,
+                dropout_p=0.0,
+                scale=None,
+            )
+            outs.append(module(query=query, key_value=kv))
+
+    torch.testing.assert_close(actual=outs[1], expected=outs[0])
+
+
+@onlyCUDA
+@pytest.mark.parametrize(
+    ("kv_cache_dtype", "backend"),
+    [
+        (Float8PerHead(), FP8AttentionBackend()),
+        (Int8KeyFloat8Value(), Int8AttentionBackend()),
+    ],
+)
+def test_attention_quantized_backend(
+    kv_cache_dtype: KVCacheDType,
+    backend: AttentionBackend,
+) -> None:
+    pytest.importorskip("triton")
+    capability = torch.cuda.get_device_capability()
+    if capability not in {(8, 9), (9, 0), (12, 0), (12, 1)}:
+        pytest.skip(f"{type(backend).__name__} does not support this GPU")
     module = Attention(channels=128, num_query_heads=2, device="cuda")
     with torch.no_grad():
         module.out_lin.weight.copy_(torch.eye(128))
@@ -972,12 +1051,12 @@ def test_attention_fp8_backend() -> None:
 
     with torch.inference_mode(), torch.autocast("cuda", dtype=torch.float16):
         expected = module(query=query, key_value=key_value)
-        module.sdpa.backend = FP8AttentionBackend()
+        module.sdpa.backend = backend
         out, cache = module(
             query=query,
             key_value=key_value,
             return_key_value=True,
-            kv_cache_dtype=Float8PerHead(),
+            kv_cache_dtype=kv_cache_dtype,
         )
         cached_out = module(query=query, key_value=cache)
         other_out = module(query=other_query, key_value=cache)

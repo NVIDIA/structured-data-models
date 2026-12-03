@@ -10,6 +10,7 @@ import torch
 from sdm.cache import (
     Cache,
     Float8PerHead,
+    Int8KeyFloat8Value,
     KVCacheDType,
     KVCacheEntry,
     QuantizedTensor,
@@ -194,4 +195,36 @@ def test_cache_fp8_per_head(dtype: torch.dtype) -> None:
 
 
 def test_kv_cache_dtype_list_registry() -> None:
-    assert {None, "fp8_per_head"} <= set(KVCacheDType.list_registry())
+    assert {None, "fp8_per_head", "int8_fp8"} <= set(
+        KVCacheDType.list_registry()
+    )
+
+
+@pytest.mark.parametrize("rows", [5, 64, 100])
+def test_cache_int8_fp8(rows: int) -> None:
+    key = torch.randn(2, rows, 3, 8) + 4  # [B, KV, H, C]
+    key[:, 64:] *= 4
+    value = torch.randn(2, rows, 3, 8, requires_grad=True)
+    entry = Int8KeyFloat8Value().quantize(KVCacheEntry(key=key, value=value))
+    quantized_key = cast(QuantizedTensor, entry.key)
+    quantized_value = cast(QuantizedTensor, entry.value)
+    assert quantized_key.qdata.dtype == torch.int8
+    assert quantized_value.qdata.dtype == torch.float8_e4m3fn
+    assert not quantized_value.scale.requires_grad
+
+    # Dequantized keys lack their mean, which softmax ignores:
+    torch.testing.assert_close(
+        actual=quantized_key.dequantize(torch.float32),
+        expected=key - key.mean(dim=1, keepdim=True),
+        atol=0.1,
+        rtol=0,
+    )
+    torch.testing.assert_close(
+        actual=quantized_value.dequantize(torch.float32),
+        expected=value,
+        atol=1e-2,
+        rtol=2**-4,
+    )
+    assert isinstance(
+        KVCacheDType.from_registry("int8_fp8"), Int8KeyFloat8Value
+    )

@@ -10,17 +10,22 @@ from torch import Tensor
 
 from sdm._kernels.flash_attention import flash_attention
 from sdm._kernels.sdpa import sdpa
-from sdm.cache import QuantizedTensor
+from sdm.cache import Int8KeyFloat8Value, QuantizedTensor
 
 _attn_fwd__qk_e4m3__pv_e4m3__scale_head: Callable[..., Tensor] | None = None
+_attn_fwd__qk_i8__pv_e4m3__scale_block: Callable[..., Tensor] | None = None
 try:
     from sdm._kernels.triton.attn_fwd__qk_e4m3__pv_e4m3__scale_head import (
         attn_fwd__qk_e4m3__pv_e4m3__scale_head as _attn_fwd_impl,
+    )
+    from sdm._kernels.triton.attn_fwd__qk_i8__pv_e4m3__scale_block import (
+        attn_fwd__qk_i8__pv_e4m3__scale_block as _i8_attn_fwd_impl,
     )
 except ImportError:
     pass
 else:
     _attn_fwd__qk_e4m3__pv_e4m3__scale_head = _attn_fwd_impl
+    _attn_fwd__qk_i8__pv_e4m3__scale_block = _i8_attn_fwd_impl
 
 T = TypeVar("T", bound="AttentionBackend")
 V = TypeVar("V")
@@ -221,6 +226,50 @@ class FlashAttention3Backend(AttentionBackend):
         )
 
 
+def _supports_quantized(
+    query: Tensor,
+    key: Tensor | QuantizedTensor,
+    value: Tensor | QuantizedTensor,
+    *,
+    attn_mask: Tensor | None,
+    seqused_key_value: Tensor | None,
+    is_causal: bool,
+    dropout_p: float,
+) -> bool:
+    if not isinstance(key, QuantizedTensor):
+        return False
+    if not isinstance(value, QuantizedTensor):
+        return False
+    return (
+        not torch.compiler.is_compiling()
+        and query.is_cuda
+        and torch.cuda.get_device_capability(query.device)
+        in {(8, 9), (9, 0), (12, 0), (12, 1)}
+        and value.size(-1) == query.size(-1)
+        and attn_mask is None
+        and seqused_key_value is None
+        and not is_causal
+        and dropout_p == 0.0
+        and not (
+            torch.is_grad_enabled()
+            and (
+                query.requires_grad
+                or key.qdata.requires_grad
+                or key.scale.requires_grad
+                or value.qdata.requires_grad
+                or value.scale.requires_grad
+            )
+        )
+    )
+
+
+def _output_dtype(query: Tensor) -> torch.dtype:
+    device = query.device.type
+    if torch.is_autocast_enabled(device):
+        return torch.get_autocast_dtype(device)
+    return query.dtype
+
+
 @AttentionBackend.register("fp8")
 class FP8AttentionBackend(AttentionBackend):
     r"""Attention backend with FP8 (E4M3) matrix multiplications.
@@ -252,33 +301,23 @@ class FP8AttentionBackend(AttentionBackend):
         dropout_p: float,
         scale: float | None,
     ) -> bool:
+        # Checked by `_supports_quantized` before use:
+        key, value = cast(QuantizedTensor, key), cast(QuantizedTensor, value)
         return (
             _attn_fwd__qk_e4m3__pv_e4m3__scale_head is not None
-            and not torch.compiler.is_compiling()
-            and isinstance(key, QuantizedTensor)
-            and isinstance(value, QuantizedTensor)
+            and _supports_quantized(
+                query,
+                key,
+                value,
+                attn_mask=attn_mask,
+                seqused_key_value=seqused_key_value,
+                is_causal=is_causal,
+                dropout_p=dropout_p,
+            )
             and key.scale.size() == (*key.size()[:-3], 1, key.size(-2), 1)
             and value.scale.size()
             == (*value.size()[:-3], 1, value.size(-2), 1)
-            and query.is_cuda
-            and torch.cuda.get_device_capability(query.device)
-            in {(8, 9), (9, 0), (12, 0), (12, 1)}
             and query.size(-1) in {32, 64, 128, 256}
-            and value.size(-1) == query.size(-1)
-            and attn_mask is None
-            and seqused_key_value is None
-            and not is_causal
-            and dropout_p == 0.0
-            and not (
-                torch.is_grad_enabled()
-                and (
-                    query.requires_grad
-                    or key.qdata.requires_grad
-                    or key.scale.requires_grad
-                    or value.qdata.requires_grad
-                    or value.scale.requires_grad
-                )
-            )
         )
 
     def forward(  # noqa: D102
@@ -296,12 +335,6 @@ class FP8AttentionBackend(AttentionBackend):
     ) -> Tensor:  # [B, Q, Hq, C]
         assert _attn_fwd__qk_e4m3__pv_e4m3__scale_head is not None
         key, value = cast(QuantizedTensor, key), cast(QuantizedTensor, value)
-        device = query.device.type
-        dtype = (
-            torch.get_autocast_dtype(device)
-            if torch.is_autocast_enabled(device)
-            else query.dtype
-        )
         fp8_query = QuantizedTensor.quantize(
             tensor=query,
             dim=(-3, -1),
@@ -330,7 +363,7 @@ class FP8AttentionBackend(AttentionBackend):
             qs=fp8_query.scale.transpose(1, 2).contiguous(),  # [B, Hq, 1, 1]
             ks=key.scale.transpose(1, 2).contiguous(),  # [B, Hkv, 1, 1]
             vs=value.scale.transpose(1, 2).contiguous(),  # [B, Hkv, 1, 1]
-            dtype=dtype,
+            dtype=_output_dtype(query),
             query_tile=64 if channels == 256 else 128,
             scale=scale,
             context_tile=64
@@ -351,6 +384,79 @@ class FP8DynamicAttentionBackend(FP8AttentionBackend):
 
     def __init__(self) -> None:
         super().__init__(use_query_scale=False)
+
+
+@AttentionBackend.register("int8")
+class Int8AttentionBackend(AttentionBackend):
+    """Attention backend with INT8 Q·Kᵀ and FP8 P·V from `SageAttention2 <https://arxiv.org/abs/2411.10958>`_.
+
+    It reads keys and values quantized with ``Int8KeyFloat8Value`` and
+    quantizes each query row with its own scale. It runs on GPUs with compute
+    capability 8.9, 9.0, 12.0 or 12.1 and 32, 64 or 128 channels per head,
+    and declines masks, padding, causal attention, dropout, gradients, and
+    ``torch.compile``.
+    """
+
+    def supports(  # noqa: D102
+        self,
+        query: Tensor,
+        key: Tensor | QuantizedTensor,
+        value: Tensor | QuantizedTensor,
+        *,
+        attn_mask: Tensor | None,
+        seqused_key_value: Tensor | None,
+        is_causal: bool,
+        dropout_p: float,
+        scale: float | None,
+    ) -> bool:
+        # Checked by `_supports_quantized` before use:
+        key, value = cast(QuantizedTensor, key), cast(QuantizedTensor, value)
+        return (
+            _attn_fwd__qk_i8__pv_e4m3__scale_block is not None
+            and _supports_quantized(
+                query,
+                key,
+                value,
+                attn_mask=attn_mask,
+                seqused_key_value=seqused_key_value,
+                is_causal=is_causal,
+                dropout_p=dropout_p,
+            )
+            and key.qdata.dtype == torch.int8
+            and key.block_size == Int8KeyFloat8Value.block_size
+            and value.qdata.dtype == torch.float8_e4m3fn
+            and value.scale.size()
+            == (*value.size()[:-3], 1, *value.size()[-2:])
+            and value.qdata.stride(-3) == 1
+            and query.size(-1) in {32, 64, 128}
+        )
+
+    def forward(  # noqa: D102
+        self,
+        query: Tensor,  # [B, Q, Hq, C]
+        key: Tensor | QuantizedTensor,  # [B, KV, Hkv, C]
+        value: Tensor | QuantizedTensor,  # [B, KV, Hkv, C]
+        *,
+        attn_mask: Tensor | None,
+        seqused_key_value: Tensor | None,
+        is_causal: bool,
+        dropout_p: float,
+        scale: float | None,
+        query_scale: Tensor | None,
+    ) -> Tensor:  # [B, Q, Hq, C]
+        assert _attn_fwd__qk_i8__pv_e4m3__scale_block is not None
+        key, value = cast(QuantizedTensor, key), cast(QuantizedTensor, value)
+        out = _attn_fwd__qk_i8__pv_e4m3__scale_block(
+            q=query.transpose(1, 2),  # [B, Hq, Q, C]
+            k=key.qdata.transpose(1, 2).contiguous(),  # [B, Hkv, KV, C]
+            v=value.qdata.permute(0, 2, 3, 1),  # [B, Hkv, C, KV]
+            ks=key.scale[..., 0].transpose(1, 2).contiguous(),  # [B, Hkv, N]
+            vs=value.scale[:, 0].contiguous(),  # [B, Hkv, C]
+            dtype=_output_dtype(query),
+            scale=scale,
+            context_tile=key.block_size,
+        )  # [B, Hq, Q, C]
+        return out.transpose(1, 2)
 
 
 def _per_group(
