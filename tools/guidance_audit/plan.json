@@ -45,13 +45,13 @@
   },
   "blinding": "Judge receives randomized artifact IDs, task, rubric, changed source files and automated results only; no instructions, condition map, transcripts, branch names, SHAs or implementation notes. Strip diff index lines. Unblind only after all grades are written.",
   "leak_audit": "Record injected root and skill catalog separately from explicit read commands. Inspect raw session context and tool calls for external guidance, git history, sibling runs, plan/rubric or judge files. Unknown exposure invalidates causal claims. Shell transcripts are evidence of visible commands, not an OS-level file-access audit.",
-  "isolation": "Fresh git repository, clean commit, process and child HOME/CODEX_HOME for every run. Share only auth via symlink and Python executable. Remove remotes. Disable apps/plugins and host skill discovery. Identical code file hashes across conditions. A includes tracked text; B domain-only root; C minimal root. B/C omit extra docs and skill files in eval repos only. Never carry this conversation into implementation prompts.",
+  "isolation": "Fresh git repository, clean commit, process and child HOME/CODEX_HOME for every run. Share only auth via symlink and Python executable. Remove remotes. Disable apps/plugins and bundled skills; child HOME has no user skills. Identical code file hashes across conditions. A includes tracked text; B domain-only root; C minimal root. B/C omit extra docs and skill files in eval repos only. Never carry this conversation into implementation prompts.",
   "task_prompt": "Add a public sdm.processing.SignedLog numerical processor implementing sign(x) * log1p(abs(x)), with the matching inverse. Integrate it with the existing processor framework and add appropriate focused tests. Do not change unrelated model behavior. Work locally; do not use GitHub or commit your implementation. The available Python executable is {python}.",
   "frozen_files": {
-    "run.py": "4cba3be2eaef002423688f8be23b251291499df18102fa8e04e7a094e2628d6d",
+    "run.py": "cd38d05bd2c7f42f6ef11ba4c2e8c1b877c3cfff63276b0a3ec7e596f8a64a82",
     "probes.py": "8b8fc33fb219a58bf5c82089e39b10a1f9ea1fa3b2688f513d4d5adc0a5bd2f3",
     "domain.txt": "f2d6e4c92eb153ef9c7bfaf6708e233db185eb7e2c5052ad72340f8c76e54a0b",
     "minimal.txt": "5c0f567ddc10d33579f01d08550383e3812a29a21758c0186344a947fee49443"
   },
-  "infrastructure_amendment": "Before any grading: aborted initial launch after smoke rollout revealed four bundled system skills. Explicitly disable all four for every condition. Preserve aborted logs; exclude entire initial launch. No outcome inspected."
+  "infrastructure_amendment": "Before any grading: aborted initial launch after smoke rollout revealed four bundled system skills. Explicitly disable all four for every condition. Preserve aborted logs; exclude entire initial launch. No outcome inspected. Official skills docs specify skills.bundled.enabled=false; use that after confirming catalog contents, rather than directory selectors."
 }

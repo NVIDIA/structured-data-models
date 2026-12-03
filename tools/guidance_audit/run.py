@@ -89,12 +89,7 @@ def execute(run: Path, plan: dict, python: str) -> None:
             '--ignore-rules', '--json', '-s', 'workspace-write',
             '-c', 'approval_policy="never"',
             '-c', 'features.apps=false', '-c', 'features.plugins=false',
-            '-c', 'features.skip_host_skill_discovery=true',
-            '-c', 'skills.config=[' + ','.join(
-                '{path=' + json.dumps(str(run / 'codex' / 'skills' / '.system' / name)) + ',enabled=false}'
-                for name in ['imagegen', 'openai-docs', 'skill-creator',
-                             'skill-installer']
-            ) + ']',
+            '-c', 'skills.bundled.enabled=false',
             '-C', str(run / 'repo'),
             plan['task_prompt'].format(python=python)]
     (run / 'invocation.json').write_text(json.dumps(args, indent=2))
