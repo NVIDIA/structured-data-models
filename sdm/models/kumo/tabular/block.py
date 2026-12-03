@@ -3,6 +3,7 @@
 
 # ruff: noqa: D101
 
+from collections.abc import Callable
 from typing import Any, cast
 
 import torch
@@ -10,6 +11,17 @@ from torch import Tensor
 from torch.nn import GELU, Linear, Sequential
 
 from sdm.nn import QueryScaling, RMSNorm, RotaryEmbedding, TransformerBlock
+
+_rms_norm_pair: (
+    Callable[[Tensor, Tensor, Tensor, int, float], tuple[Tensor, Tensor]]
+    | None
+) = None
+try:
+    from sdm._kernels.triton.rms_norm_pair import rms_norm_pair
+except ImportError:
+    pass
+else:
+    _rms_norm_pair = rms_norm_pair
 
 
 class _RoPERMSNorm(Sequential):
@@ -72,6 +84,79 @@ class KumoTabularTransformerBlock(TransformerBlock):
             key_transform=transform(*key_transforms),
             query_scaling=query_scaling,
             **factory_kwargs,
+        )
+
+    def _forward_row_inplace(
+        self, rows: Tensor, query_tokens: int, seqused_key_value: Tensor | None
+    ) -> Tensor:
+        # Construct both views from the same buffer before either norm.
+        query = (
+            rows
+            if query_tokens == rows.size(-2)
+            else rows[..., :query_tokens, :]
+        )
+        query_norm = self.query_norm
+        kv_norm = self.key_value_norm
+        if (
+            _rms_norm_pair is not None
+            and torch.compiler.is_dynamo_compiling()
+            and not torch.is_grad_enabled()
+            and rows.is_cuda
+            and rows.dtype == torch.bfloat16
+            and torch.is_autocast_enabled("cuda")
+            and torch.get_autocast_dtype("cuda") == torch.bfloat16
+            and rows.size(-1) == 256
+            and rows.is_contiguous()
+            and rows.numel() > 0
+            and 0 < query_tokens <= rows.size(-2)
+            and type(query_norm) is RMSNorm
+            and type(kv_norm) is RMSNorm
+            and query_norm.normalized_shape
+            == kv_norm.normalized_shape
+            == (256,)
+            and query_norm.eps == kv_norm.eps
+            and query_norm.weight is not None
+            and kv_norm.weight is not None
+            and query_norm.weight.dtype
+            == kv_norm.weight.dtype
+            == torch.float32
+            and query_norm.weight.device
+            == kv_norm.weight.device
+            == rows.device
+            and not self._forward_pre_hooks
+            and not self._forward_hooks
+            and not query_norm._forward_pre_hooks
+            and not query_norm._forward_hooks
+            and not kv_norm._forward_pre_hooks
+            and not kv_norm._forward_hooks
+        ):
+            eps = (
+                torch.finfo(torch.float32).eps
+                if query_norm.eps is None
+                else query_norm.eps
+            )
+            return cast(
+                Tensor,
+                self._forward(
+                    query=query,
+                    key_value=rows,
+                    seqused_key_value=seqused_key_value,
+                    out=query,
+                    normalized_inputs=_rms_norm_pair(
+                        rows,
+                        query_norm.weight,
+                        kv_norm.weight,
+                        query_tokens,
+                        eps,
+                    ),
+                ),
+            )
+        return self(
+            query=query,
+            key_value=rows,
+            seqused_key_value=seqused_key_value,
+            batch_size_limit="auto",
+            out=query,
         )
 
     def peak_bytes_per_example(

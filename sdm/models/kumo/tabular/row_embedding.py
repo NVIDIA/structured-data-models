@@ -218,16 +218,13 @@ class RowEmbedding(torch.nn.Module):
                     batch_size_limit="auto",
                 )
             else:
-                buffer = row_block(
-                    query=buffer[..., :K, :]
+                row_block = cast(KumoTabularTransformerBlock, row_block)
+                buffer = row_block._forward_row_inplace(
+                    buffer,
+                    query_tokens=K
                     if i == len(self.row_blocks) - 1
-                    else buffer,
-                    key_value=buffer,
+                    else buffer.size(-2),
                     seqused_key_value=row_key_lengths,
-                    batch_size_limit="auto",
-                    out=buffer[..., :K, :]
-                    if i == len(self.row_blocks) - 1
-                    else buffer,
                 )
 
         return self.norm(buffer if buffer is not None else x).flatten(-2)

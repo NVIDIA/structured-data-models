@@ -855,20 +855,30 @@ class TransformerBlock(torch.nn.Module):
         return_key_value: bool = False,
         kv_cache_dtype: KVCacheDType | None = None,
         out: Tensor | None = None,
+        normalized_inputs: tuple[Tensor, Tensor] | None = None,
     ) -> Tensor | tuple[Tensor, KVCacheEntry]:  # [..., Q, C]
 
         if key_value is None and key_pos is None:
             key_pos = query_pos
 
-        if self.key_value_norm is None:
-            pass
-        elif key_value is None and self.key_value_norm is not self.query_norm:
-            key_value = self.key_value_norm(query)
-        elif isinstance(key_value, Tensor):
-            key_value = self.key_value_norm(key_value)
+        if normalized_inputs is None:
+            if self.key_value_norm is not None:
+                if (
+                    key_value is None
+                    and self.key_value_norm is not self.query_norm
+                ):
+                    key_value = self.key_value_norm(query)
+                elif isinstance(key_value, Tensor):
+                    key_value = self.key_value_norm(key_value)
+            attention_query = (
+                query if self.query_norm is None else self.query_norm(query)
+            )
+        else:
+            attention_query, key_value = normalized_inputs
+            del normalized_inputs
 
         result = self.attn(
-            query=query if self.query_norm is None else self.query_norm(query),
+            query=attention_query,
             key_value=key_value,
             seqused_key_value=seqused_key_value,
             attn_mask=attn_mask,
@@ -878,6 +888,7 @@ class TransformerBlock(torch.nn.Module):
             return_key_value=return_key_value,
             kv_cache_dtype=kv_cache_dtype,
         )
+        del attention_query
         del key_value
 
         if return_key_value:
