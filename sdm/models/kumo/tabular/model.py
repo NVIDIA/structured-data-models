@@ -187,7 +187,7 @@ class KumoTabular(ICLModel):
         """  # noqa: D212
         return default_recipe()
 
-    def _compile_predict(
+    def compile_predict(
         self,
         dynamic_dims: tuple[Literal[-2, -1], ...] = (-2, -1),
         **kwargs: Any,

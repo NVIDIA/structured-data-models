@@ -517,7 +517,7 @@ def test_compile_predict(
         )
 
     counter = CompileCounter()
-    predict = model._compile_predict(backend=counter, fullgraph=True)
+    predict = model.compile_predict(backend=counter, fullgraph=True)
     # One graph serves fits on 40 and 30 context rows with three and two
     # categories, and queries of any number of rows, including one and none.
     two_categories = cast(TableTensor, x).replace_blocks(
@@ -552,7 +552,7 @@ def test_compile_predict(
     # compile 3 graphs without dynamic rows, and 1 graph with them.
     for dims, graphs in (((), 3), ((-2,), 1)):
         counter = CompileCounter()
-        predict = model._compile_predict(backend=counter, dynamic_dims=dims)
+        predict = model.compile_predict(backend=counter, dynamic_dims=dims)
         for query in (x[40:], x[41:44], x[42:43]):
             predict(query)
         assert counter.frame_count == graphs
@@ -565,7 +565,7 @@ def test_compile_predict_refit(
 ) -> None:
     model = _build(task, "small")
     counter = CompileCounter()
-    predict = model._compile_predict(backend=counter, fullgraph=True)
+    predict = model.compile_predict(backend=counter, fullgraph=True)
     # Fits on tables with other numbers of rows, other numbers and names of
     # columns, other batches of estimators and, in classification, more
     # classes than the model has outputs (ECOC) share one graph of the model.
@@ -630,7 +630,7 @@ def test_compile_predict_query_categories() -> None:
     model.fit(table(["a", "b", "c", "a", "b", "c"]), torch.randn(6, 1))
 
     counter = CompileCounter()
-    predict = model._compile_predict(backend=counter, fullgraph=True)
+    predict = model.compile_predict(backend=counter, fullgraph=True)
     # Queries share one graph, whichever categories their rows contain,
     # including one that the context does not.
     for colors in (["a", "b", "c", "a"], ["b", "a"], ["c", "d", "c"]):
@@ -665,7 +665,7 @@ def test_compile_predict_category_counts() -> None:
 
     model = _build("regression", "small")
     counter = CompileCounter()
-    predict = model._compile_predict(backend=counter, fullgraph=True)
+    predict = model.compile_predict(backend=counter, fullgraph=True)
     # One graph serves fits that count 55 and 52 categories, more than the
     # 50 above which the default recipe adds a count column.
     for rows in (55, 52):
@@ -700,7 +700,7 @@ def test_compile_predict_offloaded_fp8_cache() -> None:
     )
 
     counter = CompileCounter()
-    predict = model._compile_predict(backend=counter, fullgraph=True)
+    predict = model.compile_predict(backend=counter, fullgraph=True)
     for query in (x[40:], x[41:44]):
         torch.testing.assert_close(
             actual=predict(query).numerical,
