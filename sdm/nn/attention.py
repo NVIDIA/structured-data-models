@@ -26,7 +26,7 @@ class SDPA(torch.nn.Module):
 
     This module wraps :func:`torch.nn.functional.scaled_dot_product_attention`
     and extends it by arbitrary batch dimensions, optional inference-time
-    batch chunking, query-scaling, and padding support for key/value pairs.
+    batch chunking, and padding support for key/value pairs.
 
     Args:
         num_query_heads: The number of query attention heads.
@@ -35,8 +35,6 @@ class SDPA(torch.nn.Module):
             attention (GQA); setting it to ``1`` enables multi-query attention
             (MQA). Must divide ``num_query_heads``. Defaults to
             ``num_query_heads`` (standard multi-head attention).
-        query_scaling: Query scaling module to scale projected query heads
-            before scaled dot-product attention, *e.g.*, :class:`QASSMax`.
         scale: Scaling factor passed to
             :func:`torch.nn.functional.scaled_dot_product_attention`.
             ``None`` uses the default value of ``1 / sqrt(channels)``.
@@ -49,7 +47,6 @@ class SDPA(torch.nn.Module):
         self,
         num_query_heads: int,
         num_key_value_heads: int | None = None,
-        query_scaling: QueryScaling | None = None,
         scale: float | None = None,
         dropout: float = 0.0,
         backend: Literal["torch", "fa3"] = "torch",
@@ -65,7 +62,6 @@ class SDPA(torch.nn.Module):
 
         self.num_query_heads = num_query_heads
         self.num_key_value_heads = num_key_value_heads
-        self.query_scaling = query_scaling
         self.scale = scale
         self.dropout = dropout
 
@@ -128,23 +124,6 @@ class SDPA(torch.nn.Module):
         if attn_mask is not None:
             batch_shapes.append(attn_mask.size()[:-3])
         batch_shape = torch.broadcast_shapes(*batch_shapes)
-
-        if self.query_scaling is not None:
-            if attn_mask is not None and attn_mask.dtype != torch.bool:
-                raise ValueError(
-                    "Query scaling requires boolean attention mask"
-                )
-            if attn_mask is not None and attn_mask.size(-3) != 1:
-                raise ValueError(
-                    "Per-head `attn_mask` is not supported with query scaling"
-                )
-            if seqused_key_value is not None:
-                key_len = seqused_key_value.unsqueeze(-1)
-            elif attn_mask is not None and attn_mask.size(-1) > 1:
-                key_len = attn_mask.sum(dim=-1).squeeze(-2)
-            else:
-                key_len = key.size(-3)
-            query = self.query_scaling(query, key_len=key_len)
 
         # Broadcast and flatten batch dimensions => [B, S, H, C].
         query_size = query.size()[-3:]
@@ -294,10 +273,10 @@ class Attention(torch.nn.Module):
         )
         self.query_transform = query_transform
         self.key_transform = key_transform
+        self.query_scaling = query_scaling
         self.sdpa = SDPA(
             num_query_heads=num_query_heads,
             num_key_value_heads=num_key_value_heads,
-            query_scaling=query_scaling,
             scale=scale,
             dropout=dropout,
         )
@@ -473,6 +452,23 @@ class Attention(torch.nn.Module):
         else:
             entry = KVCacheEntry(key=key, value=value)
         key, value = entry.key, entry.value
+
+        if self.query_scaling is not None:
+            if attn_mask is not None and attn_mask.dtype != torch.bool:
+                raise ValueError(
+                    "Query scaling requires boolean attention mask"
+                )
+            if attn_mask is not None and attn_mask.size(-3) != 1:
+                raise ValueError(
+                    "Per-head `attn_mask` is not supported with query scaling"
+                )
+            if seqused_key_value is not None:
+                key_len = seqused_key_value.unsqueeze(-1)
+            elif attn_mask is not None and attn_mask.size(-1) > 1:
+                key_len = attn_mask.sum(dim=-1).squeeze(-2)
+            else:
+                key_len = key.size(-3)
+            query = self.query_scaling(query, key_len=key_len)
 
         out = self.sdpa(
             query=query,  # [..., Q, Hq, C // Hq]
