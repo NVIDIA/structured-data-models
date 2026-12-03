@@ -24,7 +24,7 @@ from sdm.nn.attention_backend import (
     SageAttentionBackend,
     TorchAttentionBackend,
 )
-from sdm.testing import onlyCUDA
+from sdm.testing import onlyCUDA, withCUDA
 
 
 @pytest.mark.parametrize("num_key_value_heads", [4, 2])
@@ -62,6 +62,105 @@ def test_torch_attention_backend(num_key_value_heads: int, mask: str) -> None:
     assert backend.supports(query, key, value, **options)
     out = backend.forward(query, key, value, query_scale=None, **options)
     torch.testing.assert_close(out, expected)
+
+
+def reference_with_lse(
+    query: Tensor,  # [B, Q, Hq, C]
+    key: Tensor,  # [B, KV, Hkv, C]
+    value: Tensor,  # [B, KV, Hkv, Cv]
+    scale: float,
+) -> tuple[Tensor, Tensor]:  # [B, Q, Hq, Cv], [B, Q, Hq]
+    query, key, value = query.float(), key.float(), value.float()
+    groups = query.size(-2) // key.size(-2)
+    key = key.repeat_interleave(groups, dim=-2)
+    value = value.repeat_interleave(groups, dim=-2)
+    logits = torch.einsum("bqhc,bkhc->bhqk", query, key).mul(scale)
+    out = torch.einsum("bhqk,bkhc->bqhc", logits.softmax(dim=-1), value)
+    return out, logits.logsumexp(dim=-1).transpose(1, 2)
+
+
+@withCUDA
+@pytest.mark.parametrize(
+    "dtype", [torch.float32, torch.float16, torch.bfloat16]
+)
+@pytest.mark.parametrize("num_key_value_heads", [4, 2])
+@pytest.mark.parametrize("channels", [8, 6])
+def test_torch_attention_backend_with_lse(
+    device: torch.device,
+    dtype: torch.dtype,
+    num_key_value_heads: int,
+    channels: int,
+) -> None:
+    # Recent GPUs decline 6 channels in the efficient kernel and fall back:
+    query = torch.randn(3, 37, 4, channels, dtype=dtype, device=device)
+    key = torch.randn(
+        3, 11, num_key_value_heads, channels, dtype=dtype, device=device
+    )
+    value = torch.randn(
+        3, 11, num_key_value_heads, 16, dtype=dtype, device=device
+    )
+
+    backend = TorchAttentionBackend()
+    assert backend.supports_with_lse(query, key, value, scale=0.3)
+    out, lse = backend.forward_with_lse(query, key, value, scale=0.3)
+
+    assert out.dtype in {dtype, torch.float32}
+    assert lse.dtype == torch.float32
+    expected_out, expected_lse = reference_with_lse(query, key, value, 0.3)
+    tol = {torch.float32: 1e-4, torch.float16: 2e-3, torch.bfloat16: 2e-2}
+    torch.testing.assert_close(
+        actual=out.float(),
+        expected=expected_out,
+        rtol=tol[dtype],
+        atol=tol[dtype],
+    )
+    torch.testing.assert_close(
+        actual=lse, expected=expected_lse, rtol=tol[dtype], atol=tol[dtype]
+    )
+
+
+@withCUDA
+def test_torch_attention_backend_with_lse_autocast(
+    device: torch.device,
+) -> None:
+    query = torch.randn(3, 5, 4, 8, device=device)
+    key = torch.randn(3, 11, 2, 8, device=device)
+    value = torch.randn(3, 11, 2, 8, device=device)
+
+    with torch.autocast(device.type, dtype=torch.bfloat16):
+        out, lse = TorchAttentionBackend().forward_with_lse(
+            query=query, key=key, value=value, scale=None
+        )
+
+    assert out.dtype in {torch.bfloat16, torch.float32}
+    assert lse.dtype == torch.float32
+    # Attention runs in bfloat16 or float32 under autocast:
+    expected_out, expected_lse = reference_with_lse(
+        query=query.to(out.dtype),
+        key=key.to(out.dtype),
+        value=value.to(out.dtype),
+        scale=8**-0.5,
+    )
+    torch.testing.assert_close(out.float(), expected_out, rtol=2e-2, atol=2e-2)
+    torch.testing.assert_close(lse, expected_lse, rtol=2e-2, atol=2e-2)
+
+
+@onlyCUDA
+def test_torch_attention_backend_with_lse_large_batch() -> None:
+    query = torch.randn(65_537, 3, 1, 8, device="cuda", dtype=torch.float16)
+    key = torch.randn(65_537, 2, 1, 8, device="cuda", dtype=torch.float16)
+    value = torch.randn_like(key)
+
+    with torch.inference_mode():
+        out, lse = TorchAttentionBackend().forward_with_lse(
+            query=query, key=key, value=value, scale=None
+        )
+
+    expected_out, expected_lse = reference_with_lse(
+        query=query, key=key, value=value, scale=8**-0.5
+    )
+    torch.testing.assert_close(out.float(), expected_out, rtol=2e-3, atol=2e-3)
+    torch.testing.assert_close(lse, expected_lse, rtol=2e-3, atol=2e-3)
 
 
 class MyAttentionBackend(TorchAttentionBackend):

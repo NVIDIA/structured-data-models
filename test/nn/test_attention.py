@@ -21,12 +21,15 @@ from sdm.cache import (
 from sdm.nn import (
     SDPA,
     Attention,
+    AttentionState,
     QASSMax,
     SoftplusScale,
     TransformerBlock,
 )
+from sdm.nn.attention import _sdpa_with_lse
 from sdm.nn.attention_backend import (
     AttentionBackend,
+    FlashAttention3Backend,
     FP8AttentionBackend,
     SageAttentionBackend,
     TorchAttentionBackend,
@@ -52,6 +55,240 @@ def reference_sdpa(
         attn_mask=attn_mask,
         scale=scale,
     ).transpose(-3, -2)
+
+
+def reference_lse(query: Tensor, key: Tensor, scale: float) -> Tensor:
+    groups = query.size(-2) // key.size(-2)
+    key = key.repeat_interleave(groups, dim=-2)
+    logits = torch.einsum("...qhc,...khc->...qhk", query, key)
+    return logits.mul(scale).logsumexp(dim=-1)  # [..., Q, H]
+
+
+@withCUDA
+@pytest.mark.parametrize("batch_shape", [(), (3,), (2, 3)])
+def test_sdpa_with_lse_chunks(
+    device: torch.device,
+    batch_shape: tuple[int, ...],
+) -> None:
+    query = torch.randn(*batch_shape, 5, 4, 8, device=device)
+    key = torch.randn(*batch_shape, 37, 2, 8, device=device)
+    value = torch.randn(*batch_shape, 37, 2, 16, device=device)
+
+    # Attention over all keys merges the states of key chunks, starting from
+    # an empty chunk:
+    state: AttentionState | None = None
+    for start, end in [(0, 0), (0, 3), (3, 4), (4, 37)]:
+        chunk = _sdpa_with_lse(
+            query=query,
+            key=key[..., start:end, :, :],
+            value=value[..., start:end, :, :],
+            backend=TorchAttentionBackend(),
+            scale=0.3,
+        )
+        state = chunk if state is None else state.merge(chunk)
+
+    assert state is not None
+    assert state.out.dtype == state.lse.dtype == torch.float32
+    torch.testing.assert_close(
+        actual=state.out,
+        expected=reference_sdpa(query, key, value, scale=0.3),
+        rtol=1e-4,
+        atol=1e-4,
+    )
+    torch.testing.assert_close(
+        actual=state.lse,
+        expected=reference_lse(query, key, scale=0.3),
+        rtol=1e-4,
+        atol=1e-4,
+    )
+
+
+def test_attention_state_merge() -> None:
+    query = torch.randn(2, 5, 4, 8)
+    key = torch.randn(2, 30, 2, 8)
+    value = torch.randn(2, 30, 2, 8)
+    a, b, c = (
+        _sdpa_with_lse(
+            query=query,
+            key=key[:, keys],
+            value=value[:, keys],
+            backend=TorchAttentionBackend(),
+            scale=None,
+        )
+        for keys in (slice(0, 7), slice(7, 8), slice(8, 30))
+    )
+
+    torch.testing.assert_close(a.merge(b), b.merge(a))
+    torch.testing.assert_close(a.merge(b).merge(c), a.merge(b.merge(c)))
+    torch.testing.assert_close(
+        actual=a.merge(b).merge(c),
+        expected=_sdpa_with_lse(
+            query=query,
+            key=key,
+            value=value,
+            backend=TorchAttentionBackend(),
+            scale=None,
+        ),
+    )
+
+    # A state over no keys is the identity of merging:
+    empty = AttentionState(
+        out=torch.zeros(2, 5, 4, 8), lse=torch.full((2, 5, 4), -torch.inf)
+    )
+    torch.testing.assert_close(empty.merge(a), a, rtol=0, atol=0)
+    torch.testing.assert_close(a.merge(empty), a, rtol=0, atol=0)
+    torch.testing.assert_close(empty.merge(empty), empty, rtol=0, atol=0)
+
+    # Log-sum-exps beyond the float32 range of `exp` merge without overflow:
+    first = AttentionState(
+        out=torch.ones(1, 1, 1), lse=torch.full((1, 1), 1000.0)
+    )
+    second = AttentionState(
+        out=-torch.ones(1, 1, 1), lse=torch.full((1, 1), 1000.0)
+    )
+    merged = first.merge(second)
+    torch.testing.assert_close(merged.out, torch.zeros(1, 1, 1))
+    torch.testing.assert_close(
+        actual=merged.lse, expected=torch.full((1, 1), 2.0).log() + 1000.0
+    )
+
+    # Rows without keys in one state take the other state's rows:
+    no_keys = torch.rand(2, 5, 4) < 0.5
+    partial = AttentionState(
+        out=a.out.masked_fill(no_keys[..., None], 0.0),
+        lse=a.lse.masked_fill(no_keys, -torch.inf),
+    )
+    merged = partial.merge(b)
+    torch.testing.assert_close(
+        actual=merged.out[no_keys], expected=b.out[no_keys], rtol=0, atol=0
+    )
+    torch.testing.assert_close(
+        actual=merged.lse[no_keys], expected=b.lse[no_keys], rtol=0, atol=0
+    )
+    torch.testing.assert_close(
+        actual=merged.out[~no_keys], expected=a.merge(b).out[~no_keys]
+    )
+
+
+def test_sdpa_with_lse_empty() -> None:
+    backend = TorchAttentionBackend()
+    query = torch.randn(2, 5, 4, 8)
+    key = torch.randn(2, 3, 2, 8)
+    value = torch.randn(2, 3, 2, 16)
+
+    state = _sdpa_with_lse(
+        query=query,
+        key=key[:, :0],
+        value=value[:, :0],
+        backend=backend,
+        scale=None,
+    )
+    torch.testing.assert_close(
+        actual=state,
+        expected=AttentionState(
+            out=torch.zeros(2, 5, 4, 16), lse=torch.full((2, 5, 4), -torch.inf)
+        ),
+        rtol=0,
+        atol=0,
+    )
+
+    state = _sdpa_with_lse(
+        query=query[:, :0], key=key, value=value, backend=backend, scale=None
+    )
+    assert state.out.size() == (2, 0, 4, 16)
+    assert state.lse.size() == (2, 0, 4)
+
+    state = _sdpa_with_lse(
+        query=query[:0],
+        key=key[:1],
+        value=value[:1],
+        backend=backend,
+        scale=None,
+    )
+    assert state.out.size() == (0, 5, 4, 16)
+    assert state.lse.size() == (0, 5, 4)
+
+
+class ConstantAttentionBackend(AttentionBackend):
+    def supports(self, *args: object, **kwargs: object) -> bool:
+        return True
+
+    def forward(
+        self, query: Tensor, *args: object, **kwargs: object
+    ) -> Tensor:
+        return torch.zeros_like(query)
+
+
+class ConstantLSEBackend(ConstantAttentionBackend):
+    def supports_with_lse(self, *args: object, **kwargs: object) -> bool:
+        return True
+
+    def forward_with_lse(
+        self, query: Tensor, *args: object, **kwargs: object
+    ) -> tuple[Tensor, Tensor]:
+        return torch.zeros_like(query), query.new_zeros(query.size()[:-1])
+
+
+def test_sdpa_with_lse_backend() -> None:
+    query = torch.randn(2, 3, 5, 4, 8)
+    key = torch.randn(2, 3, 7, 4, 8)
+    value = torch.randn(2, 3, 7, 4, 8)
+    expected = _sdpa_with_lse(
+        query=query,
+        key=key,
+        value=value,
+        backend=TorchAttentionBackend(),
+        scale=None,
+    )
+
+    # Backends without the log-sum-exp fall back to the torch backend:
+    for backend in (
+        ConstantAttentionBackend(),
+        FlashAttention3Backend(),
+        FP8AttentionBackend(),
+        SageAttentionBackend(),
+    ):
+        state = _sdpa_with_lse(
+            query=query, key=key, value=value, backend=backend, scale=None
+        )
+        torch.testing.assert_close(state, expected)
+
+    state = _sdpa_with_lse(
+        query=query,
+        key=key,
+        value=value,
+        backend=ConstantLSEBackend(),
+        scale=None,
+    )
+    assert state.out.eq(0).all()
+    assert state.lse.eq(0).all()
+
+
+@withCUDA
+def test_sdpa_with_lse_gradients(device: torch.device) -> None:
+    query = torch.randn(2, 5, 4, 8, device=device, requires_grad=True)
+    key = torch.randn(2, 9, 2, 8, device=device, requires_grad=True)
+    value = torch.randn(2, 9, 2, 8, device=device, requires_grad=True)
+
+    first, second = (
+        _sdpa_with_lse(
+            query=query,
+            key=key[:, keys],
+            value=value[:, keys],
+            backend=TorchAttentionBackend(),
+            scale=0.3,
+        )
+        for keys in (slice(0, 4), slice(4, 9))
+    )
+    state = first.merge(second)
+    grads = torch.autograd.grad(
+        state.out.sum() + state.lse.sum(), (query, key, value)
+    )
+
+    expected = reference_sdpa(query, key, value, scale=0.3).sum()
+    expected = expected + reference_lse(query, key, scale=0.3).sum()
+    expected_grads = torch.autograd.grad(expected, (query, key, value))
+    torch.testing.assert_close(grads, expected_grads, rtol=1e-4, atol=1e-4)
 
 
 @withCUDA

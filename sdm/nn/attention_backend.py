@@ -10,6 +10,7 @@ from torch import Tensor
 
 from sdm._kernels.flash_attention import flash_attention
 from sdm._kernels.sdpa import sdpa
+from sdm._memory import _split_tensor
 from sdm.cache import (
     Float8Tensor,
     Int8KeyFloat8Value,
@@ -125,6 +126,51 @@ class AttentionBackend(abc.ABC):
         ``[B, 1, Hq, 1]`` as their scales if given.
         """
 
+    def supports_with_lse(
+        self,
+        query: Tensor,
+        key: Tensor,
+        value: Tensor,
+        *,
+        scale: float | None,
+    ) -> bool:
+        r"""Returns whether :meth:`forward_with_lse` can compute the call.
+
+        Backends need not implement :meth:`forward_with_lse`; by default,
+        they decline every call.
+
+        Args:
+            query: Queries with shape ``[B, Q, Hq, C]``.
+            key: Keys with shape ``[B, KV, Hkv, C]`` and ``KV > 0``.
+            value: Values with shape ``[B, KV, Hkv, Cv]``.
+            scale: Attention score multiplier. ``None`` uses
+                ``1 / sqrt(C)``.
+        """
+        return False
+
+    def forward_with_lse(
+        self,
+        query: Tensor,
+        key: Tensor,
+        value: Tensor,
+        *,
+        scale: float | None,
+    ) -> tuple[Tensor, Tensor]:
+        r"""Returns the attention output and the log-sum-exp of its logits.
+
+        Every query attends to all keys, without masks, padding, causal
+        masking or dropout. Arguments are as in :meth:`supports_with_lse`.
+
+        Returns:
+            The attention output with shape ``[B, Q, Hq, Cv]`` in the
+            attention compute dtype or ``float32``, and the log-sum-exp of
+            the scaled attention logits with shape ``[B, Q, Hq]`` in
+            ``float32``.
+        """
+        raise NotImplementedError(
+            f"{type(self).__name__} does not return the log-sum-exp"
+        )
+
 
 @AttentionBackend.register("torch")
 class TorchAttentionBackend(AttentionBackend):
@@ -179,6 +225,86 @@ class TorchAttentionBackend(AttentionBackend):
             is_causal=is_causal,
             scale=scale,
         )
+
+    def supports_with_lse(  # noqa: D102
+        self,
+        query: Tensor,
+        key: Tensor,
+        value: Tensor,
+        *,
+        scale: float | None,
+    ) -> bool:
+        return True
+
+    def forward_with_lse(  # noqa: D102
+        self,
+        query: Tensor,  # [B, Q, Hq, C]
+        key: Tensor,  # [B, KV, Hkv, C]
+        value: Tensor,  # [B, KV, Hkv, Cv]
+        *,
+        scale: float | None,
+    ) -> tuple[Tensor, Tensor]:  # [B, Q, Hq, Cv], [B, Q, Hq]
+        # The efficient kernel's log-sum-exp has no gradient:
+        if query.is_cuda and not (
+            torch.is_grad_enabled()
+            and (
+                query.requires_grad or key.requires_grad or value.requires_grad
+            )
+        ):
+            # Autocast does not apply to private operators:
+            dtype = _output_dtype(query)
+            q, k, v = query.to(dtype), key.to(dtype), value.to(dtype)
+            if q.size(-2) != k.size(-2):
+                groups = q.size(-2) // k.size(-2)
+                k = k.repeat_interleave(groups, dim=-2)  # [B, KV, Hq, C]
+                v = v.repeat_interleave(groups, dim=-2)  # [B, KV, Hq, Cv]
+            q, k, v = q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2)
+            params = torch.backends.cuda.SDPAParams(
+                q,
+                k,
+                v,
+                None,  # attn_mask
+                0.0,  # dropout_p
+                False,  # is_causal
+                False,  # enable_gqa
+            )
+            if torch.backends.cuda.can_use_efficient_attention(params):
+                outs, lses = [], []
+                # CUDA attention kernels accept at most 65,535 batch entries:
+                for q_chunk, k_chunk, v_chunk in zip(
+                    _split_tensor(q, 65_535, dim=0),
+                    _split_tensor(k, 65_535, dim=0),
+                    _split_tensor(v, 65_535, dim=0),
+                    strict=True,
+                ):
+                    out, lse, *_ = (
+                        torch.ops.aten._scaled_dot_product_efficient_attention(
+                            query=q_chunk,
+                            key=k_chunk,
+                            value=v_chunk,
+                            attn_bias=None,
+                            compute_log_sumexp=True,
+                            scale=scale,
+                        )
+                    )  # [B, Hq, Q, Cv], [B, Hq, Q rounded up to 32]
+                    outs.append(out.transpose(1, 2))
+                    lses.append(lse[..., : q.size(2)].transpose(1, 2))
+                if len(outs) == 1:
+                    return outs[0], lses[0]
+                return torch.cat(outs), torch.cat(lses)
+
+        with torch.autocast(query.device.type, enabled=False):
+            # Each key/value head serves a group of query heads:
+            query = query.float().unflatten(-2, (key.size(-2), -1))
+            scale = query.size(-1) ** -0.5 if scale is None else scale
+            logits = torch.einsum(
+                "bqhgc,bkhc->bhgqk", query * scale, key.float()
+            )  # [B, Hkv, G, Q, KV]
+            lse = logits.logsumexp(dim=-1)  # [B, Hkv, G, Q]
+            out = torch.einsum(
+                "bhgqk,bkhc->bqhgc", logits.softmax(dim=-1), value.float()
+            )  # [B, Q, Hkv, G, Cv]
+        return out.flatten(2, 3), lse.flatten(1, 2).transpose(1, 2)
 
 
 @AttentionBackend.register("fa3")

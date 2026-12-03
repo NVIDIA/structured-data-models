@@ -4,7 +4,7 @@
 """Attention modules for structured tensor models."""
 
 import math
-from typing import Any, Literal, overload
+from typing import Any, Literal, NamedTuple, overload
 
 import torch
 import torch.nn.functional as F
@@ -20,7 +20,47 @@ from sdm.cache import (
     _fp8_scale,
 )
 from sdm.nn import QueryScaling
-from sdm.nn.attention_backend import AttentionBackend
+from sdm.nn.attention_backend import AttentionBackend, TorchAttentionBackend
+
+
+class AttentionState(NamedTuple):
+    r"""Attention over a subset of keys, merged as in the online softmax of
+    the `"Online Normalizer Calculation for Softmax"
+    <https://arxiv.org/abs/1805.02867>`_ paper.
+
+    :meth:`merge` combines the states of disjoint key subsets into the state
+    of their union, so attention over many keys can be computed one chunk of
+    keys at a time.
+
+    Args:
+        out: The attention output over the keys with shape ``[..., Q, H, C]``
+            and :external+torch:ref:`torch.float32 <dtype-doc>` dtype.
+        lse: The log-sum-exp of the scaled attention logits over the keys
+            with shape ``[..., Q, H]`` and
+            :external+torch:ref:`torch.float32 <dtype-doc>` dtype.
+            It is ``-inf`` without keys, where ``out`` is zero.
+    """  # noqa: D205
+
+    out: Tensor
+    lse: Tensor
+
+    def merge(self, other: "AttentionState") -> "AttentionState":
+        r"""Returns the state of attention over the keys of both states.
+
+        Merging is, up to rounding, commutative and associative. Merging
+        with a state over no keys returns the other state.
+
+        Args:
+            other: The state over a disjoint set of keys with the same shape.
+        """
+        lse = self.lse.logaddexp(other.lse)  # [..., Q, H]
+        # Rows without keys in either state get zero weights instead of NaN:
+        shift = lse.masked_fill(lse.isneginf(), 0.0)
+        weight = (self.lse - shift).exp().unsqueeze(-1)  # [..., Q, H, 1]
+        other_weight = (other.lse - shift).exp().unsqueeze(-1)
+        out = self.out * weight  # [..., Q, H, C]
+        out.addcmul_(other.out, other_weight)
+        return AttentionState(out=out, lse=lse)
 
 
 class SDPA(torch.nn.Module):
@@ -991,6 +1031,41 @@ def _flatten(tensor: Tensor | QuantizedTensor, batch_shape: torch.Size) -> Any:
         return tensor._apply_tensor(lambda t: _flatten(t, batch_shape))
     size = tensor.size()[-3:]
     return tensor.expand(batch_shape + size).reshape(-1, *size)
+
+
+def _sdpa_with_lse(
+    query: Tensor,  # [..., Q, Hq, C]
+    key: Tensor,  # [..., KV, Hkv, C]
+    value: Tensor,  # [..., KV, Hkv, Cv]
+    *,
+    backend: AttentionBackend,
+    scale: float | None,
+) -> AttentionState:
+    r"""Returns the state of attention from every query to all keys.
+
+    It uses ``backend`` if it supports the call and the torch backend
+    otherwise.
+    """
+    batch_shape = torch.broadcast_shapes(
+        query.size()[:-3], key.size()[:-3], value.size()[:-3]
+    )
+    size = batch_shape + query.size()[-3:-1] + value.size()[-1:]
+    if key.size(-3) == 0 or math.prod(size[:-1]) == 0:  # No keys.
+        return AttentionState(
+            out=query.new_zeros(size, dtype=torch.float32),
+            lse=query.new_full(size[:-1], -math.inf, dtype=torch.float32),
+        )
+
+    query = _flatten(query, batch_shape)  # [B, Q, Hq, C]
+    key = _flatten(key, batch_shape)  # [B, KV, Hkv, C]
+    value = _flatten(value, batch_shape)  # [B, KV, Hkv, Cv]
+    if not backend.supports_with_lse(query, key, value, scale=scale):
+        backend = TorchAttentionBackend()
+    out, lse = backend.forward_with_lse(query, key, value, scale=scale)
+    return AttentionState(
+        out=out.float().view(size),  # [..., Q, Hq, Cv]
+        lse=lse.view(size[:-1]),  # [..., Q, Hq]
+    )
 
 
 def _batch_shape(
