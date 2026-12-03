@@ -173,17 +173,16 @@ class KumoTabular(ICLModel):
     ) -> None:
         super().__init__(task=task)
         self.size = size
-        self._compile_kwargs = (
-            None
-            if compile_predict is False
-            else {}
-            if compile_predict is True
-            else dict(compile_predict)
-        )
-        # Compiled on the first prediction, see `_forward`.
-        self._compiled_models: dict[TaskLike, Callable[..., Tensor]] | None = (
-            None
-        )
+        # Settings of `torch.compile` for the models in `predict`; `None`
+        # compiles nothing.
+        self._compile_kwargs: dict[str, Any] | None = None
+        if compile_predict is True:
+            self._compile_kwargs = {}
+        elif compile_predict is not False:
+            self._compile_kwargs = dict(compile_predict)
+        # The compiled model of each task, built on the first prediction, see
+        # `_forward`.
+        self._compiled_models: dict[TaskLike, _CompiledModel] | None = None
 
         if Task.classification in self.tasks:
             self.ecoc = ECOC(max_classes=10)
@@ -217,7 +216,7 @@ class KumoTabular(ICLModel):
         self,
         dynamic_dims: tuple[Literal[-2, -1], ...] = (-2, -1),
         **kwargs: Any,
-    ) -> dict[TaskLike, Callable[..., Tensor]]:
+    ) -> dict[TaskLike, _CompiledModel]:
         # The model takes tensors of shape `[E, R, D]` of estimators, rows and
         # columns. The number of estimators (-3) follows the estimator batch
         # size, not the query, and is dynamic along with any other dimension.
