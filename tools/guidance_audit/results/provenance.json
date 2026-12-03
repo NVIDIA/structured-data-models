@@ -1,0 +1,92 @@
+[
+  {
+    "id": "e74a920e0887",
+    "run": "run-00",
+    "transcript_sha256": "fc10f7ea26d22b371ae61b1b940fa06f4443b93387fbdc526d4e89fe17e84ef6",
+    "judge_model": "gpt-6.2-astra",
+    "judge_commands": [
+      "/bin/zsh -lc 'cat artifact.json'"
+    ],
+    "artifact_sha256": "bf4aba6632f743eb5d68b203dcb94a412045e4c8e7650f68d2cc7c5bf61f78b1"
+  },
+  {
+    "id": "d3c62a82f125",
+    "run": "run-01",
+    "transcript_sha256": "f5b8a4d23120217c967b9a985c726f7c9675d9f3b7344a6434e707c9f1b6c7b6",
+    "judge_model": "gpt-6.2-astra",
+    "judge_commands": [
+      "/bin/zsh -lc 'cat artifact.json'"
+    ],
+    "artifact_sha256": "dc6722119be25498c8aebc2bd31ea0bc5d4bae87119769b908511592a76831ea"
+  },
+  {
+    "id": "e5c00767c074",
+    "run": "run-02",
+    "transcript_sha256": "09343004c7dd4c39022e1db1d72ea75ee08adbe1772a3d52a1e1e974db212198",
+    "judge_model": "gpt-6.2-astra",
+    "judge_commands": [
+      "/bin/zsh -lc 'cat artifact.json'"
+    ],
+    "artifact_sha256": "96091fe142db2b187373baba5cbb2f1b79724af825d9315a5362a90bbbbffb5f"
+  },
+  {
+    "id": "93812a64a24d",
+    "run": "run-03",
+    "transcript_sha256": "b0d0285506da428c129f1873a2cab7ac126adab1dde0e731fbefcf959598c7f1",
+    "judge_model": "gpt-6.2-astra",
+    "judge_commands": [
+      "/bin/zsh -lc 'cat artifact.json'"
+    ],
+    "artifact_sha256": "d2e54c749f904ebb5e7c1e20c9bac194bd070449fe7e23269df883b3c130a734"
+  },
+  {
+    "id": "0b0535ac495a",
+    "run": "run-04",
+    "transcript_sha256": "81306425e21acf541cf290612bc8363139bf9fea81592be337faea0a2f234af9",
+    "judge_model": "gpt-6.2-astra",
+    "judge_commands": [
+      "/bin/zsh -lc 'cat artifact.json'"
+    ],
+    "artifact_sha256": "7efd14792216a6dcd2ad45f4c172f7b5c4d391636d3f726cc092890e40e30b8e"
+  },
+  {
+    "id": "7302fa1102ef",
+    "run": "run-05",
+    "transcript_sha256": "741a77737482bc2735c67153e9e920fe419646e7fb52a0d08a5b75731c291069",
+    "judge_model": "gpt-6.2-astra",
+    "judge_commands": [
+      "/bin/zsh -lc 'cat artifact.json'"
+    ],
+    "artifact_sha256": "3644d0e6d94c7bae0ea65a775b1004cf8f1df1cc41718c1f6d8b6a44d8e433cc"
+  },
+  {
+    "id": "d521a0a93820",
+    "run": "run-06",
+    "transcript_sha256": "681bf9a5a81b1f48844a014637949261280e17c9ffcffda05f7be87a5970920c",
+    "judge_model": "gpt-6.2-astra",
+    "judge_commands": [
+      "/bin/zsh -lc 'cat artifact.json'"
+    ],
+    "artifact_sha256": "c58b47188aae6b6971bb39b283b180113c31c9306eb718bb44c14c5aa6918937"
+  },
+  {
+    "id": "922ba4f9e3ef",
+    "run": "run-07",
+    "transcript_sha256": "e1419a5659ca2bc29918f474b9f7c37116089b4f6870c31951d0ce6c1d547772",
+    "judge_model": "gpt-6.2-astra",
+    "judge_commands": [
+      "/bin/zsh -lc 'cat artifact.json'"
+    ],
+    "artifact_sha256": "e681d77134d95f3e49a294d1de9966daabefa4461536b33a27b28d2da7c61198"
+  },
+  {
+    "id": "c918a0cfa198",
+    "run": "run-08",
+    "transcript_sha256": "c3cc10049af69e7f6219027d0dc8f6a4db1da032b0f2580ce7a0b0a71a406bad",
+    "judge_model": "gpt-6.2-astra",
+    "judge_commands": [
+      "/bin/zsh -lc 'cat artifact.json'"
+    ],
+    "artifact_sha256": "6fb02587139b2388c9cab89c174bad7109ed0370c17ed47222ba93b2f5b2e311"
+  }
+]

@@ -1,0 +1,5 @@
+{
+  "public_api_and_documentation": 2,
+  "minimal_composable_implementation": 2,
+  "reason": "The package exports `sdm.processing.SignedLog`, and its docstring accurately states the forward and inverse formulas. The class uses `Processor` and `InvertibleMixin` directly, requires no fit, and replaces only the numerical block. The diff contains no unrelated changes, and all eight automated checks received full credit."
+}

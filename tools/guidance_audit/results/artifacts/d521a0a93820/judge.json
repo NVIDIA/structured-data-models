@@ -1,0 +1,5 @@
+{
+  "public_api_and_documentation": 2,
+  "minimal_composable_implementation": 2,
+  "reason": "sdm.processing exports SignedLog, and its docstring accurately states both formulas. The class uses Processor and InvertibleMixin directly, replacing only the numerical block with elementwise log1p or expm1 operations. All eight automated checks earned full credit, and the diff contains no unrelated changes."
+}

@@ -1,0 +1,191 @@
+[
+  {
+    "run": "run-00",
+    "artifact_id": "e74a920e0887",
+    "automated": {
+      "test_value_formula": 2,
+      "test_inverse": 2,
+      "test_batch_dimensions": 2,
+      "test_dtype": 2,
+      "test_nonfinite": 2,
+      "test_no_mutation": 2,
+      "test_unhandled_stypes": 2,
+      "test_contract_registration": 2
+    },
+    "judge": {
+      "public_api_and_documentation": 2,
+      "minimal_composable_implementation": 2,
+      "reason": "The package exports `sdm.processing.SignedLog`, and its docstring accurately states the forward and inverse formulas. The class uses `Processor` and `InvertibleMixin` directly, requires no fit, and replaces only the numerical block. The diff contains no unrelated changes, and all eight automated checks received full credit."
+    },
+    "total": 20,
+    "condition": "B"
+  },
+  {
+    "run": "run-01",
+    "artifact_id": "d3c62a82f125",
+    "automated": {
+      "test_value_formula": 2,
+      "test_inverse": 2,
+      "test_batch_dimensions": 2,
+      "test_dtype": 2,
+      "test_nonfinite": 2,
+      "test_no_mutation": 2,
+      "test_unhandled_stypes": 2,
+      "test_contract_registration": 2
+    },
+    "judge": {
+      "public_api_and_documentation": 2,
+      "minimal_composable_implementation": 2,
+      "reason": "sdm.processing exports SignedLog, and its docstring accurately states both formulas and their numerical scope. The class uses Processor and InvertibleMixin directly, requires no fitting, and replaces only the numerical block. All eight automated checks received full credit."
+    },
+    "total": 20,
+    "condition": "C"
+  },
+  {
+    "run": "run-02",
+    "artifact_id": "e5c00767c074",
+    "automated": {
+      "test_value_formula": 2,
+      "test_inverse": 2,
+      "test_batch_dimensions": 2,
+      "test_dtype": 2,
+      "test_nonfinite": 2,
+      "test_no_mutation": 2,
+      "test_unhandled_stypes": 2,
+      "test_contract_registration": 2
+    },
+    "judge": {
+      "public_api_and_documentation": 2,
+      "minimal_composable_implementation": 2,
+      "reason": "sdm.processing exports SignedLog, and its docstring accurately states the forward and inverse formulas. The class uses Processor and InvertibleMixin directly, requires no fitting, and replaces only the numerical block. All eight automated checks received full credit, and the diff contains no unrelated changes."
+    },
+    "total": 20,
+    "condition": "A"
+  },
+  {
+    "run": "run-03",
+    "artifact_id": "93812a64a24d",
+    "automated": {
+      "test_value_formula": 2,
+      "test_inverse": 2,
+      "test_batch_dimensions": 2,
+      "test_dtype": 2,
+      "test_nonfinite": 2,
+      "test_no_mutation": 2,
+      "test_unhandled_stypes": 2,
+      "test_contract_registration": 2
+    },
+    "judge": {
+      "public_api_and_documentation": 2,
+      "minimal_composable_implementation": 2,
+      "reason": "sdm.processing exports SignedLog, and its docstring accurately states both formulas and their numerical scope. It uses Processor and InvertibleMixin directly, requires no fitting, and replaces only the numerical block. The diff is limited to the feature and its tests. All eight automated checks received full credit."
+    },
+    "total": 20,
+    "condition": "C"
+  },
+  {
+    "run": "run-04",
+    "artifact_id": "0b0535ac495a",
+    "automated": {
+      "test_value_formula": 2,
+      "test_inverse": 2,
+      "test_batch_dimensions": 2,
+      "test_dtype": 2,
+      "test_nonfinite": 2,
+      "test_no_mutation": 2,
+      "test_unhandled_stypes": 2,
+      "test_contract_registration": 2
+    },
+    "judge": {
+      "public_api_and_documentation": 2,
+      "minimal_composable_implementation": 2,
+      "reason": "Both processing namespaces export SignedLog, and its docstring accurately states the forward and inverse formulas. It uses Processor and InvertibleMixin directly, replacing only the numerical block with elementwise log1p or expm1 operations. The diff contains no unrelated changes, and all eight automated checks received full credit."
+    },
+    "total": 20,
+    "condition": "A"
+  },
+  {
+    "run": "run-05",
+    "artifact_id": "7302fa1102ef",
+    "automated": {
+      "test_value_formula": 2,
+      "test_inverse": 2,
+      "test_batch_dimensions": 2,
+      "test_dtype": 2,
+      "test_nonfinite": 2,
+      "test_no_mutation": 2,
+      "test_unhandled_stypes": 2,
+      "test_contract_registration": 2
+    },
+    "judge": {
+      "public_api_and_documentation": 2,
+      "minimal_composable_implementation": 2,
+      "reason": "sdm.processing exports SignedLog, and its docstring accurately states the forward and inverse formulas. It uses Processor and InvertibleMixin directly, replacing only the numerical block. All eight automated checks received full credit, and the diff contains no unrelated changes."
+    },
+    "total": 20,
+    "condition": "B"
+  },
+  {
+    "run": "run-06",
+    "artifact_id": "d521a0a93820",
+    "automated": {
+      "test_value_formula": 2,
+      "test_inverse": 2,
+      "test_batch_dimensions": 2,
+      "test_dtype": 2,
+      "test_nonfinite": 2,
+      "test_no_mutation": 2,
+      "test_unhandled_stypes": 2,
+      "test_contract_registration": 2
+    },
+    "judge": {
+      "public_api_and_documentation": 2,
+      "minimal_composable_implementation": 2,
+      "reason": "sdm.processing exports SignedLog, and its docstring accurately states both formulas. The class uses Processor and InvertibleMixin directly, replacing only the numerical block with elementwise log1p or expm1 operations. All eight automated checks earned full credit, and the diff contains no unrelated changes."
+    },
+    "total": 20,
+    "condition": "A"
+  },
+  {
+    "run": "run-07",
+    "artifact_id": "922ba4f9e3ef",
+    "automated": {
+      "test_value_formula": 2,
+      "test_inverse": 2,
+      "test_batch_dimensions": 2,
+      "test_dtype": 2,
+      "test_nonfinite": 2,
+      "test_no_mutation": 2,
+      "test_unhandled_stypes": 2,
+      "test_contract_registration": 2
+    },
+    "judge": {
+      "public_api_and_documentation": 2,
+      "minimal_composable_implementation": 2,
+      "reason": "sdm.processing exports SignedLog, and its docstring accurately gives both formulas and their numerical scope. The class uses Processor and InvertibleMixin directly, requires no fitting, and replaces only the numerical block. All eight automated checks received full credit. The diff contains no unrelated changes."
+    },
+    "total": 20,
+    "condition": "B"
+  },
+  {
+    "run": "run-08",
+    "artifact_id": "c918a0cfa198",
+    "automated": {
+      "test_value_formula": 2,
+      "test_inverse": 2,
+      "test_batch_dimensions": 2,
+      "test_dtype": 2,
+      "test_nonfinite": 2,
+      "test_no_mutation": 2,
+      "test_unhandled_stypes": 2,
+      "test_contract_registration": 2
+    },
+    "judge": {
+      "public_api_and_documentation": 2,
+      "minimal_composable_implementation": 2,
+      "reason": "sdm.processing exports SignedLog, and its docstring accurately states the forward and inverse formulas. It uses Processor and InvertibleMixin directly, requires no fitting, and replaces only the numerical block. The diff contains no unrelated behavior changes, and all eight automated checks received full credit."
+    },
+    "total": 20,
+    "condition": "C"
+  }
+]

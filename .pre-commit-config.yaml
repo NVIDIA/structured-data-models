@@ -1,8 +1,8 @@
 default_language_version:
   python: 'python3.11'
 
-# NVSkills CI generates these artifacts.
-exclude: '^skills/[^/]+/(BENCHMARK\.md|skill-card\.md|skill\.oms\.sig)$'
+# Preserve generated artifacts, including exact evaluation inputs and hashes.
+exclude: '^skills/[^/]+/(BENCHMARK\.md|skill-card\.md|skill\.oms\.sig)$|^tools/guidance_audit/results/artifacts/'
 
 repos:
   - repo: local

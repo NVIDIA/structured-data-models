@@ -169,6 +169,7 @@ target-version = "py311"
 # https://docs.astral.sh/ruff/rules/
 select = [
     "A",    # flake8-builtins
+    "ANN",  # typed function and method boundaries
     "B",    # bugbear
     "BLE",  # blind-except
     "C4",   # comprehensions
@@ -195,6 +196,7 @@ select = [
     "YTT",  # flake8-2020
 ]
 ignore = [
+    "ANN401",  # Any is an explicit annotation, not a missing boundary type.
     "B905",  # Ignore "zip() without explicit `strict`"
     "D100",  # Ignore "Missing docstring in public module"
     "D105",  # Ignore "missing docstring in magic method"
@@ -232,6 +234,7 @@ banned-module-level-imports = [
 "**/__init__.py" = ["I"]
 "benchmark/**/__init__.py" = ["D104"]
 "sdm/_kernels/**/*.py" = ["D"]
+"sdm/_kernels/triton/**/*.py" = ["ANN001"]  # Triton pointer parameters.
 "examples/**/*.py" = [
     "D101",  # Ignore "Missing docstring in public class"
     "D102",  # Ignore "Missing docstring in public method"

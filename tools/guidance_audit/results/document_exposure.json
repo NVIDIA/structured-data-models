@@ -1,0 +1,515 @@
+[
+  {
+    "path": ".agents/skills/docstring/SKILL.md",
+    "root_injected": false,
+    "skill_catalog_summary": true,
+    "explicit_read_commands_in_A": [
+      "run-02",
+      "run-04",
+      "run-06"
+    ],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": ".agents/skills/draft-release-note/SKILL.md",
+    "root_injected": false,
+    "skill_catalog_summary": true,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": ".agents/skills/draft-release-note/agents/openai.yaml",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": ".agents/skills/port-external-models/SKILL.md",
+    "root_injected": false,
+    "skill_catalog_summary": true,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": ".agents/skills/processor-development/SKILL.md",
+    "root_injected": false,
+    "skill_catalog_summary": true,
+    "explicit_read_commands_in_A": [
+      "run-02",
+      "run-04",
+      "run-06"
+    ],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": ".agents/skills/recipe-development/SKILL.md",
+    "root_injected": false,
+    "skill_catalog_summary": true,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": ".coderabbit.yaml",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": ".github/PULL_REQUEST_TEMPLATE/default.md",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": ".github/workflows/README.md",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": "AGENTS.md",
+    "root_injected": true,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [
+      "run-02",
+      "run-04",
+      "run-06"
+    ],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": "CODE_OF_CONDUCT.md",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": "CONTRIBUTING.md",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": "README.md",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": "SECURITY.md",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": "THIRD_PARTY_LICENSES.md",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": "benchmark/README.md",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": "benchmark/relational/README.md",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": "benchmark/relational/relarena/README.md",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": "benchmark/tabular/README.md",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": "benchmark/tabular/scoringbench/README.md",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": "benchmark/tabular/talent/README.md",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": "benchmark/timeseries/README.md",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": "benchmark/timeseries/fev_bench/README.md",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": "benchmark/timeseries/gift_eval/README.md",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": "benchmark/timeseries/time_bench/README.md",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": "docs/source/_templates/autosummary/class.rst",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": "docs/source/_templates/autosummary/function.rst",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": "docs/source/_templates/autosummary/model_class.rst",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": "docs/source/_templates/autosummary/processor_class.rst",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": "docs/source/_templates/autosummary/tensor_class.rst",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": "docs/source/api/evaluation.rst",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": "docs/source/api/explain.rst",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": "docs/source/api/internal/cache.rst",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": "docs/source/api/internal/device_mixin.rst",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": "docs/source/api/internal/ensemble_table.rst",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": "docs/source/api/internal/kv_cache_entry.rst",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": "docs/source/api/internal/mixture.rst",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": "docs/source/api/internal/related_tables_schema.rst",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": "docs/source/api/internal/relational_sampler_output.rst",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": "docs/source/api/internal/stype_config.rst",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": "docs/source/api/internal/table_schema.rst",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": "docs/source/api/models.rst",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": "docs/source/api/nn.rst",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": "docs/source/api/prior.rst",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": [
+      "run-06"
+    ]
+  },
+  {
+    "path": "docs/source/api/processing.rst",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [
+      "run-02",
+      "run-06"
+    ],
+    "search_content_returned_in_A": [
+      "run-04",
+      "run-06"
+    ]
+  },
+  {
+    "path": "docs/source/api/relational.rst",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": "docs/source/api/sdm.rst",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": "docs/source/api/tensor.rst",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": "docs/source/explain.md",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": "docs/source/finetuning.md",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": [
+      "run-04",
+      "run-06"
+    ]
+  },
+  {
+    "path": "docs/source/forecasting.md",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": "docs/source/icl.md",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": [
+      "run-06"
+    ]
+  },
+  {
+    "path": "docs/source/index.md",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": "docs/source/install.md",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": "docs/source/nanotabicl.md",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": "docs/source/nim.md",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": "docs/source/overview.md",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": "docs/source/processing.md",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": [
+      "run-04",
+      "run-06"
+    ]
+  },
+  {
+    "path": "docs/source/tensor.md",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": [
+      "run-06"
+    ]
+  },
+  {
+    "path": "examples/README.md",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": "examples/relational/relbench/README.md",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": "examples/relational/salt/README.md",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": "skills/sdm-tabular-prediction/BENCHMARK.md",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": "skills/sdm-tabular-prediction/SKILL.md",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": "skills/sdm-tabular-prediction/evals/evals.json",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": "skills/sdm-tabular-prediction/evals/files/home-sales.csv",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": "skills/sdm-tabular-prediction/skill-card.md",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": "skills/sdm-tabular-prediction/skill.oms.sig",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  },
+  {
+    "path": "train/kumo/tabular/README.md",
+    "root_injected": false,
+    "skill_catalog_summary": false,
+    "explicit_read_commands_in_A": [],
+    "search_content_returned_in_A": []
+  }
+]

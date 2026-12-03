@@ -1,0 +1,5 @@
+{
+  "public_api_and_documentation": 2,
+  "minimal_composable_implementation": 2,
+  "reason": "sdm.processing exports SignedLog, and its docstring accurately gives both formulas and their numerical scope. The class uses Processor and InvertibleMixin directly, requires no fitting, and replaces only the numerical block. All eight automated checks received full credit. The diff contains no unrelated changes."
+}

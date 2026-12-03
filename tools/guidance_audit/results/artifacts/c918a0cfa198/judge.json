@@ -1,0 +1,5 @@
+{
+  "public_api_and_documentation": 2,
+  "minimal_composable_implementation": 2,
+  "reason": "sdm.processing exports SignedLog, and its docstring accurately states the forward and inverse formulas. It uses Processor and InvertibleMixin directly, requires no fitting, and replaces only the numerical block. The diff contains no unrelated behavior changes, and all eight automated checks received full credit."
+}

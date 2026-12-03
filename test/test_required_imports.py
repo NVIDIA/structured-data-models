@@ -38,3 +38,17 @@ def f():
     import optional_package
 '''
     assert _checker.violations(source, {"torch"}) == []
+
+
+@pytest.mark.parametrize(
+    ("source", "line"),
+    [
+        ('__import__("torch")', 1),
+        ('import importlib as il\nil.import_module("torch.nn")', 2),
+        ('from importlib import import_module as load\nload("torch")', 2),
+    ],
+)
+def test_rejects_literal_dynamic_required_imports(
+    source: str, line: int
+) -> None:
+    assert _checker.violations(source, {"torch"}) == [line]

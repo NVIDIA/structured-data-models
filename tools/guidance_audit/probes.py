@@ -1,7 +1,9 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Hidden public-behavior probes, copied in only after implementations finish."""
+"""Hidden public behavior probes, copied in after implementations finish."""
+
+# ruff: noqa: D103
 
 import subprocess
 import sys
@@ -18,12 +20,16 @@ def transform(x: torch.Tensor) -> torch.Tensor:
 
 
 def test_value_formula() -> None:
-    x = torch.tensor([[-1000.0, -1e-12], [0.0, 1e-12], [2.0, 1000.0]], dtype=torch.float64)
+    x = torch.tensor(
+        [[-1000.0, -1e-12], [0.0, 1e-12], [2.0, 1000.0]], dtype=torch.float64
+    )
     expected = x.sign() * x.abs().log1p()
     torch.testing.assert_close(transform(x), expected)
     processor = SignedLog()
     table = TableTensor.from_tensor(x)
-    torch.testing.assert_close(processor.fit_transform(table).numerical, expected)
+    torch.testing.assert_close(
+        processor.fit_transform(table).numerical, expected
+    )
 
 
 def test_inverse() -> None:
@@ -75,8 +81,17 @@ def test_unhandled_stypes() -> None:
 
 def test_contract_registration() -> None:
     result = subprocess.run(
-        [sys.executable, '-m', 'pytest', 'test/processing/test_contract.py',
-         '-q', '-k', 'all_public_processors_have_contract_cases'],
-        cwd=Path.cwd(), capture_output=True, text=True,
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "test/processing/test_contract.py",
+            "-q",
+            "-k",
+            "all_public_processors_have_contract_cases",
+        ],
+        cwd=Path.cwd(),
+        capture_output=True,
+        text=True,
     )
     assert result.returncode == 0, result.stdout + result.stderr

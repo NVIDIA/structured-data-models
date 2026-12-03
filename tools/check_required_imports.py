@@ -14,8 +14,41 @@ def violations(source: str, required: set[str]) -> list[int]:
     """Return lines importing required packages outside the module body."""
     tree = ast.parse(source)
     unconditional = {id(node) for node in tree.body}
+    importlib_names = {"importlib"}
+    dynamic_names = {"__import__"}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            importlib_names.update(
+                alias.asname or alias.name
+                for alias in node.names
+                if alias.name == "importlib"
+            )
+        elif isinstance(node, ast.ImportFrom) and node.module == "importlib":
+            dynamic_names.update(
+                alias.asname or alias.name
+                for alias in node.names
+                if alias.name == "import_module"
+            )
     lines = []
     for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and node.args:
+            function = node.func
+            dynamic = (
+                isinstance(function, ast.Name) and function.id in dynamic_names
+            ) or (
+                isinstance(function, ast.Attribute)
+                and function.attr == "import_module"
+                and isinstance(function.value, ast.Name)
+                and function.value.id in importlib_names
+            )
+            module = node.args[0]
+            if (
+                dynamic
+                and isinstance(module, ast.Constant)
+                and isinstance(module.value, str)
+                and module.value.split(".")[0] in required
+            ):
+                lines.append(node.lineno)
         if isinstance(node, ast.Import):
             modules = [alias.name for alias in node.names]
         elif isinstance(node, ast.ImportFrom):

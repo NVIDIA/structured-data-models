@@ -1,0 +1,169 @@
+{
+  "selected_condition": "C",
+  "prune_rule": "Larger text must exceed EVERY smaller condition median by at least 2/20; invalid isolation blocks pruning.",
+  "scorecard": {
+    "A": {
+      "scores": [
+        20,
+        20,
+        20
+      ],
+      "median": 20,
+      "median_reported_input_tokens": 752167,
+      "median_reported_output_tokens": 3968,
+      "median_commands": 24
+    },
+    "B": {
+      "scores": [
+        20,
+        20,
+        20
+      ],
+      "median": 20,
+      "median_reported_input_tokens": 357735,
+      "median_reported_output_tokens": 2955,
+      "median_commands": 15
+    },
+    "C": {
+      "scores": [
+        20,
+        20,
+        20
+      ],
+      "median": 20,
+      "median_reported_input_tokens": 533152,
+      "median_reported_output_tokens": 3059,
+      "median_commands": 16
+    }
+  },
+  "base_commit": "59d316edac1313423ab596a4d37a9f73ce940927",
+  "frozen_protocol_commit": "3aab781e4",
+  "experiment_path": "/tmp/sdm-guidance-ablation-20261203-v3",
+  "root_bytes": {
+    "before": 10776,
+    "after": 1276
+  },
+  "deleted_skills": [
+    "docstring",
+    "processor-development"
+  ],
+  "remaining_skills_untested": [
+    "draft-release-note",
+    "port-external-models",
+    "recipe-development",
+    "skills/sdm-tabular-prediction"
+  ],
+  "findings": [
+    "All 72 hidden test executions passed. All nine separate-model grades were 4/4.",
+    "All A replicates explicitly read docstring and processor-development. No B/C skill catalog was injected.",
+    "Release-note, model-port and recipe skill bodies were never read. They were available as catalog summaries in A.",
+    "A and B add zero median accuracy points on this task. A used more reported cumulative input tokens and commands than both B and C; B used fewer than C. These are descriptive observations, not individual-file causal effects.",
+    "The root project map and check commands repeated executable repository structure and CI. Ruff already enforced return/else style and basic docstring formatting.",
+    "No task failure recurred. Isolation failures were converted into manifest/catalog validation assertions."
+  ],
+  "limitations": [
+    "This is a single, simple processor task with three replicates per condition and a ceiling score. It cannot establish equivalence or universal instruction usefulness.",
+    "Bundle ablations do not identify which individual instruction caused an outcome.",
+    "The final root retains pre-existing GitHub governance, which the coding eval did not exercise. The final remaining skill catalog also differs from C: out-of-scope workflows were not deleted. The exact delivered text set is not itself an evaluated condition.",
+    "The original working tree contains untracked design documents and an ignored runtime-benchmark skill. They are inventoried but absent from the clean tracked baseline and excluded from pruning. Generated API references and human-facing documentation were inventoried, not deleted.",
+    "Claim classification is conservative sentence/block triage using explicit mappings, not a verified semantic proof for every sentence. Mixed claims and unimplemented enforcement candidates remain labeled for review.",
+    "Transcript review covers injected root/catalog messages and visible commands, not OS-level file-access tracing. Raw rollouts remain at experiment_path; durable command receipts and compressed CLI event logs are included.",
+    "Ruff ANN allows explicit Any; Triton pointer parameters are exempt. Batch independence probes cover four existing numerical processors. Required-import lint covers static and literal positional dynamic imports for the current distribution/import-name mapping; computed import targets are not proved.",
+    "No CUDA validation was performed. dtype/device probes exercised CPU float32/float64.",
+    "Existing AI Policy requires attribution while PR Metadata forbids it without explicit request. Both were preserved; no GitHub action was taken."
+  ],
+  "excluded_runs": [
+    {
+      "path": "/tmp/sdm-guidance-ablation-20261203",
+      "reason": "Initial launch aborted: bundled skills were still injected."
+    },
+    {
+      "path": "/tmp/sdm-guidance-ablation-20261203-v2",
+      "reason": "Dormant .coderabbit.yaml remained in B/C. Repeated entire experiment before inspecting scores."
+    }
+  ],
+  "grader_infrastructure_retry": "A formatting change accidentally made adjacent prompt literals callable. It failed before any judge invocation. Reconstructed the exact registered prompt and reran grading; discarded the incomplete grader directory.",
+  "verification": {
+    "pytest": "297 passed, 135 skipped (CPU; numerical processors, shared processor contracts, import linter regressions)",
+    "precommit": "All configured hooks passed, including ty with inherited SKIP overridden."
+  },
+  "inventory": {
+    "files": 270,
+    "source_bytes": 451910,
+    "claim_units": 1197,
+    "classes": {
+      "restates": 14,
+      "enforceable": 23,
+      "judgment": 1160
+    },
+    "aliases": 2,
+    "source": "Original checkout before pruning; includes generated references and untracked proposals."
+  },
+  "no_observed_explicit_read_in_A": [
+    ".agents/skills/draft-release-note/SKILL.md",
+    ".agents/skills/draft-release-note/agents/openai.yaml",
+    ".agents/skills/port-external-models/SKILL.md",
+    ".agents/skills/recipe-development/SKILL.md",
+    ".coderabbit.yaml",
+    ".github/PULL_REQUEST_TEMPLATE/default.md",
+    ".github/workflows/README.md",
+    "CODE_OF_CONDUCT.md",
+    "CONTRIBUTING.md",
+    "README.md",
+    "SECURITY.md",
+    "THIRD_PARTY_LICENSES.md",
+    "benchmark/README.md",
+    "benchmark/relational/README.md",
+    "benchmark/relational/relarena/README.md",
+    "benchmark/tabular/README.md",
+    "benchmark/tabular/scoringbench/README.md",
+    "benchmark/tabular/talent/README.md",
+    "benchmark/timeseries/README.md",
+    "benchmark/timeseries/fev_bench/README.md",
+    "benchmark/timeseries/gift_eval/README.md",
+    "benchmark/timeseries/time_bench/README.md",
+    "docs/source/_templates/autosummary/class.rst",
+    "docs/source/_templates/autosummary/function.rst",
+    "docs/source/_templates/autosummary/model_class.rst",
+    "docs/source/_templates/autosummary/processor_class.rst",
+    "docs/source/_templates/autosummary/tensor_class.rst",
+    "docs/source/api/evaluation.rst",
+    "docs/source/api/explain.rst",
+    "docs/source/api/internal/cache.rst",
+    "docs/source/api/internal/device_mixin.rst",
+    "docs/source/api/internal/ensemble_table.rst",
+    "docs/source/api/internal/kv_cache_entry.rst",
+    "docs/source/api/internal/mixture.rst",
+    "docs/source/api/internal/related_tables_schema.rst",
+    "docs/source/api/internal/relational_sampler_output.rst",
+    "docs/source/api/internal/stype_config.rst",
+    "docs/source/api/internal/table_schema.rst",
+    "docs/source/api/models.rst",
+    "docs/source/api/nn.rst",
+    "docs/source/api/prior.rst",
+    "docs/source/api/relational.rst",
+    "docs/source/api/sdm.rst",
+    "docs/source/api/tensor.rst",
+    "docs/source/explain.md",
+    "docs/source/finetuning.md",
+    "docs/source/forecasting.md",
+    "docs/source/icl.md",
+    "docs/source/index.md",
+    "docs/source/install.md",
+    "docs/source/nanotabicl.md",
+    "docs/source/nim.md",
+    "docs/source/overview.md",
+    "docs/source/processing.md",
+    "docs/source/tensor.md",
+    "examples/README.md",
+    "examples/relational/relbench/README.md",
+    "examples/relational/salt/README.md",
+    "skills/sdm-tabular-prediction/BENCHMARK.md",
+    "skills/sdm-tabular-prediction/SKILL.md",
+    "skills/sdm-tabular-prediction/evals/evals.json",
+    "skills/sdm-tabular-prediction/evals/files/home-sales.csv",
+    "skills/sdm-tabular-prediction/skill-card.md",
+    "skills/sdm-tabular-prediction/skill.oms.sig",
+    "train/kumo/tabular/README.md"
+  ]
+}
