@@ -544,6 +544,25 @@ def test_predict_validates_cached_input_schema() -> None:
         model.predict(torch.randn(2, 3, 4))
 
 
+def test_predict_runs_prediction_stages() -> None:
+    model = _RecordingModel()
+    model.fit(
+        torch.randn(8, 3),
+        torch.randn(8, 1),
+        recipe=sp.Recipe(target=sp.Standardize()),
+        num_estimators=2,
+    )
+    x = torch.randn(4, 3)
+
+    x_query = model.preprocess(x)
+    out = model.predict_preprocessed(x_query)
+
+    assert len(x_query) == len(out) == 2
+    assert model.postprocess(out).numerical.equal(model.predict(x).numerical)
+    with pytest.raises(ValueError, match="one preprocessed query table"):
+        model.predict_preprocessed(x_query[0])
+
+
 @pytest.mark.usefixtures("compilation")
 def test_compile_predict() -> None:
     model = _RecordingModel()
