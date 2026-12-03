@@ -76,9 +76,8 @@ class CellEmbedding(torch.nn.Module):
         shift = 2 ** torch.arange(self.group_size, device=x.device) - 1
         index = index.view(C, 1) + shift.view(1, self.group_size)
         if num_columns is None:
-            # Indices wrap around at most once if the largest shift is at
-            # most C: compiled code with a dynamic number of columns then
-            # subtracts instead of dividing per element.
+            # With at most one wrap, compiled code with a dynamic number of
+            # columns subtracts instead of dividing per element.
             max_shift = 2 ** (self.group_size - 1) - 1
             if max_shift <= C:
                 index = torch.where(index < C, index, index - C)

@@ -237,7 +237,7 @@ class GatedLogScale(LogScale):
     ) -> Tensor:  # [..., S, H, C]
         r""":meta private:"""  # noqa: D415
         query_scaled = super().forward(query=query, key_len=key_len)
-        # The gate on the channels as a 2D tensor: with a dynamic number of
-        # columns, Inductor copies its hidden layer when it views it as 2D.
-        gate = self.gate(query.reshape(-1, query.size(-1))).view(query.size())
+        # On a 2-D tensor: with a dynamic size, Inductor copies the hidden
+        # layer to view it as 2-D.
+        gate = self.gate(query.flatten(0, -2)).view_as(query)
         return query_scaled * (1 + gate.tanh())
