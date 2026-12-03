@@ -26,6 +26,7 @@ from sdm.tensor.var_len import _mark_dynamic
 class _KVCacheEntry(NamedTuple):
     key: "Tensor | QuantizedTensor"
     value: "Tensor | QuantizedTensor"
+    query_scale: Tensor | None = None
 
 
 class KVCacheEntry(_KVCacheEntry, DeviceMixin):
@@ -34,13 +35,16 @@ class KVCacheEntry(_KVCacheEntry, DeviceMixin):
     Args:
         key: Key projections with shape ``[..., KV, H, C]``.
         value: Value projections with shape ``[..., KV, H, C]``.
+        query_scale: FP32 scales with shape ``[..., 1, Hq, 1]`` that quantize
+            queries against quantized keys and values, computed from the
+            queries they were recorded with.
     """
 
     def _tensors(self) -> Iterator[Tensor]:
-        for tensor in (self.key, self.value):
+        for tensor in self:
             if isinstance(tensor, QuantizedTensor):
                 yield from tensor._tensors()
-            else:
+            elif tensor is not None:
                 yield tensor
 
     def _apply_tensor(self, fn: Callable[[Tensor], Tensor]) -> Self:
@@ -51,7 +55,13 @@ class KVCacheEntry(_KVCacheEntry, DeviceMixin):
                 return tensor._apply_tensor(fn)
             return fn(tensor)
 
-        return self.__class__(key=apply(self.key), value=apply(self.value))
+        return self.__class__(
+            key=apply(self.key),
+            value=apply(self.value),
+            query_scale=None
+            if self.query_scale is None
+            else fn(self.query_scale),
+        )
 
 
 @dataclass(frozen=True, eq=False)
@@ -77,16 +87,26 @@ class QuantizedTensor(DeviceMixin):
             )
 
     @classmethod
-    def quantize(cls, tensor: Tensor, dim: int | tuple[int, ...]) -> Self:
+    def quantize(
+        cls,
+        tensor: Tensor,
+        dim: int | tuple[int, ...],
+        scale: Tensor | None = None,
+    ) -> Self:
         r"""Quantizes ``tensor`` scaled by its absolute maximum over ``dim``.
 
         Args:
             tensor: The tensor to quantize.
             dim: The dimensions that share a scale.
+            scale: Optional scales to use instead, broadcastable to ``tensor``.
+                Values beyond the range of FP8 (E4M3) saturate.
         """
-        amax = tensor.abs().amax(dim=dim, keepdim=True).clamp_min(1e-12)
+        if scale is None:
+            scale = _fp8_scale(tensor, dim=dim)
         # Divide in the input dtype to avoid a full-size float32 copy:
-        scale = (amax / 448).clamp_min(torch.finfo(tensor.dtype).tiny)
+        scale = scale.to(tensor.dtype).clamp_min(
+            torch.finfo(tensor.dtype).tiny
+        )
         qdata = (tensor / scale).clamp_(-448, 448).to(torch.float8_e4m3fn)
         return cls(qdata=qdata, scale=scale.float())
 
@@ -118,6 +138,11 @@ class QuantizedTensor(DeviceMixin):
 
     def _apply_tensor(self, fn: Callable[[Tensor], Tensor]) -> Self:
         return self.__class__(qdata=fn(self.qdata), scale=fn(self.scale))
+
+
+def _fp8_scale(tensor: Tensor, dim: int | tuple[int, ...]) -> Tensor:
+    amax = tensor.abs().amax(dim=dim, keepdim=True).clamp_min(1e-12)
+    return amax / 448
 
 
 T = TypeVar("T", bound="KVCacheDType")

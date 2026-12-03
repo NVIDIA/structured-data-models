@@ -9,7 +9,7 @@ import torch
 from torch import Tensor
 from torch.nn import GELU, Embedding, Linear, ModuleList, Sequential
 
-from sdm.cache import Cache, KVCacheEntry
+from sdm.cache import Cache, KVCacheEntry, Unquantized
 from sdm.models.kumo.tabular.block import KumoTabularTransformerBlock
 from sdm.nn import LogScale, RMSNorm
 
@@ -85,9 +85,17 @@ class ICLBlock(torch.nn.Module):
             x[..., :R_train, :] += y_emb.to(x.dtype)
             del y_emb
 
+        # FIXME: Don't run attention just to get the query scale.
+        # Quantized caches record query scales from the context rows, so the
+        # last layer runs on them too.
+        record_scales = (
+            cache is not None
+            and cache.is_recording
+            and not isinstance(cache.kv_cache_dtype, Unquantized)
+        )
         for i, layer in enumerate(self.layers):
             cache_key = f"icl_block.layer{i}"
-            last_layer = i == len(self.layers) - 1
+            last_layer = i == len(self.layers) - 1 and not record_scales
 
             if self.kv_heads is None or cache is not None:
                 result = layer(
@@ -115,8 +123,15 @@ class ICLBlock(torch.nn.Module):
                     x, entry = result
                     kv_heads = self.kv_heads
                     if kv_heads is not None and kv_heads < entry.key.size(-2):
-                        entry = entry._apply_tensor(
-                            lambda t: _clone(t[..., :kv_heads, :])  # noqa: B023
+                        # TODO: The query scale has one value per query head,
+                        # so keep it out of this slice. Slice keys and values
+                        # directly once `QuantizedTensor` supports indexing.
+                        entry = (
+                            entry._replace(query_scale=None)
+                            ._apply_tensor(
+                                lambda t: _clone(t[..., :kv_heads, :])  # noqa: B023
+                            )
+                            ._replace(query_scale=entry.query_scale)
                         )
                     # The rows of the table (-2) are the dimension -3 of
                     # keys and values of shape `[..., R, H, C]`.
@@ -162,6 +177,8 @@ class ICLBlock(torch.nn.Module):
             elif torch.is_grad_enabled():
                 x = torch.cat([x_context, x_query], -2)
 
+        if record_scales and train_size is None:
+            x = x[..., R_train:, :]
         return self.head(self.norm(x))
 
 
