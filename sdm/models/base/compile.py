@@ -6,12 +6,15 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import torch
 from torch import Tensor
 
+import sdm.processing as sp
 from sdm import TableTensor
+from sdm.processing.execution import RecipeExecution
+from sdm.processing.recipe import _iter_modules
 from sdm.tensor.var_len import _mark_dynamic
 
 if TYPE_CHECKING:
@@ -79,6 +82,9 @@ def compile_predict(
         if repeat:
             x = torch.cat([x, x], dim=-2)
         _mark_query(x, dims)
+        if not cache._dynamic:
+            execution = cast(RecipeExecution, cache["recipe_execution"])
+            _mark_fitted_processors(execution, dims)
         cache._mark_dynamic(dims)
         out = compiled(x, *args, **kwargs)
         return out[..., :1, :] if repeat else out
@@ -98,3 +104,26 @@ def _mark_query(x: Tensor, dims: set[int]) -> None:
         # its data.
         for categories in x.categorical.categories:
             _mark_dynamic(categories, 0)
+
+
+def _mark_fitted_processors(
+    execution: RecipeExecution, dims: set[int]
+) -> None:
+    # Compiling the full prediction also traces the fitted preprocessing.
+    for processor in (
+        execution.recipe.features,
+        execution.recipe.target,
+        *(execution._related_processors or {}).values(),
+    ):
+        for module in _iter_modules(processor):
+            if isinstance(module, sp.AlignCategories):
+                for categories in module._categories:
+                    for category in categories:
+                        _mark_dynamic(category, 0)
+            elif isinstance(module, sp.AddCategoryCounts):
+                _mark_dynamic(module._log_counts, -1)
+                for categories in module._categories:
+                    _mark_dynamic(categories, 0)
+            elif isinstance(module, sp.RankGaussian) and -2 in dims:
+                _mark_dynamic(module._values, -1)
+                _mark_dynamic(module._probabilities, -1)

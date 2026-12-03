@@ -250,7 +250,7 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
             )
         self._items: dict[Hashable, object] = dict(*args, **kwargs)
         # The dimensions of entries that follow the fitted data; see `_record`.
-        self._dims: dict[Hashable, Mapping[int | None, int]] = {}
+        self._dims: dict[Hashable, Mapping[int, int]] = {}
         self._dynamic = False
 
     @property
@@ -297,7 +297,7 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
         self,
         key: Hashable,
         value: KVCacheEntry,
-        dims: Mapping[int | None, int],
+        dims: Mapping[int, int],
     ) -> None:
         r"""Store ``value`` and declare its dimensions that follow the table.
 
@@ -315,7 +315,7 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
 
     def _dynamic_dims(
         self,
-    ) -> Iterator[tuple[Tensor, Mapping[int | None, int]]]:
+    ) -> Iterator[tuple[Tensor, Mapping[int, int]]]:
         # Every fitted tensor with its declared dimensions; see `_record`.
         for key, value in self.items():
             dims = self._dims.get(key)
@@ -327,11 +327,8 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
                     if isinstance(tensor, QuantizedTensor):
                         tensor = tensor.qdata
                     yield tensor, dims
-            else:
-                # A nested cache or the recipe execution lists its own.
-                declared = getattr(value, "_dynamic_dims", None)
-                if declared is not None:
-                    yield from declared()
+            elif isinstance(value, Cache):
+                yield from value._dynamic_dims()
 
     def _mark_dynamic(self, dims: Collection[int]) -> None:
         r"""Mark the declared dimensions that follow ``dims`` as dynamic.
@@ -347,9 +344,7 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
             return
         for tensor, follows in self._dynamic_dims():
             for table_dim, dim in follows.items():
-                # `None` stands for a dimension that follows the fitted data
-                # itself, such as a list of categories.
-                if table_dim is None or table_dim in dims:
+                if table_dim in dims:
                     _mark_dynamic(tensor, dim)
         self._dynamic = True
 
