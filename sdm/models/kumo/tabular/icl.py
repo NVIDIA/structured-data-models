@@ -9,9 +9,19 @@ import torch
 from torch import Tensor
 from torch.nn import GELU, Embedding, Linear, ModuleList, Sequential
 
-from sdm.cache import Cache, KVCacheEntry, Unquantized
+from sdm.cache import (
+    Cache,
+    Float8PerHead,
+    KVCacheEntry,
+    QuantizedTensor,
+    Unquantized,
+)
 from sdm.models.kumo.tabular.block import KumoTabularTransformerBlock
 from sdm.nn import LogScale, RMSNorm
+from sdm.nn.attention_backend import (
+    FusedFP8AttentionBackend,
+    supports_fused_fp8,
+)
 
 
 class ICLBlock(torch.nn.Module):
@@ -29,6 +39,7 @@ class ICLBlock(torch.nn.Module):
         super().__init__()
         factory_kwargs: dict[str, Any] = {"device": device, "dtype": dtype}
         self.kv_heads = num_key_value_heads_for_query
+        self.fused_fp8 = False
 
         self.y_emb: torch.nn.Module | None = None
         self.y_lin: torch.nn.Module | None = None
@@ -56,6 +67,11 @@ class ICLBlock(torch.nn.Module):
             GELU(),
             Linear(2 * channels, out_channels, **factory_kwargs),
         )
+
+    def _enable_fused_fp8(self) -> None:
+        self.fused_fp8 = True
+        for layer in self.layers:
+            layer.attn.sdpa.backend = FusedFP8AttentionBackend()
 
     def forward(
         self,
@@ -85,10 +101,18 @@ class ICLBlock(torch.nn.Module):
             x[..., :R_train, :] += y_emb.to(x.dtype)
             del y_emb
 
-        # FIXME: Don't run attention just to get the query scale.
+        fp8_recording = (
+            self.fused_fp8
+            and cache is not None
+            and cache.is_recording
+            and train_size is None
+            and x.shape[:-2].numel() == 1
+            and R_train >= 8192
+            and supports_fused_fp8(x)
+        )
         # Quantized caches record query scales from the context rows, so the
         # last layer runs on them too.
-        record_scales = (
+        record_scales = fp8_recording or (
             cache is not None
             and cache.is_recording
             and not isinstance(cache.kv_cache_dtype, Unquantized)
@@ -109,9 +133,13 @@ class ICLBlock(torch.nn.Module):
                     ),
                     seqused_key_value=train_size,
                     return_key_value=cache is not None and cache.is_recording,
-                    kv_cache_dtype=None
-                    if cache is None
-                    else cache.kv_cache_dtype,
+                    kv_cache_dtype=(
+                        Float8PerHead()
+                        if fp8_recording
+                        else None
+                        if cache is None
+                        else cache.kv_cache_dtype
+                    ),
                     out=None
                     if torch.is_grad_enabled() or train_size is not None
                     else x[..., R_train:, :]
@@ -122,7 +150,11 @@ class ICLBlock(torch.nn.Module):
                 if cache is not None and cache.is_recording:
                     x, entry = result
                     kv_heads = self.kv_heads
-                    if kv_heads is not None and kv_heads < entry.key.size(-2):
+                    if fp8_recording:
+                        entry = _pack_fp8_entry(entry, kv_heads)
+                    elif kv_heads is not None and kv_heads < entry.key.size(
+                        -2
+                    ):
                         # TODO: The query scale has one value per query head,
                         # so keep it out of this slice. Slice keys and values
                         # directly once `QuantizedTensor` supports indexing.
@@ -190,3 +222,22 @@ def _clone(tensor: Tensor) -> Tensor:
 if hasattr(torch.compiler, "nested_compile_region"):
     # Compile cache copies separately to free each layer's full K/V tensors.
     _clone = torch.compiler.nested_compile_region(_clone)
+
+
+def _pack_fp8_entry(entry: KVCacheEntry, heads: int | None) -> KVCacheEntry:
+    # Preserve logical [.., S, H, D] dimensions for cache operations.
+    key, value = (
+        cast(QuantizedTensor, entry.key),
+        cast(QuantizedTensor, entry.value),
+    )
+    k = key.qdata[..., :heads, :].transpose(-3, -2).contiguous()
+    v = value.qdata[..., :heads, :].movedim(-3, -1).contiguous()
+    return KVCacheEntry(
+        key=QuantizedTensor(
+            k.transpose(-3, -2), key.scale[..., :heads, :].contiguous()
+        ),
+        value=QuantizedTensor(
+            v.movedim(-1, -3), value.scale[..., :heads, :].contiguous()
+        ),
+        query_scale=entry.query_scale,
+    )

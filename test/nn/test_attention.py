@@ -18,7 +18,11 @@ from sdm.nn import (
     SoftplusScale,
     TransformerBlock,
 )
-from sdm.nn.attention_backend import FP8AttentionBackend, TorchAttentionBackend
+from sdm.nn.attention_backend import (
+    FP8AttentionBackend,
+    FusedFP8AttentionBackend,
+    TorchAttentionBackend,
+)
 from sdm.testing import onlyCUDA, withCUDA
 
 
@@ -967,3 +971,40 @@ def test_attention_fp8_backend() -> None:
     assert not torch.equal(out, dequantized_out)
     error = (out.float() - expected.float()).square().mean().sqrt()
     assert error / expected.float().square().mean().sqrt() < 0.08
+
+
+def test_fused_fp8_forwards_cached_query_scale(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def echo_scale(
+        query: Tensor,
+        key: Tensor,
+        value: Tensor,
+        key_scale: Tensor,
+        value_scale: Tensor,
+        scale: float,
+        query_scale: Tensor | None,
+    ) -> Tensor:
+        assert query_scale is not None
+        return query_scale.expand_as(query).to(torch.bfloat16).contiguous()
+
+    monkeypatch.setattr(
+        "sdm.nn.attention_backend.supports_fused_fp8", lambda _: True
+    )
+    monkeypatch.setattr(
+        "sdm.nn.attention_backend._attn_fwd_fp8_fused_query", echo_scale
+    )
+    module = SDPA(num_query_heads=16, num_key_value_heads=2)
+    module.backend = FusedFP8AttentionBackend()
+    compiled = torch.compile(module, backend="eager", fullgraph=True)
+    query = torch.zeros(1, 3, 16, 64)
+    key = Float8PerHead().quantize(torch.ones(1, 8192, 2, 64))
+    query_scale = torch.arange(1, 17, dtype=torch.float32).view(1, 1, 16, 1)
+    expected = query_scale.expand_as(query).to(torch.bfloat16)
+
+    with torch.no_grad():
+        for call in (module, compiled):
+            torch.testing.assert_close(
+                call(query=query, key=key, value=key, query_scale=query_scale),
+                expected,
+            )

@@ -7,7 +7,7 @@ import pytest
 import torch
 
 from sdm.cache import Cache, KVCacheEntry
-from sdm.models.kumo.tabular.icl import ICLBlock
+from sdm.models.kumo.tabular.icl import ICLBlock, _pack_fp8_entry
 from sdm.testing import withCUDA
 
 
@@ -104,3 +104,23 @@ def test_icl_block_fp8_query_scales() -> None:
         query_scale = cast(KVCacheEntry, entry).query_scale
         assert query_scale is not None
         assert query_scale.size() == (2, 1, 2, 1)
+
+
+def test_packed_fp8_entry_preserves_query_scales() -> None:
+    block = ICLBlock(
+        num_classes=3,
+        out_channels=4,
+        channels=8,
+        num_layers=1,
+        num_heads=2,
+    )
+    cache = Cache(kv_cache_dtype="fp8_per_head")
+    with torch.no_grad():
+        block(torch.randn(1, 3, 8), torch.tensor([[0, 1, 2]]), cache=cache)
+
+    entry = cast(KVCacheEntry, cache["icl_block.layer0"])
+    packed = _pack_fp8_entry(entry, heads=1)
+    assert packed.key.size(-2) == packed.value.size(-2) == 1
+    assert packed.query_scale is not None
+    assert packed.query_scale.shape == (1, 1, 2, 1)
+    torch.testing.assert_close(packed.query_scale, entry.query_scale)

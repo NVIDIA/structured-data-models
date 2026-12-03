@@ -102,6 +102,9 @@ class KumoTabular(ICLModel):
         pretrained: Whether to load pretrained checkpoints.
         device: The device for model parameters. If ``None``, uses PyTorch's
             default device.
+        icl_attention: Select ``"compiled_fp8"`` to opt into approximate FP8
+            ICL attention for fit and predict on the large model on RTX PRO
+            6000 Blackwell. Eligible BF16 fit calls store prepacked FP8 K/V.
     """
 
     supported_feature_stypes: ClassVar[frozenset[Stype]] = frozenset(
@@ -145,6 +148,8 @@ class KumoTabular(ICLModel):
         size: Literal["small", "medium", "large"] = "large",
         pretrained: bool = True,
         device: torch.device | str | None = None,
+        *,
+        icl_attention: Literal["torch", "compiled_fp8"] = "torch",
     ) -> None:
         super().__init__(task=task)
         self.size = size
@@ -154,12 +159,15 @@ class KumoTabular(ICLModel):
 
         self.models: ModuleDict[TaskLike, torch.nn.Module] = ModuleDict()
         for task in self.tasks:
-            self.models[task] = _KumoTabular(
+            model = _KumoTabular(
                 num_classes=10 if task == Task.classification else 0,
                 num_quantiles=999 if task == Task.regression else 0,
                 device="meta" if pretrained else device,
                 **MODEL_KWARGS[size],
             )
+            if icl_attention == "compiled_fp8" and size == "large":
+                model.icl_block._enable_fused_fp8()
+            self.models[task] = model
 
         if pretrained:
             self._load_from_pretrained(size, device=device)

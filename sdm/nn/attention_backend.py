@@ -13,14 +13,19 @@ from sdm._kernels.sdpa import sdpa
 from sdm.cache import QuantizedTensor
 
 _attn_fwd__qk_e4m3__pv_e4m3__scale_head: Callable[..., Tensor] | None = None
+_attn_fwd_fp8_fused_query: Callable[..., Tensor] | None = None
 try:
     from sdm._kernels.triton.attn_fwd__qk_e4m3__pv_e4m3__scale_head import (
         attn_fwd__qk_e4m3__pv_e4m3__scale_head as _attn_fwd_impl,
+    )
+    from sdm._kernels.triton.attn_fwd__qk_e4m3__pv_e4m3__scale_head import (
+        attn_fwd_fp8_fused_query as _attn_fwd_fused_query_impl,
     )
 except ImportError:
     pass
 else:
     _attn_fwd__qk_e4m3__pv_e4m3__scale_head = _attn_fwd_impl
+    _attn_fwd_fp8_fused_query = _attn_fwd_fused_query_impl
 
 
 class AttentionBackend(abc.ABC):
@@ -284,3 +289,126 @@ class FP8AttentionBackend(AttentionBackend):
             fuse_score_scale=blackwell_64,
         )  # [B, Hq, Q, C]
         return out.transpose(1, 2)
+
+
+def supports_fused_fp8(tensor: Tensor) -> bool:
+    """Whether the fused attention backend supports this device and dtype."""
+    return (
+        _attn_fwd_fp8_fused_query is not None
+        and tensor.is_cuda
+        and torch.cuda.get_device_capability(tensor.device) == (12, 0)
+        and (
+            torch.get_autocast_dtype("cuda")
+            if torch.is_autocast_enabled("cuda")
+            else tensor.dtype
+        )
+        == torch.bfloat16
+    )
+
+
+@torch.library.custom_op("sdm::fused_fp8_attention", mutates_args=())
+def _fused_fp8_attention(
+    query: Tensor,
+    key: Tensor,
+    value: Tensor,
+    key_scale: Tensor,
+    value_scale: Tensor,
+    scale: float,
+    query_scale: Tensor | None,
+) -> Tensor:
+    assert _attn_fwd_fp8_fused_query is not None
+    return _attn_fwd_fp8_fused_query(
+        query, key, value, key_scale, value_scale, scale, query_scale
+    )
+
+
+@_fused_fp8_attention.register_fake
+def _fused_fp8_attention_fake(
+    query: Tensor,
+    key: Tensor,
+    value: Tensor,
+    key_scale: Tensor,
+    value_scale: Tensor,
+    scale: float,
+    query_scale: Tensor | None,
+) -> Tensor:
+    return query.new_empty(query.shape, dtype=torch.bfloat16)
+
+
+class FusedFP8AttentionBackend(TorchAttentionBackend):
+    r"""SM120 FP8 attention with fused query quantization and packed KV."""
+
+    def supports(
+        self,
+        query: Tensor,
+        key: Tensor | QuantizedTensor,
+        value: Tensor | QuantizedTensor,
+        *,
+        attn_mask: Tensor | None,
+        seqused_key_value: Tensor | None,
+        is_causal: bool,
+        dropout_p: float,
+        scale: float | None,
+    ) -> bool:
+        """Allow regular tensors and eligible per-head FP8 cache entries."""
+        if isinstance(key, Tensor) and isinstance(value, Tensor):
+            return True
+
+        return (
+            isinstance(key, QuantizedTensor)
+            and isinstance(value, QuantizedTensor)
+            and query.dtype in (torch.float32, torch.bfloat16)
+            and query.size(0) == 1
+            and query.size(-2) == 16
+            and key.size(-2) in {2, 16}
+            and query.size(-1) == value.size(-1) == 64
+            and key.size(-3) >= 8192
+            and key.scale.shape == (1, 1, key.size(-2), 1)
+            and value.scale.shape == (1, 1, value.size(-2), 1)
+            and attn_mask is None
+            and seqused_key_value is None
+            and not is_causal
+            and dropout_p == 0.0
+            and (scale is None or scale > 0.0)
+            and not torch.is_grad_enabled()
+            and supports_fused_fp8(query)
+        )
+
+    def forward(
+        self,
+        query: Tensor,
+        key: Tensor | QuantizedTensor,
+        value: Tensor | QuantizedTensor,
+        *,
+        attn_mask: Tensor | None,
+        seqused_key_value: Tensor | None,
+        is_causal: bool,
+        dropout_p: float,
+        scale: float | None,
+        query_scale: Tensor | None,
+    ) -> Tensor:
+        """Run FP8 attention on a per-head FP8 entry."""
+        if isinstance(key, QuantizedTensor) and isinstance(
+            value, QuantizedTensor
+        ):
+            return _fused_fp8_attention(
+                query,
+                key.qdata.transpose(-3, -2).contiguous(),
+                value.qdata.permute(0, 2, 3, 1).contiguous(),
+                key.scale.contiguous(),
+                value.scale.contiguous(),
+                query.size(-1) ** -0.5 if scale is None else scale,
+                query_scale.contiguous() if query_scale is not None else None,
+            )
+
+        return super().forward(
+            query,
+            key,
+            value,
+            attn_mask=attn_mask,
+            seqused_key_value=seqused_key_value,
+            is_causal=is_causal,
+            dropout_p=dropout_p,
+            scale=scale,
+            query_scale=query_scale,
+        )
