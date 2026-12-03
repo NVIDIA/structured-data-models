@@ -21,6 +21,12 @@ from sdm.models.kumo.tabular.icl import ICLBlock
 from sdm.models.kumo.tabular.recipe import default_recipe
 from sdm.models.kumo.tabular.row_embedding import RowEmbedding
 
+# The fusion matches the inference graph and metadata from PyTorch 2.14.0.
+if torch.__version__.split("+", 1)[0] == "2.14.0":
+    from sdm.models.kumo.tabular._compile import fuse_column_rms_norm
+else:
+    fuse_column_rms_norm = None
+
 MODEL_KWARGS: dict[str, dict[str, Any]] = {
     "small": {
         "cell_channels": 128,
@@ -182,7 +188,7 @@ class KumoTabular(ICLModel):
         return (-2,)
 
     def _dynamic_compile_patches(self) -> list[ContextDecorator]:
-        return [
+        patches: list[ContextDecorator] = [
             torch._dynamo.config.patch(
                 # Keep the marks on buffers, such as those of `RankGaussian`.
                 force_parameter_static_shapes=False,
@@ -194,6 +200,9 @@ class KumoTabular(ICLModel):
             # cost time and memory after fits of other sizes.
             torch._inductor.config.patch(reorder_for_peak_memory=False),
         ]
+        if self.size == "large" and fuse_column_rms_norm is not None:
+            patches.append(fuse_column_rms_norm())
+        return patches
 
     def _load_from_pretrained(
         self,
