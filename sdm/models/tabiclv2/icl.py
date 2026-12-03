@@ -121,6 +121,8 @@ class ICLBlock(torch.nn.Module):
                     else x[..., :R_train, :]
                 ),
                 return_key_value=cache is not None and cache.is_recording,
+                # TODO: Cache the last layer in 16-bit, as it records no
+                # query scale for FP8 attention.
                 kv_cache_dtype=None if cache is None else cache.kv_cache_dtype,
                 # `x` is still the caller's tensor at i == 0; don't mutate.
                 out=None
