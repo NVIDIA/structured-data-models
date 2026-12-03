@@ -37,12 +37,59 @@ class CellEmbedding(TabFMCellEmbedding):
             dtype=dtype,
         )
 
+    def impute_mean(
+        self,
+        x: Tensor,  # [..., R, C]
+        train_size: int | Tensor | None,
+        *,
+        cache: Cache | None = None,
+    ) -> Tensor:  # [..., 1, C]
+        r"""Computes the per-column mean of the observed context values.
+
+        :meth:`forward` imputes missing values with this mean. Passing it to
+        :meth:`forward` as ``impute_mean`` embeds a subset of rows exactly as
+        within the full table and ignores ``train_size`` and ``cache``.
+
+        Args:
+            x: The cell values with shape ``[..., R, C]``, where missing values
+                are ``NaN``.
+            train_size: The number of leading context rows, either shared or
+                per table with shape ``[...]``.
+                Unused when ``cache`` is replaying.
+            cache: The cache that records the mean or replays a recorded one.
+
+        Returns:
+            The mean with shape ``[..., 1, C]``, which is ``0`` for columns
+            without observed context values.
+        """
+        if cache is not None and cache.is_replaying:
+            return cast(Tensor, cache["cell_impute_mean"])
+
+        assert train_size is not None
+        if isinstance(train_size, Tensor):
+            context = torch.arange(x.size(-2), device=x.device)
+            context = context < train_size[..., None]
+            observed = x.masked_fill(~context[..., None], torch.nan)
+        else:
+            observed = x[..., :train_size, :]
+        impute_mean = observed.nanmean(dim=-2, keepdim=True)
+        impute_mean = impute_mean.masked_fill(impute_mean.isnan(), 0.0)
+
+        if cache is not None and cache.is_recording:
+            # `[E, 1, C]`
+            cache._record(
+                "cell_impute_mean", impute_mean, dims={-3: -3, -1: -1}
+            )
+
+        return impute_mean
+
     def forward(  # type: ignore
         self,
         x: Tensor,  # [..., R, C]
         categorical_mask: Tensor,  # [..., C]
         *,
         train_size: int | Tensor | None = None,
+        impute_mean: Tensor | None = None,  # [..., 1, C]
         num_columns: Tensor | None = None,  # [...]
         cache: Cache | None = None,
         batch_size_limit: int | Literal["auto"] | None = None,
@@ -50,24 +97,8 @@ class CellEmbedding(TabFMCellEmbedding):
     ) -> Tensor:  # [..., R, C, D]
         missing = x.isnan()
 
-        if cache is not None and cache.is_replaying:
-            impute_mean = cast(Tensor, cache["cell_impute_mean"])
-        else:
-            assert train_size is not None
-            if isinstance(train_size, Tensor):
-                context = torch.arange(x.size(-2), device=x.device)
-                context = context < train_size[..., None]
-                observed = x.masked_fill(~context[..., None], torch.nan)
-            else:
-                observed = x[..., :train_size, :]
-            impute_mean = observed.nanmean(dim=-2, keepdim=True)
-            impute_mean = impute_mean.masked_fill(impute_mean.isnan(), 0.0)
-
-        if cache is not None and cache.is_recording:
-            # `[E, 1, C]`
-            cache._record(
-                "cell_impute_mean", impute_mean, dims={-3: -3, -1: -1}
-            )
+        if impute_mean is None:
+            impute_mean = self.impute_mean(x, train_size, cache=cache)
 
         x = torch.where(missing, impute_mean, x)
 
