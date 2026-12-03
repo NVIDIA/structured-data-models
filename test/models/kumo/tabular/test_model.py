@@ -1,11 +1,12 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-from typing import Literal, cast
+from typing import Any, Literal, cast
 
 import pandas as pd
 import pytest
 import torch
+from torch import Tensor
 from torch._dynamo.testing import CompileCounter
 
 import sdm.processing as sp
@@ -18,7 +19,7 @@ from sdm import (
     TableTensor,
 )
 from sdm.models import Callback, KumoTabular
-from sdm.nn.attention_backend import FP8AttentionBackend
+from sdm.nn.attention_backend import TorchAttentionBackend
 from sdm.testing import onlyCUDA, onlyMPS
 
 
@@ -320,6 +321,14 @@ def test_fit_predict_fp8_attention_backend() -> None:
     if capability not in {(8, 9), (9, 0), (12, 0), (12, 1)}:
         pytest.skip("FP8AttentionBackend does not support this GPU")
     model = _build("regression", "small").cuda()
+    fp8_model = KumoTabular(
+        task="regression",
+        size="small",
+        pretrained=False,
+        attention_backend={"icl": "fp8_sdm_triton"},
+        device="cuda",
+    )
+    fp8_model.load_state_dict(model.state_dict())
     x = torch.randn(300, 6, device="cuda")
     y = x.sum(dim=-1, keepdim=True)
 
@@ -330,15 +339,13 @@ def test_fit_predict_fp8_attention_backend() -> None:
         kv_cache_dtype="fp8_per_head",
     )
     expected = model.predict(x[200:])
-    for layer in model.models["regression"].icl_block.layers:
-        layer.attn.sdpa.backend = FP8AttentionBackend()
-    model.fit(
+    fp8_model.fit(
         x=x[:200],
         y=y[:200],
         recipe=_recipe(),
         kv_cache_dtype="fp8_per_head",
     )
-    actual = model.predict(x[200:])
+    actual = fp8_model.predict(x[200:])
 
     assert not actual.numerical.equal(expected.numerical)
     torch.testing.assert_close(
@@ -347,6 +354,45 @@ def test_fit_predict_fp8_attention_backend() -> None:
         atol=0.1,
         rtol=0.02,
     )
+
+
+class HeadSizes(TorchAttentionBackend):
+    def __init__(self) -> None:
+        self.head_sizes: set[int] = set()
+
+    def forward(self, query: Tensor, *args: Any, **kwargs: Any) -> Tensor:
+        self.head_sizes.add(query.size(-1))
+        return super().forward(query, *args, **kwargs)
+
+
+@pytest.mark.parametrize(
+    ("group", "head_sizes"),
+    [(None, {32, 64}), ("icl", {64}), ("row_embedding", {32})],
+)
+def test_attention_backend(
+    group: Literal["icl", "row_embedding"] | None,
+    head_sizes: set[int],
+) -> None:
+    backend = HeadSizes()
+    model = KumoTabular(
+        task="regression",
+        size="small",
+        pretrained=False,
+        attention_backend=backend if group is None else {group: backend},
+    )
+    x_context, x_query = _features(Stype.numerical)
+    model(x_context, _reg_target(), x_query, recipe=_recipe())
+
+    assert backend.head_sizes == head_sizes
+
+
+def test_attention_backend_unknown_group() -> None:
+    with pytest.raises(ValueError, match="Unknown attention layer groups"):
+        KumoTabular(
+            size="small",
+            pretrained=False,
+            attention_backend=cast(Any, {"icll": "torch"}),
+        )
 
 
 def test_missing_values_pass_through_fit_predict(

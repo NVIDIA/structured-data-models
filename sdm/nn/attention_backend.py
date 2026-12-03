@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import abc
-from collections.abc import Callable
-from typing import cast
+from collections.abc import Callable, Mapping
+from typing import Any, Literal, TypeAlias, cast
 
 import torch
 from torch import Tensor
@@ -21,6 +21,8 @@ except ImportError:
     pass
 else:
     _attn_fwd__qk_e4m3__pv_e4m3__scale_head = _attn_fwd_impl
+
+AttentionBackendName: TypeAlias = Literal["torch", "fa3", "fp8_sdm_triton"]
 
 
 class AttentionBackend(abc.ABC):
@@ -284,3 +286,26 @@ class FP8AttentionBackend(AttentionBackend):
             fuse_score_scale=blackwell_64,
         )  # [B, Hq, Q, C]
         return out.transpose(1, 2)
+
+
+def _backend_per_group(
+    attention_backend: AttentionBackendName
+    | AttentionBackend
+    | Mapping[Any, AttentionBackendName | AttentionBackend],
+    groups: tuple[str, ...],
+) -> dict[str, AttentionBackendName | AttentionBackend]:
+    if not isinstance(attention_backend, Mapping):
+        return dict.fromkeys(groups, attention_backend)
+    unknown = set(attention_backend).difference(groups)
+    if unknown:
+        raise ValueError(
+            f"Unknown attention layer groups {sorted(unknown)}. Valid groups "
+            f"are {list(groups)}."
+        )
+    return {
+        group: cast(
+            AttentionBackendName | AttentionBackend,
+            attention_backend.get(group, "torch"),
+        )
+        for group in groups
+    }

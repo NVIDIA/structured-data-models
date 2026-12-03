@@ -25,6 +25,7 @@ from torch.nn import GELU, Embedding, Linear, ModuleList, RMSNorm, Sequential
 
 from sdm.cache import Cache, KVCacheEntry, Unquantized
 from sdm.models.tabfm.block import TabFMTransformerBlock
+from sdm.nn.attention_backend import AttentionBackend, AttentionBackendName
 
 
 class ICLBlock(torch.nn.Module):
@@ -35,6 +36,7 @@ class ICLBlock(torch.nn.Module):
         channels: int,
         num_layers: int,
         num_heads: int,
+        backend: AttentionBackendName | AttentionBackend = "torch",
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:
@@ -53,7 +55,12 @@ class ICLBlock(torch.nn.Module):
             )
 
         self.layers = ModuleList(
-            TabFMTransformerBlock(channels, num_heads, **factory_kwargs)
+            TabFMTransformerBlock(
+                channels=channels,
+                num_heads=num_heads,
+                backend=backend,
+                **factory_kwargs,
+            )
             for _ in range(num_layers)
         )
 
