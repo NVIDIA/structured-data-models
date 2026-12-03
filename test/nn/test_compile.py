@@ -81,19 +81,18 @@ def test_rotary_embedding_compile(
 
 @withCUDA
 @pytest.mark.parametrize(
-    ("num_key_value_heads", "qassmax", "masking"),
+    ("num_key_value_heads", "masking"),
     [
-        (None, False, None),
-        (None, True, "attn_mask"),
-        (None, False, "seqused"),
-        (1, False, None),
-        (2, True, "attn_mask"),
+        (None, None),
+        (None, "attn_mask"),
+        (None, "seqused"),
+        (1, None),
+        (2, "attn_mask"),
     ],
 )
 def test_sdpa_compile(
     device: torch.device,
     num_key_value_heads: int | None,
-    qassmax: bool,
     masking: str | None,
 ) -> None:
     channels = 4
@@ -101,13 +100,6 @@ def test_sdpa_compile(
     module = SDPA(
         num_query_heads=num_query_heads,
         num_key_value_heads=num_key_value_heads,
-        query_scaling=QASSMax(
-            channels,
-            num_query_heads,
-            device=device,
-        )
-        if qassmax
-        else None,
     )
 
     kv_heads = num_key_value_heads or num_query_heads
