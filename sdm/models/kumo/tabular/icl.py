@@ -91,8 +91,15 @@ class ICLBlock(torch.nn.Module):
         for i, layer in enumerate(self.layers):
             cache_key = f"icl_block.layer{i}"
             last_layer = i == len(self.layers) - 1
+            # Without a cache, quantized keys and values come from the context
+            # rows alone, as in `fit`, and the test rows attend to them after.
+            quantized = (
+                cast(KumoTabularTransformerBlock, layer).attn.kv_cache_dtype
+                is not None
+                and not torch.is_grad_enabled()
+            )
 
-            if self.kv_heads is None or cache is not None:
+            if cache is not None or (self.kv_heads is None and not quantized):
                 result = layer(
                     query=x[..., R_train:, :]
                     if last_layer and train_size is None
@@ -161,9 +168,18 @@ class ICLBlock(torch.nn.Module):
                 if last_layer
                 else x[..., :R_train, :],
             )
-            key_value = KVCacheEntry(
-                key=entry.key[..., : self.kv_heads, :].contiguous(),
-                value=entry.value[..., : self.kv_heads, :].contiguous(),
+            if last_layer and isinstance(entry.key, QuantizedTensor):
+                entry = entry._replace(
+                    query_scale=cast(
+                        KumoTabularTransformerBlock, layer
+                    )._query_scale(x[..., :R_train, :], key_len=R_train)
+                )
+            key_value = (
+                entry._replace(query_scale=None)
+                ._apply_tensor(
+                    lambda t: t[..., : self.kv_heads, :].contiguous()
+                )
+                ._replace(query_scale=entry.query_scale)
             )
             del entry
             x_query = layer(

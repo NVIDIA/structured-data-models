@@ -117,6 +117,39 @@ class ICLBlock(torch.nn.Module):
         for i, layer in enumerate(self.layers):
             key = f"{cache_prefix}.layer{i}"
             last_layer = i == len(self.layers) - 1
+            if (
+                cache is None
+                and cast(TabICLv2TransformerBlock, layer).attn.kv_cache_dtype
+                is not None
+                and not torch.is_grad_enabled()
+            ):
+                # Quantized keys and values come from the context rows alone,
+                # as in `fit`, and the test rows attend to them after.
+                rows = 0 if last_layer else R_train
+                x_train, entry = layer(
+                    query=x[..., :rows, :],
+                    key_value=x[..., :R_train, :],
+                    return_key_value=True,
+                    # `x` is still the caller's tensor at i == 0; don't mutate.
+                    out=None if i == 0 else x[..., :rows, :],
+                )
+                if last_layer and isinstance(entry.key, QuantizedTensor):
+                    entry = entry._replace(
+                        query_scale=cast(
+                            TabICLv2TransformerBlock, layer
+                        )._query_scale(x[..., :R_train, :], key_len=R_train)
+                    )
+                x_test = layer(
+                    query=x[..., R_train:, :],
+                    key_value=entry,
+                    out=None if i == 0 else x[..., R_train:, :],
+                )
+                if last_layer:
+                    x = x_test
+                elif i == 0:
+                    x = torch.cat([x_train, x_test], dim=-2)
+                continue
+
             result = layer(
                 query=x[..., R_train:, :] if last_layer else x,
                 key_value=(
