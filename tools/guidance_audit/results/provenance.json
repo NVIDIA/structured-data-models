@@ -7,7 +7,8 @@
     "judge_commands": [
       "/bin/zsh -lc 'cat artifact.json'"
     ],
-    "artifact_sha256": "bf4aba6632f743eb5d68b203dcb94a412045e4c8e7650f68d2cc7c5bf61f78b1"
+    "artifact_sha256": "bf4aba6632f743eb5d68b203dcb94a412045e4c8e7650f68d2cc7c5bf61f78b1",
+    "diff_sha256": "9063e91bf2a99ffe73849a2a368b474461050b3600a64109ae3bf38de0b0a178"
   },
   {
     "id": "d3c62a82f125",
@@ -17,7 +18,8 @@
     "judge_commands": [
       "/bin/zsh -lc 'cat artifact.json'"
     ],
-    "artifact_sha256": "dc6722119be25498c8aebc2bd31ea0bc5d4bae87119769b908511592a76831ea"
+    "artifact_sha256": "dc6722119be25498c8aebc2bd31ea0bc5d4bae87119769b908511592a76831ea",
+    "diff_sha256": "41c6d96035316bb45afb84dedafde995fab0b6ff7535e71934e9d60c7e040111"
   },
   {
     "id": "e5c00767c074",
@@ -27,7 +29,8 @@
     "judge_commands": [
       "/bin/zsh -lc 'cat artifact.json'"
     ],
-    "artifact_sha256": "96091fe142db2b187373baba5cbb2f1b79724af825d9315a5362a90bbbbffb5f"
+    "artifact_sha256": "96091fe142db2b187373baba5cbb2f1b79724af825d9315a5362a90bbbbffb5f",
+    "diff_sha256": "ad3c13385c210edbe805c190a312d7885946384fc1b60709a2b6a2d0e61cda43"
   },
   {
     "id": "93812a64a24d",
@@ -37,7 +40,8 @@
     "judge_commands": [
       "/bin/zsh -lc 'cat artifact.json'"
     ],
-    "artifact_sha256": "d2e54c749f904ebb5e7c1e20c9bac194bd070449fe7e23269df883b3c130a734"
+    "artifact_sha256": "d2e54c749f904ebb5e7c1e20c9bac194bd070449fe7e23269df883b3c130a734",
+    "diff_sha256": "7c8ca87f52ad1e4ada6380f55bbb1b96a35b1a7f51df3a1c9238091cb3abcc21"
   },
   {
     "id": "0b0535ac495a",
@@ -47,7 +51,8 @@
     "judge_commands": [
       "/bin/zsh -lc 'cat artifact.json'"
     ],
-    "artifact_sha256": "7efd14792216a6dcd2ad45f4c172f7b5c4d391636d3f726cc092890e40e30b8e"
+    "artifact_sha256": "7efd14792216a6dcd2ad45f4c172f7b5c4d391636d3f726cc092890e40e30b8e",
+    "diff_sha256": "564c4c862c7a9e4fd5d9b922048f6af4d5f40cffdccd4c997517ba83831d692d"
   },
   {
     "id": "7302fa1102ef",
@@ -57,7 +62,8 @@
     "judge_commands": [
       "/bin/zsh -lc 'cat artifact.json'"
     ],
-    "artifact_sha256": "3644d0e6d94c7bae0ea65a775b1004cf8f1df1cc41718c1f6d8b6a44d8e433cc"
+    "artifact_sha256": "3644d0e6d94c7bae0ea65a775b1004cf8f1df1cc41718c1f6d8b6a44d8e433cc",
+    "diff_sha256": "6292471ed51f165dcf5ffd8fab881b0aea9f7ca4a9b13a9b68fcac71c803ea6f"
   },
   {
     "id": "d521a0a93820",
@@ -67,7 +73,8 @@
     "judge_commands": [
       "/bin/zsh -lc 'cat artifact.json'"
     ],
-    "artifact_sha256": "c58b47188aae6b6971bb39b283b180113c31c9306eb718bb44c14c5aa6918937"
+    "artifact_sha256": "c58b47188aae6b6971bb39b283b180113c31c9306eb718bb44c14c5aa6918937",
+    "diff_sha256": "a1ee800d03eb2a3204fc93ef8adecb90c79de92efd7492ddaaeec821e0b32a97"
   },
   {
     "id": "922ba4f9e3ef",
@@ -77,7 +84,8 @@
     "judge_commands": [
       "/bin/zsh -lc 'cat artifact.json'"
     ],
-    "artifact_sha256": "e681d77134d95f3e49a294d1de9966daabefa4461536b33a27b28d2da7c61198"
+    "artifact_sha256": "e681d77134d95f3e49a294d1de9966daabefa4461536b33a27b28d2da7c61198",
+    "diff_sha256": "f9e61ba3cb4179ffaa9b0b3eafc84b7b10fb6ddd21deababe2662f6c090d4f15"
   },
   {
     "id": "c918a0cfa198",
@@ -87,6 +95,7 @@
     "judge_commands": [
       "/bin/zsh -lc 'cat artifact.json'"
     ],
-    "artifact_sha256": "6fb02587139b2388c9cab89c174bad7109ed0370c17ed47222ba93b2f5b2e311"
+    "artifact_sha256": "6fb02587139b2388c9cab89c174bad7109ed0370c17ed47222ba93b2f5b2e311",
+    "diff_sha256": "173c115a7163f05916621af87d1d473a654ad13ac4055b3ad727d43672cdeecf"
   }
 ]
