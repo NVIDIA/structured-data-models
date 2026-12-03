@@ -47,7 +47,7 @@ def test_torch_attention_backend(num_key_value_heads: int, mask: str) -> None:
         "scale": 0.5,
     }
     assert backend.supports(query, key, value, **options)
-    out = backend.forward(query, key, value, **options)
+    out = backend.forward(query, key, value, query_scale=None, **options)
     torch.testing.assert_close(out, expected)
 
 
@@ -167,12 +167,14 @@ def test_fp8_attention_backend(channels: int, context: int) -> None:
             query=query,
             key=quantized_key,
             value=quantized_value,
+            query_scale=None,
             **options,
         )
         expected = TorchAttentionBackend().forward(
             query=query,
             key=quantized_key.dequantize(query.dtype),
             value=quantized_value.dequantize(query.dtype),
+            query_scale=None,
             **options,
         )
 

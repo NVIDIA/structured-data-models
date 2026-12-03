@@ -13,7 +13,7 @@ import torch
 from torch import Tensor
 from torch.nn import GELU, Embedding, LayerNorm, Linear, ModuleList, Sequential
 
-from sdm.cache import Cache, KVCacheEntry
+from sdm.cache import Cache, KVCacheEntry, Unquantized
 from sdm.models.tabiclv2.block import TabICLv2TransformerBlock
 
 _Node: TypeAlias = dict[str, Tensor | list["_Node"]]
@@ -111,10 +111,18 @@ class ICLBlock(torch.nn.Module):
 
             x[..., :R_train, :] += y_emb.to(x.dtype)
 
+        # Quantized caches record query scales from the context rows, so the
+        # last layer runs on them too.
+        record_scales = (
+            cache is not None
+            and cache.is_recording
+            and not isinstance(cache.kv_cache_dtype, Unquantized)
+        )
         for i, layer in enumerate(self.layers):
             key = f"{cache_prefix}.layer{i}"
+            last_layer = i == len(self.layers) - 1 and not record_scales
             result = layer(
-                query=x[..., R_train:, :] if i == len(self.layers) - 1 else x,
+                query=x[..., R_train:, :] if last_layer else x,
                 key_value=(
                     cast(KVCacheEntry, cache[key])
                     if cache is not None and cache.is_replaying
@@ -126,7 +134,7 @@ class ICLBlock(torch.nn.Module):
                 out=None
                 if torch.is_grad_enabled() or i == 0
                 else x[..., R_train:, :]
-                if i == len(self.layers) - 1
+                if last_layer
                 else x,
             )
 
@@ -136,6 +144,8 @@ class ICLBlock(torch.nn.Module):
                 x = result
             del result
 
+        if record_scales:
+            x = x[..., R_train:, :]
         return self.head(self.norm(x))  # [..., R_test, out_channels]
 
     def _forward_hierarchical(

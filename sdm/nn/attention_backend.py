@@ -66,8 +66,13 @@ class AttentionBackend(abc.ABC):
         is_causal: bool,
         dropout_p: float,
         scale: float | None,
+        query_scale: Tensor | None,
     ) -> Tensor:
-        r"""Returns the attention output with shape ``[B, Q, Hq, Cv]``."""
+        r"""Returns the attention output with shape ``[B, Q, Hq, Cv]``.
+
+        Backends that quantize queries use ``query_scale`` with shape
+        ``[B, 1, Hq, 1]`` as their scales if given.
+        """
 
 
 class TorchAttentionBackend(AttentionBackend):
@@ -98,6 +103,7 @@ class TorchAttentionBackend(AttentionBackend):
         is_causal: bool,
         dropout_p: float,
         scale: float | None,
+        query_scale: Tensor | None,
     ) -> Tensor:  # [B, Q, Hq, Cv]
         key, value = cast(Tensor, key), cast(Tensor, value)
         if seqused_key_value is not None:
@@ -161,6 +167,7 @@ class FlashAttention3Backend(AttentionBackend):
         is_causal: bool,
         dropout_p: float,
         scale: float | None,
+        query_scale: Tensor | None,
     ) -> Tensor:  # [B, Q, Hq, C]
         return flash_attention(
             query=query,
@@ -175,10 +182,11 @@ class FP8AttentionBackend(AttentionBackend):
     r"""Attention backend with FP8 (E4M3) matrix multiplications.
 
     It reads keys and values quantized with ``Float8PerHead`` and quantizes
-    queries with one scale per batch element and head. It runs on GPUs with
-    compute capability 8.9, 9.0, 12.0 or 12.1 and 32, 64, 128 or 256 channels
-    per head, and declines masks, padding, causal attention, dropout,
-    gradients, and ``torch.compile``.
+    queries with one scale per batch element and head, taken from
+    ``query_scale`` or computed per call. It runs on GPUs with compute
+    capability 8.9, 9.0, 12.0 or 12.1 and 32, 64, 128 or 256 channels per
+    head, and declines masks, padding, causal attention, dropout, gradients,
+    and ``torch.compile``.
     """
 
     def supports(  # noqa: D102
@@ -233,6 +241,7 @@ class FP8AttentionBackend(AttentionBackend):
         is_causal: bool,
         dropout_p: float,
         scale: float | None,
+        query_scale: Tensor | None,
     ) -> Tensor:  # [B, Q, Hq, C]
         assert _attn_fwd__qk_e4m3__pv_e4m3__scale_head is not None
         key, value = cast(QuantizedTensor, key), cast(QuantizedTensor, value)
@@ -242,7 +251,11 @@ class FP8AttentionBackend(AttentionBackend):
             if torch.is_autocast_enabled(device)
             else query.dtype
         )
-        fp8_query = QuantizedTensor.quantize(query, dim=(-3, -1))
+        fp8_query = QuantizedTensor.quantize(
+            tensor=query,
+            dim=(-3, -1),
+            scale=query_scale,
+        )
 
         # Launch settings measured to avoid register spills:
         channels, context = query.size(-1), key.size(-3)
