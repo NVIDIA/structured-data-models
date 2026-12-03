@@ -19,7 +19,7 @@ from sdm.nn import (
     RMSNorm,
     RotaryEmbedding,
 )
-from sdm.nn.attention_backend import AttentionBackend, AttentionBackendName
+from sdm.nn.attention_backend import AttentionBackend
 
 
 class RowEmbedding(torch.nn.Module):
@@ -33,7 +33,7 @@ class RowEmbedding(torch.nn.Module):
         num_frequencies: int,
         num_inducing_points: int,
         num_readout_tokens: int,
-        backend: AttentionBackendName | AttentionBackend = "torch",
+        backend: str | AttentionBackend = "torch",
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:

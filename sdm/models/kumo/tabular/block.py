@@ -10,7 +10,7 @@ from torch import Tensor
 from torch.nn import GELU, Linear, Sequential
 
 from sdm.nn import QueryScaling, RMSNorm, RotaryEmbedding, TransformerBlock
-from sdm.nn.attention_backend import AttentionBackend, AttentionBackendName
+from sdm.nn.attention_backend import AttentionBackend
 
 
 class _RoPERMSNorm(Sequential):
@@ -26,7 +26,7 @@ class KumoTabularTransformerBlock(TransformerBlock):
         num_heads: int,
         query_scaling: QueryScaling | None,
         rope: RotaryEmbedding | None = None,
-        backend: AttentionBackendName | AttentionBackend = "torch",
+        backend: str | AttentionBackend = "torch",
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:

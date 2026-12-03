@@ -71,7 +71,6 @@ nitpick_ignore = [
     ("py:class", "QuantizedTensor"),
     ("py:class", "sdm.cache.QuantizedTensor"),
     ("py:class", "AttentionBackend"),
-    ("py:class", "AttentionBackendName"),
     ("py:class", "sdm.nn.attention_backend.AttentionBackend"),
     ("py:class", "sdm.nn.attention_backend.TorchAttentionBackend"),
 ]

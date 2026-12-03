@@ -12,7 +12,7 @@ import torch
 from torch.nn import GELU, LayerNorm, Linear, Sequential
 
 from sdm.nn import QASSMax, RotaryEmbedding, TransformerBlock
-from sdm.nn.attention_backend import AttentionBackend, AttentionBackendName
+from sdm.nn.attention_backend import AttentionBackend
 
 
 class TabICLv2TransformerBlock(TransformerBlock):
@@ -23,7 +23,7 @@ class TabICLv2TransformerBlock(TransformerBlock):
         norm_bias: bool,
         qassmax: bool,
         rope: RotaryEmbedding | None = None,
-        backend: AttentionBackendName | AttentionBackend = "torch",
+        backend: str | AttentionBackend = "torch",
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:

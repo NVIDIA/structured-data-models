@@ -23,11 +23,7 @@ from sdm.models.tabiclv2.ckpt import remap_ckpt
 from sdm.models.tabiclv2.icl import ICLBlock
 from sdm.models.tabiclv2.recipe import default_recipe
 from sdm.models.tabiclv2.row_embedding import RowEmbedding
-from sdm.nn.attention_backend import (
-    AttentionBackend,
-    AttentionBackendName,
-    _backend_per_group,
-)
+from sdm.nn.attention_backend import AttentionBackend, _backend_per_group
 
 
 class TabICLv2(ICLModel):
@@ -170,11 +166,11 @@ class TabICLv2(ICLModel):
         self,
         task: TaskLike | Iterable[TaskLike] | None = None,
         pretrained: bool = True,
-        attention_backend: AttentionBackendName
+        attention_backend: str
         | AttentionBackend
         | Mapping[
             Literal["icl", "row_embedding"],
-            AttentionBackendName | AttentionBackend,
+            str | AttentionBackend,
         ] = "torch",
         device: torch.device | str | None = None,
     ) -> None:
@@ -291,11 +287,11 @@ class _TabICLv2(torch.nn.Module):
         num_icl_layers: int = 12,
         num_icl_heads: int = 8,
         norm_bias: bool = True,
-        attention_backend: AttentionBackendName
+        attention_backend: str
         | AttentionBackend
         | Mapping[
             Literal["icl", "row_embedding"],
-            AttentionBackendName | AttentionBackend,
+            str | AttentionBackend,
         ] = "torch",
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,

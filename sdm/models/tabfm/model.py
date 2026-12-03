@@ -34,11 +34,7 @@ from sdm.models.tabfm.ckpt import remap_ckpt
 from sdm.models.tabfm.icl import ICLBlock
 from sdm.models.tabfm.recipe import default_recipe
 from sdm.models.tabfm.row_embedding import RowEmbedding
-from sdm.nn.attention_backend import (
-    AttentionBackend,
-    AttentionBackendName,
-    _backend_per_group,
-)
+from sdm.nn.attention_backend import AttentionBackend, _backend_per_group
 
 
 class TabFM(ICLModel):
@@ -122,11 +118,11 @@ class TabFM(ICLModel):
         task: TaskLike | Iterable[TaskLike] | None,
         pretrained: bool = True,
         accept_license: bool = False,
-        attention_backend: AttentionBackendName
+        attention_backend: str
         | AttentionBackend
         | Mapping[
             Literal["icl", "row_embedding"],
-            AttentionBackendName | AttentionBackend,
+            str | AttentionBackend,
         ] = "torch",
         device: torch.device | str | None = None,
     ) -> None:
@@ -268,11 +264,11 @@ class _TabFM(torch.nn.Module):
         num_readout_tokens: int = 8,
         num_icl_layers: int = 24,
         num_icl_heads: int = 8,
-        attention_backend: AttentionBackendName
+        attention_backend: str
         | AttentionBackend
         | Mapping[
             Literal["icl", "row_embedding"],
-            AttentionBackendName | AttentionBackend,
+            str | AttentionBackend,
         ] = "torch",
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,

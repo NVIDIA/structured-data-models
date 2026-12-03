@@ -16,7 +16,7 @@ from torch.nn import Embedding, LayerNorm, ModuleList, Parameter
 from sdm.cache import Cache, KVCacheEntry
 from sdm.models.tabiclv2.block import TabICLv2TransformerBlock
 from sdm.nn import InducedTransformerBlock, RotaryEmbedding
-from sdm.nn.attention_backend import AttentionBackend, AttentionBackendName
+from sdm.nn.attention_backend import AttentionBackend
 from sdm.nn.linear import Linear
 
 
@@ -31,7 +31,7 @@ class RowEmbedding(torch.nn.Module):
         num_inducing_points: int,
         num_readout_tokens: int,
         norm_bias: bool,
-        backend: AttentionBackendName | AttentionBackend = "torch",
+        backend: str | AttentionBackend = "torch",
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:

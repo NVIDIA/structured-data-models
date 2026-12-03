@@ -20,11 +20,7 @@ from sdm.models._huggingface import download_checkpoint
 from sdm.models.kumo.tabular.icl import ICLBlock
 from sdm.models.kumo.tabular.recipe import default_recipe
 from sdm.models.kumo.tabular.row_embedding import RowEmbedding
-from sdm.nn.attention_backend import (
-    AttentionBackend,
-    AttentionBackendName,
-    _backend_per_group,
-)
+from sdm.nn.attention_backend import AttentionBackend, _backend_per_group
 
 MODEL_KWARGS: dict[str, dict[str, Any]] = {
     "small": {
@@ -159,11 +155,11 @@ class KumoTabular(ICLModel):
         task: TaskLike | Iterable[TaskLike] | None = None,
         size: Literal["small", "medium", "large"] = "large",
         pretrained: bool = True,
-        attention_backend: AttentionBackendName
+        attention_backend: str
         | AttentionBackend
         | Mapping[
             Literal["icl", "row_embedding"],
-            AttentionBackendName | AttentionBackend,
+            str | AttentionBackend,
         ] = "torch",
         device: torch.device | str | None = None,
     ) -> None:
@@ -341,11 +337,11 @@ class _KumoTabular(torch.nn.Module):
         num_icl_layers: int = 12,
         num_icl_heads: int = 8,
         num_icl_key_value_heads_for_query: int | None = None,
-        attention_backend: AttentionBackendName
+        attention_backend: str
         | AttentionBackend
         | Mapping[
             Literal["icl", "row_embedding"],
-            AttentionBackendName | AttentionBackend,
+            str | AttentionBackend,
         ] = "torch",
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,

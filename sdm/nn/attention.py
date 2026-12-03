@@ -14,13 +14,7 @@ from torch.nn import Linear
 from sdm._memory import chunk_memory_limit
 from sdm.cache import KVCacheDType, KVCacheEntry, QuantizedTensor, _fp8_scale
 from sdm.nn import QueryScaling
-from sdm.nn.attention_backend import (
-    AttentionBackend,
-    AttentionBackendName,
-    FlashAttention3Backend,
-    FP8AttentionBackend,
-    TorchAttentionBackend,
-)
+from sdm.nn.attention_backend import AttentionBackend
 
 
 class SDPA(torch.nn.Module):
@@ -53,7 +47,7 @@ class SDPA(torch.nn.Module):
         num_key_value_heads: int | None = None,
         scale: float | None = None,
         dropout: float = 0.0,
-        backend: AttentionBackendName | AttentionBackend = "torch",
+        backend: str | AttentionBackend = "torch",
     ) -> None:
         super().__init__()
         if num_key_value_heads is None:
@@ -69,17 +63,11 @@ class SDPA(torch.nn.Module):
         self.scale = scale
         self.dropout = dropout
 
-        self.backend: AttentionBackend
-        if isinstance(backend, AttentionBackend):
-            self.backend = backend
-        elif backend == "torch":
-            self.backend = TorchAttentionBackend()
-        elif backend == "fa3":
-            self.backend = FlashAttention3Backend()
-        elif backend == "fp8_sdm_triton":
-            self.backend = FP8AttentionBackend()
-        else:
-            raise AssertionError(f"Unknown attention backend {backend!r}.")
+        self.backend = (
+            backend
+            if isinstance(backend, AttentionBackend)
+            else AttentionBackend.from_registry(backend)
+        )
 
     def forward(
         self,
@@ -267,7 +255,7 @@ class Attention(torch.nn.Module):
         scale: float | None = None,
         dropout: float = 0.0,
         bias: bool = True,
-        backend: AttentionBackendName | AttentionBackend = "torch",
+        backend: str | AttentionBackend = "torch",
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:
@@ -570,7 +558,7 @@ class TransformerBlock(torch.nn.Module):
         scale: float | None = None,
         dropout: float = 0.0,
         bias: bool = True,
-        backend: AttentionBackendName | AttentionBackend = "torch",
+        backend: str | AttentionBackend = "torch",
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:

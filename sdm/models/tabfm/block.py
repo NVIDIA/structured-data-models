@@ -30,7 +30,7 @@ from sdm.nn import (
     SwiGLU,
     TransformerBlock,
 )
-from sdm.nn.attention_backend import AttentionBackend, AttentionBackendName
+from sdm.nn.attention_backend import AttentionBackend
 
 
 class TabFMTransformerBlock(TransformerBlock):
@@ -39,7 +39,7 @@ class TabFMTransformerBlock(TransformerBlock):
         channels: int,
         num_heads: int,
         rope: RotaryEmbedding | None = None,
-        backend: AttentionBackendName | AttentionBackend = "torch",
+        backend: str | AttentionBackend = "torch",
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:
