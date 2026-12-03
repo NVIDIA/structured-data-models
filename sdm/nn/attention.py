@@ -891,7 +891,9 @@ class TransformerBlock(torch.nn.Module):
         if out is not None and torch.compiler.is_compiling():
             tmp = (attn_out + query).to(out.dtype)
             if self.mlp is not None:
-                tmp += self.mlp(tmp)
+                # On a 2-D tensor: with a dynamic size, e.g., of the columns,
+                # Inductor copies the hidden layer to view it as 2-D.
+                tmp += self.mlp(tmp.flatten(0, -2)).view(tmp.size())
             out.copy_(tmp)
         else:
             tmp = torch.add(attn_out, query, out=out)

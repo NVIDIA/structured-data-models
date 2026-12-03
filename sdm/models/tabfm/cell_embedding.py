@@ -76,7 +76,14 @@ class CellEmbedding(torch.nn.Module):
         shift = 2 ** torch.arange(self.group_size, device=x.device) - 1
         index = index.view(C, 1) + shift.view(1, self.group_size)
         if num_columns is None:
-            index = index % C
+            # Indices wrap around at most once if the largest shift is at
+            # most C: compiled code with a dynamic number of columns then
+            # subtracts instead of dividing per element.
+            max_shift = 2 ** (self.group_size - 1) - 1
+            if max_shift <= C:
+                index = torch.where(index < C, index, index - C)
+            else:
+                index = index % C
             x = x[..., index]  # [..., R, C, G]
             kwargs = {key: value[..., index] for key, value in kwargs.items()}
             categorical_mask = categorical_mask[..., None, index]
