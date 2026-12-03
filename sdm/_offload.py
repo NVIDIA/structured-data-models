@@ -3,6 +3,8 @@
 
 import math
 from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import ClassVar, Self
 
 import torch
@@ -71,6 +73,36 @@ class HostWorkspace:
 
     def __exit__(self, *args: object) -> None:
         self.close()
+
+
+_active_workspace: ContextVar[HostWorkspace | None] = ContextVar(
+    "active_workspace", default=None
+)
+
+
+def active_workspace() -> HostWorkspace | None:
+    r"""Returns the workspace of the innermost :func:`open_workspace` block.
+
+    Returns ``None`` outside of these blocks.
+    """
+    return _active_workspace.get()
+
+
+@contextmanager
+def open_workspace(device: torch.device) -> Iterator[HostWorkspace]:
+    r"""Opens a :class:`HostWorkspace` that is active until the block exits.
+
+    The workspace is closed on exit.
+
+    Args:
+        device: The device that borrowers copy host memory to and from.
+    """
+    with HostWorkspace(device) as workspace:
+        token = _active_workspace.set(workspace)
+        try:
+            yield workspace
+        finally:
+            _active_workspace.reset(token)
 
 
 class OffloadedTensor:

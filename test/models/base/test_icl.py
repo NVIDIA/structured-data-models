@@ -15,6 +15,7 @@ from sdm import (
     Stype,
     TableTensor,
 )
+from sdm._offload import active_workspace
 from sdm.cache import Cache
 from sdm.models import Callback, ICLModel
 from sdm.processing import InvertibleMixin, Processor
@@ -66,6 +67,20 @@ class _RecordingModel(ICLModel):
 
     def default_recipe(self) -> sp.Recipe:
         return sp.Recipe()
+
+
+class _OffloadRecordingModel(_RecordingModel):
+    supports_offload = True
+
+    def __init__(self) -> None:
+        super().__init__()
+        # Per call, the `offload` argument and whether a workspace is active.
+        self.offloads: list[tuple[bool | None, bool]] = []
+
+    def _forward(self, *args: Any, **kwargs: Any) -> TableTensor:
+        offload = kwargs.pop("offload", None)
+        self.offloads.append((offload, active_workspace() is not None))
+        return super()._forward(*args, **kwargs)
 
 
 class _ClassFrequencyModel(ICLModel):
@@ -541,6 +556,92 @@ def test_predict_validates_cached_input_schema() -> None:
 
     with pytest.raises(ValueError, match="same schema"):
         model.predict(torch.randn(2, 3, 4))
+
+
+def test_offload_requires_support() -> None:
+    model = _RecordingModel()
+    x_context = torch.randn(4, 3)
+    y_context = torch.randn(4, 1)
+    x_query = torch.randn(2, 3)
+
+    with pytest.raises(ValueError, match="does not support offloading"):
+        model(x_context, y_context, x_query, offload=True)
+    with pytest.raises(ValueError, match="does not support offloading"):
+        model.fit(x_context, y_context, offload=True)
+    model.fit(x_context, y_context)
+    with pytest.raises(ValueError, match="does not support offloading"):
+        model.predict(x_query, offload=True)
+
+
+def test_predict_replays_or_overrides_offload() -> None:
+    model = _OffloadRecordingModel()
+    x_context = torch.randn(4, 3)
+    y_context = torch.randn(4, 1)
+    x_query = torch.randn(2, 3)
+
+    model.fit(x_context, y_context, offload=True)
+    model.predict(x_query)
+    model.predict(x_query, offload=False)
+    model.fit(x_context, y_context)
+    model.predict(x_query)
+    model.predict(x_query, offload=True)
+    model(x_context, y_context, x_query, offload=True)
+    model(x_context, y_context, x_query)
+
+    # The model offloads within a host workspace that lasts for the call,
+    # and calls without offloading pass no `offload` argument.
+    assert model.offloads == [
+        (True, True),  # fit
+        (True, True),  # predict
+        (None, False),
+        (None, False),  # fit
+        (None, False),  # predict
+        (True, True),
+        (True, True),  # forward
+        (None, False),
+    ]
+    assert active_workspace() is None
+
+
+def test_offload_rejects_gradients() -> None:
+    model = _OffloadRecordingModel()
+    x_context = torch.randn(4, 3)
+    y_context = torch.randn(4, 1)
+    x_query = torch.randn(2, 3, requires_grad=True)
+
+    with pytest.raises(RuntimeError, match="gradients"):
+        model(x_context, y_context, x_query, offload=True)
+    model.train()
+    with pytest.raises(RuntimeError, match="gradients"):
+        model(x_context, y_context, x_query.detach(), offload=True)
+    model.eval()
+
+    # Predictions with gradients after an offloaded fit do not offload:
+    model.fit(x_context, y_context, offload=True)
+    assert model.predict(x_query).numerical.requires_grad
+    with pytest.raises(RuntimeError, match="gradients"):
+        model.predict(x_query, offload=True)
+
+
+@pytest.mark.usefixtures("compilation")
+@pytest.mark.parametrize("fullgraph", [False, True])
+def test_compile_predict_rejects_offload(fullgraph: bool) -> None:
+    model = _OffloadRecordingModel()
+    model.fit(torch.randn(4, 3), torch.randn(4, 1), offload=True)
+    x = torch.randn(2, 3)
+
+    predict = torch.compile(
+        model.predict,
+        backend="eager",
+        fullgraph=fullgraph,
+    )
+    # With `fullgraph`, compilation itself fails at the error:
+    with pytest.raises(RuntimeError, match=None if fullgraph else "compile"):
+        predict(x)
+    torch.testing.assert_close(
+        predict(x, offload=False).numerical,
+        model.predict(x, offload=False).numerical,
+    )
 
 
 def test_related_table_validation() -> None:

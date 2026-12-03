@@ -5,7 +5,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
+from functools import partial
 from typing import Any, ClassVar, Literal, cast
 
 import torch
@@ -112,7 +113,8 @@ class KumoTabular(ICLModel):
         compile: Whether to compile the model of each task with
             :func:`torch.compile`, or the settings to compile it with, see
             :class:`~sdm.models.ICLModel`. Experimental: only
-            :meth:`~sdm.models.ICLModel.predict` runs compiled for now.
+            :meth:`~sdm.models.ICLModel.predict` runs compiled for now, and
+            offloaded predictions run uncompiled.
     """
 
     supported_feature_stypes: ClassVar[frozenset[Stype]] = frozenset(
@@ -124,6 +126,7 @@ class KumoTabular(ICLModel):
     supports_multi_target: ClassVar[bool] = False
     supports_context_only_columns: ClassVar[bool] = False
     supports_related_tables: ClassVar[bool] = False
+    supports_offload: ClassVar[bool] = True
     attention_groups: ClassVar[tuple[str, ...]] = ("icl", "row_embedding")
 
     paper: ClassVar[str] = "https://arxiv.org/abs/2611.23001"
@@ -232,6 +235,7 @@ class KumoTabular(ICLModel):
         generator: torch.Generator | None,
         *,
         categorical_mask: Tensor,
+        offload: bool = False,
         **kwargs: Any,
     ) -> TableTensor:  # [..., R_query, num_classes or 999]
 
@@ -259,7 +263,15 @@ class KumoTabular(ICLModel):
             )
 
         categorical_mask = categorical_mask.expand(*x.size()[:-2], -1)
-        models = self._models_to_run(cache)
+        # Offloaded calls run uncompiled.
+        models: Mapping[TaskLike, Callable[..., Tensor]] = (
+            {
+                task: partial(model, offload=True)
+                for task, model in self.models.items()
+            }
+            if offload
+            else self._models_to_run(cache)
+        )
 
         if classes is None:
             out = models[Task.regression](
@@ -368,8 +380,15 @@ class _KumoTabular(torch.nn.Module):
         categorical_mask: Tensor,  # [..., C]
         *,
         cache: Cache | None = None,
+        offload: bool = False,
     ) -> Tensor:  # [..., R_test, num_classes or num_quantiles]
-        x = self.row_embedding(x, y, categorical_mask, cache=cache)
+        x = self.row_embedding(
+            x=x,
+            y=y,
+            categorical_mask=categorical_mask,
+            cache=cache,
+            offload=offload,
+        )
         x = self.row_project(x)
         return self.icl_block(x=x, y=y, cache=cache)
 

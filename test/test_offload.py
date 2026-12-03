@@ -7,7 +7,12 @@ import pytest
 import torch
 from torch import Tensor
 
-from sdm._offload import HostWorkspace, OffloadedTensor
+from sdm._offload import (
+    HostWorkspace,
+    OffloadedTensor,
+    active_workspace,
+    open_workspace,
+)
 from sdm.testing import onlyCUDA, withCUDA
 
 
@@ -228,6 +233,28 @@ def test_host_workspace(device: torch.device) -> None:
         HostWorkspace(device).close()
         stats = torch.cuda.host_memory_stats()
         assert stats["allocated_bytes.current"] == cached
+
+
+def _fail_in_workspace(device: torch.device, outer: HostWorkspace) -> None:
+    with open_workspace(device) as inner:
+        assert inner is not outer
+        assert active_workspace() is inner
+        raise ValueError("stop")
+
+
+@withCUDA
+def test_open_workspace(device: torch.device) -> None:
+    assert active_workspace() is None
+    with open_workspace(device) as outer:
+        assert active_workspace() is outer
+        assert outer.borrow(4, torch.float32).is_pinned() == (
+            device.type == "cuda"
+        )
+        outer.release()
+        with pytest.raises(ValueError, match="stop"):
+            _fail_in_workspace(device, outer)
+        assert active_workspace() is outer
+    assert active_workspace() is None
 
 
 @withCUDA

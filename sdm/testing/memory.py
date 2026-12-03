@@ -4,10 +4,41 @@
 import gc
 import itertools
 from collections.abc import Callable, Sequence
+from typing import Any
 
 import torch
+from torch import Tensor
+from torch.utils._python_dispatch import TorchDispatchMode
+from torch.utils._pytree import tree_leaves
 
 from sdm.nn import TransformerBlock
+
+
+class LargestAllocation(TorchDispatchMode):
+    r"""Records the size of the largest tensor that an operator allocates
+    within the context.
+
+    Views and in-place results do not count, as they reuse memory.
+    """  # noqa: D205
+
+    def __init__(self) -> None:
+        super().__init__()
+        #: The size of the largest allocated tensor in bytes.
+        self.nbytes = 0
+
+    def __torch_dispatch__(
+        self,
+        func: Any,
+        types: Any,
+        args: tuple[Any, ...] = (),
+        kwargs: dict[str, Any] | None = None,
+    ) -> Any:
+        out = func(*args, **(kwargs or {}))
+        if not any(ret.alias_info for ret in func._schema.returns):
+            for tensor in tree_leaves(out):
+                if isinstance(tensor, Tensor):
+                    self.nbytes = max(self.nbytes, tensor.nbytes)
+        return out
 
 
 def benchmark_transformer_block_memory_peak(

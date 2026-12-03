@@ -23,6 +23,7 @@ from sdm import (
 from sdm.models import Callback, KumoTabular
 from sdm.nn.attention_backend import AttentionBackend, TorchAttentionBackend
 from sdm.testing import onlyCUDA, onlyMPS
+from sdm.testing.memory import LargestAllocation
 
 
 def _build(
@@ -495,6 +496,200 @@ def test_estimator_batching_many_classes(
     actual = model.predict(x_query)
     assert actual.columns == expected.columns
     torch.testing.assert_close(actual.numerical, expected.numerical)
+
+
+def _offload_inputs(
+    num_classes: int,
+) -> tuple[TableTensor, TableTensor, TableTensor]:
+    x = torch.randn(31, 4)
+    x[[2, 27], [1, 3]] = torch.nan
+    x_context, x_query = TableTensor.from_tensor(x).split(24, dim=0)
+    if num_classes == 0:
+        return x_context, TableTensor.from_tensor(torch.randn(24, 1)), x_query
+    target = TableTensor(
+        columns={Stype.categorical: ("target",)},
+        categorical=CategoricalTensor(
+            code=torch.arange(24).remainder(num_classes).unsqueeze(-1),
+            categories=(torch.arange(num_classes),),
+        ),
+    )
+    return x_context, target, x_query
+
+
+# More than 10 classes run through ECOC codebooks.
+@pytest.mark.parametrize("num_classes", [0, 3, 12])
+def test_offload(num_classes: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Stream the 7 query rows in 4 chunks, with batches of 2 and 1
+    # estimators:
+    monkeypatch.setenv("SDM_OFFLOAD_ROWS_PER_CHUNK", "2")
+    model = _build("classification" if num_classes else "regression", "small")
+    x_context, target, x_query = _offload_inputs(num_classes)
+
+    def forward(offload: bool) -> TableTensor:
+        return model(
+            x_context=x_context,
+            y_context=target,
+            x_query=x_query,
+            num_estimators=3,
+            estimator_batch_size=2,
+            generator=torch.Generator().manual_seed(0),
+            offload=offload,
+        )
+
+    def fit(offload: bool) -> None:
+        model.fit(
+            x=x_context,
+            y=target,
+            num_estimators=3,
+            estimator_batch_size=2,
+            generator=torch.Generator().manual_seed(0),
+            offload=offload,
+        )
+
+    expected = forward(offload=False)
+    outs = [forward(offload=True)]
+    fit(offload=False)
+    outs += [model.predict(x_query), model.predict(x_query, offload=True)]
+    fit(offload=True)
+    outs += [model.predict(x_query), model.predict(x_query, offload=False)]
+
+    for out in outs:
+        assert out.columns == expected.columns
+        torch.testing.assert_close(
+            actual=out.numerical,
+            expected=expected.numerical,
+            atol=1e-4,
+            rtol=1e-4,
+        )
+
+
+def test_offload_memory(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SDM_OFFLOAD_ROWS_PER_CHUNK", "2")
+    model = _build("regression", "small")
+    # The cell tokens of many rows outweigh the other activations:
+    x_context, x_query = torch.randn(512, 20).split(256)
+    y_context = torch.randn(256, 1)
+    model.fit(x_context, y_context, num_estimators=2, estimator_batch_size=2)
+
+    def largest_allocation(offload: bool) -> int:
+        with LargestAllocation() as allocation:
+            model.predict(x_query, offload=offload)
+        return allocation.nbytes
+
+    assert largest_allocation(offload=True) < largest_allocation(offload=False)
+
+
+@pytest.mark.parametrize(
+    "kv_cache_dtype",
+    [
+        {"row_embedding": "fp8_per_head"},
+        {"icl": "fp8_per_head"},
+        {"row_embedding": "int8_key_fp8_value"},
+        {"icl": "int8_key_fp8_value"},
+    ],
+)
+def test_offload_kv_cache_dtype(
+    kv_cache_dtype: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("SDM_OFFLOAD_ROWS_PER_CHUNK", "2")
+    model = _build("classification", "small")
+    x_context, target, x_query = _offload_inputs(num_classes=3)
+
+    def fit(offload: bool) -> None:
+        model.fit(
+            x=x_context,
+            y=target,
+            num_estimators=2,
+            generator=torch.Generator().manual_seed(0),
+            kv_cache_dtype=kv_cache_dtype,
+            offload=offload,
+        )
+
+    fit(offload=False)
+    expected = model.predict(x_query)
+    torch.testing.assert_close(
+        actual=model.predict(x_query, offload=True).numerical,
+        expected=expected.numerical,
+        atol=1e-4,
+        rtol=1e-4,
+    )
+
+    # Quantized keys and values of the in-context learning stage amplify
+    # rounding differences of the offloaded row embedding:
+    fit(offload=True)
+    tol = 1.5e-6 if "row_embedding" in kv_cache_dtype else 2e-4
+    torch.testing.assert_close(
+        actual=model.predict(x_query).numerical,
+        expected=expected.numerical,
+        atol=tol,
+        rtol=0,
+    )
+
+
+@onlyCUDA
+@pytest.mark.parametrize(
+    ("kv_cache_dtype", "attention_backend"),
+    [("fp8_per_head", "fp8"), ("int8_key_fp8_value", "sage")],
+)
+def test_offload_quantized_attention_backend(
+    kv_cache_dtype: str,
+    attention_backend: str,
+) -> None:
+    pytest.importorskip("triton")
+    capability = torch.cuda.get_device_capability()
+    if capability not in {(8, 9), (9, 0), (12, 0), (12, 1)}:
+        pytest.skip(f"{attention_backend!r} does not support this GPU")
+    model = KumoTabular(
+        task="regression",
+        size="small",
+        pretrained=False,
+        attention_backend={"icl": attention_backend},
+        device="cuda",
+    )
+    model.load_state_dict(_build("regression", "small").state_dict())
+    x = torch.randn(300, 6, device="cuda")
+    y = x.sum(dim=-1, keepdim=True)
+
+    def fit_predict(offload: bool) -> Tensor:
+        model.fit(
+            x=x[:200],
+            y=y[:200],
+            recipe=_recipe(),
+            kv_cache_dtype={"icl": kv_cache_dtype},
+            offload=offload,
+        )
+        return model.predict(x[200:]).numerical
+
+    torch.testing.assert_close(
+        actual=fit_predict(offload=True),
+        expected=fit_predict(offload=False),
+        atol=1e-4,
+        rtol=1e-4,
+    )
+
+
+@pytest.mark.usefixtures("compilation")
+@pytest.mark.parametrize("num_classes", [0, 12])
+def test_compile_predict_offload(num_classes: int) -> None:
+    counter = CompileCounter()
+    model = _build(
+        "classification" if num_classes else "regression",
+        "small",
+        compile={"backend": counter},
+    )
+    x_context, target, x_query = _offload_inputs(num_classes)
+    model.fit(x_context, target, num_estimators=2, offload=True)
+    # Offloaded predictions run uncompiled.
+    out = model.predict(x_query)
+    assert counter.frame_count == 0
+    expected = _uncompiled(model).predict(x_query, offload=False)
+    torch.testing.assert_close(
+        actual=out.numerical,
+        expected=expected.numerical,
+        atol=1e-4,
+        rtol=1e-4,
+    )
 
 
 @pytest.mark.usefixtures("compilation")

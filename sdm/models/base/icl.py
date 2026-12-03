@@ -4,8 +4,9 @@
 import abc
 import copy
 from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
+from contextlib import AbstractContextManager, nullcontext
 from functools import partial
-from typing import Any, ClassVar, Literal, cast
+from typing import Any, ClassVar, Literal, NoReturn, cast
 
 import torch
 from torch import Tensor
@@ -22,6 +23,7 @@ from sdm import (
 )
 from sdm._inference import inference_mode
 from sdm._memory import set_pinned_max_round_threshold
+from sdm._offload import open_workspace
 from sdm.cache import Cache, KVCacheDType
 from sdm.models.base import Callback, Model
 from sdm.models.base.compile import _call_compiled_model, compile_model
@@ -71,6 +73,10 @@ class ICLModel(Model):
 
     #: Whether this model supports additional related context.
     supports_related_tables: ClassVar[bool]
+
+    #: Whether :meth:`forward`, :meth:`fit` and :meth:`predict` accept
+    #: ``offload=True``.
+    supports_offload: ClassVar[bool] = False
 
     #: The groups of attention layers in this model.
     attention_groups: ClassVar[tuple[str, ...]] = ()
@@ -135,6 +141,7 @@ class ICLModel(Model):
         estimator_batch_size: int | None = 1,
         callbacks: Sequence[Callback] | None = None,
         generator: torch.Generator | None = None,
+        offload: bool = False,
         **kwargs: Any,
     ) -> TableTensor:  # Recipe-defined output shape.
         r"""The in-context learning forward pass.
@@ -165,6 +172,11 @@ class ICLModel(Model):
             callbacks: Callbacks applied in sequence to this model call.
             generator: Pseudorandom number generator used for sampling during
                 pre-processing and model execution.
+            offload: Whether to bound device memory on large contexts by
+                keeping per-row intermediate activations in host memory and
+                processing them on the device in chunks of rows. Results are
+                unchanged up to rounding. Requires :attr:`supports_offload`
+                and does not support gradients or :func:`torch.compile`.
             kwargs: Additional keyword arguments passed to the model.
 
         Returns:
@@ -188,6 +200,9 @@ class ICLModel(Model):
         )
         requires_grad = self.training or input_requires_grad
         requires_grad |= any(callback.requires_grad for callback in callbacks)
+        if offload:
+            self._validate_offload(requires_grad=requires_grad)
+            kwargs["offload"] = True
 
         context_only_columns = None
         if (
@@ -251,15 +266,16 @@ class ICLModel(Model):
                 related_tables=related_query_tables,
             )
 
-        outs = self._forward_members(
-            contexts=contexts,
-            queries=queries,
-            estimator_batch_size=estimator_batch_size,
-            callbacks=callbacks,
-            requires_grad=requires_grad,
-            generator=generator,
-            **kwargs,
-        )
+        with _host_workspace(offload, x_query.device):
+            outs = self._forward_members(
+                contexts=contexts,
+                queries=queries,
+                estimator_batch_size=estimator_batch_size,
+                callbacks=callbacks,
+                requires_grad=requires_grad,
+                generator=generator,
+                **kwargs,
+            )
 
         # Regression: invert target before stacking estimator outputs.
         if contexts[0].y.numerical.size(-1) > 0:
@@ -288,6 +304,7 @@ class ICLModel(Model):
         callbacks: Sequence[Callback] | None = None,
         generator: torch.Generator | None = None,
         kv_cache_dtype: str | Mapping[str, str] | None = None,
+        offload: bool = False,
         **kwargs: Any,
     ) -> None:
         r"""Fit and cache in-context examples.
@@ -328,6 +345,12 @@ class ICLModel(Model):
                 keep them as computed, and unknown groups raise a
                 :class:`ValueError`. Models without attention groups accept
                 ``None`` only.
+            offload: Whether to bound device memory on large contexts by
+                keeping per-row intermediate activations in host memory and
+                processing them on the device in chunks of rows. Results are
+                unchanged up to rounding. Requires :attr:`supports_offload`
+                and does not support :func:`torch.compile`. :meth:`predict`
+                replays the choice.
             kwargs: Additional keyword arguments passed to the model.
         """
         if context_only_columns and not self.supports_context_only_columns:
@@ -351,6 +374,10 @@ class ICLModel(Model):
             group: KVCacheDType.from_registry(name)
             for group, name in names.items()
         }
+        if offload:
+            self._validate_offload()
+            # Unlike `kv_cache_dtype`, `predict` replays the choice:
+            kwargs["offload"] = True
 
         self.clear()
 
@@ -394,57 +421,58 @@ class ICLModel(Model):
             kwargs=kwargs,
             num_batches=len(batches),
         )
-        for i, batch in enumerate(batches):
-            with inference_mode("no_grad"):
-                context = _stack_context(contexts[batch])
-                categorical_mask = _categorical_mask(contexts[batch])
-                batch_cache = Cache(
-                    x_schemas=tuple(
-                        context.x.schema for context in contexts[batch]
-                    ),
-                    y_schema=context.y.schema,
-                    related_tables_schema=context.related_tables.schema
-                    if context.related_tables is not None
-                    else None,
-                    classes=(
-                        context.y.categorical.categories[0]
-                        if context.y.categorical.size(-1) > 0
-                        else None
-                    ),
-                    class_values=class_values[batch],
-                    categorical_mask=categorical_mask,
-                    kv_cache_dtype=kv_cache_dtypes,
-                )
-                self._forward(
-                    x_context=context.x,
-                    y_context=context.y,
-                    x_query=None,
-                    x_context_only=context.x_context_only,
-                    related_context_tables=context.related_tables,
-                    related_query_tables=None,
-                    cache=batch_cache,
-                    generator=generator,
-                    categorical_mask=categorical_mask,
-                    **kwargs,
-                )
-
-            if offload_cache:
-                # Keep class labels on GPU for compiled prediction.
-                classes = batch_cache.pop("classes")
-                try:  # Copy to pinned CPU memory:
-                    batch_cache = batch_cache._apply_tensor(
-                        lambda tensor: torch.ops.aten._to_copy.default(
-                            tensor,
-                            device="cpu",
-                            pin_memory=True,
-                            non_blocking=True,  # Required for `pin_memory`.
-                        )
+        with _host_workspace(offload, x.device):
+            for i, batch in enumerate(batches):
+                with inference_mode("no_grad"):
+                    context = _stack_context(contexts[batch])
+                    categorical_mask = _categorical_mask(contexts[batch])
+                    batch_cache = Cache(
+                        x_schemas=tuple(
+                            context.x.schema for context in contexts[batch]
+                        ),
+                        y_schema=context.y.schema,
+                        related_tables_schema=context.related_tables.schema
+                        if context.related_tables is not None
+                        else None,
+                        classes=(
+                            context.y.categorical.categories[0]
+                            if context.y.categorical.size(-1) > 0
+                            else None
+                        ),
+                        class_values=class_values[batch],
+                        categorical_mask=categorical_mask,
+                        kv_cache_dtype=kv_cache_dtypes,
                     )
-                finally:
-                    batch_cache["classes"] = classes
-                    torch.cuda.current_stream(x.device).synchronize()
+                    self._forward(
+                        x_context=context.x,
+                        y_context=context.y,
+                        x_query=None,
+                        x_context_only=context.x_context_only,
+                        related_context_tables=context.related_tables,
+                        related_query_tables=None,
+                        cache=batch_cache,
+                        generator=generator,
+                        categorical_mask=categorical_mask,
+                        **kwargs,
+                    )
 
-            cache[i] = batch_cache
+                if offload_cache:
+                    # Keep class labels on GPU for compiled prediction.
+                    classes = batch_cache.pop("classes")
+                    try:  # Copy to pinned CPU memory:
+                        batch_cache = batch_cache._apply_tensor(
+                            lambda tensor: torch.ops.aten._to_copy.default(
+                                tensor,
+                                device="cpu",
+                                pin_memory=True,
+                                non_blocking=True,  # Needed for `pin_memory`.
+                            )
+                        )
+                    finally:
+                        batch_cache["classes"] = classes
+                        torch.cuda.current_stream(x.device).synchronize()
+
+                cache[i] = batch_cache
 
         self._cache = cache.freeze()
 
@@ -454,6 +482,7 @@ class ICLModel(Model):
         related_tables: RelatedTables | None = None,
         *,
         callbacks: Sequence[Callback] | None = None,
+        offload: bool | None = None,
     ) -> TableTensor:  # Recipe-defined output shape.
         r"""Predict unseen query examples.
 
@@ -466,6 +495,9 @@ class ICLModel(Model):
                 ``[..., R, D]`` with ``R`` rows and ``D`` columns.
             related_tables: Related context for query examples.
             callbacks: Callbacks applied in sequence to this model call.
+            offload: Whether to offload as in :meth:`forward`. ``None``
+                replays the choice of :meth:`fit` for predictions without
+                gradients.
 
         Returns:
             The processed prediction after applying ``recipe.output`` to the
@@ -502,6 +534,14 @@ class ICLModel(Model):
                 f"call '{self.__class__.__name__}.fit()' before."
             )
 
+        kwargs = dict(cast(dict[str, Any], self._cache["kwargs"]))
+        fitted_offload = kwargs.pop("offload", False)
+        if offload is None:
+            offload = fitted_offload and not requires_grad
+        if offload:
+            self._validate_offload(requires_grad=requires_grad)
+            kwargs["offload"] = True
+
         if related_tables is not None:
             if cast(Cache, self._cache[0])["related_tables_schema"] is None:
                 raise ValueError(
@@ -518,13 +558,16 @@ class ICLModel(Model):
             RecipeExecution,
             self._cache["recipe_execution"],
         )
-        with self._prefetch(
-            items=[
-                cast(Cache, self._cache[i])
-                for i in range(cast(int, self._cache["num_batches"]))
-            ],
-            device=x.device,
-        ) as caches:
+        with (
+            _host_workspace(offload, x.device),
+            self._prefetch(
+                items=[
+                    cast(Cache, self._cache[i])
+                    for i in range(cast(int, self._cache["num_batches"]))
+                ],
+                device=x.device,
+            ) as caches,
+        ):
             with (
                 torch.amp.autocast(x.device.type, enabled=False),
                 inference_mode(
@@ -571,7 +614,7 @@ class ICLModel(Model):
                     callbacks=callbacks,
                     requires_grad=requires_grad,
                     generator=None,
-                    **cast(dict[str, Any], self._cache["kwargs"]),
+                    **kwargs,
                 )
 
         # Regression: invert target before stacking estimator outputs.
@@ -686,7 +729,9 @@ class ICLModel(Model):
                 numerical feature columns that were categorical before
                 preprocessing. Passed on recording, replaying and uncached
                 calls alike.
-            kwargs: Additional keyword arguments passed by the caller.
+            kwargs: Additional keyword arguments passed by the caller,
+                including ``offload=True`` for offloaded calls of models that
+                :attr:`supports_offload`.
 
         Returns:
             Predictions of shape ``[..., R_query, *]``. Classification outputs
@@ -855,6 +900,24 @@ class ICLModel(Model):
                     outs[i] = callback.on_model_forward_end(self, outs[i])
         return [cast(TableTensor, out.to(query.x.dtype)) for out in outs]
 
+    def _validate_offload(self, *, requires_grad: bool = False) -> None:
+        name = self.__class__.__name__
+        if not self.supports_offload:
+            raise ValueError(f"{name!r} does not support offloading")
+        if requires_grad:
+            raise RuntimeError(
+                f"{name!r} does not support offloading with gradients. To "
+                "fix, pass `offload=False`, or call `model.eval()` and pass "
+                "inputs and callbacks that do not require gradients."
+            )
+        if torch.compiler.is_compiling():
+            _raise_eagerly(
+                RuntimeError(
+                    f"{name!r} does not support offloading in "
+                    "`torch.compile`. To fix, pass `offload=False`."
+                )
+            )
+
     def _validate_context(
         self,
         x: TableTensor,
@@ -937,6 +1000,25 @@ class ICLModel(Model):
                     "Expected related context and query tables to share the "
                     "same schema"
                 )
+
+
+@torch.compiler.disable
+def _raise_eagerly(error: Exception) -> NoReturn:
+    # A `raise` in compiled code would break the graph and run the code that
+    # raised outside of `torch.compile`, where it would not raise.
+    raise error
+
+
+def _host_workspace(
+    offload: bool,
+    device: torch.device,
+) -> AbstractContextManager[object]:
+    # One workspace serves every tensor that the call offloads.
+    if not offload:
+        return nullcontext()
+    if device.type == "cuda":
+        set_pinned_max_round_threshold(mb=1)
+    return open_workspace(device)
 
 
 def _stack(tables: Sequence[TableTensor]) -> TableTensor:
