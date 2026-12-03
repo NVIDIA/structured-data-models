@@ -45,10 +45,9 @@ def test_torch_attention_backend(num_key_value_heads: int, mask: str) -> None:
         "is_causal": False,
         "dropout_p": 0.0,
         "scale": 0.5,
-        "query_scale": None,
     }
     assert backend.supports(query, key, value, **options)
-    out = backend.forward(query, key, value, **options)
+    out = backend.forward(query, key, value, query_scale=None, **options)
     torch.testing.assert_close(out, expected)
 
 
@@ -127,20 +126,8 @@ def test_fp8_attention_backend(channels: int, context: int) -> None:
         "is_causal": False,
         "dropout_p": 0.0,
         "scale": None,
-        "query_scale": QuantizedTensor.quantize(query, dim=(-3, -1)).scale,
     }
     backend = FP8AttentionBackend()
-    assert not backend.supports(
-        query=query,
-        key=quantized_key,
-        value=quantized_value,
-        attn_mask=None,
-        seqused_key_value=None,
-        is_causal=False,
-        dropout_p=0.0,
-        scale=None,
-        query_scale=None,
-    )
     assert not backend.supports(query, key, value, **options)
     assert not backend.supports(query, quantized_key, value, **options)
     assert not backend.supports(
@@ -180,12 +167,14 @@ def test_fp8_attention_backend(channels: int, context: int) -> None:
             query=query,
             key=quantized_key,
             value=quantized_value,
+            query_scale=None,
             **options,
         )
         expected = TorchAttentionBackend().forward(
             query=query,
             key=quantized_key.dequantize(query.dtype),
             value=quantized_value.dequantize(query.dtype),
+            query_scale=None,
             **options,
         )
 

@@ -38,7 +38,6 @@ class AttentionBackend(abc.ABC):
         is_causal: bool,
         dropout_p: float,
         scale: float | None,
-        query_scale: Tensor | None,
     ) -> bool:
         r"""Returns whether this backend can compute the attention call.
 
@@ -53,8 +52,6 @@ class AttentionBackend(abc.ABC):
             dropout_p: Attention dropout probability.
             scale: Attention score multiplier. ``None`` uses
                 ``1 / sqrt(C)``.
-            query_scale: Scales with shape ``[B, 1, Hq, 1]`` for backends
-                that quantize queries.
         """
 
     @abc.abstractmethod
@@ -71,7 +68,11 @@ class AttentionBackend(abc.ABC):
         scale: float | None,
         query_scale: Tensor | None,
     ) -> Tensor:
-        r"""Returns the attention output with shape ``[B, Q, Hq, Cv]``."""
+        r"""Returns the attention output with shape ``[B, Q, Hq, Cv]``.
+
+        Backends that quantize queries use ``query_scale`` with shape
+        ``[B, 1, Hq, 1]`` as their scales if given.
+        """
 
 
 class TorchAttentionBackend(AttentionBackend):
@@ -88,7 +89,6 @@ class TorchAttentionBackend(AttentionBackend):
         is_causal: bool,
         dropout_p: float,
         scale: float | None,
-        query_scale: Tensor | None,
     ) -> bool:
         return isinstance(key, Tensor) and isinstance(value, Tensor)
 
@@ -147,7 +147,6 @@ class FlashAttention3Backend(AttentionBackend):
         is_causal: bool,
         dropout_p: float,
         scale: float | None,
-        query_scale: Tensor | None,
     ) -> bool:
         return (
             isinstance(key, Tensor)
@@ -183,12 +182,11 @@ class FP8AttentionBackend(AttentionBackend):
     r"""Attention backend with FP8 (E4M3) matrix multiplications.
 
     It reads keys and values quantized with ``Float8PerHead`` and quantizes
-    queries with ``query_scale``, one scale per batch element and head
-    recorded with the keys and values, so that queries in the same call don't
-    affect each other's results. It runs on GPUs with compute capability 8.9,
-    9.0, 12.0 or 12.1 and 32, 64, 128 or 256 channels per head, and declines
-    calls without ``query_scale``, masks, padding, causal attention, dropout,
-    gradients, and ``torch.compile``.
+    queries with one scale per batch element and head, taken from
+    ``query_scale`` or computed per call. It runs on GPUs with compute
+    capability 8.9, 9.0, 12.0 or 12.1 and 32, 64, 128 or 256 channels per
+    head, and declines masks, padding, causal attention, dropout, gradients,
+    and ``torch.compile``.
     """
 
     def supports(  # noqa: D102
@@ -202,12 +200,10 @@ class FP8AttentionBackend(AttentionBackend):
         is_causal: bool,
         dropout_p: float,
         scale: float | None,
-        query_scale: Tensor | None,
     ) -> bool:
         return (
             _attn_fwd__qk_e4m3__pv_e4m3__scale_head is not None
             and not torch.compiler.is_compiling()
-            and query_scale is not None
             and isinstance(key, QuantizedTensor)
             and isinstance(value, QuantizedTensor)
             and key.scale.size() == (*key.size()[:-3], 1, key.size(-2), 1)

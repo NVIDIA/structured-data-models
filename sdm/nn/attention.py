@@ -185,7 +185,6 @@ class SDPA(torch.nn.Module):
             "is_causal": is_causal,
             "dropout_p": self.dropout if self.training else 0.0,
             "scale": self.scale,
-            "query_scale": query_scale,  # [B, 1, Hq, 1]
         }
         backend = self.backend
         if not backend.supports(query, key, value, **kwargs):
@@ -205,7 +204,13 @@ class SDPA(torch.nn.Module):
                     "this SDPA call."
                 )
 
-        out = backend.forward(query, key, value, **kwargs)
+        out = backend.forward(
+            query=query,
+            key=key,
+            value=value,
+            query_scale=query_scale,  # [B, 1, Hq, 1]
+            **kwargs,
+        )
         return out.view(batch_shape + out.size()[-3:])  # [..., Q, Hq, C]
 
 
