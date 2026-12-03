@@ -25,6 +25,7 @@ from sdm._memory import set_pinned_max_round_threshold
 from sdm.cache import Cache
 from sdm.models.base import Callback, Model
 from sdm.models.base.compile import compile_predict
+from sdm.nn import Attention
 from sdm.processing.execution import (
     MemberContext,
     MemberQuery,
@@ -750,6 +751,35 @@ class ICLModel(Model):
                 assert contexts is not None
                 categorical_mask = _categorical_mask(contexts)
             query = _stack_query(queries)
+            if (
+                context is not None
+                and not requires_grad
+                and any(
+                    isinstance(module, Attention)
+                    and module.kv_cache_dtype is not None
+                    for module in self.modules()
+                )
+            ):
+                # Record the context and replay it for the query as `fit` and
+                # `predict` do, so that quantized keys and values match.
+                cache = Cache(
+                    classes=context.y.categorical.categories[0]
+                    if context.y.categorical.size(-1) > 0
+                    else None
+                )
+                self._forward(
+                    x_context=context.x,
+                    y_context=context.y,
+                    x_query=None,
+                    x_context_only=context.x_context_only,
+                    related_context_tables=context.related_tables,
+                    related_query_tables=None,
+                    cache=cache,
+                    generator=generator,
+                    categorical_mask=categorical_mask,
+                    **kwargs,
+                )
+                context, cache = None, cache.freeze()
             out = self._forward(
                 x_context=None if context is None else context.x,
                 y_context=None if context is None else context.y,
