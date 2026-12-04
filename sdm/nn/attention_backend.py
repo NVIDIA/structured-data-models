@@ -446,20 +446,10 @@ class Int8AttentionBackend(AttentionBackend):
     ) -> Tensor:  # [B, Q, Hq, C]
         assert _attn_fwd__qk_i8__pv_e4m3__scale_block is not None
         key, value = cast(QuantizedTensor, key), cast(QuantizedTensor, value)
-        v = value.qdata.permute(0, 2, 3, 1)  # [B, Hkv, C, KV]
-        if v.stride(-2) % 16:
-            # Copies of the cache drop the zero padding that aligns rows:
-            context = v.size(-1)
-            padded = v.new_zeros(
-                *v.size()[:-1],
-                context - context % -Int8KeyFloat8Value.block_size,
-            )
-            padded[..., :context] = v
-            v = padded
         out = _attn_fwd__qk_i8__pv_e4m3__scale_block(
             q=query.transpose(1, 2),  # [B, Hq, Q, C]
             k=key.qdata.transpose(1, 2).contiguous(),  # [B, Hkv, KV, C]
-            v=v,
+            v=value.qdata.permute(0, 2, 3, 1),  # [B, Hkv, C, KV]
             ks=key.scale[..., 0].transpose(1, 2).contiguous(),  # [B, Hkv, N]
             vs=value.scale[:, 0].contiguous(),  # [B, Hkv, C]
             dtype=_output_dtype(query),
