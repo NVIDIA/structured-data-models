@@ -315,10 +315,18 @@ class FP8AttentionBackend(AttentionBackend):
             query.device
         ) in {(12, 0), (12, 1)}
 
+        v = value.qdata.permute(0, 2, 3, 1)  # [B, Hkv, C, KV]
+        if context % 16:
+            # Zero-pad V rows to a multiple of 16 for aligned loads.
+            padded = v.new_empty(*v.shape[:-1], context + 16 - context % 16)
+            padded[..., context:].zero_()
+            padded[..., :context].copy_(v)
+            v = padded
+
         out = _attn_fwd__qk_e4m3__pv_e4m3__scale_head(
             q=fp8_query.qdata.transpose(1, 2).contiguous(),  # [B, Hq, Q, C]
             k=key.qdata.transpose(1, 2).contiguous(),  # [B, Hkv, KV, C]
-            v=value.qdata.permute(0, 2, 3, 1).contiguous(),  # [B, Hkv, C, KV]
+            v=v.contiguous(),  # [B, Hkv, C, KV']
             qs=fp8_query.scale.transpose(1, 2).contiguous(),  # [B, Hq, 1, 1]
             ks=key.scale.transpose(1, 2).contiguous(),  # [B, Hkv, 1, 1]
             vs=value.scale.transpose(1, 2).contiguous(),  # [B, Hkv, 1, 1]
