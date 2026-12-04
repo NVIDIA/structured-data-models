@@ -111,18 +111,18 @@ class KumoTabular(ICLModel):
             :class:`RuntimeError`.
         device: The device for model parameters. If ``None``, uses PyTorch's
             default device.
-        compile_predict: Whether
-            :meth:`~sdm.models.ICLModel.predict` runs the model of each task
-            compiled with :func:`torch.compile`, or the settings to compile it
-            with. Only the model is compiled: it sees tensors only, not the
-            names of the columns or of the classes, so later fits on other
-            tables reuse it. The feature processors, the output step,
-            :meth:`~sdm.models.ICLModel.fit`,
+        compile: Whether to compile the model of each task with
+            :func:`torch.compile`, or the settings to compile it with.
+            Experimental: only :meth:`~sdm.models.ICLModel.predict` runs
+            compiled for now. Only the model is compiled: it sees tensors
+            only, not the names of the columns or of the classes, so later
+            fits on other tables reuse it. The feature processors, the output
+            step, :meth:`~sdm.models.ICLModel.fit`,
             :meth:`~sdm.models.ICLModel.forward` and predictions with
             gradients run uncompiled, and so do copies and loaded models, as
-            compiling is a runtime choice. The setting
-            ``"dynamic_dims"`` holds the dimensions of the query, ``[R, D]``,
-            whose size may change without compiling again, by default
+            compiling is a runtime choice. The setting ``"dynamic_dims"``
+            holds the dimensions of the query, ``[R, D]``, whose size may
+            change without compiling again, by default
             ``(-2, -1)``: the rows, of the query and of the context, and the
             columns. With any dynamic dimension, the number of estimators of a
             batch is dynamic as well, except that a batch of one estimator
@@ -173,17 +173,17 @@ class KumoTabular(ICLModel):
         pretrained: bool = True,
         attention_backend: str | Mapping[str, str] = "torch",
         device: torch.device | str | None = None,
-        compile_predict: bool | Mapping[str, Any] = False,
+        compile: bool | Mapping[str, Any] = False,
     ) -> None:
         super().__init__(task=task)
         self.size = size
         # Settings of `torch.compile` for the models in `predict`; `None`
         # compiles nothing.
         self._compile_kwargs: dict[str, Any] | None = None
-        if compile_predict is True:
+        if compile is True:
             self._compile_kwargs = {}
-        elif compile_predict is not False:
-            self._compile_kwargs = dict(compile_predict)
+        elif compile is not False:
+            self._compile_kwargs = dict(compile)
         # The compiled model of each task, built on the first prediction, see
         # `_forward`.
         self._compiled_models: dict[TaskLike, Callable[..., Tensor]] | None = (
