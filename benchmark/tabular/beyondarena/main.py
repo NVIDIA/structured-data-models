@@ -49,6 +49,12 @@ parser.add_argument(
     type=int,
     help="Prediction batch size.",
 )
+parser.add_argument(
+    "--attention-backend",
+    choices=("torch", "fp8"),
+    default="torch",
+    help="'fp8' runs FP8 attention on datasets large enough to benefit.",
+)
 add_finetune_args(parser)
 args = parser.parse_args()
 
@@ -56,7 +62,7 @@ model_config = MODEL_CONFIGS[args.model]
 result_dir = (
     Path(__file__).parent.parent
     / "beyondarena_out"
-    / model_config.name
+    / (model_config.name + ("-fp8" if args.attention_backend == "fp8" else ""))
     / "outer_model"
 )
 
@@ -67,11 +73,17 @@ config = {
 if args.batch_size is not None:
     config["ag.max_batch_size"] = args.batch_size
 finetune_overrides = finetune_config_overrides(args)
-if finetune_overrides and not args.model.endswith("-ft"):
+is_finetuning = args.model.endswith("-ft")
+if finetune_overrides and not is_finetuning:
     raise ValueError(
         f"--finetune_* flags were passed but --model {args.model!r} isn't "
         "a '-ft' variant, so fine-tuning is disabled and the flags would "
         "silently have no effect; pass the matching '-ft' model instead."
+    )
+if args.attention_backend == "fp8" and is_finetuning:
+    raise ValueError(
+        "--attention-backend fp8 is only supported for inference for now; "
+        "pass a model without '-ft' or drop --attention-backend fp8."
     )
 config.update(finetune_overrides)
 
@@ -83,6 +95,7 @@ if finetune_overrides:
     )
     result_dir = result_dir / variant
 result_dir.mkdir(parents=True, exist_ok=True)
+config["attention_backend"] = args.attention_backend
 
 generator = ConfigGenerator(
     search_space={},

@@ -1,6 +1,8 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+import copy
+import pickle
 from typing import Any, ClassVar, Literal, cast
 
 import pandas as pd
@@ -26,8 +28,11 @@ from sdm.testing import onlyCUDA, onlyMPS
 def _build(
     task: Literal["classification", "regression"],
     size: Literal["small", "medium", "large"],
+    compile_predict: bool | dict[str, Any] = False,
 ) -> KumoTabular:
-    model = KumoTabular(task=task, size=size, pretrained=False)
+    model = KumoTabular(
+        task=task, size=size, pretrained=False, compile_predict=compile_predict
+    )
     # Residual branches are zero-initialized, so an untrained model maps every
     # row onto the same constant. Randomize them to make the prediction depend
     # on the features it is given.
@@ -35,6 +40,11 @@ def _build(
         if not parameter.any():
             torch.nn.init.normal_(parameter, std=0.02)
     return model
+
+
+def _uncompiled(model: KumoTabular) -> KumoTabular:
+    # Copies of a fitted model predict without compiling.
+    return copy.deepcopy(model)
 
 
 @pytest.fixture
@@ -481,7 +491,10 @@ def test_estimator_batching_many_classes(
 def test_compile_predict(
     task: Literal["classification", "regression"],
 ) -> None:
-    model = _build(task, "small")
+    counter = CompileCounter()
+    model = _build(
+        task, "small", compile_predict={"backend": counter, "fullgraph": True}
+    )
     code = torch.arange(48, dtype=torch.int32).remainder(3).unsqueeze(-1)
     x = torch.cat(
         [
@@ -516,8 +529,6 @@ def test_compile_predict(
             categorical=CategoricalTensor.from_tensor(code[:40]),
         )
 
-    counter = CompileCounter()
-    predict = model._compile_predict(backend=counter, fullgraph=True)
     # One graph serves fits on 40 and 30 context rows with three and two
     # categories, and queries of any number of rows, including one and none.
     two_categories = cast(TableTensor, x).replace_blocks(
@@ -534,10 +545,11 @@ def test_compile_predict(
             # The seed keeps the order of the columns.
             generator=torch.Generator().manual_seed(0),
         )
+        reference = _uncompiled(model)
         for query in (x[40:], x[41:44], x[42:43], x[40:40]):
             torch.testing.assert_close(
-                actual=predict(query).numerical,
-                expected=model.predict(query).numerical,
+                actual=model.predict(query).numerical,
+                expected=reference.predict(query).numerical,
                 atol=1e-4,
                 rtol=1e-4,
             )
@@ -545,17 +557,107 @@ def test_compile_predict(
 
     # Callbacks see a single row as it is.
     capture = CaptureInputs()
-    predict(x[42:43], callbacks=[capture])
+    model.predict(x[42:43], callbacks=[capture])
     assert capture.inputs[0].size(-2) == 1
 
     # The caller chooses the dynamic dimensions. Queries of 8, 3 and 1 rows
     # compile 3 graphs without dynamic rows, and 1 graph with them.
     for dims, graphs in (((), 3), ((-2,), 1)):
         counter = CompileCounter()
-        predict = model._compile_predict(backend=counter, dynamic_dims=dims)
+        model = _build(
+            task,
+            "small",
+            compile_predict={"backend": counter, "dynamic_dims": dims},
+        )
+        model.fit(x[:40], y, num_estimators=4)
         for query in (x[40:], x[41:44], x[42:43]):
-            predict(query)
+            model.predict(query)
         assert counter.frame_count == graphs
+
+
+@pytest.mark.usefixtures("compilation")
+@pytest.mark.parametrize("task", ["classification", "regression"])
+def test_compile_predict_refit(
+    task: Literal["classification", "regression"],
+) -> None:
+    counter = CompileCounter()
+    model = _build(
+        task, "small", compile_predict={"backend": counter, "fullgraph": True}
+    )
+    # Fits on tables with other numbers of rows, other numbers and names of
+    # columns, other batches of estimators and, in classification, more
+    # classes than the model has outputs (ECOC) share one graph of the model,
+    # also when sizes are equal in the first fit, here 2 query rows and 2
+    # estimators per batch.
+    fits = (
+        # (rows, columns, prefix, estimator batch size, classes, query rows)
+        (48, 4, "a", 2, 3, 2),
+        (36, 6, "b", 3, 3, 8),
+        (60, 9, "c", 6, 12, 8),
+    )
+    for rows, columns, prefix, estimator_batch_size, classes, query in fits:
+        code = torch.arange(rows).remainder(classes).unsqueeze(-1)
+        x = torch.cat(
+            [
+                TableTensor.from_tensor(
+                    torch.randn(rows, columns),
+                    columns=[f"{prefix}{i}" for i in range(columns)],
+                ),
+                TableTensor(
+                    columns={Stype.categorical: (f"{prefix}_categorical",)},
+                    categorical=CategoricalTensor.from_tensor(code),
+                ),
+            ],
+            dim=-1,
+        )
+        context = rows - query
+        y = torch.randn(context, 1)
+        if task == "classification":
+            y = TableTensor(
+                columns={Stype.categorical: ("target",)},
+                categorical=CategoricalTensor.from_tensor(code[:context]),
+            )
+        model.fit(
+            x[:context],
+            y,
+            num_estimators=6,
+            estimator_batch_size=estimator_batch_size,
+        )
+        torch.testing.assert_close(
+            actual=model.predict(x[context:]).numerical,
+            expected=_uncompiled(model).predict(x[context:]).numerical,
+            atol=1e-4,
+            rtol=1e-4,
+        )
+    assert counter.frame_count == 1
+
+
+@pytest.mark.usefixtures("compilation")
+def test_compile_predict_gradients() -> None:
+    counter = CompileCounter()
+    model = _build("regression", "small", compile_predict={"backend": counter})
+    x = torch.randn(48, 4)
+    model.fit(x[:40], torch.randn(40, 1), num_estimators=2)
+    # Predictions with gradients run uncompiled, and reach the query.
+    query = x[40:].clone().requires_grad_()
+    model.predict(query).numerical.sum().backward()
+    assert query.grad is not None
+    assert counter.frame_count == 0
+
+
+@pytest.mark.usefixtures("compilation")
+def test_compile_predict_copies() -> None:
+    counter = CompileCounter()
+    model = _build("regression", "small", compile_predict={"backend": counter})
+    x = torch.randn(48, 4)
+    model.fit(x[:40], torch.randn(40, 1), num_estimators=2)
+    model.predict(x[40:])
+    # Compiling is a runtime choice: copies and loaded models predict
+    # uncompiled.
+    for copied in (copy.deepcopy(model), pickle.loads(pickle.dumps(model))):
+        copied.predict(x[40:])
+        assert copied._compiled_models is None
+    assert counter.frame_count == 1
 
 
 @pytest.mark.usefixtures("compilation")
@@ -572,18 +674,23 @@ def test_compile_predict_query_categories() -> None:
             stypes={"x": "numerical", "color": "categorical"},
         )
 
-    model = _build("regression", "small")
-    model.fit(table(["a", "b", "c", "a", "b", "c"]), torch.randn(6, 1))
-
     counter = CompileCounter()
-    predict = model._compile_predict(backend=counter, fullgraph=True)
+    model = _build(
+        "regression",
+        "small",
+        compile_predict={"backend": counter, "fullgraph": True},
+    )
+    model.fit(table(["a", "b", "c", "a", "b", "c"]), torch.randn(6, 1))
+    # Fits run uncompiled.
+    assert counter.frame_count == 0
+    reference = _uncompiled(model)
     # Queries share one graph, whichever categories their rows contain,
     # including one that the context does not.
     for colors in (["a", "b", "c", "a"], ["b", "a"], ["c", "d", "c"]):
         query = table(colors)
         torch.testing.assert_close(
-            actual=predict(query).numerical,
-            expected=model.predict(query).numerical,
+            actual=model.predict(query).numerical,
+            expected=reference.predict(query).numerical,
             atol=1e-4,
             rtol=1e-4,
         )
@@ -609,9 +716,12 @@ def test_compile_predict_category_counts() -> None:
             stypes={"x": "numerical", "category": "categorical"},
         )
 
-    model = _build("regression", "small")
     counter = CompileCounter()
-    predict = model._compile_predict(backend=counter, fullgraph=True)
+    model = _build(
+        "regression",
+        "small",
+        compile_predict={"backend": counter, "fullgraph": True},
+    )
     # One graph serves fits that count 55 and 52 categories, more than the
     # 50 above which the default recipe adds a count column.
     for rows in (55, 52):
@@ -623,8 +733,8 @@ def test_compile_predict_category_counts() -> None:
         )
         query = table(8)
         torch.testing.assert_close(
-            actual=predict(query).numerical,
-            expected=model.predict(query).numerical,
+            actual=model.predict(query).numerical,
+            expected=_uncompiled(model).predict(query).numerical,
             atol=1e-4,
             rtol=1e-4,
         )
@@ -634,7 +744,12 @@ def test_compile_predict_category_counts() -> None:
 @onlyCUDA
 @pytest.mark.usefixtures("compilation")
 def test_compile_predict_offloaded_fp8_cache() -> None:
-    model = _build("regression", "small").cuda()
+    counter = CompileCounter()
+    model = _build(
+        "regression",
+        "small",
+        compile_predict={"backend": counter, "fullgraph": True},
+    ).cuda()
     x = torch.randn(48, 4, device="cuda")
     # On discrete GPUs, fits of more than one estimator offload the cache to
     # the CPU, and compiled predictions copy it back.
@@ -645,12 +760,11 @@ def test_compile_predict_offloaded_fp8_cache() -> None:
         kv_cache_dtype="fp8_per_head",
     )
 
-    counter = CompileCounter()
-    predict = model._compile_predict(backend=counter, fullgraph=True)
+    reference = _uncompiled(model)
     for query in (x[40:], x[41:44]):
         torch.testing.assert_close(
-            actual=predict(query).numerical,
-            expected=model.predict(query).numerical,
+            actual=model.predict(query).numerical,
+            expected=reference.predict(query).numerical,
             atol=1e-4,
             rtol=1e-4,
         )
