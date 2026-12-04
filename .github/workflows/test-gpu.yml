@@ -39,17 +39,25 @@ jobs:
             return pull.labels.some(({ name }) => name === 'ci-full-test');
 
   pytest:
-    name: ${{ matrix.name }}
+    name: pytest (${{ matrix.gpu.name }})
     needs: trigger
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: pytest (RTX PRO 6000 Server Edition)
+        full_test: ['${{ needs.trigger.outputs.full_test }}']
+        gpu:
+          - name: RTX PRO 6000 Server Edition
             runner: linux-amd64-gpu-rtxpro6000-latest-1
-          # - name: pytest (L4)
+          - name: RTX 4090
+            runner: linux-amd64-gpu-rtx4090-latest-1
+          # - name: L4
           #   runner: linux-arm64-gpu-l4-latest-1
-    runs-on: ${{ matrix.runner }}
+        exclude:
+          - full_test: 'false'
+            gpu:
+              name: RTX 4090
+              runner: linux-amd64-gpu-rtx4090-latest-1
+    runs-on: ${{ matrix.gpu.runner }}
     timeout-minutes: 20
 
     steps:
