@@ -76,13 +76,14 @@ config = {
 if args.batch_size is not None:
     config["ag.max_batch_size"] = args.batch_size
 finetune_overrides = finetune_config_overrides(args)
-if finetune_overrides and not args.model.endswith("-ft"):
+is_finetuning = args.model.endswith("-ft")
+if finetune_overrides and not is_finetuning:
     raise ValueError(
         f"--finetune_* flags were passed but --model {args.model!r} isn't "
         "a '-ft' variant, so fine-tuning is disabled and the flags would "
         "silently have no effect; pass the matching '-ft' model instead."
     )
-if args.attention_backend == "fp8" and args.model.endswith("-ft"):
+if args.attention_backend == "fp8" and is_finetuning:
     raise ValueError(
         "--attention-backend fp8 is only supported for inference for now; "
         "pass a model without '-ft' or drop --attention-backend fp8."
