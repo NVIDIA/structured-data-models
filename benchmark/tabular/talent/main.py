@@ -67,15 +67,18 @@ parser.add_argument(
 )
 parser.add_argument(
     "--attention-backend",
-    choices=("torch", "fp8"),
+    choices=("torch", "fp8", "int8"),
     default="torch",
-    help="'fp8' runs FP8 attention on datasets large enough to benefit.",
+    help=(
+        "'fp8' (FP8) and 'int8' (INT8 Q.K^T, FP8 P.V) run quantized "
+        "attention on datasets large enough to benefit."
+    ),
 )
 args = parser.parse_args()
-if args.attention_backend == "fp8" and args.finetune:
+if args.attention_backend != "torch" and args.finetune:
     raise ValueError(
-        "--attention-backend fp8 is only supported for inference for now; "
-        "drop --finetune or --attention-backend fp8."
+        f"--attention-backend {args.attention_backend} is only supported for "
+        "inference for now; drop --finetune or --attention-backend."
     )
 
 register_sdm_method()
@@ -112,9 +115,9 @@ config = {
         "attention_backend": args.attention_backend,
     },
 }
-if args.attention_backend == "fp8":
-    model_label += "-fp8"
-    method += "-FP8"
+if args.attention_backend != "torch":
+    model_label += f"-{args.attention_backend}"
+    method += f"-{args.attention_backend.upper()}"
 
 failed = False
 for dataset in datasets:
