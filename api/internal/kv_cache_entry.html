@@ -315,6 +315,7 @@ data-aria-dark="Switch to auto color mode">
 <li><a class="reference internal" href="#sdm.cache.KVCacheDType"><code class="docutils literal notranslate"><span class="pre">KVCacheDType</span></code></a><ul>
 <li><a class="reference internal" href="#sdm.cache.KVCacheDType.register"><code class="docutils literal notranslate"><span class="pre">KVCacheDType.register()</span></code></a></li>
 <li><a class="reference internal" href="#sdm.cache.KVCacheDType.from_registry"><code class="docutils literal notranslate"><span class="pre">KVCacheDType.from_registry()</span></code></a></li>
+<li><a class="reference internal" href="#sdm.cache.KVCacheDType.list_registry"><code class="docutils literal notranslate"><span class="pre">KVCacheDType.list_registry()</span></code></a></li>
 <li><a class="reference internal" href="#sdm.cache.KVCacheDType.quantize"><code class="docutils literal notranslate"><span class="pre">KVCacheDType.quantize()</span></code></a></li>
 </ul>
 </li>
@@ -389,6 +390,17 @@ data-aria-dark="Switch to auto color mode">
 </dd></dl>
 
 <dl class="py method">
+<dt class="sig sig-object py" id="sdm.cache.KVCacheDType.list_registry">
+<span class="property"><span class="k"><span class="pre">static</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">list_registry</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#list" title="(in Python v3.15)"><span class="pre">list</span></a><span class="p"><span class="pre">[</span></span><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><span class="pre">str</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><span class="pre">None</span></a><span class="p"><span class="pre">]</span></span></span></span><a class="headerlink" href="#sdm.cache.KVCacheDType.list_registry" title="Link to this definition">#</a></dt>
+<dd><p>Returns the names of the registered storage dtypes.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#list" title="(in Python v3.15)">list</a>[<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)">str</a> | None]</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
 <dt class="sig sig-object py" id="sdm.cache.KVCacheDType.quantize">
 <span class="property"><span class="k"><span class="pre">abstractmethod</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">quantize</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">tensor</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.pytorch.org/docs/stable/tensors.html#torch.Tensor" title="(in PyTorch v2.15)"><span class="pre">Tensor</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">QuantizedTensor</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><a class="reference external" href="https://docs.pytorch.org/docs/stable/tensors.html#torch.Tensor" title="(in PyTorch v2.15)"><span class="pre">Tensor</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">QuantizedTensor</span></span></span><a class="headerlink" href="#sdm.cache.KVCacheDType.quantize" title="Link to this definition">#</a></dt>
 <dd><p>Returns <code class="docutils literal notranslate"><span class="pre">tensor</span></code> in this storage dtype, or as is if quantized.</p>
@@ -436,7 +448,7 @@ queries they were recorded with.</p></li>
   </main>
 </div>
 
-      <script src="../../_static/documentation_options.js?v=df22370e"></script>
+      <script src="../../_static/documentation_options.js?v=4e27c6d0"></script>
       <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
       <script src="../../_static/clipboard.min.js?v=a7894cd8"></script>
