@@ -40,6 +40,7 @@ from benchmark.tabular.finetune import (
     full_finetune,
     kumo_small_binary_epochs,
 )
+from benchmark.tabular.fp8 import set_fp8_attention, use_fp8
 
 Task = Literal["classification", "regression"]
 ModelFactory = Callable[[Task, torch.device], sdm.models.ICLModel]
@@ -187,6 +188,7 @@ class SDMMethod(Method):
         self._finetune_val_frac = general.get(
             "finetune_val_frac", FINETUNE_VAL_FRAC
         )
+        self._attention_backend = general.get("attention_backend", "torch")
         self._numerical_stypes: list[str] = []
 
     def data_format(
@@ -331,6 +333,11 @@ class SDMMethod(Method):
         y_train = self._to_target(self.y["train"])
         task: Task = "regression" if self.is_regression else "classification"
         self.model = self._config.factory(task, self._device)
+        fp8 = False
+        if self._attention_backend == "fp8":
+            fp8 = use_fp8(*x_train.shape)
+            set_fp8_attention(self.model, fp8)
+        self.attention_backend = "fp8" if fp8 else "torch"
         generator = torch.Generator(device=self._device).manual_seed(
             self.args.seed
         )
@@ -376,6 +383,7 @@ class SDMMethod(Method):
                 y=y_train,
                 num_estimators=self._num_estimators,
                 generator=generator,
+                kv_cache_dtype={"icl": "fp8_per_head"} if fp8 else None,
             )
         if x_train.is_cuda:
             torch.cuda.synchronize(x_train.device)

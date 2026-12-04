@@ -65,7 +65,18 @@ parser.add_argument(
 parser.add_argument(
     "--finetune-val-frac", type=float, default=FINETUNE_VAL_FRAC
 )
+parser.add_argument(
+    "--attention-backend",
+    choices=("torch", "fp8"),
+    default="torch",
+    help="'fp8' runs FP8 attention on datasets large enough to benefit.",
+)
 args = parser.parse_args()
+if args.attention_backend == "fp8" and args.finetune:
+    raise ValueError(
+        "--attention-backend fp8 is only supported for inference for now; "
+        "drop --finetune or --attention-backend fp8."
+    )
 
 register_sdm_method()
 root = args.dataset_path.resolve()
@@ -98,8 +109,12 @@ config = {
         "finetune_train_size": args.finetune_train_size,
         "finetune_context_frac": args.finetune_context_frac,
         "finetune_val_frac": args.finetune_val_frac,
+        "attention_backend": args.attention_backend,
     },
 }
+if args.attention_backend == "fp8":
+    model_label += "-fp8"
+    method += "-FP8"
 
 failed = False
 for dataset in datasets:
@@ -131,6 +146,7 @@ for dataset in datasets:
             seed_num=SEED_NUM,
             tune=False,
             tune_threshold=False,
+            return_method=True,
         )
         record = {
             "status": "success",
@@ -139,8 +155,11 @@ for dataset in datasets:
             "method": method,
             "config": config,
             "seed_num": SEED_NUM,
+            "attention_backend": result.method.attention_backend,
             "result": result.to_dict(),
         }
+        # Drop the previous dataset's fitted method and data.
+        del result
     except UnsupportedDatasetError as error:
         record = {
             "status": "unsupported",

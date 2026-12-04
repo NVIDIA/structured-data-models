@@ -1,6 +1,8 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+# ruff: noqa: D205
+
 from collections.abc import Sequence
 from typing import cast
 
@@ -22,27 +24,94 @@ from sdm.prior.util import random_weight, standardize
 
 
 class SCMPrior:
-    """Sample datasets from random structural causal models (SCMs).
+    """Configurable framework for sampling tabular datasets from random
+    structural causal models (SCMs), following the prior design of the
+    `"TabICLv2: A Better, Faster, Scalable, and Open Tabular Foundation Model"
+    <https://arxiv.org/abs/2602.11139>`_ and `"NVIDIA Kumo Tabular: Pushing the
+    Accuracy-Efficiency Frontier for Tabular Prediction"
+    <https://arxiv.org/abs/2611.23001>`__ papers.
 
-    Sample a directed acyclic graph and evaluate random functions from
-    root to leaf. Nodes carry latent channels; converters map selected
-    channels to feature and target columns and may update the values
-    passed to child nodes. Apply dataset transforms to the resulting tables.
+    .. figure:: /images/scm.svg
+        :width: 100%
+
+    Each dataset is generated as follows:
+
+    1. Sample a schema specifying the feature count, column types, categorical
+       cardinalities, and target type.
+    2. Sample a directed acyclic graph and randomly assign features and target
+       to its nodes. Each node holds hidden channels and may supply multiple
+       observed columns.
+    3. Sample initial values at root nodes and propagate them through the graph
+       in topological order using random functions and rules for merging
+       multiple parents.
+    4. At each assigned node, read out the dedicated channel slices into
+       numerical or categorical columns. Converters may also modify the
+       channels passed to child nodes.
+    5. Postprocess the feature and target through additional transformations.
+    6. Reject the dataset if it fails an acceptance criterion.
+
+    The components can be freely configured to define the concrete prior
+    distribution:
+
+    .. testcode::
+
+        import torch
+        import sdm.prior as prior
+        import sdm.prior.tabular
+        import sdm.prior.tabular.transform
+
+        scm = prior.tabular.SCMPrior(
+            schema_sampler=prior.tabular.SchemaSampler(
+                task_type="classification",
+                num_columns=prior.UniformInt(2, 100),
+                cat_ratio=prior.Uniform(-0.5, 1.2),
+                max_cardinality=prior.LogUniformInt(2, 200),
+                num_classes=prior.UniformInt(2, 10),
+            ),
+            dag_sampler=prior.RandomCauchyDAGSampler(
+                num_nodes=prior.LogUniformInt(2, 32),
+            ),
+            latent_channels=prior.LogUniformInt(1, 32),
+            root_sampler=prior.NormalRootSampler(),
+            random_fn=prior.MixtureFunction([
+                prior.RandomLinear(),
+                prior.RandomNN(
+                    num_layers=prior.LogUniformInt(1, 3),
+                    hidden_channels=prior.LogUniformInt(1, 127),
+                    activation=prior.MixtureActivation([
+                        prior.CallableActivation(torch.relu),
+                        prior.CallableActivation(torch.tanh),
+                    ])
+                ),
+            ]),
+            parent_merger=prior.MixtureParentMerger([
+                prior.ConcatParentMerger(),
+                prior.ReduceParentMerger(prior.Choice("sum", "prod")),
+            ]),
+            numerical_converter=prior.DistributionalMixtureConverter(),
+            categorical_converter=prior.SoftmaxCategoricalConverter(
+                output_mode="identity",
+            ),
+            transforms=[
+                prior.tabular.transform.ScaleFeatures(),
+                prior.tabular.transform.ShuffleClasses(),
+                prior.tabular.transform.RejectNonfinite(),
+            ],
+        )
+
+        dataset = scm.sample(num_rows=128)
 
     Args:
-        schema_sampler: Dataset schema sampler.
-        dag_sampler: DAG sampler.
+        schema_sampler: Sampler for dataset schemas.
+        dag_sampler: Sampler for directed acyclic graphs (DAGs).
         latent_channels: Number of unobserved channels per node, in addition
             to channels assigned to feature and target columns.
         root_sampler: Sampler for initial values at nodes without parents.
         random_fn: Random function for computing node values.
-        parent_merger: Rule for computing node values from multiple parents
-            using ``random_fn``.
-        numerical_converter: Converter to numerical column values, including
-            regression targets. A mixture selects a converter per column.
-        categorical_converter: Converter to category indices, including
-            classification targets. A mixture selects a converter per column.
-        transforms: Ordered dataset transforms after column conversion.
+        parent_merger: Rule for computing node values from multiple parents.
+        numerical_converter: Converter to numerical column values.
+        categorical_converter: Converter to category indices.
+        transforms: Sequence of final dataset transformations.
     """
 
     def __init__(
@@ -82,14 +151,12 @@ class SCMPrior:
         Args:
             num_rows: Number of rows in the dataset.
             schema: Schema to use instead of drawing from the schema sampler.
-            generator: Pseudorandom generator.
+            generator: Pseudorandom number generator used for sampling.
 
         Returns:
-            Features of shape ``[R, C]`` and targets of shape ``[R, 1]``,
-            where ``R`` is the row count and ``C`` is the feature count.
-            Classification targets are categorical; regression targets are
-            numerical. Return ``None`` if generation or a transform rejects
-            the dataset.
+            Features of shape ``[R, D]`` and targets of shape ``[R, 1]``,
+            where ``R`` is the row count and ``D`` is the feature count.
+            Returns ``None`` if generation or a transform rejects the dataset.
         """
         if schema is None:
             schema = self.schema_sampler.sample(generator=generator)

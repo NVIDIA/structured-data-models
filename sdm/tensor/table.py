@@ -965,16 +965,6 @@ class TableTensor(Tensor):
         r"""The schema of this table."""
         return TableSchema(columns=self._columns)
 
-    def _mark_dynamic(self, dim: int) -> None:
-        r"""Mark a dimension as dynamic for :func:`torch.compile`.
-
-        Args:
-            dim: The non-negative dimension.
-        """
-        torch._dynamo.mark_dynamic(self, dim)
-        self._text._mark_dynamic(dim)
-        self._id._mark_dynamic(dim)
-
     def is_same_schema(self, other: TableTensor) -> bool:
         r"""Whether ``other`` has the same schema layout.
 
@@ -1102,11 +1092,23 @@ class TableTensor(Tensor):
                 blocks[stype] = tensor
             elif len(indices) == 1:
                 blocks[stype] = tensor.narrow(-1, indices[0], 1)
-            else:
+            elif isinstance(tensor, ColumnarTensor):
                 blocks[stype] = torch.cat(
                     [tensor.narrow(-1, index, 1) for index in indices],
                     dim=-1,
                 )
+            else:
+                index = torch.tensor(indices, device=tensor.device)
+                index = index.expand(*tensor.shape[:-1], -1)
+                if isinstance(tensor, CategoricalTensor):
+                    blocks[stype] = tensor.__class__(
+                        code=tensor.code.gather(-1, index),
+                        categories=tuple(
+                            tensor.categories[i] for i in indices
+                        ),
+                    )
+                else:
+                    blocks[stype] = tensor.gather(-1, index)
 
         return self.__class__(columns=columns_dict, **blocks)
 
@@ -1971,6 +1973,7 @@ def _split_with_sizes(
 
 
 @TableTensor.implements(aten.index_select.default)
+@preserve_autograd_state
 def _index_select(
     inp: TableTensor,
     dim: int,
@@ -1992,6 +1995,7 @@ def _index_select(
 
 
 @TableTensor.implements(aten.index.Tensor)
+@preserve_autograd_state
 def _index(
     inp: TableTensor,
     indices: Sequence[Tensor | None],
