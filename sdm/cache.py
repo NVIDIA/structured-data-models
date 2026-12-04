@@ -337,6 +337,8 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
                 *e.g.*, ``{-3: -4, -2: -3}`` for keys and values of shape
                 ``[E, R, H, C]``.
         """
+        # TODO: Remove this method once the entries carry their dimensions
+        # themselves, e.g., in a `dims` field of `KVCacheEntry`.
         self[key] = value
         self._dims[key] = dims
 
