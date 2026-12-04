@@ -62,7 +62,7 @@ model_config = MODEL_CONFIGS[args.model]
 result_dir = (
     Path(__file__).parent.parent
     / "beyondarena_out"
-    / model_config.name
+    / (model_config.name + ("-fp8" if args.attention_backend == "fp8" else ""))
     / "outer_model"
 )
 
@@ -86,16 +86,16 @@ if args.attention_backend == "fp8" and is_finetuning:
         "pass a model without '-ft' or drop --attention-backend fp8."
     )
 config.update(finetune_overrides)
-config["attention_backend"] = args.attention_backend
 
-if finetune_overrides or args.attention_backend == "fp8":
+if finetune_overrides:
     # tabarena's cache key is positional, not content-based; key by
-    # hyperparameters so different settings don't silently collide.
+    # hyperparameters so different LRs don't silently collide.
     variant = "_".join(
         f"{key}={value}" for key, value in sorted(config.items())
     )
     result_dir = result_dir / variant
 result_dir.mkdir(parents=True, exist_ok=True)
+config["attention_backend"] = args.attention_backend
 
 generator = ConfigGenerator(
     search_space={},
