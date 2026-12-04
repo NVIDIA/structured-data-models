@@ -19,6 +19,7 @@ def use_fp8(rows: int, columns: int) -> bool:
     return rows >= FP8_MIN_ROWS and columns <= FP8_MAX_COLUMNS
 
 
+# TODO: Support changing attention backend in-place.
 def set_fp8_attention(model: sdm.models.ICLModel, fp8: bool) -> None:
     """Runs the in-context attention of a model in FP8 or in 16-bit."""
     backend = AttentionBackend.from_registry("fp8" if fp8 else "torch")
