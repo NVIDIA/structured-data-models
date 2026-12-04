@@ -59,6 +59,9 @@ class ICLModel(Model):
     #: Whether this model supports additional related context.
     supports_related_tables: ClassVar[bool]
 
+    #: The groups of attention layers in this model.
+    attention_groups: ClassVar[tuple[str, ...]] = ()
+
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
 
@@ -291,9 +294,10 @@ class ICLModel(Model):
                 values that all attention layers cache for :meth:`predict`,
                 or ``None`` to keep them as computed. To list available K/V
                 cache dtypes, call ``KVCacheDType.list_registry()``. A mapping
-                sets it per layer group, ``"icl"`` (in-context learning) or
-                ``"row_embedding"``; groups left out keep them as computed,
-                and unknown groups raise a :class:`ValueError`.
+                sets it per group of :attr:`attention_groups`; groups left out
+                keep them as computed, and unknown groups raise a
+                :class:`ValueError`. Models without attention groups accept
+                ``None`` only.
             kwargs: Additional keyword arguments passed to the model.
         """
         if context_only_columns and not self.supports_context_only_columns:
@@ -301,11 +305,16 @@ class ICLModel(Model):
                 f"{self.__class__.__name__!r} does not support context-only "
                 "columns"
             )
+        if kv_cache_dtype is not None and not self.attention_groups:
+            raise ValueError(
+                f"{self.__class__.__name__!r} does not support K/V cache "
+                "dtypes"
+            )
 
         callbacks = () if callbacks is None else callbacks
         names: dict[str, str | None] = _per_group(
             value=kv_cache_dtype,
-            groups=("icl", "row_embedding"),
+            groups=self.attention_groups,
             default=None,
         )
         kv_cache_dtypes = {

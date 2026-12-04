@@ -410,6 +410,15 @@ def test_train_mode_disallowed_for_predict() -> None:
         model.predict(x_query)
 
 
+def test_fit_kv_cache_dtype_without_attention_groups() -> None:
+    with pytest.raises(ValueError, match="does not support K/V cache dtypes"):
+        _RecordingModel().fit(
+            x=torch.tensor([[0.0], [2.0]]),
+            y=torch.tensor([[0.0], [1.0]]),
+            kv_cache_dtype="fp8_per_head",
+        )
+
+
 def test_related_table_preprocessing_forward_and_cache() -> None:
     model = _RecordingModel()
     x_context = _table([0.0, 2.0], [1, 2], value_column="feature")

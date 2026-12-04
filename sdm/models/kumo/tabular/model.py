@@ -139,6 +139,7 @@ class KumoTabular(ICLModel):
     supports_multi_target: ClassVar[bool] = False
     supports_context_only_columns: ClassVar[bool] = False
     supports_related_tables: ClassVar[bool] = False
+    attention_groups: ClassVar[tuple[str, ...]] = ("icl", "row_embedding")
 
     paper: ClassVar[str] = "https://arxiv.org/abs/2611.23001"
     source: ClassVar[str] = (
@@ -398,7 +399,7 @@ class _KumoTabular(torch.nn.Module):
         factory_kwargs: dict[str, Any] = {"device": device, "dtype": dtype}
         backend: dict[str, str | AttentionBackend] = _per_group(
             value=attention_backend,
-            groups=("icl", "row_embedding"),
+            groups=KumoTabular.attention_groups,
             default="torch",
         )
 
