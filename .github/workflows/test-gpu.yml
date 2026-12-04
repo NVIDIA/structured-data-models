@@ -285,7 +285,7 @@ jobs:
           python -m benchmark.tabular.talent.evaluate
 
       - name: Test TALENT benchmark with FP8 attention
-        timeout-minutes: 5
+        timeout-minutes: 20
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
@@ -295,5 +295,5 @@ jobs:
             --revision 7bd276bcb7f6b4c0998025855528bd76bd88f13d \
             --quiet)
           unzip -q "${TALENT_ARCHIVE}" 'data/houses/*' -d "${RUNNER_TEMP}/talent"
-          python -m benchmark.tabular.talent.main --model kumo-tabular-medium --dataset-path "${RUNNER_TEMP}/talent/data" --dataset houses --attention-backend fp8
-          python -m benchmark.tabular.talent.evaluate --model kumo-tabular-medium-fp8
+          python -m benchmark.tabular.talent.main --model kumo-tabular-large --dataset-path "${RUNNER_TEMP}/talent/data" --dataset houses --attention-backend fp8
+          python -m benchmark.tabular.talent.evaluate --model kumo-tabular-large-fp8
