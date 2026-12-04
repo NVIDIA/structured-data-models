@@ -153,6 +153,8 @@ for dataset in datasets:
             "attention_backend": result.method.attention_backend,
             "result": result.to_dict(),
         }
+        # Free the fitted model before the next dataset.
+        del result
     except UnsupportedDatasetError as error:
         record = {
             "status": "unsupported",

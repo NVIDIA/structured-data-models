@@ -146,8 +146,12 @@ class SDMModel(AbstractTorchModel, abc.ABC):
         ), "--attention-backend fp8 is only supported for inference for now"
         fp8 = False
         if params["attention_backend"] == "fp8":
-            fp8 = use_fp8(*X.shape)
-            print(f"[fp8] ag_key={self.ag_key} shape={X.shape} used={fp8}")
+            rows = min(len(X), params["max_context_size"] or len(X))
+            fp8 = use_fp8(rows, X.shape[1])
+            print(
+                f"[fp8] ag_key={self.ag_key} rows={rows} "
+                f"columns={X.shape[1]} used={fp8}"
+            )
         self._attention_backend = {"icl": "fp8"} if fp8 else "torch"
         self.model = self._create_model(
             task=task,
