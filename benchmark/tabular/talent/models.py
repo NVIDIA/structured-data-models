@@ -345,9 +345,6 @@ class SDMMethod(Method):
         x_train = self._to_table(N_train, C_train)
         y_train = self._to_target(self.y["train"])
         task: Task = "regression" if self.is_regression else "classification"
-        assert not (self._finetune and self._attention_backend == "fp8"), (
-            "--attention-backend fp8 is only supported for inference for now"
-        )
         fp8 = self._attention_backend == "fp8" and use_fp8(*x_train.shape)
         self.attention_backend = "fp8" if fp8 else "torch"
         self.model = self._config.factory(task, self._device, fp8)

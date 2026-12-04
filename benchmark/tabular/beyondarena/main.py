@@ -79,6 +79,11 @@ if finetune_overrides and not args.model.endswith("-ft"):
         "a '-ft' variant, so fine-tuning is disabled and the flags would "
         "silently have no effect; pass the matching '-ft' model instead."
     )
+if args.attention_backend == "fp8" and args.model.endswith("-ft"):
+    raise ValueError(
+        "--attention-backend fp8 is only supported for inference for now; "
+        "pass a model without '-ft' or drop --attention-backend fp8."
+    )
 config.update(finetune_overrides)
 config["attention_backend"] = args.attention_backend
 

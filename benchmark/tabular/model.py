@@ -141,9 +141,6 @@ class SDMModel(AbstractTorchModel, abc.ABC):
             if self.problem_type == REGRESSION
             else "classification"
         )
-        assert not (
-            params["finetune"] and params["attention_backend"] == "fp8"
-        ), "--attention-backend fp8 is only supported for inference for now"
         fp8 = False
         if params["attention_backend"] == "fp8":
             rows = min(len(X), params["max_context_size"] or len(X))

@@ -72,6 +72,11 @@ parser.add_argument(
     help="'fp8' runs FP8 attention on datasets large enough to benefit.",
 )
 args = parser.parse_args()
+if args.attention_backend == "fp8" and args.finetune:
+    raise ValueError(
+        "--attention-backend fp8 is only supported for inference for now; "
+        "drop --finetune or --attention-backend fp8."
+    )
 
 register_sdm_method()
 root = args.dataset_path.resolve()
