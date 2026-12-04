@@ -34,7 +34,7 @@ from sdm.cache import Cache, KVCacheEntry
 from sdm.models.tabfm.block import TabFMTransformerBlock
 from sdm.models.tabfm.cell_embedding import CellEmbedding
 from sdm.nn import InducedTransformerBlock, RMSNorm, RotaryEmbedding
-from sdm.nn.attention_backend import AttentionBackend, AttentionBackendName
+from sdm.nn.attention_backend import AttentionBackend
 
 
 class RowEmbedding(torch.nn.Module):
@@ -50,7 +50,7 @@ class RowEmbedding(torch.nn.Module):
         num_frequencies: int,
         num_inducing_points: int,
         num_readout_tokens: int,
-        backend: AttentionBackendName | AttentionBackend = "torch",
+        attention_backend: str | AttentionBackend = "torch",
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:
@@ -94,13 +94,13 @@ class RowEmbedding(torch.nn.Module):
                     inducing_block=TabFMTransformerBlock(
                         channels=channels,
                         num_heads=num_col_heads,
-                        backend=backend,
+                        attention_backend=attention_backend,
                         **factory_kwargs,
                     ),
                     output_block=TabFMTransformerBlock(
                         channels=channels,
                         num_heads=num_col_heads,
-                        backend=backend,
+                        attention_backend=attention_backend,
                         **factory_kwargs,
                     ),
                     **factory_kwargs,
@@ -114,7 +114,7 @@ class RowEmbedding(torch.nn.Module):
                     channels=channels,
                     num_heads=num_row_heads,
                     rope=rope,
-                    backend=backend,
+                    attention_backend=attention_backend,
                     **factory_kwargs,
                 )
                 for _ in range(num_layers)

@@ -14,13 +14,7 @@ from torch.nn import Linear
 from sdm._memory import chunk_memory_limit
 from sdm.cache import KVCacheDType, KVCacheEntry, QuantizedTensor, _fp8_scale
 from sdm.nn import QueryScaling
-from sdm.nn.attention_backend import (
-    AttentionBackend,
-    AttentionBackendName,
-    FlashAttention3Backend,
-    FP8AttentionBackend,
-    TorchAttentionBackend,
-)
+from sdm.nn.attention_backend import AttentionBackend
 
 
 class SDPA(torch.nn.Module):
@@ -41,10 +35,10 @@ class SDPA(torch.nn.Module):
             :func:`torch.nn.functional.scaled_dot_product_attention`.
             ``None`` uses the default value of ``1 / sqrt(channels)``.
         dropout: Attention dropout probability.
-        backend: The attention backend, or its name: ``"torch"`` (default),
-            ``"fa3"`` for FlashAttention-3 on Hopper with FP16/BF16 inputs, or
-            ``"fp8_sdm_triton"`` for FP8 attention on keys and values quantized
-            with one scale per head.
+        attention_backend: The attention backend, or its name: ``"torch"``
+            (default), ``"fa3"`` for FlashAttention-3 on Hopper with FP16/BF16
+            inputs, or ``"fp8"`` for FP8 attention on keys and values
+            quantized with one scale per head.
     """
 
     def __init__(
@@ -53,7 +47,7 @@ class SDPA(torch.nn.Module):
         num_key_value_heads: int | None = None,
         scale: float | None = None,
         dropout: float = 0.0,
-        backend: AttentionBackendName | AttentionBackend = "torch",
+        attention_backend: str | AttentionBackend = "torch",
     ) -> None:
         super().__init__()
         if num_key_value_heads is None:
@@ -69,17 +63,11 @@ class SDPA(torch.nn.Module):
         self.scale = scale
         self.dropout = dropout
 
-        self.backend: AttentionBackend
-        if isinstance(backend, AttentionBackend):
-            self.backend = backend
-        elif backend == "torch":
-            self.backend = TorchAttentionBackend()
-        elif backend == "fa3":
-            self.backend = FlashAttention3Backend()
-        elif backend == "fp8_sdm_triton":
-            self.backend = FP8AttentionBackend()
-        else:
-            raise AssertionError(f"Unknown attention backend {backend!r}.")
+        self.backend = (
+            attention_backend
+            if isinstance(attention_backend, AttentionBackend)
+            else AttentionBackend.from_registry(attention_backend)
+        )
 
     def forward(
         self,
@@ -250,7 +238,7 @@ class Attention(torch.nn.Module):
             ``None`` uses ``1 / sqrt(channels_per_head)``.
         dropout: Attention dropout probability.
         bias: If set to ``False``, the module will not learn an additive bias.
-        backend: The attention backend of :class:`SDPA`, or its name.
+        attention_backend: The attention backend of :class:`SDPA`, or its name.
         device: The device.
         dtype: The dtype.
     """
@@ -267,7 +255,7 @@ class Attention(torch.nn.Module):
         scale: float | None = None,
         dropout: float = 0.0,
         bias: bool = True,
-        backend: AttentionBackendName | AttentionBackend = "torch",
+        attention_backend: str | AttentionBackend = "torch",
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:
@@ -300,7 +288,7 @@ class Attention(torch.nn.Module):
             num_key_value_heads=num_key_value_heads,
             scale=scale,
             dropout=dropout,
-            backend=backend,
+            attention_backend=attention_backend,
         )
         self.gate = gate
         self.out_lin = Linear(channels, channels, bias=bias, **factory_kwargs)
@@ -570,7 +558,7 @@ class TransformerBlock(torch.nn.Module):
             ``None`` uses ``1 / sqrt(channels_per_head)``.
         dropout: Attention dropout probability.
         bias: If set to ``False``, the module will not learn an additive bias.
-        backend: The attention backend of :class:`SDPA`, or its name.
+        attention_backend: The attention backend of :class:`SDPA`, or its name.
         device: The device.
         dtype: The dtype.
     """
@@ -591,7 +579,7 @@ class TransformerBlock(torch.nn.Module):
         scale: float | None = None,
         dropout: float = 0.0,
         bias: bool = True,
-        backend: AttentionBackendName | AttentionBackend = "torch",
+        attention_backend: str | AttentionBackend = "torch",
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:
@@ -614,7 +602,7 @@ class TransformerBlock(torch.nn.Module):
             scale=scale,
             dropout=dropout,
             bias=bias,
-            backend=backend,
+            attention_backend=attention_backend,
             **factory_kwargs,
         )
 

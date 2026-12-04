@@ -15,7 +15,7 @@ from torch.nn import GELU, Embedding, LayerNorm, Linear, ModuleList, Sequential
 
 from sdm.cache import Cache, KVCacheEntry, QuantizedTensor
 from sdm.models.tabiclv2.block import TabICLv2TransformerBlock
-from sdm.nn.attention_backend import AttentionBackend, AttentionBackendName
+from sdm.nn.attention_backend import AttentionBackend
 
 _Node: TypeAlias = dict[str, Tensor | list["_Node"]]
 
@@ -30,7 +30,7 @@ class ICLBlock(torch.nn.Module):
         num_heads: int,
         norm_bias: bool,
         temperature: float = 1.0,
-        backend: AttentionBackendName | AttentionBackend = "torch",
+        attention_backend: str | AttentionBackend = "torch",
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:
@@ -53,7 +53,7 @@ class ICLBlock(torch.nn.Module):
                 num_heads=num_heads,
                 norm_bias=norm_bias,
                 qassmax=True,
-                backend=backend,
+                attention_backend=attention_backend,
                 **factory_kwargs,
             )
             for _ in range(num_layers)
