@@ -128,8 +128,7 @@ def test_cache_serialization_without_cuda(
 
 def test_kv_cache_entry_scales() -> None:
     x = torch.ones(2, 3, 1, 4)  # [B, KV, H, C]
-    quantized = Float8PerHead().quantize(x)
-    entry = KVCacheEntry(key=quantized, value=quantized)
+    entry = Float8PerHead().quantize(KVCacheEntry(key=x, value=x))
     assert Cache(entry=entry).size() == 2 * 24 * 1 + 2 * 2 * 4
 
     entry = entry._replace(query_scale=torch.ones(2, 1, 1, 1))
@@ -164,14 +163,28 @@ def test_quantized_tensor_scale_products_stay_normal() -> None:
 
 @pytest.mark.parametrize("dtype", [torch.float32, torch.float16])
 def test_cache_fp8_per_head(dtype: torch.dtype) -> None:
-    key = torch.randn(2, 5, 3, 4, dtype=dtype)  # [B, KV, H, C]
-    quantized = Float8PerHead().quantize(key)
-    assert quantized.qdata.dtype == torch.float8_e4m3fn
-    assert quantized.scale.size() == (2, 1, 3, 1)
-    assert Float8PerHead().quantize(quantized) is quantized
+    key = torch.randn(2, 5, 3, 4, dtype=dtype) + 10  # [B, KV, H, C]
+    value = torch.randn(2, 5, 3, 4, dtype=dtype)
+    entry = Float8PerHead().quantize(KVCacheEntry(key=key, value=value))
+    quantized_key = cast(QuantizedTensor, entry.key)
+    quantized_value = cast(QuantizedTensor, entry.value)
+    assert quantized_key.qdata.dtype == torch.float8_e4m3fn
+    assert quantized_key.scale.size() == (2, 1, 3, 1)
+    assert quantized_value.scale.size() == (2, 1, 3, 1)
 
-    out = quantized.dequantize(dtype)
-    torch.testing.assert_close(out, key, rtol=2**-4, atol=1e-2)
+    # Keys lose their mean over rows, which softmax attention ignores:
+    torch.testing.assert_close(
+        actual=quantized_key.dequantize(dtype),
+        expected=key - key.mean(dim=1, keepdim=True),
+        rtol=2**-4,
+        atol=1e-2,
+    )
+    torch.testing.assert_close(
+        actual=quantized_value.dequantize(dtype),
+        expected=value,
+        rtol=2**-4,
+        atol=1e-2,
+    )
 
     assert isinstance(
         KVCacheDType.from_registry("fp8_per_head"), Float8PerHead

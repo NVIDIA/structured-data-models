@@ -205,14 +205,11 @@ class KVCacheDType(abc.ABC):
         return list(KVCacheDType._registry)
 
     @abc.abstractmethod
-    def quantize(
-        self,
-        tensor: Tensor | QuantizedTensor,
-    ) -> Tensor | QuantizedTensor:
-        r"""Returns ``tensor`` in this storage dtype, or as is if quantized.
+    def quantize(self, entry: KVCacheEntry) -> KVCacheEntry:
+        r"""Returns ``entry`` in this storage dtype.
 
         Args:
-            tensor: Key or value projections as computed by attention.
+            entry: Key and value projections as computed by attention.
         """
 
 
@@ -220,24 +217,24 @@ class KVCacheDType(abc.ABC):
 class Unquantized(KVCacheDType):
     r"""Leaves key/value projections as computed."""
 
-    def quantize(  # noqa: D102
-        self,
-        tensor: Tensor | QuantizedTensor,
-    ) -> Tensor | QuantizedTensor:
-        return tensor
+    def quantize(self, entry: KVCacheEntry) -> KVCacheEntry:  # noqa: D102
+        return entry
 
 
 @KVCacheDType.register("fp8_per_head")
 class Float8PerHead(KVCacheDType):
-    r"""Quantizes key/value to FP8 (E4M3) with one FP32 scale per head."""
+    r"""Quantizes key/value to FP8 (E4M3) with one FP32 scale per head.
 
-    def quantize(  # noqa: D102
-        self,
-        tensor: Tensor | QuantizedTensor,
-    ) -> QuantizedTensor:
-        if isinstance(tensor, QuantizedTensor):
-            return tensor
-        return QuantizedTensor.quantize(tensor, dim=(-3, -1))  # [..., 1, H, 1]
+    Dequantized keys lack their mean over rows per head and channel, which
+    softmax attention ignores.
+    """
+
+    def quantize(self, entry: KVCacheEntry) -> KVCacheEntry:  # noqa: D102
+        key, value = cast(Tensor, entry.key), cast(Tensor, entry.value)
+        mean = key.mean(dim=-3, keepdim=True, dtype=torch.float32)
+        key = QuantizedTensor.quantize(key - mean.to(key.dtype), dim=(-3, -1))
+        value = QuantizedTensor.quantize(value, dim=(-3, -1))  # [..., 1, H, 1]
+        return entry._replace(key=key, value=value)
 
 
 class Cache(MutableMapping[Hashable, object], DeviceMixin):
