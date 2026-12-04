@@ -6,7 +6,7 @@ from typing import cast
 import pytest
 import torch
 
-from sdm.cache import Cache, KVCacheEntry
+from sdm.cache import Cache, Float8PerHead, KVCacheEntry
 from sdm.models.kumo.tabular.icl import ICLBlock
 from sdm.nn.attention_backend import TorchAttentionBackend
 from sdm.testing import withCUDA
@@ -105,7 +105,7 @@ def test_icl_block_fp8_query_scales(train_size: list[int] | None) -> None:
     blocks[1].load_state_dict(blocks[0].state_dict(), strict=False)
     x = torch.randn(2, 8, 8)
     y = torch.randint(3, (2, 8))
-    caches = [Cache(kv_cache_dtype="fp8_per_head") for _ in blocks]
+    caches = [Cache(kv_cache_dtype={"icl": Float8PerHead()}) for _ in blocks]
     with torch.no_grad():
         for block, cache in zip(blocks, caches, strict=True):
             block(
@@ -145,7 +145,7 @@ def test_icl_block_fp8_attention_backend_query_scales(
         num_heads=2,
         attention_backend=attention_backend,
     )
-    cache = Cache(kv_cache_dtype="fp8_per_head")
+    cache = Cache(kv_cache_dtype={"icl": Float8PerHead()})
     with torch.no_grad():
         block(x=torch.randn(2, 3, 8), y=torch.randint(3, (2, 3)), cache=cache)
 

@@ -346,14 +346,14 @@ def test_fit_predict_fp8_attention_backend() -> None:
         x=x[:200],
         y=y[:200],
         recipe=_recipe(),
-        kv_cache_dtype="fp8_per_head",
+        kv_cache_dtype={"icl": "fp8_per_head"},
     )
     expected = model.predict(x[200:])
     fp8_model.fit(
         x=x[:200],
         y=y[:200],
         recipe=_recipe(),
-        kv_cache_dtype="fp8_per_head",
+        kv_cache_dtype={"icl": "fp8_per_head"},
     )
     actual = fp8_model.predict(x[200:])
 

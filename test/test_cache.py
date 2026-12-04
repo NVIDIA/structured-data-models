@@ -173,12 +173,11 @@ def test_cache_fp8_per_head(dtype: torch.dtype) -> None:
     out = quantized.dequantize(dtype)
     torch.testing.assert_close(out, key, rtol=2**-4, atol=1e-2)
 
-    cache = Cache(kv_cache_dtype="fp8_per_head")
-    assert isinstance(cache.kv_cache_dtype, Float8PerHead)
+    assert isinstance(
+        KVCacheDType.from_registry("fp8_per_head"), Float8PerHead
+    )
     with pytest.raises(ValueError, match="Unsupported key/value cache dtype"):
-        Cache(kv_cache_dtype="unknown")
-    with pytest.raises(TypeError, match="Unsupported key/value cache dtype"):
-        Cache(kv_cache_dtype=8)
+        KVCacheDType.from_registry("unknown")
 
 
 def test_kv_cache_dtype_list_registry() -> None:

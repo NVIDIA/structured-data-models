@@ -21,7 +21,7 @@ from sdm.models.base.compile import compile_model
 from sdm.models.kumo.tabular.icl import ICLBlock
 from sdm.models.kumo.tabular.recipe import default_recipe
 from sdm.models.kumo.tabular.row_embedding import RowEmbedding
-from sdm.nn.attention_backend import AttentionBackend, _backend_per_group
+from sdm.nn.attention_backend import AttentionBackend, _per_group
 
 MODEL_KWARGS: dict[str, dict[str, Any]] = {
     "small": {
@@ -139,6 +139,7 @@ class KumoTabular(ICLModel):
     supports_multi_target: ClassVar[bool] = False
     supports_context_only_columns: ClassVar[bool] = False
     supports_related_tables: ClassVar[bool] = False
+    attention_groups: ClassVar[tuple[str, ...]] = ("icl", "row_embedding")
 
     paper: ClassVar[str] = "https://arxiv.org/abs/2611.23001"
     source: ClassVar[str] = (
@@ -396,9 +397,10 @@ class _KumoTabular(torch.nn.Module):
     ) -> None:
         super().__init__()
         factory_kwargs: dict[str, Any] = {"device": device, "dtype": dtype}
-        backend = _backend_per_group(
-            attention_backend=attention_backend,
-            groups=("icl", "row_embedding"),
+        backend: dict[str, str | AttentionBackend] = _per_group(
+            value=attention_backend,
+            groups=KumoTabular.attention_groups,
+            default="torch",
         )
 
         self.row_embedding = RowEmbedding(

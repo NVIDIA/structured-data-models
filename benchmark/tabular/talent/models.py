@@ -383,7 +383,7 @@ class SDMMethod(Method):
                 y=y_train,
                 num_estimators=self._num_estimators,
                 generator=generator,
-                kv_cache_dtype="fp8_per_head" if fp8 else None,
+                kv_cache_dtype={"icl": "fp8_per_head"} if fp8 else None,
             )
         if x_train.is_cuda:
             torch.cuda.synchronize(x_train.device)

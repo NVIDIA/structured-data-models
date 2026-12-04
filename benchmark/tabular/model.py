@@ -246,7 +246,9 @@ class SDMModel(AbstractTorchModel, abc.ABC):
                     num_estimators=num_estimators,
                     estimator_batch_size=self._estimator_batch_size(x_context),
                     generator=generator,
-                    kv_cache_dtype="fp8_per_head" if self._fp8 else None,
+                    kv_cache_dtype={"icl": "fp8_per_head"}
+                    if self._fp8
+                    else None,
                 )
             return
 
