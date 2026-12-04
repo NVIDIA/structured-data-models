@@ -34,6 +34,7 @@ from benchmark.tabular.finetune import (
     full_finetune,
     kumo_small_binary_epochs,
 )
+from benchmark.tabular.fp8 import set_fp8_attention, use_fp8
 
 Task = Literal["classification", "regression"]
 KumoTabularSize = Literal["small", "medium", "large"]
@@ -96,6 +97,7 @@ class SDMModel(AbstractTorchModel, abc.ABC):
         self._set_default_param_value("max_context_size", None)
         self._set_default_param_value("max_columns", None)
         self._set_default_param_value("kv_cache", True)
+        self._set_default_param_value("attention_backend", "torch")
         self._set_default_param_value("estimator_batch_size", "auto")
         self._set_default_param_value("finetune", False)
         self._set_default_param_value("finetune_epochs", None)
@@ -139,6 +141,15 @@ class SDMModel(AbstractTorchModel, abc.ABC):
             else "classification"
         )
         self.model = self._create_model(task=task, device=self._device)
+        self._fp8 = False
+        if params["attention_backend"] == "fp8":
+            rows = min(len(X), params["max_context_size"] or len(X))
+            self._fp8 = use_fp8(rows, X.shape[1])
+            set_fp8_attention(self.model, self._fp8)
+            print(
+                f"[fp8] ag_key={self.ag_key} rows={rows} "
+                f"columns={X.shape[1]} used={self._fp8}"
+            )
 
         generator: torch.Generator | None = None
         if self.random_seed is not None:
@@ -235,6 +246,7 @@ class SDMModel(AbstractTorchModel, abc.ABC):
                     num_estimators=num_estimators,
                     estimator_batch_size=self._estimator_batch_size(x_context),
                     generator=generator,
+                    kv_cache_dtype="fp8_per_head" if self._fp8 else None,
                 )
             return
 
@@ -264,6 +276,9 @@ class SDMModel(AbstractTorchModel, abc.ABC):
                 self._num_estimators,
                 *x_query.size(),
             )
+        # The network is shared, so another fit may have switched it.
+        if self._get_model_params()["attention_backend"] == "fp8":
+            set_fp8_attention(self.model, self._fp8)
 
         with (
             torch.inference_mode(),
