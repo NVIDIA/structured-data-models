@@ -38,8 +38,9 @@ class SDPA(torch.nn.Module):
         attention_backend: The attention backend, or its name: ``"torch"``
             (default), ``"fa3"`` for FlashAttention-3 on Hopper with FP16/BF16
             inputs, ``"fp8"`` for FP8 attention on keys and values quantized
-            with one scale per head, or ``"fp8_dynamic"`` for ``"fp8"`` with
-            query scales computed per call.
+            with one scale per head, ``"fp8_dynamic"`` for ``"fp8"`` with
+            query scales computed per call, or ``"sageattention"`` for
+            SageAttention 2, if installed.
     """
 
     def __init__(

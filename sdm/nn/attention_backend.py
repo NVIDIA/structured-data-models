@@ -3,6 +3,7 @@
 
 import abc
 from collections.abc import Callable, Mapping
+from importlib.metadata import version
 from typing import ClassVar, TypeVar, cast
 
 import torch
@@ -21,6 +22,20 @@ except ImportError:
     pass
 else:
     _attn_fwd__qk_e4m3__pv_e4m3__scale_head = _attn_fwd_impl
+
+_sageattn: Callable[..., Tensor] | None = None
+try:
+    from sageattention import (  # ty: ignore[unresolved-import]
+        sageattn as _sageattn_impl,
+    )
+
+    _sageattention_version = version("sageattention")
+except ImportError:
+    pass
+else:
+    # SageAttention 1 attends to padding keys and modifies its key input:
+    if not _sageattention_version.startswith(("0.", "1.")):
+        _sageattn = _sageattn_impl
 
 T = TypeVar("T", bound="AttentionBackend")
 V = TypeVar("V")
@@ -343,6 +358,94 @@ class FP8DynamicAttentionBackend(FP8AttentionBackend):
 
     def __init__(self) -> None:
         super().__init__(use_query_scale=False)
+
+
+@AttentionBackend.register("sageattention")
+class SageAttentionBackend(AttentionBackend):
+    r"""Attention backend using SageAttention 2.
+
+    It calls ``sageattn`` from SageAttention 2 or later, which quantizes
+    FP16/BF16 queries, keys and values on every call. Build it from
+    `GitHub <https://github.com/thu-ml/SageAttention>`_ for your GPUs;
+    SageAttention 1, the release on PyPI, counts as not installed. It runs on
+    GPUs with compute capability 8.0, 8.6, 8.9, 9.0, 12.0 or 12.1 and 64, 96
+    or 128 channels per head, and declines masks, padding, causal attention,
+    dropout, gradients, and ``torch.compile``. Query rows share quantization
+    scales, so a row's output depends on the other rows in the same call.
+    """
+
+    def supports(  # noqa: D102
+        self,
+        query: Tensor,
+        key: Tensor | QuantizedTensor,
+        value: Tensor | QuantizedTensor,
+        *,
+        attn_mask: Tensor | None,
+        seqused_key_value: Tensor | None,
+        is_causal: bool,
+        dropout_p: float,
+        scale: float | None,
+    ) -> bool:
+        if (
+            _sageattn is None
+            or not isinstance(key, Tensor)
+            or not isinstance(value, Tensor)
+        ):
+            return False
+        # Under autocast, inputs are cast as for PyTorch's SDPA:
+        if torch.is_autocast_enabled("cuda"):
+            dtypes = {torch.get_autocast_dtype("cuda")}
+        else:
+            dtypes = {query.dtype, key.dtype, value.dtype}
+        return (
+            dtypes in ({torch.float16}, {torch.bfloat16})
+            and not torch.compiler.is_compiling()
+            and query.is_cuda
+            and torch.cuda.get_device_capability(query.device)
+            in {(8, 0), (8, 6), (8, 9), (9, 0), (12, 0), (12, 1)}
+            and query.size(-1) in {64, 96, 128}
+            and value.size(-1) == query.size(-1)
+            and query.stride(-1) == key.stride(-1) == value.stride(-1) == 1
+            and attn_mask is None
+            and seqused_key_value is None
+            and not is_causal
+            and dropout_p == 0.0
+            and not (
+                torch.is_grad_enabled()
+                and (
+                    query.requires_grad
+                    or key.requires_grad
+                    or value.requires_grad
+                )
+            )
+        )
+
+    def forward(  # noqa: D102
+        self,
+        query: Tensor,  # [B, Q, Hq, C]
+        key: Tensor | QuantizedTensor,  # [B, KV, Hkv, C]
+        value: Tensor | QuantizedTensor,  # [B, KV, Hkv, C]
+        *,
+        attn_mask: Tensor | None,
+        seqused_key_value: Tensor | None,
+        is_causal: bool,
+        dropout_p: float,
+        scale: float | None,
+        query_scale: Tensor | None,
+    ) -> Tensor:  # [B, Q, Hq, C]
+        assert _sageattn is not None
+        key, value = cast(Tensor, key), cast(Tensor, value)
+        if torch.is_autocast_enabled("cuda"):
+            dtype = torch.get_autocast_dtype("cuda")
+            query, key, value = query.to(dtype), key.to(dtype), value.to(dtype)
+        return _sageattn(
+            query,
+            key,
+            value,
+            tensor_layout="NHD",
+            is_causal=is_causal,
+            sm_scale=scale,
+        )
 
 
 def _per_group(

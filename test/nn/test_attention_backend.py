@@ -13,6 +13,7 @@ from sdm.nn import SDPA
 from sdm.nn.attention_backend import (
     AttentionBackend,
     FP8AttentionBackend,
+    SageAttentionBackend,
     TorchAttentionBackend,
 )
 from sdm.testing import onlyCUDA
@@ -106,7 +107,9 @@ def test_sdpa_backend() -> None:
 
 def test_attention_backend_list_registry() -> None:
     names = AttentionBackend.list_registry()
-    assert {"torch", "fa3", "fp8", "fp8_dynamic"} <= set(names)
+    assert {"torch", "fa3", "fp8", "fp8_dynamic", "sageattention"} <= set(
+        names
+    )
 
 
 @onlyCUDA
@@ -229,3 +232,44 @@ def test_fp8_attention_backend_query_scale() -> None:
         out = backend.forward(query, query_scale=query_scale, **options)
 
     assert not out.equal(expected)
+
+
+@onlyCUDA
+def test_sageattention_backend() -> None:
+    pytest.importorskip("sageattention")
+    # FP32 queries, as after query normalization under autocast, and a
+    # partial last block of keys:
+    query = torch.randn(2, 129, 8, 64, device="cuda")
+    key = torch.randn(2, 65, 2, 64, device="cuda", dtype=torch.float16)
+    value = torch.randn_like(key)
+    options = {
+        "attn_mask": None,
+        "seqused_key_value": None,
+        "is_causal": False,
+        "dropout_p": 0.0,
+        "scale": None,
+    }
+    backend = SageAttentionBackend()
+    assert not backend.supports(query, key, value, **options)
+
+    with torch.inference_mode(), torch.autocast("cuda", dtype=torch.float16):
+        if not backend.supports(query, key, value, **options):
+            pytest.skip("SageAttention 2 is not available for this GPU")
+        assert not backend.supports(
+            query,
+            key,
+            value,
+            attn_mask=None,
+            seqused_key_value=None,
+            is_causal=True,
+            dropout_p=0.0,
+            scale=None,
+        )
+        out = backend.forward(query, key, value, query_scale=None, **options)
+        expected = TorchAttentionBackend().forward(
+            query, key, value, query_scale=None, **options
+        )
+
+    assert out.dtype == expected.dtype
+    error = (out.float() - expected.float()).square().mean().sqrt()
+    assert error / expected.float().square().mean().sqrt() < 0.08
