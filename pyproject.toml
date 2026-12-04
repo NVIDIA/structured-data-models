@@ -104,7 +104,7 @@ fallback_version = "0.1.0.dev0"
 [tool.uv]
 managed = true
 package = true
-find-links = ["https://data.pyg.org/whl/torch-2.14.0+cpu.html"]
+find-links = ["https://data.pyg.org/whl/torch-2.15.0+cpu.html"]
 exclude-newer = "1 day"
 
 [tool.pytest.ini_options]
