@@ -179,7 +179,6 @@ def main() -> None:
         seed=seed,
         sample_size=sample_size,
     )
-    # The runner logs failed datasets and leaves them out of its results.
     failed = {dataset["name"] for dataset in datasets}.difference(
         results.get("dataset", ())
     )
