@@ -79,6 +79,10 @@ class TabFM(ICLModel):
             :class:`ValueError`. A call that the backend can't run raises a
             :class:`RuntimeError`.
         device: The device.
+        compile: Whether to compile the model of each task with
+            :func:`torch.compile`, or the settings to compile it with, see
+            :class:`~sdm.models.ICLModel`. Experimental: only
+            :meth:`~sdm.models.ICLModel.predict` runs compiled for now.
     """
 
     supported_feature_stypes: ClassVar[frozenset[Stype]] = frozenset(
@@ -118,8 +122,9 @@ class TabFM(ICLModel):
         accept_license: bool = False,
         attention_backend: str | Mapping[str, str] = "torch",
         device: torch.device | str | None = None,
+        compile: bool | Mapping[str, Any] = False,
     ) -> None:
-        super().__init__(task=task)
+        super().__init__(task=task, compile=compile)
 
         self.models: ModuleDict[TaskLike, torch.nn.Module] = ModuleDict()
         for task in self.tasks:
@@ -227,8 +232,11 @@ class TabFM(ICLModel):
 
         categorical_mask = categorical_mask.expand(*x.size()[:-2], -1)
 
+        models = self._models_to_run(cache)
         task = Task.classification if classes is not None else Task.regression
-        out = self.models[task](x, y, categorical_mask, cache=cache)
+        out = models[task](
+            x=x, y=y, categorical_mask=categorical_mask, cache=cache
+        )
 
         if classes is None:
             return TableTensor(
