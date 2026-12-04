@@ -12,7 +12,7 @@ Run the commands below from the repository root:
 pip install .
 
 git clone https://github.com/jonaslandsgesell/ScoringBench.git
-git -C ScoringBench checkout cc0f4bbcafb1df80797324c00956950bf1ac1d66
+git -C ScoringBench checkout d75bf88cf5eea37f93a064334c8046e3191a1b01
 git -C ScoringBench submodule update --init
 pip install -r ScoringBench/requirements.txt
 ```
