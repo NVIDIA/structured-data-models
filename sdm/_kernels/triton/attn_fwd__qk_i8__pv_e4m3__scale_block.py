@@ -30,7 +30,7 @@ def _quantize_i8_block_kernel(
         mask=mask,
         other=0.0,
     ).to(tl.float32)
-    scale = tl.maximum(tl.max(tl.abs(x), 1) / 127.0, 1e-12)
+    scale = tl.maximum(tl.max(tl.abs(x), 1) / 127.0, 1e-12)  # ty: ignore[invalid-argument-type]
     tl.store(
         out_ptr + offset + rows[:, None] * head_dim + dims[None, :],
         libdevice.rint(x / scale[:, None]).to(tl.int8),
@@ -45,7 +45,7 @@ def _quantize_i8_block(x: Tensor, block: int) -> tuple[Tensor, Tensor]:
     out = torch.empty_like(x, dtype=torch.int8)
     scale = x.new_empty(b, h, s, dtype=torch.float32)
     with torch.cuda.device(x.device):
-        cast(Any, _quantize_i8_block_kernel)[(b * h, triton.cdiv(s, block))](
+        cast(Any, _quantize_i8_block_kernel)[(b * h, triton.cdiv(s, block))](  # ty: ignore[invalid-argument-type]
             x,
             out,
             scale,
@@ -103,7 +103,7 @@ def _attn_fwd__qk_i8__pv_e4m3__scale_block_kernel(
         * attn_scale
         * 1.4426950408889634
     )
-    k_scale_ptr += batch_kv_head * tl.cdiv(n_context, block_kv)
+    k_scale_ptr += batch_kv_head * tl.cdiv(n_context, block_kv)  # ty: ignore[invalid-argument-type]
     v_ptr += (
         batch.to(tl.int64) * v_batch_stride
         + kv_head.to(tl.int64) * v_head_stride
@@ -179,7 +179,7 @@ def attn_fwd__qk_i8__pv_e4m3__scale_block(
     if k.size(1) == 0 or h % k.size(1):
         raise ValueError("The number of K/V heads must divide the query heads")
     n = k.size(-2)
-    query_tile = min(128, max(16, triton.next_power_of_2(m)))
+    query_tile = min(128, max(16, triton.next_power_of_2(m)))  # ty: ignore[invalid-argument-type]
     q, qs = _quantize_i8_block(q, block=query_tile)
     output = q.new_empty(q.shape, dtype=dtype)
     batch_tile = 65_535 // h
