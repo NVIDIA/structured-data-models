@@ -170,7 +170,7 @@ def main() -> None:
             f"{key}={value}" for key, value in sorted(finetune_kwargs.items())
         )
         method_name = f"{method_name}_{variant}"
-    runner_module.run_benchmark(
+    results = runner_module.run_benchmark(
         datasets_config=datasets,
         model_factories={method_name: factory},
         output_dir=args.output_dir,
@@ -179,6 +179,12 @@ def main() -> None:
         seed=seed,
         sample_size=sample_size,
     )
+    # The runner logs failed datasets and leaves them out of its results.
+    failed = {dataset["name"] for dataset in datasets}.difference(
+        results.get("dataset", ())
+    )
+    if failed:
+        raise SystemExit(f"ScoringBench failed on {sorted(failed)}")
 
 
 if __name__ == "__main__":
