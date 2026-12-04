@@ -3,7 +3,7 @@
 
 import abc
 from collections.abc import Callable, Mapping
-from typing import ClassVar, TypeVar, cast
+from typing import ClassVar, Literal, TypeVar, cast
 
 import torch
 from torch import Tensor
@@ -104,8 +104,8 @@ class AttentionBackend(abc.ABC):
     ) -> Tensor:
         r"""Returns the attention output with shape ``[B, Q, Hq, Cv]``.
 
-        Backends that quantize queries use ``query_scale`` with shape
-        ``[B, 1, Hq, 1]`` as their scales if given.
+        Backends that quantize queries may use ``query_scale`` with shape
+        ``[B, 1, Hq, 1]`` as their scales.
         """
 
 
@@ -224,7 +224,14 @@ class FP8AttentionBackend(AttentionBackend):
     capability 8.9, 9.0, 12.0 or 12.1 and 32, 64, 128 or 256 channels per
     head, and declines masks, padding, causal attention, dropout, gradients,
     and ``torch.compile``.
+
+    Args:
+        query_scale: ``"fit"`` (default) uses ``query_scale`` when given, and
+            ``"call"`` computes query scales from each call's queries.
     """
+
+    def __init__(self, query_scale: Literal["fit", "call"] = "fit") -> None:
+        self.query_scale = query_scale
 
     def supports(  # noqa: D102
         self,
@@ -291,7 +298,7 @@ class FP8AttentionBackend(AttentionBackend):
         fp8_query = QuantizedTensor.quantize(
             tensor=query,
             dim=(-3, -1),
-            scale=query_scale,
+            scale=query_scale if self.query_scale == "fit" else None,
         )
 
         # Launch settings measured to avoid register spills:
@@ -321,6 +328,14 @@ class FP8AttentionBackend(AttentionBackend):
             fuse_score_scale=blackwell_64,
         )  # [B, Hq, Q, C]
         return out.transpose(1, 2)
+
+
+@AttentionBackend.register("fp8_call_scale")
+class FP8CallScaleAttentionBackend(FP8AttentionBackend):
+    r"""``FP8AttentionBackend`` with ``query_scale="call"``."""
+
+    def __init__(self) -> None:
+        super().__init__(query_scale="call")
 
 
 def _backend_per_group(
