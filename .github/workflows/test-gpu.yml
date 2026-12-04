@@ -39,8 +39,17 @@ jobs:
             return pull.labels.some(({ name }) => name === 'ci-full-test');
 
   pytest:
+    name: ${{ matrix.name }}
     needs: trigger
-    runs-on: linux-amd64-gpu-rtxpro6000-latest-1
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: pytest (RTX PRO 6000 Server Edition)
+            runner: linux-amd64-gpu-rtxpro6000-latest-1
+          # - name: pytest (L4)
+          #   runner: linux-arm64-gpu-l4-latest-1
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
 
     steps:
@@ -113,9 +122,18 @@ jobs:
           pytest -m cuda -rs --durations=25
 
   example:
+    name: ${{ matrix.name }}
     needs: trigger
     if: needs.trigger.outputs.full_test == 'true'
-    runs-on: linux-amd64-gpu-rtxpro6000-latest-1
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: example (RTX PRO 6000 Server Edition)
+            runner: linux-amd64-gpu-rtxpro6000-latest-1
+          - name: example (L4)
+            runner: linux-arm64-gpu-l4-latest-1
+    runs-on: ${{ matrix.runner }}
 
     steps:
       - uses: actions/checkout@v7
