@@ -328,7 +328,7 @@ def test_fit_predict(
 def test_fit_predict_fp8_attention_backend() -> None:
     pytest.importorskip("triton")
     capability = torch.cuda.get_device_capability()
-    if capability not in {(8, 9), (9, 0), (12, 0), (12, 1)}:
+    if capability not in {(8, 9), (12, 0), (12, 1)}:
         pytest.skip("FP8AttentionBackend does not support this GPU")
     model = _build("regression", "small").cuda()
     fp8_model = KumoTabular(

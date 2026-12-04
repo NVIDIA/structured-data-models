@@ -513,18 +513,19 @@ def test_attention_fp8_kv_cache_batch_invariance() -> None:
     torch.testing.assert_close(actual=other_out[:, :3], expected=out[:, :3])
 
 
-def test_attention_fp8_kv_cache_torch_backend() -> None:
+@withCUDA
+def test_attention_fp8_kv_cache_torch_backend(device: torch.device) -> None:
     module = Attention(
         channels=8,
         num_query_heads=2,
         query_scaling=QASSMax(4, 2),
-    )
-    query = torch.randn(2, 3, 8)
+    ).to(device)
+    query = torch.randn(2, 3, 8, device=device)
 
     with torch.no_grad():
         module.out_lin.weight.copy_(torch.eye(8))
         _, kv = module(
-            query=torch.randn(2, 5, 8),
+            query=torch.randn(2, 5, 8, device=device),
             return_key_value=True,
             kv_cache_dtype=Float8PerHead(),
         )
@@ -939,7 +940,7 @@ def test_transformer_block_kv_cache() -> None:
 def test_attention_fp8_backend() -> None:
     pytest.importorskip("triton")
     capability = torch.cuda.get_device_capability()
-    if capability not in {(8, 9), (9, 0), (12, 0), (12, 1)}:
+    if capability not in {(8, 9), (12, 0), (12, 1)}:
         pytest.skip("FP8AttentionBackend does not support this GPU")
     module = Attention(channels=128, num_query_heads=2, device="cuda")
     with torch.no_grad():

@@ -228,9 +228,11 @@ class FP8AttentionBackend(AttentionBackend):
     It reads keys and values quantized with ``Float8PerHead`` and quantizes
     queries with one scale per batch element and head, taken from
     ``query_scale`` or computed per call. It runs on GPUs with compute
-    capability 8.9, 9.0, 12.0 or 12.1 and 32, 64, 128 or 256 channels per
-    head, and declines masks, padding, causal attention, dropout, gradients,
-    and ``torch.compile``.
+    capability 8.9, 12.0 or 12.1 and 32, 64, 128 or 256 channels per head,
+    and declines masks, padding, causal attention, dropout, gradients, and
+    ``torch.compile``. It doesn't run on compute capability 9.0 (e.g. H100),
+    where it is slower than 16-bit attention; keys and values cached in FP8
+    still work there with the ``"torch"`` backend.
 
     Args:
         use_query_scale: Whether to use the given query scales, e.g. those
@@ -262,7 +264,7 @@ class FP8AttentionBackend(AttentionBackend):
             == (*value.size()[:-3], 1, value.size(-2), 1)
             and query.is_cuda
             and torch.cuda.get_device_capability(query.device)
-            in {(8, 9), (9, 0), (12, 0), (12, 1)}
+            in {(8, 9), (12, 0), (12, 1)}
             and query.size(-1) in {32, 64, 128, 256}
             and value.size(-1) == query.size(-1)
             and attn_mask is None

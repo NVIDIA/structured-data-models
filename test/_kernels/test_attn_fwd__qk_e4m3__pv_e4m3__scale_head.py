@@ -18,8 +18,9 @@ pytestmark = [
     pytest.mark.cuda,
     pytest.mark.skipif(
         not torch.cuda.is_available()
-        or torch.cuda.get_device_capability() < (8, 9),
-        reason="FP8 attention requires an Ada or newer CUDA GPU",
+        or torch.cuda.get_device_capability()
+        not in {(8, 9), (12, 0), (12, 1)},
+        reason="FP8AttentionBackend does not support this GPU",
     ),
 ]
 

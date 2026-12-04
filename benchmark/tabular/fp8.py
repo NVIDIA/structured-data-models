@@ -3,6 +3,8 @@
 
 """When and how the tabular benchmarks run FP8 attention."""
 
+import torch
+
 import sdm
 from sdm.nn import SDPA
 from sdm.nn.attention_backend import AttentionBackend
@@ -16,7 +18,12 @@ FP8_MAX_COLUMNS = 100
 
 def use_fp8(rows: int, columns: int) -> bool:
     """Whether FP8 attention speeds up fitting and predicting on a table."""
-    return rows >= FP8_MIN_ROWS and columns <= FP8_MAX_COLUMNS
+    return (
+        rows >= FP8_MIN_ROWS
+        and columns <= FP8_MAX_COLUMNS
+        # FP8AttentionBackend runs only on these GPUs, not on H100:
+        and torch.cuda.get_device_capability() in {(8, 9), (12, 0), (12, 1)}
+    )
 
 
 # TODO: Support changing attention backend in-place.
