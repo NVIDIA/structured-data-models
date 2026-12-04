@@ -47,7 +47,14 @@ class ICLModel(Model):
         compile: Whether to compile the model of each task with
             :func:`torch.compile`, or the settings to compile it with, for
             models that support it. Experimental: only :meth:`predict` runs
-            compiled for now.
+            compiled for now, and only the model: it sees tensors only, not
+            the names of the columns or of the classes, so later fits on other
+            tables reuse it. Copies and loaded models run uncompiled. The
+            setting ``"dynamic_dims"`` holds the dimensions of the query,
+            ``[R, D]``, whose size may change without compiling again, by
+            default ``(-2, -1)``, and with them the number of estimators of a
+            batch; ``()`` makes all sizes static. The other settings are
+            passed to :func:`torch.compile`.
     """
 
     #: Semantic types supported for target columns in this model.
