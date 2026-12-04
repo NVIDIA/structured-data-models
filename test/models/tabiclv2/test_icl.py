@@ -10,6 +10,7 @@ from torch import Tensor
 
 from sdm.cache import Cache, KVCacheEntry
 from sdm.models.tabiclv2.icl import ICLBlock
+from sdm.nn.attention_backend import TorchAttentionBackend
 from sdm.testing import withCUDA
 
 
@@ -306,6 +307,8 @@ def test_icl_block_hierarchical_cache(
 
 
 def test_icl_block_fp8_query_scales() -> None:
+    backend = TorchAttentionBackend()
+    backend.use_query_scale = True
     blocks = [
         ICLBlock(
             num_classes=3,
@@ -314,6 +317,7 @@ def test_icl_block_fp8_query_scales() -> None:
             num_layers=num_layers,
             num_heads=2,
             norm_bias=True,
+            attention_backend=backend,
         )
         for num_layers in (2, 3)
     ]

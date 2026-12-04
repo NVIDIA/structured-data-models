@@ -474,6 +474,7 @@ class Attention(torch.nn.Module):
         # quantizes keys and values in one call with the test rows.
         if (
             isinstance(key, QuantizedTensor)
+            and self.sdpa.backend.use_query_scale
             and not isinstance(key_value, KVCacheEntry)
             and query.size()[:-3] == key.size()[:-3]
             and query.numel() > 0
@@ -932,7 +933,9 @@ class TransformerBlock(torch.nn.Module):
         self,
         query: Tensor,  # [..., Q, C]
         key_len: Tensor | int,
-    ) -> Tensor:  # [..., 1, Hq, 1]
+    ) -> Tensor | None:  # [..., 1, Hq, 1]
+        if not self.attn.sdpa.backend.use_query_scale:
+            return None
         if self.query_norm is not None:
             query = self.query_norm(query)
         return self.attn._query_scale(query, key_len=key_len)

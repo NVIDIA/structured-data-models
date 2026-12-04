@@ -8,7 +8,8 @@ import torch
 
 from sdm.cache import Cache, KVCacheEntry
 from sdm.models.kumo.tabular.icl import ICLBlock
-from sdm.testing import withCUDA
+from sdm.nn.attention_backend import TorchAttentionBackend
+from sdm.testing import onlyCUDA, withCUDA
 
 
 @withCUDA
@@ -85,6 +86,8 @@ def test_icl_block(
 
 @pytest.mark.parametrize("train_size", [None, [3, 5]])
 def test_icl_block_fp8_query_scales(train_size: list[int] | None) -> None:
+    backend = TorchAttentionBackend()
+    backend.use_query_scale = True
     blocks = [
         ICLBlock(
             num_classes=3,
@@ -93,6 +96,7 @@ def test_icl_block_fp8_query_scales(train_size: list[int] | None) -> None:
             num_layers=num_layers,
             num_heads=2,
             num_key_value_heads_for_query=1,
+            attention_backend=backend,
         )
         for num_layers in (2, 3)
     ]
@@ -120,3 +124,39 @@ def test_icl_block_fp8_query_scales(train_size: list[int] | None) -> None:
             actual=cast(KVCacheEntry, entry).query_scale,
             expected=cast(KVCacheEntry, caches[1][key]).query_scale,
         )
+
+
+@onlyCUDA
+@pytest.mark.parametrize(
+    ("attention_backend", "stored"),
+    [("fp8", True), ("fp8_dynamic", False)],
+)
+def test_icl_block_fp8_attention_backend_query_scales(
+    attention_backend: str,
+    stored: bool,
+) -> None:
+    pytest.importorskip("triton")
+    capability = torch.cuda.get_device_capability()
+    if capability not in {(8, 9), (9, 0), (12, 0), (12, 1)}:
+        pytest.skip("FP8AttentionBackend does not support this GPU")
+    block = ICLBlock(
+        num_classes=3,
+        out_channels=4,
+        channels=64,
+        num_layers=2,
+        num_heads=2,
+        attention_backend=attention_backend,
+        device="cuda",
+    )
+    cache = Cache(kv_cache_dtype="fp8_per_head")
+    with torch.no_grad():
+        block(
+            torch.randn(2, 8, 64, device="cuda"),
+            torch.randint(3, (2, 8), device="cuda"),
+            cache=cache,
+        )
+
+    assert [
+        cast(KVCacheEntry, entry).query_scale is not None
+        for entry in cache.values()
+    ] == [stored, stored]

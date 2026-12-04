@@ -26,8 +26,14 @@ T = TypeVar("T", bound="AttentionBackend")
 
 
 class AttentionBackend(abc.ABC):
-    r"""Base class for attention kernels of an attention layer."""
+    r"""Base class for attention kernels of an attention layer.
 
+    Attributes:
+        use_query_scale: Whether fit stores a query scale for this layer and
+            :meth:`forward` uses it.
+    """
+
+    use_query_scale: bool = False
     _registry: ClassVar[dict[str, type["AttentionBackend"]]] = {}
 
     @staticmethod
@@ -104,8 +110,8 @@ class AttentionBackend(abc.ABC):
     ) -> Tensor:
         r"""Returns the attention output with shape ``[B, Q, Hq, Cv]``.
 
-        Backends that quantize queries may use ``query_scale`` with shape
-        ``[B, 1, Hq, 1]`` as their scales.
+        Backends with ``use_query_scale`` set use ``query_scale`` with shape
+        ``[B, 1, Hq, 1]`` as their scales if given.
         """
 
 
