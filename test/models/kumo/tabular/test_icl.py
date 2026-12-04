@@ -83,7 +83,8 @@ def test_icl_block(
     torch.testing.assert_close(replayed, out, atol=1e-4, rtol=1e-4)
 
 
-def test_icl_block_fp8_query_scales() -> None:
+@pytest.mark.parametrize("train_size", [None, [3, 5]])
+def test_icl_block_fp8_query_scales(train_size: list[int] | None) -> None:
     blocks = [
         ICLBlock(
             num_classes=3,
@@ -98,12 +99,19 @@ def test_icl_block_fp8_query_scales() -> None:
     for parameter in blocks[0].parameters():
         torch.nn.init.normal_(parameter, std=0.1)
     blocks[1].load_state_dict(blocks[0].state_dict(), strict=False)
-    x = torch.randn(2, 3, 8)
-    y = torch.randint(3, (2, 3))
+    x = torch.randn(2, 8, 8)
+    y = torch.randint(3, (2, 8))
     caches = [Cache(kv_cache_dtype="fp8_per_head") for _ in blocks]
     with torch.no_grad():
         for block, cache in zip(blocks, caches, strict=True):
-            block(x.clone(), y, cache=cache)
+            block(
+                x.clone(),
+                y,
+                cache=cache,
+                train_size=None
+                if train_size is None
+                else torch.tensor(train_size, dtype=torch.int32),
+            )
 
     # The last layer stores the scale it stores as a middle layer.
     assert len(caches[0]) == 2

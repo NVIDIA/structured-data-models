@@ -123,7 +123,12 @@ class ICLBlock(torch.nn.Module):
                         entry = entry._replace(
                             query_scale=cast(
                                 KumoTabularTransformerBlock, layer
-                            )._query_scale(x_train, key_len=R_train)
+                            )._query_scale(
+                                x_train,
+                                key_len=R_train
+                                if train_size is None
+                                else train_size.unsqueeze(-1),
+                            )
                         )
                     kv_heads = self.kv_heads
                     if kv_heads is not None and kv_heads < entry.key.size(-2):
