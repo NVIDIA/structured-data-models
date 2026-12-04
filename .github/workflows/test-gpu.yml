@@ -45,9 +45,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: pytest
+          - name: pytest RTX PRO 6000
             runner: linux-amd64-gpu-rtxpro6000-latest-1
-          - name: pytest (Arm64 L4)
+          - name: pytest L4
             runner: linux-arm64-gpu-l4-latest-1
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
