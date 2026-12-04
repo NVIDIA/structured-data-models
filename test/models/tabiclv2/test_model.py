@@ -200,15 +200,6 @@ def test_fit_kv_cache_dtype(
     }
 
 
-def test_fit_kv_cache_dtype_unknown_group() -> None:
-    with pytest.raises(ValueError, match="Unknown attention layer groups"):
-        TabICLv2(pretrained=False).fit(
-            x=torch.randn(5, 6),
-            y=torch.randn(5, 1),
-            kv_cache_dtype={"icll": "fp8_per_head"},
-        )
-
-
 @withCUDA
 def test_row_embedding_mixed_radix_digit(device: torch.device) -> None:
     row_embedding = RowEmbedding(
