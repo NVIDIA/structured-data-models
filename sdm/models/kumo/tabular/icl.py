@@ -89,6 +89,7 @@ class ICLBlock(torch.nn.Module):
             del y_emb
 
         for i, layer in enumerate(self.layers):
+            assert isinstance(layer, KumoTabularTransformerBlock)
             cache_key = f"icl_block.layer{i}"
             last_layer = i == len(self.layers) - 1
 
@@ -121,9 +122,7 @@ class ICLBlock(torch.nn.Module):
                         # The last layer only queries test rows, so take the
                         # query scale of the context rows here.
                         entry = entry._replace(
-                            query_scale=cast(
-                                KumoTabularTransformerBlock, layer
-                            )._query_scale(
+                            query_scale=layer._query_scale(
                                 x_train,
                                 key_len=R_train
                                 if train_size is None

@@ -115,6 +115,7 @@ class ICLBlock(torch.nn.Module):
             x[..., :R_train, :] += y_emb.to(x.dtype)
 
         for i, layer in enumerate(self.layers):
+            assert isinstance(layer, TabICLv2TransformerBlock)
             key = f"{cache_prefix}.layer{i}"
             last_layer = i == len(self.layers) - 1
             result = layer(
@@ -141,9 +142,9 @@ class ICLBlock(torch.nn.Module):
                     # The last layer only queries test rows, so take the query
                     # scale of the context rows here.
                     entry = entry._replace(
-                        query_scale=cast(
-                            TabICLv2TransformerBlock, layer
-                        )._query_scale(x_train, key_len=R_train)
+                        query_scale=layer._query_scale(
+                            x_train, key_len=R_train
+                        )
                     )
                 cache[key] = entry
             else:
