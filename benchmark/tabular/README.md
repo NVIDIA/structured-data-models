@@ -8,8 +8,8 @@ Run the commands below from the repository root:
 
 ```bash
 pip install . \
-  "autogluon.tabular>=1.6.4b20260924,<=1.7.0" \
-  "tabarena[data-foundry,plot,preprocessing]>=0.1.1.dev20260924104714,<=0.2.0"
+  "autogluon.tabular>=1.6.4b20261203,<=1.7.0" \
+  "tabarena[data-foundry,plot,preprocessing]>=0.1.1.dev20261203085235,<=0.2.0"
 ```
 
 ______________________________________________________________________
@@ -49,6 +49,8 @@ python -m benchmark.tabular.tabarena.main \
   --model kumo-tabular-large \
   --dataset blood-transfusion-service-center
 ```
+
+You can also pass `--attention-backend fp8` to run attention in FP8 on datasets large enough to benefit.
 
 ### Fine-tuning
 

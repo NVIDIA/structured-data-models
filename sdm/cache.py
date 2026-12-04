@@ -20,12 +20,34 @@ from torch import Tensor
 
 from sdm._memory import set_pinned_max_round_threshold
 from sdm.tensor.mixin import DeviceMixin
-from sdm.tensor.var_len import _mark_dynamic
+
+
+def _mark_dynamic(
+    tensor: Tensor,
+    dims: Mapping[int, int],
+    dynamic_dims: Collection[int],
+) -> None:
+    r"""Mark the dimensions of ``tensor`` that follow ``dynamic_dims``.
+
+    A dimension that ``tensor`` lacks, *e.g.*, that of the estimators of a
+    single estimator, is skipped.
+
+    Args:
+        tensor: The tensor.
+        dims: The dimensions of ``tensor`` by the dimension of the table that
+            they follow, both counted from the last one.
+        dynamic_dims: The dimensions of the table to mark.
+    """
+    rank = tensor.dim()
+    for table_dim, dim in dims.items():
+        if table_dim in dynamic_dims and -dim <= rank:
+            torch._dynamo.maybe_mark_dynamic(tensor, rank + dim)
 
 
 class _KVCacheEntry(NamedTuple):
     key: "Tensor | QuantizedTensor"
     value: "Tensor | QuantizedTensor"
+    query_scale: Tensor | None = None
 
 
 class KVCacheEntry(_KVCacheEntry, DeviceMixin):
@@ -34,13 +56,16 @@ class KVCacheEntry(_KVCacheEntry, DeviceMixin):
     Args:
         key: Key projections with shape ``[..., KV, H, C]``.
         value: Value projections with shape ``[..., KV, H, C]``.
+        query_scale: FP32 scales with shape ``[..., 1, Hq, 1]`` that quantize
+            queries against quantized keys and values, computed from the
+            queries they were recorded with.
     """
 
     def _tensors(self) -> Iterator[Tensor]:
-        for tensor in (self.key, self.value):
+        for tensor in self:
             if isinstance(tensor, QuantizedTensor):
                 yield from tensor._tensors()
-            else:
+            elif tensor is not None:
                 yield tensor
 
     def _apply_tensor(self, fn: Callable[[Tensor], Tensor]) -> Self:
@@ -51,7 +76,13 @@ class KVCacheEntry(_KVCacheEntry, DeviceMixin):
                 return tensor._apply_tensor(fn)
             return fn(tensor)
 
-        return self.__class__(key=apply(self.key), value=apply(self.value))
+        return self.__class__(
+            key=apply(self.key),
+            value=apply(self.value),
+            query_scale=None
+            if self.query_scale is None
+            else fn(self.query_scale),
+        )
 
 
 @dataclass(frozen=True, eq=False)
@@ -77,16 +108,26 @@ class QuantizedTensor(DeviceMixin):
             )
 
     @classmethod
-    def quantize(cls, tensor: Tensor, dim: int | tuple[int, ...]) -> Self:
+    def quantize(
+        cls,
+        tensor: Tensor,
+        dim: int | tuple[int, ...],
+        scale: Tensor | None = None,
+    ) -> Self:
         r"""Quantizes ``tensor`` scaled by its absolute maximum over ``dim``.
 
         Args:
             tensor: The tensor to quantize.
             dim: The dimensions that share a scale.
+            scale: Optional scales to use instead, broadcastable to ``tensor``.
+                Values beyond the range of FP8 (E4M3) saturate.
         """
-        amax = tensor.abs().amax(dim=dim, keepdim=True).clamp_min(1e-12)
+        if scale is None:
+            scale = _fp8_scale(tensor, dim=dim)
         # Divide in the input dtype to avoid a full-size float32 copy:
-        scale = (amax / 448).clamp_min(torch.finfo(tensor.dtype).tiny)
+        scale = scale.to(tensor.dtype).clamp_min(
+            torch.finfo(tensor.dtype).tiny
+        )
         qdata = (tensor / scale).clamp_(-448, 448).to(torch.float8_e4m3fn)
         return cls(qdata=qdata, scale=scale.float())
 
@@ -118,6 +159,11 @@ class QuantizedTensor(DeviceMixin):
 
     def _apply_tensor(self, fn: Callable[[Tensor], Tensor]) -> Self:
         return self.__class__(qdata=fn(self.qdata), scale=fn(self.scale))
+
+
+def _fp8_scale(tensor: Tensor, dim: int | tuple[int, ...]) -> Tensor:
+    amax = tensor.abs().amax(dim=dim, keepdim=True).clamp_min(1e-12)
+    return amax / 448
 
 
 T = TypeVar("T", bound="KVCacheDType")
@@ -152,6 +198,11 @@ class KVCacheDType(abc.ABC):
         if name not in KVCacheDType._registry:
             raise ValueError(f"Unsupported key/value cache dtype '{name}'")
         return KVCacheDType._registry[name]()
+
+    @staticmethod
+    def list_registry() -> list[str | None]:
+        r"""Returns the names of the registered storage dtypes."""
+        return list(KVCacheDType._registry)
 
     @abc.abstractmethod
     def quantize(
@@ -214,19 +265,12 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
         **kwargs: object,
     ) -> None:
         self._mode = Cache.Mode.record
-        kv_cache_dtype = kwargs.pop("kv_cache_dtype", None)
-        if isinstance(kv_cache_dtype, KVCacheDType):
-            self._kv_cache_dtype: KVCacheDType = kv_cache_dtype
-        elif isinstance(kv_cache_dtype, str | None):
-            self._kv_cache_dtype = KVCacheDType.from_registry(kv_cache_dtype)
-        else:
-            raise TypeError(
-                f"Unsupported key/value cache dtype '{kv_cache_dtype}'"
-            )
+        self._kv_cache_dtype = cast(
+            Mapping[str, KVCacheDType], kwargs.pop("kv_cache_dtype", {})
+        )
         self._items: dict[Hashable, object] = dict(*args, **kwargs)
-        # The dimensions of entries that follow the fitted data; see `_record`.
-        self._dims: dict[Hashable, Mapping[int | None, int]] = {}
-        self._dynamic = False
+        # The dimensions of entries that follow the table; see `_record`.
+        self._dims: dict[Hashable, Mapping[int, int]] = {}
 
     @property
     def is_recording(self) -> bool:
@@ -239,8 +283,8 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
         return self._mode == Cache.Mode.replay
 
     @property
-    def kv_cache_dtype(self) -> KVCacheDType:
-        r"""The storage dtype of cached key/value projections."""
+    def kv_cache_dtype(self) -> Mapping[str, KVCacheDType]:
+        r"""The storage dtype of key/value projections by layer group."""
         return self._kv_cache_dtype
 
     def size(self) -> int:
@@ -271,62 +315,45 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
     def _record(
         self,
         key: Hashable,
-        value: KVCacheEntry,
-        dims: Mapping[int | None, int],
+        value: Tensor | KVCacheEntry,
+        dims: Mapping[int, int],
     ) -> None:
         r"""Store ``value`` and declare its dimensions that follow the table.
 
-        Compiled predictions keep them dynamic along with those of the query.
+        Compiled predictions can keep them dynamic along with those of the
+        query, see :meth:`_mark_dynamic`.
 
         Args:
             key: The cache key.
-            value: The keys and values.
-            dims: The dimensions of ``value`` by the dimension of the table,
-                ``[..., R, D]``, that they follow, *e.g.*, ``{-2: -3}`` for
-                keys and values of shape ``[..., R, H, C]``.
+            value: The tensor, or the keys and values.
+            dims: The dimensions of ``value``, counted from its last one, by
+                the dimension of the table, ``[E, R, D]``, that they follow,
+                *e.g.*, ``{-3: -4, -2: -3}`` for keys and values of shape
+                ``[E, R, H, C]``.
         """
+        # TODO: Remove this method once the entries carry their dimensions
+        # themselves, e.g., in a `dims` field of `KVCacheEntry`.
         self[key] = value
         self._dims[key] = dims
 
-    def _dynamic_dims(
-        self,
-    ) -> Iterator[tuple[Tensor, Mapping[int | None, int]]]:
-        # Every fitted tensor with its declared dimensions; see `_record`.
-        for key, value in self.items():
-            dims = self._dims.get(key)
-            if dims is not None:
-                # Keys and values of `_record`, not the scales of quantized
-                # ones, which are per head.
-                entry = cast(KVCacheEntry, value)
-                for tensor in (entry.key, entry.value):
-                    if isinstance(tensor, QuantizedTensor):
-                        tensor = tensor.qdata
-                    yield tensor, dims
-            else:
-                # A nested cache or the recipe execution lists its own.
-                declared = getattr(value, "_dynamic_dims", None)
-                if declared is not None:
-                    yield from declared()
+    def _mark_dynamic(self, dynamic_dims: Collection[int]) -> None:
+        r"""Mark the recorded dimensions that follow ``dynamic_dims``.
 
-    def _mark_dynamic(self, dims: Collection[int]) -> None:
-        r"""Mark the declared dimensions that follow ``dims`` as dynamic.
-
-        Marks for :func:`torch.compile` stay on the tensors, so a cache is
-        marked once.
+        Marks for :func:`torch.compile` stay on the tensors, so a copy of the
+        cache, *e.g.*, on another device, is marked again.
 
         Args:
-            dims: The dimensions of a table, counted from its last one,
-                *e.g.*, ``{-2}`` for the rows.
+            dynamic_dims: The dimensions of a table, ``[E, R, D]``, counted
+                from its last one, *e.g.*, ``{-2}`` for the rows.
         """
-        if self._dynamic:
-            return
-        for tensor, follows in self._dynamic_dims():
-            for table_dim, dim in follows.items():
-                # `None` stands for a dimension that follows the fitted data
-                # itself, such as a list of categories.
-                if table_dim is None or table_dim in dims:
-                    _mark_dynamic(tensor, dim)
-        self._dynamic = True
+        for key, dims in self._dims.items():
+            value = cast(Tensor | KVCacheEntry, self[key])
+            # Quantized keys and values with their scales.
+            tensors = (
+                [value] if isinstance(value, Tensor) else value._tensors()
+            )
+            for tensor in tensors:
+                _mark_dynamic(tensor, dims, dynamic_dims)
 
     def __setitem__(self, key: Hashable, value: object) -> None:
         if not self.is_recording:
@@ -370,10 +397,8 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
         pinned = set(
             cast(tuple[int, ...], state.pop("_pinned_tensor_indices", ()))
         )
-        # Caches saved before they recorded dimensions have none, and the
-        # marks of a saved cache do not survive its tensors.
+        # Caches saved before they recorded dimensions have none.
         self.__dict__.update({"_dims": {}} | state)
-        self._dynamic = False
         if not pinned or not torch.cuda.is_available():
             return
 

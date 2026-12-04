@@ -157,6 +157,7 @@ class KumoRelational(ICLModel):
     supports_multi_target: ClassVar[bool] = False
     supports_context_only_columns: ClassVar[bool] = False
     supports_related_tables: ClassVar[bool] = True
+    attention_groups: ClassVar[tuple[str, ...]] = ("icl", "row_embedding")
 
     paper: ClassVar[str] = "https://arxiv.org/abs/2604.12596"
     source: ClassVar[str] = (
@@ -226,6 +227,10 @@ class KumoRelational(ICLModel):
                 config_filename="config.json",
             )
             ckpt = torch.load(path, map_location=device, weights_only=True)
+            ckpt = {
+                key.replace(".sdpa.query_scaling.", ".query_scaling."): value
+                for key, value in ckpt.items()
+            }
             model.load_state_dict(ckpt, assign=True)
 
         return self
@@ -542,7 +547,7 @@ class _KumoRelational(torch.nn.Module):
         # by distributing them to related tables via task-row assignment:
         _cache: Cache | None = None
         if cache is not None and cache.is_recording:
-            _cache = Cache()
+            _cache = Cache(kv_cache_dtype=cache.kv_cache_dtype)
         elif cache is not None:
             _cache = cast(Cache, cache[cache_key])
 
