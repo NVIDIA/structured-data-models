@@ -99,7 +99,7 @@ def _attend_tile(
     dims = tl.arange(0, head_dim)
     indices = start * block_kv + cols
     # With a, c < 2 and b < 4, score column 16g + 8a + 2b + c holds key
-    # 16g + 4b + 2a + c of 16-key group g, so the FP8 weights in the Q·Kᵀ
+    # 16g + 4b + 2a + c of 16-key group g, so the FP8 weights in the QK^T
     # accumulator registers feed P·V without shuffles.
     group = indices - cols % 16
     keys = group + cols // 2 % 4 * 4 + cols // 8 % 2 * 2 + cols % 2
@@ -241,7 +241,7 @@ def attn_fwd__qk_i8__pv_e4m3__scale_block(
     warps: int = 4,
     stages: int = 4,
 ) -> Tensor:
-    """Returns attention with INT8 Q·Kᵀ and FP8 (E4M3) P·V from the
+    """Returns attention with INT8 QK^T and FP8 (E4M3) P·V from the
     `"SageAttention2: Efficient Attention with Thorough Outlier Smoothing and
     Per-thread INT4 Quantization" <https://arxiv.org/abs/2411.10958>`_ paper.
 
