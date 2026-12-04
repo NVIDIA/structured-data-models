@@ -104,12 +104,12 @@ config = {
         "finetune_train_size": args.finetune_train_size,
         "finetune_context_frac": args.finetune_context_frac,
         "finetune_val_frac": args.finetune_val_frac,
+        "attention_backend": args.attention_backend,
     },
 }
 if args.attention_backend == "fp8":
     model_label += "-fp8"
     method += "-FP8"
-    config["general"]["attention_backend"] = "fp8"
 
 failed = False
 for dataset in datasets:

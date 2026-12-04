@@ -83,8 +83,7 @@ if finetune_overrides and not args.model.endswith("-ft"):
         "silently have no effect; pass the matching '-ft' model instead."
     )
 config.update(finetune_overrides)
-if args.attention_backend == "fp8":
-    config["attention_backend"] = "fp8"
+config["attention_backend"] = args.attention_backend
 
 if finetune_overrides or args.attention_backend == "fp8":
     # tabarena's cache key is positional, not content-based; key by
