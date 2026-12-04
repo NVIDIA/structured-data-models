@@ -83,24 +83,40 @@ def test_icl_block(
     torch.testing.assert_close(replayed, out, atol=1e-4, rtol=1e-4)
 
 
-def test_icl_block_fp8_query_scales() -> None:
-    block = ICLBlock(
-        num_classes=3,
-        out_channels=4,
-        channels=8,
-        num_layers=3,
-        num_heads=2,
-        num_key_value_heads_for_query=1,
-    )
-    x = torch.randn(2, 3, 8)
-    y = torch.randint(3, (2, 3))
-    cache = Cache(kv_cache_dtype="fp8_per_head")
+@pytest.mark.parametrize("train_size", [None, [3, 5]])
+def test_icl_block_fp8_query_scales(train_size: list[int] | None) -> None:
+    blocks = [
+        ICLBlock(
+            num_classes=3,
+            out_channels=4,
+            channels=8,
+            num_layers=num_layers,
+            num_heads=2,
+            num_key_value_heads_for_query=1,
+        )
+        for num_layers in (2, 3)
+    ]
+    for parameter in blocks[0].parameters():
+        torch.nn.init.normal_(parameter, std=0.1)
+    blocks[1].load_state_dict(blocks[0].state_dict(), strict=False)
+    x = torch.randn(2, 8, 8)
+    y = torch.randint(3, (2, 8))
+    caches = [Cache(kv_cache_dtype="fp8_per_head") for _ in blocks]
     with torch.no_grad():
-        out = block(x, y, cache=cache)
+        for block, cache in zip(blocks, caches, strict=True):
+            block(
+                x.clone(),
+                y,
+                cache=cache,
+                train_size=None
+                if train_size is None
+                else torch.tensor(train_size, dtype=torch.int32),
+            )
 
-    assert out.size() == (2, 0, 4)
-    assert len(cache) == 3
-    for entry in cache.values():
-        query_scale = cast(KVCacheEntry, entry).query_scale
-        assert query_scale is not None
-        assert query_scale.size() == (2, 1, 2, 1)
+    # The last layer stores the scale it stores as a middle layer.
+    assert len(caches[0]) == 2
+    for key, entry in caches[0].items():
+        torch.testing.assert_close(
+            actual=cast(KVCacheEntry, entry).query_scale,
+            expected=cast(KVCacheEntry, caches[1][key]).query_scale,
+        )
