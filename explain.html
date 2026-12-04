@@ -455,7 +455,7 @@ It evaluates a fitted model on subsets of the columns of a row, and an imputer d
 </span><span data-line="8"><span class="p">)</span>
 </span></pre></div>
 </div>
-<p>The explainer returns one <a class="reference external" href="https://shapiq.readthedocs.io/en/latest/generated/shapiq.interaction_values.InteractionValues.html#shapiq.interaction_values.InteractionValues" title="(in shapiq v1.8.1.dev76+gfc94eab6e)"><code class="xref py py-class docutils literal notranslate"><span class="pre">shapiq.interaction_values.InteractionValues</span></code></a> object per query row.
+<p>The explainer returns one <a class="reference external" href="https://shapiq.readthedocs.io/en/latest/generated/shapiq.interaction_values.InteractionValues.html#shapiq.interaction_values.InteractionValues" title="(in shapiq v1.9.1.dev1+g20d9aa657)"><code class="xref py py-class docutils literal notranslate"><span class="pre">shapiq.interaction_values.InteractionValues</span></code></a> object per query row.
 The Shapley values of a row and its reference prediction sum to its prediction.
 They are exact when <code class="docutils literal notranslate"><span class="pre">budget</span></code> covers all <span class="math notranslate nohighlight">\(2^D\)</span> subsets of the <span class="math notranslate nohighlight">\(D\)</span> columns, and approximated from sampled subsets otherwise.
 The <code class="docutils literal notranslate"><span class="pre">output</span></code> names one column of the <a class="reference internal" href="api/generated/sdm.models.ICLModel.html#sdm.models.ICLModel.predict" title="sdm.models.ICLModel.predict"><code class="xref py py-meth docutils literal notranslate"><span class="pre">predict()</span></code></a> output, <em>e.g.</em>, a class for classification or the median <code class="docutils literal notranslate"><span class="pre">&quot;q500&quot;</span></code> for regression.</p>
@@ -463,7 +463,7 @@ The <code class="docutils literal notranslate"><span class="pre">output</span></
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="n">sdm</span><span class="o">.</span><span class="n">explain</span><span class="o">.</span><span class="n">ShapleyExplainer</span><span class="p">(</span><span class="n">imputer</span><span class="o">=</span><span class="s2">"baseline"</span><span class="p">,</span> <span class="n">max_order</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
 </span></pre></div>
 </div>
-<p><a class="reference external" href="https://shapiq.readthedocs.io/en/latest/generated/shapiq.interaction_values.InteractionValues.html#shapiq.interaction_values.InteractionValues" title="(in shapiq v1.8.1.dev76+gfc94eab6e)"><code class="xref py py-class docutils literal notranslate"><span class="pre">InteractionValues</span></code></a> can be plotted by <a class="reference external" href="https://shapiq.readthedocs.io"><code class="docutils literal notranslate"><span class="pre">shapiq</span></code></a> itself:</p>
+<p><a class="reference external" href="https://shapiq.readthedocs.io/en/latest/generated/shapiq.interaction_values.InteractionValues.html#shapiq.interaction_values.InteractionValues" title="(in shapiq v1.9.1.dev1+g20d9aa657)"><code class="xref py py-class docutils literal notranslate"><span class="pre">InteractionValues</span></code></a> can be plotted by <a class="reference external" href="https://shapiq.readthedocs.io"><code class="docutils literal notranslate"><span class="pre">shapiq</span></code></a> itself:</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="n">values</span> <span class="o">=</span> <span class="n">explanation</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
 </span><span data-line="2"><span class="n">values</span><span class="o">.</span><span class="n">plot_waterfall</span><span class="p">(</span><span class="n">feature_names</span><span class="o">=</span><span class="n">values</span><span class="o">.</span><span class="n">feature_names</span><span class="p">,</span> <span class="n">show</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 </span><span data-line="3"><span class="n">values</span><span class="o">.</span><span class="n">plot_network</span><span class="p">(</span><span class="n">feature_names</span><span class="o">=</span><span class="n">values</span><span class="o">.</span><span class="n">feature_names</span><span class="p">,</span> <span class="n">show</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
@@ -568,7 +568,7 @@ Larger values indicate greater local sensitivity.</p>
   </main>
 </div>
 
-      <script src="_static/documentation_options.js?v=d1ab017b"></script>
+      <script src="_static/documentation_options.js?v=c2bd19ec"></script>
       <script src="_static/doctools.js?v=fd6eb6e6"></script>
       <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
       <script src="_static/clipboard.min.js?v=a7894cd8"></script>
