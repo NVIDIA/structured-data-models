@@ -5,3 +5,302 @@
 
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
+
+from typing import Any, cast
+
+import torch
+import triton
+import triton.language as tl
+from torch import Tensor
+from triton.language.extra import libdevice
+
+
+@triton.jit
+def _quantize_i8_block_kernel(
+    x_ptr,
+    out_ptr,
+    scale_ptr,
+    n_heads,
+    n_rows,
+    batch_stride,
+    head_stride,
+    row_stride,
+    head_dim: tl.constexpr,
+    block: tl.constexpr,
+) -> None:
+    """Quantize a block of rows of one head to INT8 with one scale per row."""
+    batch_head, row_block = tl.program_id(0), tl.program_id(1)
+    offset = batch_head.to(tl.int64) * n_rows * head_dim
+    rows = row_block * block + tl.arange(0, block)
+    dims = tl.arange(0, head_dim)
+    mask = rows[:, None] < n_rows
+    x = tl.load(
+        x_ptr
+        + (batch_head // n_heads).to(tl.int64) * batch_stride
+        + (batch_head % n_heads).to(tl.int64) * head_stride
+        + rows[:, None].to(tl.int64) * row_stride
+        + dims[None, :],
+        mask=mask,
+        other=0.0,
+    ).to(tl.float32)
+    scale = tl.maximum(tl.max(tl.abs(x), 1) / 127.0, 1e-12)  # ty: ignore[invalid-argument-type]
+    tl.store(
+        out_ptr + offset + rows[:, None] * head_dim + dims[None, :],
+        libdevice.rint(x / scale[:, None]).to(tl.int8),
+        mask=mask,
+    )
+    tl.store(scale_ptr + batch_head * n_rows + rows, scale, mask=rows < n_rows)
+
+
+def _quantize_i8_block(x: Tensor, block: int) -> tuple[Tensor, Tensor]:
+    b, h, s, d = x.shape
+    if x.stride(-1) != 1:
+        x = x.contiguous()
+    out = x.new_empty(x.shape, dtype=torch.int8)
+    scale = x.new_empty(b, h, s, dtype=torch.float32)
+    with torch.cuda.device(x.device):
+        cast(Any, _quantize_i8_block_kernel)[(b * h, triton.cdiv(s, block))](  # ty: ignore[invalid-argument-type]
+            x,
+            out,
+            scale,
+            n_heads=h,
+            n_rows=s,
+            batch_stride=x.stride(0),
+            head_stride=x.stride(1),
+            row_stride=x.stride(2),
+            head_dim=d,
+            block=block,
+            enable_fp_fusion=True,
+        )
+
+    return out, scale
+
+
+@triton.jit
+def _attend_tile(
+    q,
+    q_scale,
+    row_max,
+    weight_sum,
+    acc,
+    k_ptr,
+    v_ptr,
+    k_scale_ptr,
+    start,
+    n_context,
+    context_stride,
+    head_dim: tl.constexpr,
+    block_q: tl.constexpr,
+    block_kv: tl.constexpr,
+    masked: tl.constexpr,
+):
+    """Return the online softmax state after one tile of keys."""
+    cols = tl.arange(0, block_kv)
+    dims = tl.arange(0, head_dim)
+    indices = start * block_kv + cols
+    # With a, c < 2 and b < 4, score column 16g + 8a + 2b + c holds key
+    # 16g + 4b + 2a + c of 16-key group g, so the FP8 weights in the Q·Kᵀ
+    # accumulator registers feed P·V without shuffles.
+    group = indices - cols % 16
+    keys = group + cols // 2 % 4 * 4 + cols // 8 % 2 * 2 + cols % 2
+    k_ptrs = k_ptr + keys[None, :] * head_dim + dims[:, None]
+    if masked:
+        k = tl.load(k_ptrs, mask=keys[None, :] < n_context, other=0)
+    else:
+        k = tl.load(k_ptrs)
+    score = tl.dot(q, k, out_dtype=tl.int32).to(tl.float32)
+    if masked:
+        score = tl.where(keys[None, :] < n_context, score, -float("inf"))
+    score_scale = q_scale * tl.load(k_scale_ptr + start)
+    new_max = tl.maximum(row_max, tl.max(score, 1) * score_scale)  # ty: ignore[invalid-argument-type]
+    weights = tl.exp2(score * score_scale[:, None] - (new_max[:, None] - 8.0))
+    correction = tl.exp2(row_max - new_max)
+    weight_sum = weight_sum * correction + tl.sum(weights, 1)  # ty: ignore[invalid-argument-type]
+    v_ptrs = v_ptr + indices[:, None] + dims[None, :] * context_stride
+    if masked:
+        v = tl.load(v_ptrs, mask=indices[:, None] < context_stride, other=0.0)
+    else:
+        v = tl.load(v_ptrs)
+    # Put the weights in key order: [Q, g, a, b, c] -> [Q, g, b, a, c].
+    p = weights.to(tl.float8e4nv).reshape(block_q, block_kv // 16, 2, 4, 2)
+    p = p.permute(0, 1, 3, 2, 4).reshape(block_q, block_kv)
+    # FP16 sums of 64 weights up to 2^8 and values up to 2.25 stay finite:
+    tile = tl.dot(p, v, out_dtype=tl.float16)
+    return new_max, weight_sum, acc * correction[:, None] + tile.to(tl.float32)
+
+
+@triton.jit
+def _attn_fwd__qk_i8__pv_e4m3__scale_block_kernel(
+    q_ptr,
+    k_ptr,
+    v_ptr,
+    q_scale_ptr,
+    k_scale_ptr,
+    v_scale_ptr,
+    out_ptr,
+    n_q_heads: tl.constexpr,
+    n_kv_heads: tl.constexpr,
+    n_queries,
+    n_context,
+    v_batch_stride,
+    v_head_stride,
+    context_stride,
+    head_dim: tl.constexpr,
+    attn_scale: tl.constexpr,
+    block_q: tl.constexpr,
+    block_kv: tl.constexpr,
+) -> None:
+    """Write attention outputs for one query tile and head per program."""
+    query_block, batch_query_head = tl.program_id(0), tl.program_id(1)
+    batch = batch_query_head // n_q_heads
+    query_head = batch_query_head % n_q_heads
+    kv_head = query_head // (n_q_heads // n_kv_heads)
+    batch_kv_head = batch * n_kv_heads + kv_head
+    q_offset = batch_query_head.to(tl.int64) * n_queries * head_dim
+    kv_offset = batch_kv_head.to(tl.int64) * n_context * head_dim
+    rows = query_block * block_q + tl.arange(0, block_q)
+    dims = tl.arange(0, head_dim)
+    q = tl.load(
+        q_ptr + q_offset + rows[:, None] * head_dim + dims[None, :],
+        mask=rows[:, None] < n_queries,
+        other=0,
+    )
+    q_scale = (
+        tl.load(
+            q_scale_ptr + batch_query_head * n_queries + rows,
+            mask=rows < n_queries,
+            other=1.0,
+        )
+        * attn_scale
+        * 1.4426950408889634
+    )
+    k_ptr += kv_offset
+    k_scale_ptr += batch_kv_head * tl.cdiv(n_context, block_kv)  # ty: ignore[invalid-argument-type]
+    v_ptr += (
+        batch.to(tl.int64) * v_batch_stride
+        + kv_head.to(tl.int64) * v_head_stride
+    )
+    value_scale = tl.load(v_scale_ptr + batch_kv_head * head_dim + dims)
+    row_max = tl.full((block_q,), -float("inf"), tl.float32)
+    weight_sum = tl.full((block_q,), 0, tl.float32)
+    acc = tl.full((block_q, head_dim), 0, tl.float32)
+    for start in range(n_context // block_kv):
+        row_max, weight_sum, acc = _attend_tile(  # ty: ignore[invalid-argument-type]
+            q,
+            q_scale,
+            row_max,
+            weight_sum,
+            acc,
+            k_ptr,
+            v_ptr,
+            k_scale_ptr,
+            start,
+            n_context,
+            context_stride,
+            head_dim,
+            block_q,
+            block_kv,
+            masked=tl.constexpr(False),
+        )
+    # Only the last tile of an uneven context has keys to mask.
+    if n_context % block_kv:
+        row_max, weight_sum, acc = _attend_tile(  # ty: ignore[invalid-argument-type]
+            q,
+            q_scale,
+            row_max,
+            weight_sum,
+            acc,
+            k_ptr,
+            v_ptr,
+            k_scale_ptr,
+            n_context // block_kv,
+            n_context,
+            context_stride,
+            head_dim,
+            block_q,
+            block_kv,
+            masked=tl.constexpr(True),
+        )
+    out = acc * value_scale[None, :] / weight_sum[:, None]
+    tl.store(
+        out_ptr + q_offset + rows[:, None] * head_dim + dims[None, :],
+        out,
+        mask=rows[:, None] < n_queries,
+    )
+
+
+def attn_fwd__qk_i8__pv_e4m3__scale_block(
+    q: Tensor,
+    k: Tensor,
+    v: Tensor,
+    ks: Tensor,
+    vs: Tensor,
+    dtype: torch.dtype,
+    scale: float | None = None,
+    context_tile: int = 64,
+    warps: int = 4,
+    stages: int = 4,
+) -> Tensor:
+    """Returns attention with INT8 Q·Kᵀ and FP8 (E4M3) P·V.
+
+    Queries are quantized to INT8 with one scale per row.
+
+    Args:
+        q: Queries with shape ``[B, Hq, Q, C]``.
+        k: INT8 keys with shape ``[B, Hkv, KV, C]``.
+        v: FP8 values of magnitude at most 2.25 with shape ``[B, Hkv, C, KV]``
+            and contiguous rows, which may be zero-padded.
+        ks: Key scales per ``context_tile`` rows with shape
+            ``[B, Hkv, ceil(KV / context_tile)]``.
+        vs: Value scales per channel with shape ``[B, Hkv, C]``.
+        dtype: The output dtype.
+        scale: Attention score multiplier. ``None`` uses ``1 / sqrt(C)``.
+        context_tile: The number of context rows per loop step, at most 64
+            to keep FP16 sums of weighted values finite.
+        warps: The number of warps per program.
+        stages: The number of software pipeline stages.
+    """
+    b, h, m, d = q.shape
+    if k.size(1) == 0 or h % k.size(1):
+        raise ValueError("The number of K/V heads must divide the query heads")
+    if v.stride(-2) % 16:
+        # Rows that aren't 16-byte aligned (copies drop the cache's zero
+        # padding) slow down loads, so pad them again:
+        context = v.size(-1)
+        padded = v.new_zeros(*v.size()[:-1], context - context % -context_tile)
+        padded[..., :context] = v
+        v = padded
+    n = k.size(-2)
+    query_tile = min(128, max(16, triton.next_power_of_2(m)))  # ty: ignore[invalid-argument-type]
+    q, qs = _quantize_i8_block(q, block=query_tile)
+    output = q.new_empty(q.shape, dtype=dtype)
+    batch_tile = 65_535 // h
+    with torch.cuda.device(q.device):
+        for start in range(0, b, batch_tile):
+            batch = slice(start, start + batch_tile)
+            grid = (triton.cdiv(m, query_tile), min(batch_tile, b - start) * h)  # ty: ignore[invalid-argument-type]
+            cast(Any, _attn_fwd__qk_i8__pv_e4m3__scale_block_kernel)[grid](
+                q[batch],
+                k[batch],
+                v[batch],
+                qs[batch],
+                ks[batch],
+                vs[batch],
+                output[batch],
+                n_q_heads=h,
+                n_kv_heads=k.size(1),
+                n_queries=m,
+                n_context=n,
+                v_batch_stride=v.stride(0),
+                v_head_stride=v.stride(1),
+                context_stride=v.stride(2),
+                head_dim=d,
+                attn_scale=d**-0.5 if scale is None else scale,
+                block_q=query_tile,
+                block_kv=context_tile,
+                num_warps=warps,
+                num_stages=stages,
+                enable_fp_fusion=True,
+            )
+
+    return output
