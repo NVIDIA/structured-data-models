@@ -241,7 +241,9 @@ def attn_fwd__qk_i8__pv_e4m3__scale_block(
     warps: int = 4,
     stages: int = 4,
 ) -> Tensor:
-    """Returns attention with INT8 Q·Kᵀ and FP8 (E4M3) P·V.
+    """Returns attention with INT8 Q·Kᵀ and FP8 (E4M3) P·V from the
+    `"SageAttention2: Efficient Attention with Thorough Outlier Smoothing and
+    Per-thread INT4 Quantization" <https://arxiv.org/abs/2411.10958>`_ paper.
 
     Queries are quantized to INT8 with one scale per row.
 
