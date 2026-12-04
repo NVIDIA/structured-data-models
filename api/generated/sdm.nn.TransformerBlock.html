@@ -361,7 +361,8 @@ data-aria-dark="Switch to auto color mode">
 <dd class="field-odd"><ul class="simple">
 <li><p><strong>channels</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a>) – The number of input and output channels.</p></li>
 <li><p><strong>num_query_heads</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a>) – The number of query attention heads.</p></li>
-<li><p><strong>mlp</strong> (<a class="reference external" href="https://docs.pytorch.org/docs/stable/generated/torch.nn.Module.html#torch.nn.Module" title="(in PyTorch v2.15)"><em>Module</em></a><em> | </em><em>None</em>) – Feedforward module applied after the attention residual.</p></li>
+<li><p><strong>mlp</strong> (<a class="reference external" href="https://docs.pytorch.org/docs/stable/generated/torch.nn.Module.html#torch.nn.Module" title="(in PyTorch v2.15)"><em>Module</em></a><em> | </em><em>None</em>) – Feedforward module applied to each token after the attention
+residual.</p></li>
 <li><p><strong>num_key_value_heads</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a><em> | </em><em>None</em>) – The number of key/value attention heads.
 Defaults to <code class="docutils literal notranslate"><span class="pre">num_query_heads</span></code> (standard multi-head attention).</p></li>
 <li><p><strong>query_norm</strong> (<a class="reference external" href="https://docs.pytorch.org/docs/stable/generated/torch.nn.Module.html#torch.nn.Module" title="(in PyTorch v2.15)"><em>Module</em></a><em> | </em><em>None</em>) – Normalization applied to query inputs before attention.</p></li>
@@ -465,7 +466,7 @@ Otherwise, a tuple of the output tensor and a
   </main>
 </div>
 
-      <script src="../../_static/documentation_options.js?v=519441ce"></script>
+      <script src="../../_static/documentation_options.js?v=60a4f642"></script>
       <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
       <script src="../../_static/clipboard.min.js?v=a7894cd8"></script>
