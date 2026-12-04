@@ -40,10 +40,10 @@ from benchmark.tabular.finetune import (
     full_finetune,
     kumo_small_binary_epochs,
 )
-from benchmark.tabular.fp8 import use_fp8
+from benchmark.tabular.fp8 import set_fp8_attention, use_fp8
 
 Task = Literal["classification", "regression"]
-ModelFactory = Callable[[Task, torch.device, bool], sdm.models.ICLModel]
+ModelFactory = Callable[[Task, torch.device], sdm.models.ICLModel]
 
 # `factory` is `@lru_cache`d, so fine-tuning would leak across shared
 # instances without resetting pristine weights before every fit().
@@ -67,40 +67,27 @@ class ModelConfig:
 def _create_tabiclv2(
     task: Task,
     device: torch.device,
-    fp8: bool,
 ) -> sdm.models.TabICLv2:
-    return sdm.models.TabICLv2(
-        task=task,
-        attention_backend={"icl": "fp8"} if fp8 else "torch",
-        device=device,
-    )
+    return sdm.models.TabICLv2(task=task, device=device)
 
 
 @lru_cache(maxsize=2)
 def _create_kumo_tabular(
     task: Task,
     device: torch.device,
-    fp8: bool,
     size: Literal["small", "medium", "large"],
 ) -> sdm.models.KumoTabular:
-    return sdm.models.KumoTabular(
-        task=task,
-        size=size,
-        attention_backend={"icl": "fp8"} if fp8 else "torch",
-        device=device,
-    )
+    return sdm.models.KumoTabular(task=task, size=size, device=device)
 
 
 @lru_cache(maxsize=1)
 def _create_tabfm(
     task: Task,
     device: torch.device,
-    fp8: bool,
 ) -> sdm.models.TabFM:
     return sdm.models.TabFM(
         task=task,
         accept_license=True,
-        attention_backend={"icl": "fp8"} if fp8 else "torch",
         device=device,
     )
 
@@ -345,9 +332,12 @@ class SDMMethod(Method):
         x_train = self._to_table(N_train, C_train)
         y_train = self._to_target(self.y["train"])
         task: Task = "regression" if self.is_regression else "classification"
-        fp8 = self._attention_backend == "fp8" and use_fp8(*x_train.shape)
+        self.model = self._config.factory(task, self._device)
+        fp8 = False
+        if self._attention_backend == "fp8":
+            fp8 = use_fp8(*x_train.shape)
+            set_fp8_attention(self.model, fp8)
         self.attention_backend = "fp8" if fp8 else "torch"
-        self.model = self._config.factory(task, self._device, fp8)
         generator = torch.Generator(device=self._device).manual_seed(
             self.args.seed
         )

@@ -34,7 +34,7 @@ from benchmark.tabular.finetune import (
     full_finetune,
     kumo_small_binary_epochs,
 )
-from benchmark.tabular.fp8 import use_fp8
+from benchmark.tabular.fp8 import set_fp8_attention, use_fp8
 
 Task = Literal["classification", "regression"]
 KumoTabularSize = Literal["small", "medium", "large"]
@@ -86,7 +86,6 @@ class SDMModel(AbstractTorchModel, abc.ABC):
     def _create_model(
         task: Task,
         device: torch.device,
-        attention_backend: str | dict[str, str],
     ) -> sdm.models.ICLModel:
         pass
 
@@ -141,20 +140,16 @@ class SDMModel(AbstractTorchModel, abc.ABC):
             if self.problem_type == REGRESSION
             else "classification"
         )
-        fp8 = False
+        self.model = self._create_model(task=task, device=self._device)
+        self._fp8 = False
         if params["attention_backend"] == "fp8":
             rows = min(len(X), params["max_context_size"] or len(X))
-            fp8 = use_fp8(rows, X.shape[1])
+            self._fp8 = use_fp8(rows, X.shape[1])
+            set_fp8_attention(self.model, self._fp8)
             print(
                 f"[fp8] ag_key={self.ag_key} rows={rows} "
-                f"columns={X.shape[1]} used={fp8}"
+                f"columns={X.shape[1]} used={self._fp8}"
             )
-        self._attention_backend = {"icl": "fp8"} if fp8 else "torch"
-        self.model = self._create_model(
-            task=task,
-            device=self._device,
-            attention_backend=self._attention_backend,
-        )
 
         generator: torch.Generator | None = None
         if self.random_seed is not None:
@@ -251,7 +246,7 @@ class SDMModel(AbstractTorchModel, abc.ABC):
                     num_estimators=num_estimators,
                     estimator_batch_size=self._estimator_batch_size(x_context),
                     generator=generator,
-                    kv_cache_dtype="fp8_per_head" if fp8 else None,
+                    kv_cache_dtype="fp8_per_head" if self._fp8 else None,
                 )
             return
 
@@ -281,6 +276,9 @@ class SDMModel(AbstractTorchModel, abc.ABC):
                 self._num_estimators,
                 *x_query.size(),
             )
+        # The network is shared, so another fit may have switched it.
+        if self._get_model_params()["attention_backend"] == "fp8":
+            set_fp8_attention(self.model, self._fp8)
 
         with (
             torch.inference_mode(),
@@ -362,26 +360,19 @@ class SDMTabICLv2Model(SDMModel):
     def _create_model(
         task: Task,
         device: torch.device,
-        attention_backend: str | dict[str, str],
     ) -> sdm.models.TabICLv2:
-        return sdm.models.TabICLv2(
-            task=task,
-            attention_backend=attention_backend,
-            device=device,
-        )
+        return sdm.models.TabICLv2(task=task, device=device)
 
 
 def _load_kumo_network(
     *,
     task: str,
     size: KumoTabularSize,
-    attention_backend: str | dict[str, str],
     device: torch.device,
 ) -> torch.nn.Module:
     return sdm.models.KumoTabular(
         task=task,
         size=size,
-        attention_backend=attention_backend,
         device=device,
     ).models[task]
 
@@ -397,7 +388,7 @@ class SDMKumoTabularModel(SDMModel):
     }
     shared_weights: ClassVar[SharedWeights] = SharedWeights(
         loader="benchmark.tabular.model:_load_kumo_network",
-        key=("task", "size", "attention_backend"),
+        key=("task", "size"),
     )
 
     @classmethod
@@ -417,7 +408,6 @@ class SDMKumoTabularModel(SDMModel):
         cls,
         task: Task,
         device: torch.device,
-        attention_backend: str | dict[str, str],
     ) -> sdm.models.KumoTabular:
         model = sdm.models.KumoTabular(
             task=task,
@@ -428,7 +418,6 @@ class SDMKumoTabularModel(SDMModel):
         model.models[task] = _load_kumo_network(
             task=task,
             size=cls.size,
-            attention_backend=attention_backend,
             device=device,
         )
         return model
@@ -455,7 +444,6 @@ class SDMKumoTabularModel(SDMModel):
             served.models[task] = _load_kumo_network(
                 task=task,
                 size=self.size,
-                attention_backend=self._attention_backend,
                 device=self._device,
             )
 
@@ -524,12 +512,10 @@ class SDMTabFMModel(SDMModel):
     def _create_model(
         task: Task,
         device: torch.device,
-        attention_backend: str | dict[str, str],
     ) -> sdm.models.TabFM:
         return sdm.models.TabFM(
             task=task,
             accept_license=True,
-            attention_backend=attention_backend,
             device=device,
         )
 
