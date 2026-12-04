@@ -8,6 +8,7 @@ import torch
 
 from sdm.cache import Cache, Float8PerHead, KVCacheEntry
 from sdm.models.kumo.tabular.icl import ICLBlock
+from sdm.nn.attention_backend import TorchAttentionBackend
 from sdm.testing import withCUDA
 
 
@@ -85,6 +86,8 @@ def test_icl_block(
 
 @pytest.mark.parametrize("train_size", [None, [3, 5]])
 def test_icl_block_fp8_query_scales(train_size: list[int] | None) -> None:
+    backend = TorchAttentionBackend()
+    backend.use_query_scale = True
     blocks = [
         ICLBlock(
             num_classes=3,
@@ -93,6 +96,7 @@ def test_icl_block_fp8_query_scales(train_size: list[int] | None) -> None:
             num_layers=num_layers,
             num_heads=2,
             num_key_value_heads_for_query=1,
+            attention_backend=backend,
         )
         for num_layers in (2, 3)
     ]
@@ -116,7 +120,36 @@ def test_icl_block_fp8_query_scales(train_size: list[int] | None) -> None:
     # The last layer stores the scale it stores as a middle layer.
     assert len(caches[0]) == 2
     for key, entry in caches[0].items():
+        query_scale = cast(KVCacheEntry, entry).query_scale
+        assert query_scale is not None
         torch.testing.assert_close(
-            actual=cast(KVCacheEntry, entry).query_scale,
+            actual=query_scale,
             expected=cast(KVCacheEntry, caches[1][key]).query_scale,
         )
+
+
+@pytest.mark.parametrize(
+    ("attention_backend", "stored"),
+    [("fp8", True), ("fp8_dynamic", False)],
+)
+def test_icl_block_fp8_attention_backend_query_scales(
+    attention_backend: str,
+    stored: bool,
+) -> None:
+    # At fit, a single layer has no queries, so no FP8 kernel runs.
+    block = ICLBlock(
+        num_classes=3,
+        out_channels=4,
+        channels=8,
+        num_layers=1,
+        num_heads=2,
+        attention_backend=attention_backend,
+    )
+    cache = Cache(kv_cache_dtype={"icl": Float8PerHead()})
+    with torch.no_grad():
+        block(x=torch.randn(2, 3, 8), y=torch.randint(3, (2, 3)), cache=cache)
+
+    assert [
+        cast(KVCacheEntry, entry).query_scale is not None
+        for entry in cache.values()
+    ] == [stored]
