@@ -45,9 +45,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: pytest RTX PRO 6000
+          - name: pytest (RTX PRO 6000)
             runner: linux-amd64-gpu-rtxpro6000-latest-1
-          # - name: pytest L4
+          # - name: pytest (L4)
           #   runner: linux-arm64-gpu-l4-latest-1
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
@@ -122,6 +122,7 @@ jobs:
           pytest -m cuda -rs --durations=25
 
   example:
+    name: example (L4)
     needs: trigger
     if: needs.trigger.outputs.full_test == 'true'
     runs-on: linux-arm64-gpu-l4-latest-1
