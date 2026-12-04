@@ -213,9 +213,11 @@ def test_quantized_attention_backend(
             query, other.key, other.value, **options
         ) == isinstance(dtype, type(kv_cache_dtype))
 
-    # A key/value batch broadcast to the queries reads the same entries:
+    # A key/value batch broadcast to the queries reads the same entries, as
+    # does a copy, which drops the zero padding of INT8-cache values:
     broadcast = quantized._apply_tensor(lambda t: t[:1].expand_as(t))
-    for key_value in (quantized, broadcast):
+    copy = quantized._apply_tensor(lambda t: t.clone())
+    for key_value in (quantized, broadcast, copy):
         quantized_key = cast(QuantizedTensor, key_value.key)
         quantized_value = cast(QuantizedTensor, key_value.value)
         with torch.inference_mode():
