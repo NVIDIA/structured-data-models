@@ -37,8 +37,9 @@ class SDPA(torch.nn.Module):
         dropout: Attention dropout probability.
         attention_backend: The attention backend, or its name: ``"torch"``
             (default), ``"fa3"`` for FlashAttention-3 on Hopper with FP16/BF16
-            inputs, or ``"fp8"`` for FP8 attention on keys and values
-            quantized with one scale per head.
+            inputs, ``"fp8"`` for FP8 attention on keys and values quantized
+            with one scale per head, or ``"fp8_dynamic"`` for ``"fp8"`` with
+            query scales computed per call.
     """
 
     def __init__(
@@ -98,7 +99,7 @@ class SDPA(torch.nn.Module):
                 attention. Floating-point masks act as additive bias.
             is_causal: Apply an upper-left causal attention mask.
             query_scale: Scales with shape ``[..., 1, Hq, 1]`` for backends
-                that quantize queries.
+                with ``use_query_scale`` set.
 
         Returns:
             Tensor with shape ``[..., Q, Hq, C]``.
@@ -474,6 +475,7 @@ class Attention(torch.nn.Module):
         if (
             isinstance(key, QuantizedTensor)
             and not isinstance(key_value, KVCacheEntry)
+            and self.sdpa.backend.use_query_scale
             and query.size()[:-3] == key.size()[:-3]
             and query.numel() > 0
         ):
@@ -931,7 +933,9 @@ class TransformerBlock(torch.nn.Module):
         self,
         query: Tensor,  # [..., Q, C]
         key_len: Tensor | int,
-    ) -> Tensor:  # [..., 1, Hq, 1]
+    ) -> Tensor | None:  # [..., 1, Hq, 1]
+        if not self.attn.sdpa.backend.use_query_scale:
+            return None
         if self.query_norm is not None:
             query = self.query_norm(query)
         return self.attn._query_scale(query, key_len=key_len)

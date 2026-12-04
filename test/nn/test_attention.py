@@ -436,6 +436,7 @@ def test_attention_kv_cache(qassmax: bool) -> None:
 class FP8QueryBackend(TorchAttentionBackend):
     r"""Rounds queries to FP8 (E4M3) like :class:`FP8AttentionBackend`."""
 
+    use_query_scale = True
     query: Tensor
 
     def forward(
@@ -535,6 +536,7 @@ def test_attention_fp8_kv_cache_torch_backend() -> None:
             key_value=KVCacheEntry(key=key, value=value),
         )
 
+    assert kv.query_scale is None
     torch.testing.assert_close(actual=out, expected=expected)
 
 

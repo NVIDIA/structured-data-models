@@ -26,8 +26,14 @@ T = TypeVar("T", bound="AttentionBackend")
 
 
 class AttentionBackend(abc.ABC):
-    r"""Base class for attention kernels of an attention layer."""
+    r"""Base class for attention kernels of an attention layer.
 
+    Attributes:
+        use_query_scale: Whether fit stores a query scale for this layer and
+            :meth:`forward` uses it.
+    """
+
+    use_query_scale: bool = False
     _registry: ClassVar[dict[str, type["AttentionBackend"]]] = {}
 
     @staticmethod
@@ -104,7 +110,7 @@ class AttentionBackend(abc.ABC):
     ) -> Tensor:
         r"""Returns the attention output with shape ``[B, Q, Hq, Cv]``.
 
-        Backends that quantize queries use ``query_scale`` with shape
+        Backends with ``use_query_scale`` set use ``query_scale`` with shape
         ``[B, 1, Hq, 1]`` as their scales if given.
         """
 
@@ -224,7 +230,14 @@ class FP8AttentionBackend(AttentionBackend):
     capability 8.9, 9.0, 12.0 or 12.1 and 32, 64, 128 or 256 channels per
     head, and declines masks, padding, causal attention, dropout, gradients,
     and ``torch.compile``.
+
+    Args:
+        use_query_scale: Whether to use the given query scales, e.g. those
+            stored at fit, instead of computing them from each call's queries.
     """
+
+    def __init__(self, use_query_scale: bool = True) -> None:
+        self.use_query_scale = use_query_scale
 
     def supports(  # noqa: D102
         self,
@@ -291,7 +304,7 @@ class FP8AttentionBackend(AttentionBackend):
         fp8_query = QuantizedTensor.quantize(
             tensor=query,
             dim=(-3, -1),
-            scale=query_scale,
+            scale=query_scale if self.use_query_scale else None,
         )
 
         # Launch settings measured to avoid register spills:
@@ -321,6 +334,14 @@ class FP8AttentionBackend(AttentionBackend):
             fuse_score_scale=blackwell_64,
         )  # [B, Hq, Q, C]
         return out.transpose(1, 2)
+
+
+@AttentionBackend.register("fp8_dynamic")
+class FP8DynamicAttentionBackend(FP8AttentionBackend):
+    r"""``FP8AttentionBackend`` with ``use_query_scale=False``."""
+
+    def __init__(self) -> None:
+        super().__init__(use_query_scale=False)
 
 
 def _backend_per_group(

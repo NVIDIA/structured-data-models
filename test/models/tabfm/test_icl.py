@@ -7,9 +7,12 @@ import torch
 
 from sdm.cache import Cache, KVCacheEntry
 from sdm.models.tabfm.icl import ICLBlock
+from sdm.nn.attention_backend import TorchAttentionBackend
 
 
 def test_icl_block_fp8_query_scales() -> None:
+    backend = TorchAttentionBackend()
+    backend.use_query_scale = True
     blocks = [
         ICLBlock(
             num_classes=3,
@@ -17,6 +20,7 @@ def test_icl_block_fp8_query_scales() -> None:
             channels=8,
             num_layers=num_layers,
             num_heads=2,
+            attention_backend=backend,
         )
         for num_layers in (2, 3)
     ]
@@ -33,7 +37,9 @@ def test_icl_block_fp8_query_scales() -> None:
     # The last layer stores the scale it stores as a middle layer.
     assert len(caches[0]) == 2
     for key, entry in caches[0].items():
+        query_scale = cast(KVCacheEntry, entry).query_scale
+        assert query_scale is not None
         torch.testing.assert_close(
-            actual=cast(KVCacheEntry, entry).query_scale,
+            actual=query_scale,
             expected=cast(KVCacheEntry, caches[1][key]).query_scale,
         )

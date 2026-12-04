@@ -106,7 +106,7 @@ def test_sdpa_backend() -> None:
 
 def test_attention_backend_list_registry() -> None:
     names = AttentionBackend.list_registry()
-    assert {"torch", "fa3", "fp8"} <= set(names)
+    assert {"torch", "fa3", "fp8", "fp8_dynamic"} <= set(names)
 
 
 @onlyCUDA
@@ -196,3 +196,36 @@ def test_fp8_attention_backend(channels: int, context: int) -> None:
     error = (out.float() - expected.float()).square().mean(dim=(1, 3)).sqrt()
     norm = expected.float().square().mean(dim=(1, 3)).sqrt()
     assert error.div(norm).max() < 0.08
+
+
+@onlyCUDA
+def test_fp8_attention_backend_query_scale() -> None:
+    pytest.importorskip("triton")
+    capability = torch.cuda.get_device_capability()
+    if capability not in {(8, 9), (9, 0), (12, 0), (12, 1)}:
+        pytest.skip("FP8AttentionBackend does not support this GPU")
+    query = torch.randn(2, 129, 8, 64, device="cuda", dtype=torch.float16)
+    key = torch.randn(2, 513, 2, 64, device="cuda", dtype=torch.float16)
+    fp8 = Float8PerHead()
+    options = {
+        "key": fp8.quantize(key),
+        "value": fp8.quantize(torch.randn_like(key)),
+        "attn_mask": None,
+        "seqused_key_value": None,
+        "is_causal": False,
+        "dropout_p": 0.0,
+        "scale": None,
+    }
+    query_scale = torch.full((2, 1, 8, 1), 1e-3, device="cuda")
+    backend = FP8AttentionBackend()
+    dynamic = AttentionBackend.from_registry("fp8_dynamic")
+
+    with torch.inference_mode():
+        expected = backend.forward(query, query_scale=None, **options)
+        torch.testing.assert_close(
+            actual=dynamic.forward(query, query_scale=query_scale, **options),
+            expected=expected,
+        )
+        out = backend.forward(query, query_scale=query_scale, **options)
+
+    assert not out.equal(expected)
