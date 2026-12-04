@@ -101,10 +101,16 @@ def _call_compiled_model(
     # are no inference tensors.
     x = x.contiguous()
     columns = {key: value.clone() for key, value in columns.items()}
+    # Each input marks the dimensions of the table it has, so that fits with
+    # other numbers of estimators (-3), rows (-2) or columns (-1) reuse the
+    # compiled model. The query is `[E, R, C]`:
     _mark_dynamic(x, {-3: -3, -2: -2, -1: -1}, dynamic_dims)
+    # Its targets are empty, `[E, 0]`, as the cache holds the context:
     _mark_dynamic(y, {-3: -2}, dynamic_dims)
+    # Tensors per column are `[E, C]`:
     for value in columns.values():
         _mark_dynamic(value, {-3: -2, -1: -1}, dynamic_dims)
+    # Cache entries mark the dimensions they were recorded with:
     if cache is not None:
         cache._mark_dynamic(dynamic_dims)
     out = compiled_model(x=x, y=y, cache=cache, **(kwargs | columns))
