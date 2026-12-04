@@ -1,10 +1,13 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+from typing import cast
+
 import pytest
 import torch
 
 from sdm import Recipe
+from sdm.cache import Cache, KVCacheEntry, QuantizedTensor
 from sdm.models import TabICLv2
 from sdm.models.tabiclv2.model import _TabICLv2
 from sdm.models.tabiclv2.row_embedding import RowEmbedding
@@ -164,6 +167,30 @@ def test_num_estimators(
     out = model.predict(x_query)
     assert out.size() == (*batch_shape, R_query, 999)
     model.clear()
+
+
+def test_fit_fp8_quantizes_only_icl_cache() -> None:
+    model = TabICLv2(pretrained=False)
+    model.fit(
+        x=torch.randn(5, 6),
+        y=torch.randn(5, 1),
+        kv_cache_dtype="fp8_per_head",
+    )
+
+    assert model._cache is not None
+    quantized = {
+        (
+            str(key).split(".")[0],
+            isinstance(entry.key, QuantizedTensor),
+            isinstance(entry.value, QuantizedTensor),
+        )
+        for key, entry in cast(Cache, model._cache[0]).items()
+        if isinstance(entry, KVCacheEntry)
+    }
+    assert quantized == {
+        ("row_embedding", False, False),
+        ("icl_block", True, True),
+    }
 
 
 @withCUDA

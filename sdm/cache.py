@@ -290,7 +290,7 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
 
     @property
     def kv_cache_dtype(self) -> KVCacheDType:
-        r"""The storage dtype of cached key/value projections."""
+        r"""The storage dtype of key/value projections cached by ICL layers."""
         return self._kv_cache_dtype
 
     def size(self) -> int:
