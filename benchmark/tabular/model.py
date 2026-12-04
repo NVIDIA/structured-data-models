@@ -34,7 +34,7 @@ from benchmark.tabular.finetune import (
     full_finetune,
     kumo_small_binary_epochs,
 )
-from benchmark.tabular.fp8 import set_fp8_attention, use_fp8
+from benchmark.tabular.fp8 import KV_CACHE_DTYPES, set_fp8_attention, use_fp8
 
 Task = Literal["classification", "regression"]
 KumoTabularSize = Literal["small", "medium", "large"]
@@ -142,13 +142,15 @@ class SDMModel(AbstractTorchModel, abc.ABC):
         )
         self.model = self._create_model(task=task, device=self._device)
         self._fp8 = False
-        if params["attention_backend"] == "fp8":
+        if params["attention_backend"] in KV_CACHE_DTYPES:
             rows = min(len(X), params["max_context_size"] or len(X))
             self._fp8 = use_fp8(rows, X.shape[1])
-            set_fp8_attention(self.model, self._fp8)
+            set_fp8_attention(
+                self.model, self._fp8, params["attention_backend"]
+            )
             print(
-                f"[fp8] ag_key={self.ag_key} rows={rows} "
-                f"columns={X.shape[1]} used={self._fp8}"
+                f"[{params['attention_backend']}] ag_key={self.ag_key} "
+                f"rows={rows} columns={X.shape[1]} used={self._fp8}"
             )
 
         generator: torch.Generator | None = None
@@ -246,9 +248,11 @@ class SDMModel(AbstractTorchModel, abc.ABC):
                     num_estimators=num_estimators,
                     estimator_batch_size=self._estimator_batch_size(x_context),
                     generator=generator,
-                    kv_cache_dtype={"icl": "fp8_per_head"}
-                    if self._fp8
-                    else None,
+                    kv_cache_dtype=(
+                        KV_CACHE_DTYPES[params["attention_backend"]]
+                        if self._fp8
+                        else None
+                    ),
                 )
             return
 
@@ -279,8 +283,9 @@ class SDMModel(AbstractTorchModel, abc.ABC):
                 *x_query.size(),
             )
         # The network is shared, so another fit may have switched it.
-        if self._get_model_params()["attention_backend"] == "fp8":
-            set_fp8_attention(self.model, self._fp8)
+        backend_name = self._get_model_params()["attention_backend"]
+        if backend_name in KV_CACHE_DTYPES:
+            set_fp8_attention(self.model, self._fp8, backend_name)
 
         with (
             torch.inference_mode(),

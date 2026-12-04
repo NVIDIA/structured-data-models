@@ -52,9 +52,12 @@ parser.add_argument(
 )
 parser.add_argument(
     "--attention-backend",
-    choices=("torch", "fp8"),
+    choices=("torch", "fp8", "int8"),
     default="torch",
-    help="'fp8' runs FP8 attention on datasets large enough to benefit.",
+    help=(
+        "'fp8' (FP8) and 'int8' (INT8 Q.K^T, FP8 P.V) run quantized "
+        "attention on datasets large enough to benefit."
+    ),
 )
 add_finetune_args(parser)
 args = parser.parse_args()
@@ -62,10 +65,13 @@ args = parser.parse_args()
 os.environ["SDM_ENABLE_CATEGORY_CHECKS"] = "0"
 
 model_config = MODEL_CONFIGS[args.model]
+suffix = (
+    "" if args.attention_backend == "torch" else f"-{args.attention_backend}"
+)
 result_dir = (
     Path(__file__).parent.parent
     / "tabarena_out"
-    / (model_config.name + ("-fp8" if args.attention_backend == "fp8" else ""))
+    / (model_config.name + suffix)
     / "outer_model"
 )
 
@@ -83,10 +89,11 @@ if finetune_overrides and not is_finetuning:
         "a '-ft' variant, so fine-tuning is disabled and the flags would "
         "silently have no effect; pass the matching '-ft' model instead."
     )
-if args.attention_backend == "fp8" and is_finetuning:
+if args.attention_backend != "torch" and is_finetuning:
     raise ValueError(
-        "--attention-backend fp8 is only supported for inference for now; "
-        "pass a model without '-ft' or drop --attention-backend fp8."
+        f"--attention-backend {args.attention_backend} is only supported for "
+        "inference for now; pass a model without '-ft' or drop "
+        "--attention-backend."
     )
 config.update(finetune_overrides)
 

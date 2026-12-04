@@ -19,10 +19,21 @@ def use_fp8(rows: int, columns: int) -> bool:
     return rows >= FP8_MIN_ROWS and columns <= FP8_MAX_COLUMNS
 
 
+# The K/V cache dtypes, by layer group, that each quantized backend reads.
+KV_CACHE_DTYPES = {
+    "fp8": {"icl": "fp8_per_head"},
+    "int8": {"icl": "int8_fp8"},
+}
+
+
 # TODO: Support changing attention backend in-place.
-def set_fp8_attention(model: sdm.models.ICLModel, fp8: bool) -> None:
-    """Runs the in-context attention of a model in FP8 or in 16-bit."""
-    backend = AttentionBackend.from_registry("fp8" if fp8 else "torch")
+def set_fp8_attention(
+    model: sdm.models.ICLModel,
+    fp8: bool,
+    backend_name: str = "fp8",
+) -> None:
+    """Runs the in-context attention of a model quantized or in 16-bit."""
+    backend = AttentionBackend.from_registry(backend_name if fp8 else "torch")
     for name, module in model.named_modules():
         if isinstance(module, SDPA) and ".icl_block." in name:
             module.backend = backend
