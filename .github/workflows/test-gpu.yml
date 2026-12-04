@@ -74,6 +74,7 @@ jobs:
             --find-links=https://data.pyg.org/whl/torch-2.15.0+cu132.html \
             --index-strategy=unsafe-best-match \
             --group=test \
+            'numpy<2.5' \
             .
 
       - name: GPU sanity check
