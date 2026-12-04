@@ -833,7 +833,7 @@ class TransformerBlock(torch.nn.Module):
 
                 if flat_kv is None:
                     flat_kv = chunk_kv._apply_tensor(
-                        lambda t: _new_zeros_like(t, batch_size)
+                        lambda t: _new_like(t, batch_size)
                     )
                 for flat, kv in zip(
                     flat_kv._tensors(), chunk_kv._tensors(), strict=True
@@ -970,7 +970,9 @@ class TransformerBlock(torch.nn.Module):
         return max(limit, 1)
 
 
-def _new_zeros_like(tensor: Tensor, batch_size: int) -> Tensor:
+def _new_like(tensor: Tensor, batch_size: int) -> Tensor:
+    if tensor.is_contiguous():
+        return tensor.new_empty(batch_size, *tensor.size()[1:])
     # Keep the memory layout of quantized keys and values, zero padding
     # included.
     batch_stride = max(
