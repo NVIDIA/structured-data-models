@@ -119,7 +119,8 @@ class KumoTabular(ICLModel):
             tables reuse it. The feature processors, the output step,
             :meth:`~sdm.models.ICLModel.fit`,
             :meth:`~sdm.models.ICLModel.forward` and predictions with
-            gradients run uncompiled. The setting
+            gradients run uncompiled, and so do copies and loaded models, as
+            compiling is a runtime choice. The setting
             ``"dynamic_dims"`` holds the dimensions of the query, ``[R, D]``,
             whose size may change without compiling again, by default
             ``(-2, -1)``: the rows, of the query and of the context, and the
@@ -355,10 +356,17 @@ class KumoTabular(ICLModel):
         )
 
     def __getstate__(self) -> dict[str, object]:
-        # Copies compile their own models on their first prediction.
+        # Like `torch.nn.Module.compile`, compiling is a runtime choice:
+        # copies and loaded models predict uncompiled.
         state = super().__getstate__()
-        state["_compiled_models"] = None
+        state.pop("_compile_kwargs", None)
+        state.pop("_compiled_models", None)
         return state
+
+    def __setstate__(self, state: dict[str, object]) -> None:
+        super().__setstate__(state)
+        self._compile_kwargs = None
+        self._compiled_models = None
 
     def __repr__(self) -> str:
         return f"{self.__class__.__name__}(size={self.size!r})"

@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import copy
+import pickle
 from typing import Any, ClassVar, Literal, cast
 
 import pandas as pd
@@ -42,10 +43,8 @@ def _build(
 
 
 def _uncompiled(model: KumoTabular) -> KumoTabular:
-    # A copy of the fitted model that predicts without compiling.
-    reference = copy.deepcopy(model)
-    reference._compile_kwargs = None
-    return reference
+    # Copies of a fitted model predict without compiling.
+    return copy.deepcopy(model)
 
 
 @pytest.fixture
@@ -644,6 +643,20 @@ def test_compile_predict_gradients() -> None:
     model.predict(query).numerical.sum().backward()
     assert query.grad is not None
     assert counter.frame_count == 0
+
+
+@pytest.mark.usefixtures("compilation")
+def test_compile_predict_copies() -> None:
+    counter = CompileCounter()
+    model = _build("regression", "small", compile_predict={"backend": counter})
+    x = torch.randn(48, 4)
+    model.fit(x[:40], torch.randn(40, 1), num_estimators=2)
+    model.predict(x[40:])
+    # Compiling is a runtime choice: copies and loaded models predict
+    # uncompiled.
+    for copied in (copy.deepcopy(model), pickle.loads(pickle.dumps(model))):
+        copied.predict(x[40:])
+    assert counter.frame_count == 1
 
 
 @pytest.mark.usefixtures("compilation")
