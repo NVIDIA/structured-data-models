@@ -22,7 +22,6 @@ def use_fp8(rows: int, columns: int) -> bool:
 def set_fp8_attention(model: sdm.models.ICLModel, fp8: bool) -> None:
     """Runs the in-context attention of a model in FP8 or in 16-bit."""
     backend = AttentionBackend.from_registry("fp8" if fp8 else "torch")
-    for network in model.models.values():
-        for module in network.icl_block.modules():
-            if isinstance(module, SDPA):
-                module.backend = backend
+    for name, module in model.named_modules():
+        if isinstance(module, SDPA) and ".icl_block." in name:
+            module.backend = backend
