@@ -226,8 +226,8 @@ class FP8AttentionBackend(AttentionBackend):
     and ``torch.compile``.
 
     Args:
-        query_scale: ``"fit"`` (default) uses ``query_scale`` when given, and
-            ``"call"`` computes query scales from each call's queries.
+        query_scale: ``"fit"`` (default) uses given query scales, and
+            ``"call"`` computes them from each call's queries.
     """
 
     def __init__(self, query_scale: Literal["fit", "call"] = "fit") -> None:
