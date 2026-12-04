@@ -1791,11 +1791,11 @@ wheels = [
 
 [[package]]
 name = "pyg-lib"
-version = "0.9.0+pt214cpu"
-source = { registry = "https://data.pyg.org/whl/torch-2.14.0+cpu.html" }
+version = "0.10.0+pt215cpu"
+source = { registry = "https://data.pyg.org/whl/torch-2.15.0+cpu.html" }
 wheels = [
-    { url = "https://data.pyg.org/whl/torch-2.14.0%2Bcpu/pyg_lib-0.9.0%2Bpt214cpu-cp310-abi3-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl" },
-    { url = "https://data.pyg.org/whl/torch-2.14.0%2Bcpu/pyg_lib-0.9.0%2Bpt214cpu-cp310-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl" },
+    { url = "https://data.pyg.org/whl/torch-2.15.0%2Bcpu/pyg_lib-0.10.0%2Bpt215cpu-cp311-abi3-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl" },
+    { url = "https://data.pyg.org/whl/torch-2.15.0%2Bcpu/pyg_lib-0.10.0%2Bpt215cpu-cp311-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl" },
 ]
 
 [[package]]
