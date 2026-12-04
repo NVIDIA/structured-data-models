@@ -14,7 +14,7 @@ from torch.nn import GELU, Linear, Parameter, Sequential
 
 
 class QueryScaling(torch.nn.Module, abc.ABC):
-    r"""Base class for query scaling modules in :class:`SDPA`.
+    r"""Base class for query scaling modules in :class:`~sdm.nn.Attention`.
 
     Query scaling modules transform projected query heads before scaled
     dot-product attention. They may use the effective key length to implement
@@ -237,4 +237,7 @@ class GatedLogScale(LogScale):
     ) -> Tensor:  # [..., S, H, C]
         r""":meta private:"""  # noqa: D415
         query_scaled = super().forward(query=query, key_len=key_len)
-        return query_scaled * (1 + self.gate(query).tanh())
+        # On a 2-D tensor: with a dynamic size, Inductor copies the hidden
+        # layer to view it as 2-D.
+        gate = self.gate(query.flatten(0, -2)).view_as(query)
+        return query_scaled * (1 + gate.tanh())

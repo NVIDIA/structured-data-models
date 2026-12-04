@@ -168,8 +168,8 @@ jobs:
             --exclude-newer-package='bencheval=0 days' \
             --exclude-newer-package='tabarena=0 days' \
             . \
-            'TALENT@git+https://github.com/LAMDA-Tabular/TALENT.git@08301d6' \
-            'autogluon.tabular>=1.6.4b20260924,<=1.7.0' \
+            'TALENT@git+https://github.com/LAMDA-Tabular/TALENT.git@14869a7' \
+            'autogluon.tabular>=1.6.4b20261203,<=1.7.0' \
             'cudf-cu13>=26.6,<26.8' \
             'numpy<2.5' \
             'pandas<3' \
@@ -177,7 +177,7 @@ jobs:
             'pylibcugraph-cu13>=26.6,<26.8' \
             'relbench>=3.0.1' \
             scikit-learn \
-            'tabarena[data-foundry,plot,preprocessing]>=0.1.1.dev20260924104714,<=0.2.0' \
+            'tabarena[data-foundry,plot,preprocessing]>=0.1.1.dev20261203085235,<=0.2.0' \
             torchmetrics \
             tqdm
 

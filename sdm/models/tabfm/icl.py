@@ -23,8 +23,9 @@ import torch
 from torch import Tensor
 from torch.nn import GELU, Embedding, Linear, ModuleList, RMSNorm, Sequential
 
-from sdm.cache import Cache, KVCacheEntry
+from sdm.cache import Cache, KVCacheEntry, QuantizedTensor
 from sdm.models.tabfm.block import TabFMTransformerBlock
+from sdm.nn.attention_backend import AttentionBackend
 
 
 class ICLBlock(torch.nn.Module):
@@ -35,6 +36,7 @@ class ICLBlock(torch.nn.Module):
         channels: int,
         num_layers: int,
         num_heads: int,
+        attention_backend: str | AttentionBackend = "torch",
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:
@@ -53,7 +55,12 @@ class ICLBlock(torch.nn.Module):
             )
 
         self.layers = ModuleList(
-            TabFMTransformerBlock(channels, num_heads, **factory_kwargs)
+            TabFMTransformerBlock(
+                channels=channels,
+                num_heads=num_heads,
+                attention_backend=attention_backend,
+                **factory_kwargs,
+            )
             for _ in range(num_layers)
         )
 
@@ -82,25 +89,39 @@ class ICLBlock(torch.nn.Module):
             x[..., :R_train, :] += y_emb.to(x.dtype)
 
         for i, layer in enumerate(self.layers):
+            assert isinstance(layer, TabFMTransformerBlock)
             key = f"icl_block.layer{i}"
+            last_layer = i == len(self.layers) - 1
             result = layer(
-                query=x[..., R_train:, :] if i == len(self.layers) - 1 else x,
+                query=x[..., R_train:, :] if last_layer else x,
                 key_value=(
                     cast(KVCacheEntry, cache[key])
                     if cache is not None and cache.is_replaying
                     else x[..., :R_train, :]
                 ),
                 return_key_value=cache is not None and cache.is_recording,
-                kv_cache_dtype=None if cache is None else cache.kv_cache_dtype,
+                kv_cache_dtype=None
+                if cache is None
+                else cache.kv_cache_dtype.get("icl"),
                 out=None
                 if torch.is_grad_enabled()
                 else x[..., R_train:, :]
-                if i == len(self.layers) - 1
+                if last_layer
                 else x,
             )  # [..., R, D] or [..., R_test, D]
 
             if cache is not None and cache.is_recording:
-                x, cache[key] = result
+                x_train = x[..., :R_train, :]
+                x, entry = result
+                if last_layer and isinstance(entry.key, QuantizedTensor):
+                    # The last layer only queries test rows, so take the query
+                    # scale of the context rows here.
+                    entry = entry._replace(
+                        query_scale=layer._query_scale(
+                            x_train, key_len=R_train
+                        )
+                    )
+                cache[key] = entry
             else:
                 x = result
             del result
