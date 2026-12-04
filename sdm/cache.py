@@ -20,7 +20,28 @@ from torch import Tensor
 
 from sdm._memory import set_pinned_max_round_threshold
 from sdm.tensor.mixin import DeviceMixin
-from sdm.tensor.var_len import _mark_dynamic
+
+
+def _mark_dynamic(
+    tensor: Tensor,
+    dims: Mapping[int, int],
+    dynamic_dims: Collection[int],
+) -> None:
+    r"""Mark the dimensions of ``tensor`` that follow ``dynamic_dims``.
+
+    A dimension that ``tensor`` lacks, *e.g.*, that of the estimators of a
+    single estimator, is skipped.
+
+    Args:
+        tensor: The tensor.
+        dims: The dimensions of ``tensor`` by the dimension of the table that
+            they follow, both counted from the last one.
+        dynamic_dims: The dimensions of the table to mark.
+    """
+    rank = tensor.dim()
+    for table_dim, dim in dims.items():
+        if table_dim in dynamic_dims and -dim <= rank:
+            torch._dynamo.maybe_mark_dynamic(tensor, rank + dim)
 
 
 class _KVCacheEntry(NamedTuple):
@@ -254,9 +275,8 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
                 f"Unsupported key/value cache dtype '{kv_cache_dtype}'"
             )
         self._items: dict[Hashable, object] = dict(*args, **kwargs)
-        # The dimensions of entries that follow the fitted data; see `_record`.
+        # The dimensions of entries that follow the table; see `_record`.
         self._dims: dict[Hashable, Mapping[int, int]] = {}
-        self._dynamic = False
 
     @property
     def is_recording(self) -> bool:
@@ -301,57 +321,45 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
     def _record(
         self,
         key: Hashable,
-        value: KVCacheEntry,
+        value: Tensor | KVCacheEntry,
         dims: Mapping[int, int],
     ) -> None:
         r"""Store ``value`` and declare its dimensions that follow the table.
 
-        Compiled predictions keep them dynamic along with those of the query.
+        Compiled predictions can keep them dynamic along with those of the
+        query, see :meth:`_mark_dynamic`.
 
         Args:
             key: The cache key.
-            value: The keys and values.
-            dims: The dimensions of ``value`` by the dimension of the table,
-                ``[..., R, D]``, that they follow, *e.g.*, ``{-2: -3}`` for
-                keys and values of shape ``[..., R, H, C]``.
+            value: The tensor, or the keys and values.
+            dims: The dimensions of ``value``, counted from its last one, by
+                the dimension of the table, ``[E, R, D]``, that they follow,
+                *e.g.*, ``{-3: -4, -2: -3}`` for keys and values of shape
+                ``[E, R, H, C]``.
         """
+        # TODO: Remove this method once the entries carry their dimensions
+        # themselves, e.g., in a `dims` field of `KVCacheEntry`.
         self[key] = value
         self._dims[key] = dims
 
-    def _dynamic_dims(
-        self,
-    ) -> Iterator[tuple[Tensor, Mapping[int, int]]]:
-        # Every fitted tensor with its declared dimensions; see `_record`.
-        for key, value in self.items():
-            dims = self._dims.get(key)
-            if dims is not None:
-                # Keys and values of `_record`, not the scales of quantized
-                # ones, which are per head.
-                entry = cast(KVCacheEntry, value)
-                for tensor in (entry.key, entry.value):
-                    if isinstance(tensor, QuantizedTensor):
-                        tensor = tensor.qdata
-                    yield tensor, dims
-            elif isinstance(value, Cache):
-                yield from value._dynamic_dims()
+    def _mark_dynamic(self, dynamic_dims: Collection[int]) -> None:
+        r"""Mark the recorded dimensions that follow ``dynamic_dims``.
 
-    def _mark_dynamic(self, dims: Collection[int]) -> None:
-        r"""Mark the declared dimensions that follow ``dims`` as dynamic.
-
-        Marks for :func:`torch.compile` stay on the tensors, so a cache is
-        marked once.
+        Marks for :func:`torch.compile` stay on the tensors, so a copy of the
+        cache, *e.g.*, on another device, is marked again.
 
         Args:
-            dims: The dimensions of a table, counted from its last one,
-                *e.g.*, ``{-2}`` for the rows.
+            dynamic_dims: The dimensions of a table, ``[E, R, D]``, counted
+                from its last one, *e.g.*, ``{-2}`` for the rows.
         """
-        if self._dynamic:
-            return
-        for tensor, follows in self._dynamic_dims():
-            for table_dim, dim in follows.items():
-                if table_dim in dims:
-                    _mark_dynamic(tensor, dim)
-        self._dynamic = True
+        for key, dims in self._dims.items():
+            value = cast(Tensor | KVCacheEntry, self[key])
+            # Quantized keys and values with their scales.
+            tensors = (
+                [value] if isinstance(value, Tensor) else value._tensors()
+            )
+            for tensor in tensors:
+                _mark_dynamic(tensor, dims, dynamic_dims)
 
     def __setitem__(self, key: Hashable, value: object) -> None:
         if not self.is_recording:
@@ -395,10 +403,8 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
         pinned = set(
             cast(tuple[int, ...], state.pop("_pinned_tensor_indices", ()))
         )
-        # Caches saved before they recorded dimensions have none, and the
-        # marks of a saved cache do not survive its tensors.
+        # Caches saved before they recorded dimensions have none.
         self.__dict__.update({"_dims": {}} | state)
-        self._dynamic = False
         if not pinned or not torch.cuda.is_available():
             return
 
