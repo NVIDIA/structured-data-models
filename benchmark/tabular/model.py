@@ -34,6 +34,7 @@ from benchmark.tabular.finetune import (
     full_finetune,
     kumo_small_binary_epochs,
 )
+from benchmark.tabular.fp8 import use_fp8
 
 Task = Literal["classification", "regression"]
 KumoTabularSize = Literal["small", "medium", "large"]
@@ -98,7 +99,6 @@ class SDMModel(AbstractTorchModel, abc.ABC):
         self._set_default_param_value("max_columns", None)
         self._set_default_param_value("kv_cache", True)
         self._set_default_param_value("attention_backend", "torch")
-        self._set_default_param_value("fp8_min_train_rows", 0)
         self._set_default_param_value("estimator_batch_size", "auto")
         self._set_default_param_value("finetune", False)
         self._set_default_param_value("finetune_epochs", None)
@@ -141,10 +141,10 @@ class SDMModel(AbstractTorchModel, abc.ABC):
             if self.problem_type == REGRESSION
             else "classification"
         )
-        fp8 = (
-            params["attention_backend"] == "fp8"
-            and len(X) >= params["fp8_min_train_rows"]
-        )
+        assert not (
+            params["finetune"] and params["attention_backend"] == "fp8"
+        ), "--attention-backend fp8 is only supported for inference for now"
+        fp8 = params["attention_backend"] == "fp8" and use_fp8(*X.shape)
         self.params_trained["attention_backend"] = "fp8" if fp8 else "torch"
         self._attention_backend = {"icl": "fp8"} if fp8 else "torch"
         self.model = self._create_model(

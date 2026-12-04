@@ -36,30 +36,20 @@ from benchmark.tabular.finetune import (
 class ModelConfig:
     name: str
     method: str
-    factory: Callable[[torch.device, bool], sdm.models.ICLModel]
+    factory: Callable[[torch.device], sdm.models.ICLModel]
     autocast_dtype: torch.dtype
     num_estimators: int
 
 
-def _create_tabiclv2(device: torch.device, fp8: bool) -> sdm.models.TabICLv2:
-    return sdm.models.TabICLv2(
-        task="regression",
-        attention_backend={"icl": "fp8"} if fp8 else "torch",
-        device=device,
-    )
+def _create_tabiclv2(device: torch.device) -> sdm.models.TabICLv2:
+    return sdm.models.TabICLv2(task="regression", device=device)
 
 
 def _create_kumo_tabular(
     device: torch.device,
-    fp8: bool,
     size: Literal["small", "medium", "large"],
 ) -> sdm.models.KumoTabular:
-    return sdm.models.KumoTabular(
-        task="regression",
-        size=size,
-        attention_backend={"icl": "fp8"} if fp8 else "torch",
-        device=device,
-    )
+    return sdm.models.KumoTabular(task="regression", size=size, device=device)
 
 
 MODEL_CONFIGS = {
@@ -110,7 +100,6 @@ class SDMQuantileWrapper(ProbabilisticWrapper, abc.ABC):
         finetune_train_size: int = FINETUNE_TRAIN_SIZE,
         finetune_context_frac: float = FINETUNE_CONTEXT_FRAC,
         finetune_val_frac: float = FINETUNE_VAL_FRAC,
-        attention_backend: Literal["torch", "fp8"] = "torch",
     ) -> None:
         if device is None:
             device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -125,8 +114,7 @@ class SDMQuantileWrapper(ProbabilisticWrapper, abc.ABC):
         self.finetune_train_size = finetune_train_size
         self.finetune_context_frac = finetune_context_frac
         self.finetune_val_frac = finetune_val_frac
-        self.fp8 = attention_backend == "fp8"
-        self.model = self.config.factory(self.device, self.fp8)
+        self.model = self.config.factory(self.device)
 
     def fit(self, X: pd.DataFrame, y: pd.Series) -> SDMQuantileWrapper:
         self._set_train_range(y)
@@ -172,7 +160,6 @@ class SDMQuantileWrapper(ProbabilisticWrapper, abc.ABC):
                 y=y_context,
                 num_estimators=self.config.num_estimators,
                 generator=generator,
-                kv_cache_dtype="fp8_per_head" if self.fp8 else None,
             )
 
         return self

@@ -68,14 +68,6 @@ def _parser() -> argparse.ArgumentParser:
         type=float,
     )
     parser.add_argument(
-        "--attention-backend",
-        "--attention_backend",
-        choices=("torch", "fp8"),
-        default="torch",
-        help="'fp8' caches keys/values in FP8 and runs FP8 in-context "
-        "attention.",
-    )
-    parser.add_argument(
         "--output-dir",
         "--output_dir",
         type=Path,
@@ -168,12 +160,9 @@ def main() -> None:
         seed=seed,
         batch_size=args.batch_size,
         finetune=args.finetune,
-        attention_backend=args.attention_backend,
         **finetune_kwargs,
     )
     method_name = model_config.method + ("_finetuned" if args.finetune else "")
-    if args.attention_backend == "fp8":
-        method_name += "_fp8"
     if finetune_kwargs:
         # The runner caches by model_name+fold alone, so different configs
         # need different names or a rerun reuses the first run's result.

@@ -54,13 +54,7 @@ parser.add_argument(
     "--attention-backend",
     choices=("torch", "fp8"),
     default="torch",
-    help="'fp8' caches keys/values in FP8 and runs FP8 in-context attention.",
-)
-parser.add_argument(
-    "--fp8-min-train-rows",
-    type=int,
-    default=0,
-    help="Run 'fp8' only on fits with at least this many training rows.",
+    help="'fp8' runs FP8 attention on datasets large enough to benefit.",
 )
 add_finetune_args(parser)
 args = parser.parse_args()
@@ -91,7 +85,6 @@ if finetune_overrides and not args.model.endswith("-ft"):
 config.update(finetune_overrides)
 if args.attention_backend == "fp8":
     config["attention_backend"] = "fp8"
-    config["fp8_min_train_rows"] = args.fp8_min_train_rows
 
 if finetune_overrides or args.attention_backend == "fp8":
     # tabarena's cache key is positional, not content-based; key by

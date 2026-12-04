@@ -40,6 +40,7 @@ from benchmark.tabular.finetune import (
     full_finetune,
     kumo_small_binary_epochs,
 )
+from benchmark.tabular.fp8 import use_fp8
 
 Task = Literal["classification", "regression"]
 ModelFactory = Callable[[Task, torch.device, bool], sdm.models.ICLModel]
@@ -201,7 +202,6 @@ class SDMMethod(Method):
             "finetune_val_frac", FINETUNE_VAL_FRAC
         )
         self._attention_backend = general.get("attention_backend", "torch")
-        self._fp8_min_train_rows = general.get("fp8_min_train_rows", 0)
         self._numerical_stypes: list[str] = []
 
     def data_format(
@@ -345,10 +345,10 @@ class SDMMethod(Method):
         x_train = self._to_table(N_train, C_train)
         y_train = self._to_target(self.y["train"])
         task: Task = "regression" if self.is_regression else "classification"
-        fp8 = (
-            self._attention_backend == "fp8"
-            and len(self.y["train"]) >= self._fp8_min_train_rows
+        assert not (self._finetune and self._attention_backend == "fp8"), (
+            "--attention-backend fp8 is only supported for inference for now"
         )
+        fp8 = self._attention_backend == "fp8" and use_fp8(*x_train.shape)
         self.attention_backend = "fp8" if fp8 else "torch"
         self.model = self._config.factory(task, self._device, fp8)
         generator = torch.Generator(device=self._device).manual_seed(

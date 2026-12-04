@@ -69,13 +69,7 @@ parser.add_argument(
     "--attention-backend",
     choices=("torch", "fp8"),
     default="torch",
-    help="'fp8' caches keys/values in FP8 and runs FP8 in-context attention.",
-)
-parser.add_argument(
-    "--fp8-min-train-rows",
-    type=int,
-    default=0,
-    help="Run 'fp8' only on datasets with at least this many training rows.",
+    help="'fp8' runs FP8 attention on datasets large enough to benefit.",
 )
 args = parser.parse_args()
 
@@ -116,7 +110,6 @@ if args.attention_backend == "fp8":
     model_label += "-fp8"
     method += "-FP8"
     config["general"]["attention_backend"] = "fp8"
-    config["general"]["fp8_min_train_rows"] = args.fp8_min_train_rows
 
 failed = False
 for dataset in datasets:
