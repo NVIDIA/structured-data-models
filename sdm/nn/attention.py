@@ -99,7 +99,7 @@ class SDPA(torch.nn.Module):
                 attention. Floating-point masks act as additive bias.
             is_causal: Apply an upper-left causal attention mask.
             query_scale: Scales with shape ``[..., 1, Hq, 1]`` for backends
-                that quantize queries.
+                with ``use_query_scale`` set.
 
         Returns:
             Tensor with shape ``[..., Q, Hq, C]``.
@@ -474,8 +474,8 @@ class Attention(torch.nn.Module):
         # quantizes keys and values in one call with the test rows.
         if (
             isinstance(key, QuantizedTensor)
-            and self.sdpa.backend.use_query_scale
             and not isinstance(key_value, KVCacheEntry)
+            and self.sdpa.backend.use_query_scale
             and query.size()[:-3] == key.size()[:-3]
             and query.numel() > 0
         ):

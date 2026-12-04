@@ -334,7 +334,9 @@ def test_icl_block_fp8_query_scales() -> None:
     # The last layer stores the scale it stores as a middle layer.
     assert len(caches[0]) == 2
     for key, entry in caches[0].items():
+        query_scale = cast(KVCacheEntry, entry).query_scale
+        assert query_scale is not None
         torch.testing.assert_close(
-            actual=cast(KVCacheEntry, entry).query_scale,
+            actual=query_scale,
             expected=cast(KVCacheEntry, caches[1][key]).query_scale,
         )

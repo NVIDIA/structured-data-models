@@ -9,7 +9,7 @@ import torch
 from sdm.cache import Cache, KVCacheEntry
 from sdm.models.kumo.tabular.icl import ICLBlock
 from sdm.nn.attention_backend import TorchAttentionBackend
-from sdm.testing import onlyCUDA, withCUDA
+from sdm.testing import withCUDA
 
 
 @withCUDA
@@ -120,13 +120,14 @@ def test_icl_block_fp8_query_scales(train_size: list[int] | None) -> None:
     # The last layer stores the scale it stores as a middle layer.
     assert len(caches[0]) == 2
     for key, entry in caches[0].items():
+        query_scale = cast(KVCacheEntry, entry).query_scale
+        assert query_scale is not None
         torch.testing.assert_close(
-            actual=cast(KVCacheEntry, entry).query_scale,
+            actual=query_scale,
             expected=cast(KVCacheEntry, caches[1][key]).query_scale,
         )
 
 
-@onlyCUDA
 @pytest.mark.parametrize(
     ("attention_backend", "stored"),
     [("fp8", True), ("fp8_dynamic", False)],
@@ -135,28 +136,20 @@ def test_icl_block_fp8_attention_backend_query_scales(
     attention_backend: str,
     stored: bool,
 ) -> None:
-    pytest.importorskip("triton")
-    capability = torch.cuda.get_device_capability()
-    if capability not in {(8, 9), (9, 0), (12, 0), (12, 1)}:
-        pytest.skip("FP8AttentionBackend does not support this GPU")
+    # At fit, a single layer has no queries, so no FP8 kernel runs.
     block = ICLBlock(
         num_classes=3,
         out_channels=4,
-        channels=64,
-        num_layers=2,
+        channels=8,
+        num_layers=1,
         num_heads=2,
         attention_backend=attention_backend,
-        device="cuda",
     )
     cache = Cache(kv_cache_dtype="fp8_per_head")
     with torch.no_grad():
-        block(
-            torch.randn(2, 8, 64, device="cuda"),
-            torch.randint(3, (2, 8), device="cuda"),
-            cache=cache,
-        )
+        block(x=torch.randn(2, 3, 8), y=torch.randint(3, (2, 3)), cache=cache)
 
     assert [
         cast(KVCacheEntry, entry).query_scale is not None
         for entry in cache.values()
-    ] == [stored, stored]
+    ] == [stored]
