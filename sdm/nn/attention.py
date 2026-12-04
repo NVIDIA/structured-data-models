@@ -517,7 +517,8 @@ class TransformerBlock(torch.nn.Module):
     Args:
         channels: The number of input and output channels.
         num_query_heads: The number of query attention heads.
-        mlp: Feedforward module applied after the attention residual.
+        mlp: Feedforward module applied to each token after the attention
+            residual.
         num_key_value_heads: The number of key/value attention heads.
             Defaults to ``num_query_heads`` (standard multi-head attention).
         query_norm: Normalization applied to query inputs before attention.
@@ -893,7 +894,9 @@ class TransformerBlock(torch.nn.Module):
         if out is not None and torch.compiler.is_compiling():
             tmp = (attn_out + query).to(out.dtype)
             if self.mlp is not None:
-                tmp += self.mlp(tmp)
+                # On a 2-D tensor: with a dynamic size, Inductor copies the
+                # hidden layer to view it as 2-D.
+                tmp += self.mlp(tmp.flatten(0, -2)).view_as(tmp)
             out.copy_(tmp)
         else:
             tmp = torch.add(attn_out, query, out=out)
