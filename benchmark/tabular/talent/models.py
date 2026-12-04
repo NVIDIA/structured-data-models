@@ -42,7 +42,7 @@ from benchmark.tabular.finetune import (
 )
 
 Task = Literal["classification", "regression"]
-ModelFactory = Callable[[Task, torch.device], sdm.models.ICLModel]
+ModelFactory = Callable[[Task, torch.device, bool], sdm.models.ICLModel]
 
 # `factory` is `@lru_cache`d, so fine-tuning would leak across shared
 # instances without resetting pristine weights before every fit().
@@ -66,27 +66,40 @@ class ModelConfig:
 def _create_tabiclv2(
     task: Task,
     device: torch.device,
+    fp8: bool,
 ) -> sdm.models.TabICLv2:
-    return sdm.models.TabICLv2(task=task, device=device)
+    return sdm.models.TabICLv2(
+        task=task,
+        attention_backend={"icl": "fp8"} if fp8 else "torch",
+        device=device,
+    )
 
 
 @lru_cache(maxsize=2)
 def _create_kumo_tabular(
     task: Task,
     device: torch.device,
+    fp8: bool,
     size: Literal["small", "medium", "large"],
 ) -> sdm.models.KumoTabular:
-    return sdm.models.KumoTabular(task=task, size=size, device=device)
+    return sdm.models.KumoTabular(
+        task=task,
+        size=size,
+        attention_backend={"icl": "fp8"} if fp8 else "torch",
+        device=device,
+    )
 
 
 @lru_cache(maxsize=1)
 def _create_tabfm(
     task: Task,
     device: torch.device,
+    fp8: bool,
 ) -> sdm.models.TabFM:
     return sdm.models.TabFM(
         task=task,
         accept_license=True,
+        attention_backend={"icl": "fp8"} if fp8 else "torch",
         device=device,
     )
 
@@ -187,6 +200,8 @@ class SDMMethod(Method):
         self._finetune_val_frac = general.get(
             "finetune_val_frac", FINETUNE_VAL_FRAC
         )
+        self._attention_backend = general.get("attention_backend", "torch")
+        self._fp8_min_train_rows = general.get("fp8_min_train_rows", 0)
         self._numerical_stypes: list[str] = []
 
     def data_format(
@@ -330,7 +345,12 @@ class SDMMethod(Method):
         x_train = self._to_table(N_train, C_train)
         y_train = self._to_target(self.y["train"])
         task: Task = "regression" if self.is_regression else "classification"
-        self.model = self._config.factory(task, self._device)
+        fp8 = (
+            self._attention_backend == "fp8"
+            and len(self.y["train"]) >= self._fp8_min_train_rows
+        )
+        self.attention_backend = "fp8" if fp8 else "torch"
+        self.model = self._config.factory(task, self._device, fp8)
         generator = torch.Generator(device=self._device).manual_seed(
             self.args.seed
         )
@@ -376,6 +396,7 @@ class SDMMethod(Method):
                 y=y_train,
                 num_estimators=self._num_estimators,
                 generator=generator,
+                kv_cache_dtype="fp8_per_head" if fp8 else None,
             )
         if x_train.is_cuda:
             torch.cuda.synchronize(x_train.device)

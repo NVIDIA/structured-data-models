@@ -17,21 +17,28 @@ output_root = benchmark_dir / "evals"
 
 runs = []
 for model_config in MODEL_CONFIGS.values():
-    result_dir = result_root / model_config.name / "outer_model"
-    if next(result_dir.rglob("results.pkl"), None) is not None:
-        runs.append((model_config, result_dir))
+    model_dir = result_root / model_config.name / "outer_model"
+    # A run with non-default settings saves to <variant>/data/.
+    variants = sorted(path.parent.name for path in model_dir.glob("*/data"))
+    for variant in ("", *variants):
+        result_dir = model_dir / variant / "data"
+        if next(result_dir.rglob("results.pkl"), None) is not None:
+            runs.append((model_config, variant, result_dir))
 
 if not runs:
     raise FileNotFoundError(f"No TabArena results found under {result_root}")
 
 base_context = TabArenaContext()
 methods = []
-for model_config, result_dir in runs:
-    output_dir = output_root / model_config.name
+for model_config, variant, result_dir in runs:
+    method = model_config.tabarena_method_name
+    if variant:
+        method += f"_{variant}"
+    output_dir = output_root / model_config.name / variant
     output_dir.mkdir(parents=True, exist_ok=True)
 
     method_metadata = MethodMetadata.baseline(
-        method=model_config.tabarena_method_name,
+        method=method,
         compute="gpu",
         artifact_dir=output_dir / "artifacts",
     )
@@ -39,6 +46,7 @@ for model_config, result_dir in runs:
         path_raw=result_dir,
         method_metadata=method_metadata,
         task_metadata=base_context.task_metadata_collection,
+        name=method,
         backend="native",
     )
     results = processed.get_results(new_result_prefix="[SDM] ")

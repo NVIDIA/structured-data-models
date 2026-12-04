@@ -61,6 +61,20 @@ python -m benchmark.tabular.tabarena.main \
   --finetune_lr 1e-6
 ```
 
+### FP8 attention
+
+`--attention-backend fp8` caches keys and values in FP8 and runs FP8 attention in the in-context layers, on GPUs with compute capability 8.9, 9.0, 12.0, or 12.1; the default `torch` runs in 16-bit.
+`--fp8-min-train-rows N` runs `fp8` only on fits with at least `N` training rows:
+
+```bash
+python -m benchmark.tabular.tabarena.main \
+  --model kumo-tabular-large \
+  --attention-backend fp8 \
+  --fp8-min-train-rows 10000
+```
+
+Results go to a subfolder named after the settings, which evaluate reports as its own method, and each fit records the backend it ran as `attention_backend` in its `hyperparameters_fit`.
+
 ### Evaluate
 
 Evaluate all available model results with:
@@ -124,6 +138,10 @@ Same `-ft` model variants and `--finetune_*` flags as TabArena above:
 ```bash
 python -m benchmark.tabular.beyondarena.main --model kumo-tabular-small-ft --subset lite
 ```
+
+### FP8 attention
+
+Same `--attention-backend` and `--fp8-min-train-rows` flags as TabArena above.
 
 ### Evaluate
 

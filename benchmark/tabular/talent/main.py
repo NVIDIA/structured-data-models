@@ -65,6 +65,18 @@ parser.add_argument(
 parser.add_argument(
     "--finetune-val-frac", type=float, default=FINETUNE_VAL_FRAC
 )
+parser.add_argument(
+    "--attention-backend",
+    choices=("torch", "fp8"),
+    default="torch",
+    help="'fp8' caches keys/values in FP8 and runs FP8 in-context attention.",
+)
+parser.add_argument(
+    "--fp8-min-train-rows",
+    type=int,
+    default=0,
+    help="Run 'fp8' only on datasets with at least this many training rows.",
+)
 args = parser.parse_args()
 
 register_sdm_method()
@@ -100,6 +112,11 @@ config = {
         "finetune_val_frac": args.finetune_val_frac,
     },
 }
+if args.attention_backend == "fp8":
+    model_label += "-fp8"
+    method += "-FP8"
+    config["general"]["attention_backend"] = "fp8"
+    config["general"]["fp8_min_train_rows"] = args.fp8_min_train_rows
 
 failed = False
 for dataset in datasets:
@@ -131,6 +148,7 @@ for dataset in datasets:
             seed_num=SEED_NUM,
             tune=False,
             tune_threshold=False,
+            return_method=True,
         )
         record = {
             "status": "success",
@@ -139,6 +157,7 @@ for dataset in datasets:
             "method": method,
             "config": config,
             "seed_num": SEED_NUM,
+            "attention_backend": result.method.attention_backend,
             "result": result.to_dict(),
         }
     except UnsupportedDatasetError as error:
