@@ -634,6 +634,19 @@ def test_compile_predict_refit(
 
 
 @pytest.mark.usefixtures("compilation")
+def test_compile_predict_gradients() -> None:
+    counter = CompileCounter()
+    model = _build("regression", "small", compile_predict={"backend": counter})
+    x = torch.randn(48, 4)
+    model.fit(x[:40], torch.randn(40, 1), num_estimators=2)
+    # Predictions with gradients run uncompiled, and reach the query.
+    query = x[40:].clone().requires_grad_()
+    model.predict(query).numerical.sum().backward()
+    assert query.grad is not None
+    assert counter.frame_count == 0
+
+
+@pytest.mark.usefixtures("compilation")
 def test_compile_predict_query_categories() -> None:
     def table(colors: list[str]) -> TableTensor:
         df = pd.DataFrame(

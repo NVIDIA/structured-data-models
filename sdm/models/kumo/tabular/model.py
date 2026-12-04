@@ -117,8 +117,9 @@ class KumoTabular(ICLModel):
             with. Only the model is compiled: it sees tensors only, not the
             names of the columns or of the classes, so later fits on other
             tables reuse it. The feature processors, the output step,
-            :meth:`~sdm.models.ICLModel.fit` and
-            :meth:`~sdm.models.ICLModel.forward` run uncompiled. The setting
+            :meth:`~sdm.models.ICLModel.fit`,
+            :meth:`~sdm.models.ICLModel.forward` and predictions with
+            gradients run uncompiled. The setting
             ``"dynamic_dims"`` holds the dimensions of the query, ``[R, D]``,
             whose size may change without compiling again, by default
             ``(-2, -1)``: the rows, of the query and of the context, and the
@@ -302,13 +303,15 @@ class KumoTabular(ICLModel):
             )
 
         categorical_mask = categorical_mask.expand(*x.size()[:-2], -1)
-        # Predictions from a fitted cache run the compiled models; fits and
-        # training run the models as they are.
+        # Predictions from a fitted cache without gradients run the compiled
+        # models; fits, training and predictions with gradients run the models
+        # as they are.
         models: Mapping[TaskLike, Callable[..., Tensor]] = self.models
         if (
             self._compile_kwargs is not None
             and cache is not None
             and cache.is_replaying
+            and not torch.is_grad_enabled()
         ):
             if self._compiled_models is None:
                 self._compiled_models = self._compile_models(
