@@ -226,7 +226,10 @@ class KumoTabular(ICLModel):
         dims = (-3, *dynamic_dims) if dynamic_dims else ()
         return {
             task: partial(
-                _call_compiled, model, compile_model(model, **kwargs), dims
+                _call_compiled_model,
+                model,
+                compile_model(model, **kwargs),
+                dims,
             )
             for task, model in self.models.items()
         }
@@ -450,9 +453,9 @@ class _KumoTabular(torch.nn.Module):
         return self.icl_block(x=x, y=y, train_size=train_size)
 
 
-def _call_compiled(
+def _call_compiled_model(
     model: Callable[..., Tensor],
-    compiled: Callable[..., Tensor],
+    compiled_model: Callable[..., Tensor],
     dynamic_dims: tuple[int, ...],
     x: Tensor,  # [..., R, C]
     y: Tensor,  # [..., R_context]
@@ -493,5 +496,7 @@ def _call_compiled(
     _mark_dynamic(categorical_mask, {-3: -2, -1: -1}, dynamic_dims)
     if cache is not None:
         cache._mark_dynamic(dynamic_dims)
-    out = compiled(x=x, y=y, categorical_mask=categorical_mask, cache=cache)
+    out = compiled_model(
+        x=x, y=y, categorical_mask=categorical_mask, cache=cache
+    )
     return out.reshape(*batch, *out.size()[-2:])[..., :rows, :]
