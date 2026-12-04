@@ -59,10 +59,6 @@ python -m benchmark.tabular.scoringbench.main \
   --finetune-lr 1e-6
 ```
 
-## FP8 attention
-
-`--attention-backend fp8` works as for [TabArena](../README.md#fp8-attention) and appends `_fp8` to the method name.
-
 ## Evaluate
 
 Aggregate the SDM runs and compare them with the official results:

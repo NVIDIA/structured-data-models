@@ -63,11 +63,6 @@ python -m benchmark.tabular.talent.main \
 
 Fine-tuned results use `<model>-finetuned` as their output folder and model label, keeping them separate from baseline results and the capped `kumo-tabular-small-ft` variant.
 
-## FP8 attention
-
-`--attention-backend fp8` and `--fp8-min-train-rows` work as for [TabArena](../README.md#fp8-attention).
-Their results use `<model>-fp8` as their output folder and model label, and each `result.json` records the `attention_backend` that ran.
-
 ## Evaluate
 
 Evaluate all available model results with:
