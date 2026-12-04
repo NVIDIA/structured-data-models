@@ -86,6 +86,14 @@ The [`sdm/models/base/ecoc.py`](sdm/models/base/ecoc.py) implementation contains
 
 The [`sdm/processing/text/tile.py`](sdm/processing/text/tile.py) implementation contains code derived from [`TILE`](https://github.com/soda-inria/tile).
 
+## SageAttention
+
+- Source: https://github.com/thu-ml/SageAttention
+- License: Apache License 2.0
+- License terms: [`third_party/sageattention/LICENSE`](third_party/sageattention/LICENSE)
+
+The [`sdm/_kernels/triton/attn_fwd__qk_i8__pv_e4m3__scale_block.py`](sdm/_kernels/triton/attn_fwd__qk_i8__pv_e4m3__scale_block.py) kernel contains code derived from [`SageAttention`](https://github.com/thu-ml/SageAttention).
+
 ## PyTorch Contribution Guide
 
 Portions of [`CONTRIBUTING.md`](CONTRIBUTING.md) are adapted from the [PyTorch contribution guide](https://github.com/pytorch/pytorch/blob/main/CONTRIBUTING.md), distributed under the BSD 3-Clause License. The complete copyright notices and license terms are distributed in [`third_party/pytorch/LICENSE`](third_party/pytorch/LICENSE).
