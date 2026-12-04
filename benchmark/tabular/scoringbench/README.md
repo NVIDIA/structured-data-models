@@ -13,7 +13,7 @@ pip install .
 
 git clone https://github.com/jonaslandsgesell/ScoringBench.git
 git -C ScoringBench checkout cc0f4bbcafb1df80797324c00956950bf1ac1d66
-git -C ScoringBench submodule update --init
+git -C ScoringBench -c url."https://github.com/".insteadOf="git@github.com:" submodule update --init
 pip install -r ScoringBench/requirements.txt
 ```
 
