@@ -5,8 +5,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
-from functools import partial
+from collections.abc import Iterable, Mapping
 from typing import Any, ClassVar, Literal, cast
 
 import torch
@@ -17,7 +16,6 @@ from sdm import Recipe, RelatedTables, Stype, TableTensor, Task, TaskLike
 from sdm.cache import Cache
 from sdm.models import ECOC, ICLModel
 from sdm.models._huggingface import download_checkpoint
-from sdm.models.base.compile import _call_compiled_model, compile_model
 from sdm.models.kumo.tabular.icl import ICLBlock
 from sdm.models.kumo.tabular.recipe import default_recipe
 from sdm.models.kumo.tabular.row_embedding import RowEmbedding
@@ -175,20 +173,8 @@ class KumoTabular(ICLModel):
         device: torch.device | str | None = None,
         compile: bool | Mapping[str, Any] = False,
     ) -> None:
-        super().__init__(task=task)
+        super().__init__(task=task, compile=compile)
         self.size = size
-        # Settings of `torch.compile` for the models in `predict`; `None`
-        # compiles nothing.
-        self._compile_kwargs: dict[str, Any] | None = None
-        if compile is True:
-            self._compile_kwargs = {}
-        elif compile is not False:
-            self._compile_kwargs = dict(compile)
-        # The compiled model of each task, built on the first prediction, see
-        # `_forward`.
-        self._compiled_models: dict[TaskLike, Callable[..., Tensor]] | None = (
-            None
-        )
 
         if Task.classification in self.tasks:
             self.ecoc = ECOC(max_classes=10)
@@ -217,25 +203,6 @@ class KumoTabular(ICLModel):
             coverage possible.
         """  # noqa: D212
         return default_recipe()
-
-    def _compile_models(
-        self,
-        dynamic_dims: tuple[Literal[-2, -1], ...] = (-2, -1),
-        **kwargs: Any,
-    ) -> dict[TaskLike, Callable[..., Tensor]]:
-        # `dynamic_dims` are dimensions of the query, `[R, D]`. The model also
-        # sees the estimators of a batch in front, `[E, R, D]`, whose number
-        # is the estimator batch size, so it is dynamic whenever anything is.
-        dims = (-3, *dynamic_dims) if dynamic_dims else ()
-        return {
-            task: partial(
-                _call_compiled_model,
-                model,
-                compile_model(model, **kwargs),
-                dims,
-            )
-            for task, model in self.models.items()
-        }
 
     def _load_from_pretrained(
         self,
@@ -305,21 +272,7 @@ class KumoTabular(ICLModel):
             )
 
         categorical_mask = categorical_mask.expand(*x.size()[:-2], -1)
-        # Predictions from a fitted cache without gradients run the compiled
-        # models; fits, training and predictions with gradients run the models
-        # as they are.
-        models: Mapping[TaskLike, Callable[..., Tensor]] = self.models
-        if (
-            self._compile_kwargs is not None
-            and cache is not None
-            and cache.is_replaying
-            and not torch.is_grad_enabled()
-        ):
-            if self._compiled_models is None:
-                self._compiled_models = self._compile_models(
-                    **self._compile_kwargs
-                )
-            models = self._compiled_models
+        models = self._models_to_run(cache)
 
         if classes is None:
             out = models[Task.regression](
@@ -355,19 +308,6 @@ class KumoTabular(ICLModel):
             columns={"numerical": columns},
             numerical=out,
         )
-
-    def __getstate__(self) -> dict[str, object]:
-        # Like `torch.nn.Module.compile`, compiling is a runtime choice:
-        # copies and loaded models predict uncompiled.
-        state = super().__getstate__()
-        state.pop("_compile_kwargs", None)
-        state.pop("_compiled_models", None)
-        return state
-
-    def __setstate__(self, state: dict[str, object]) -> None:
-        super().__setstate__(state)
-        self._compile_kwargs = None
-        self._compiled_models = None
 
     def __repr__(self) -> str:
         return f"{self.__class__.__name__}(size={self.size!r})"
