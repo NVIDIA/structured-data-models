@@ -35,9 +35,4 @@ def compile_model(
     # models of all tasks share.
     if kwargs.get("options") is not None:
         kwargs["options"] = dict(kwargs["options"])
-    # Each size on its own: sizes that are equal in the first call, e.g., 8
-    # rows and 8 columns, would otherwise be one variable of the compiled
-    # code, which compiles again once they differ.
-    return torch.fx.experimental._config.patch(use_duck_shape=False)(
-        torch.compile(model, **kwargs)
-    )
+    return torch.compile(model, **kwargs)

@@ -587,14 +587,16 @@ def test_compile_predict_refit(
     )
     # Fits on tables with other numbers of rows, other numbers and names of
     # columns, other batches of estimators and, in classification, more
-    # classes than the model has outputs (ECOC) share one graph of the model.
+    # classes than the model has outputs (ECOC) share one graph of the model,
+    # also when sizes are equal in the first fit, here 2 query rows and 2
+    # estimators per batch.
     fits = (
-        # (rows, columns, prefix, estimator batch size, classes)
-        (48, 4, "a", 2, 3),
-        (36, 6, "b", 3, 3),
-        (60, 9, "c", 6, 12),
+        # (rows, columns, prefix, estimator batch size, classes, query rows)
+        (48, 4, "a", 2, 3, 2),
+        (36, 6, "b", 3, 3, 8),
+        (60, 9, "c", 6, 12, 8),
     )
-    for rows, columns, prefix, estimator_batch_size, classes in fits:
+    for rows, columns, prefix, estimator_batch_size, classes, query in fits:
         code = torch.arange(rows).remainder(classes).unsqueeze(-1)
         x = torch.cat(
             [
@@ -609,7 +611,7 @@ def test_compile_predict_refit(
             ],
             dim=-1,
         )
-        context = rows - 8
+        context = rows - query
         y = torch.randn(context, 1)
         if task == "classification":
             y = TableTensor(

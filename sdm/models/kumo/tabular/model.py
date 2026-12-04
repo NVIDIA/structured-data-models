@@ -220,9 +220,9 @@ class KumoTabular(ICLModel):
         dynamic_dims: tuple[Literal[-2, -1], ...] = (-2, -1),
         **kwargs: Any,
     ) -> dict[TaskLike, Callable[..., Tensor]]:
-        # The model takes tensors of shape `[E, R, D]` of estimators, rows and
-        # columns. The number of estimators (-3) follows the estimator batch
-        # size, not the query, and is dynamic along with any other dimension.
+        # `dynamic_dims` are dimensions of the query, `[R, D]`. The model also
+        # sees the estimators of a batch in front, `[E, R, D]`, whose number
+        # is the estimator batch size, so it is dynamic whenever anything is.
         dims = (-3, *dynamic_dims) if dynamic_dims else ()
         return {
             task: partial(
