@@ -30,6 +30,7 @@ from sdm.nn import (
     SwiGLU,
     TransformerBlock,
 )
+from sdm.nn.attention_backend import AttentionBackend
 
 
 class TabFMTransformerBlock(TransformerBlock):
@@ -38,6 +39,7 @@ class TabFMTransformerBlock(TransformerBlock):
         channels: int,
         num_heads: int,
         rope: RotaryEmbedding | None = None,
+        attention_backend: str | AttentionBackend = "torch",
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:
@@ -73,6 +75,7 @@ class TabFMTransformerBlock(TransformerBlock):
             query_transform=Sequential(*query_transforms),
             key_transform=Sequential(*key_transforms),
             scale=1.0,
+            attention_backend=attention_backend,
             **factory_kwargs,
         )
 

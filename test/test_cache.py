@@ -7,7 +7,13 @@ from typing import cast
 import pytest
 import torch
 
-from sdm.cache import Cache, Float8PerHead, KVCacheEntry, QuantizedTensor
+from sdm.cache import (
+    Cache,
+    Float8PerHead,
+    KVCacheDType,
+    KVCacheEntry,
+    QuantizedTensor,
+)
 from sdm.testing import onlyCUDA, withCUDA
 
 
@@ -173,3 +179,7 @@ def test_cache_fp8_per_head(dtype: torch.dtype) -> None:
         Cache(kv_cache_dtype="unknown")
     with pytest.raises(TypeError, match="Unsupported key/value cache dtype"):
         Cache(kv_cache_dtype=8)
+
+
+def test_kv_cache_dtype_list_registry() -> None:
+    assert {None, "fp8_per_head"} <= set(KVCacheDType.list_registry())

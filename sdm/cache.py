@@ -178,6 +178,11 @@ class KVCacheDType(abc.ABC):
             raise ValueError(f"Unsupported key/value cache dtype '{name}'")
         return KVCacheDType._registry[name]()
 
+    @staticmethod
+    def list_registry() -> list[str | None]:
+        r"""Returns the names of the registered storage dtypes."""
+        return list(KVCacheDType._registry)
+
     @abc.abstractmethod
     def quantize(
         self,

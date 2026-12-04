@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import abc
-from collections.abc import Callable
-from typing import cast
+from collections.abc import Callable, Mapping
+from typing import ClassVar, TypeVar, cast
 
 import torch
 from torch import Tensor
@@ -22,9 +22,43 @@ except ImportError:
 else:
     _attn_fwd__qk_e4m3__pv_e4m3__scale_head = _attn_fwd_impl
 
+T = TypeVar("T", bound="AttentionBackend")
+
 
 class AttentionBackend(abc.ABC):
     r"""Base class for attention kernels of an attention layer."""
+
+    _registry: ClassVar[dict[str, type["AttentionBackend"]]] = {}
+
+    @staticmethod
+    def register(name: str) -> Callable[[type[T]], type[T]]:
+        r"""Registers a subclass under ``name`` for :meth:`from_registry`.
+
+        Args:
+            name: The name of the attention backend.
+        """
+
+        def decorator(subclass: type[T]) -> type[T]:
+            AttentionBackend._registry[name] = subclass
+            return subclass
+
+        return decorator
+
+    @staticmethod
+    def from_registry(name: str) -> "AttentionBackend":
+        r"""Returns the attention backend registered under ``name``.
+
+        Args:
+            name: The name of the attention backend.
+        """
+        if name not in AttentionBackend._registry:
+            raise ValueError(f"Unsupported attention backend '{name}'")
+        return AttentionBackend._registry[name]()
+
+    @staticmethod
+    def list_registry() -> list[str]:
+        r"""Returns the names of the registered attention backends."""
+        return list(AttentionBackend._registry)
 
     @abc.abstractmethod
     def supports(
@@ -75,6 +109,7 @@ class AttentionBackend(abc.ABC):
         """
 
 
+@AttentionBackend.register("torch")
 class TorchAttentionBackend(AttentionBackend):
     r"""Attention backend using PyTorch's scaled dot-product attention."""
 
@@ -129,6 +164,7 @@ class TorchAttentionBackend(AttentionBackend):
         )
 
 
+@AttentionBackend.register("fa3")
 class FlashAttention3Backend(AttentionBackend):
     r"""Attention backend using FlashAttention-3 on Hopper GPUs.
 
@@ -178,6 +214,7 @@ class FlashAttention3Backend(AttentionBackend):
         )
 
 
+@AttentionBackend.register("fp8")
 class FP8AttentionBackend(AttentionBackend):
     r"""Attention backend with FP8 (E4M3) matrix multiplications.
 
@@ -284,3 +321,26 @@ class FP8AttentionBackend(AttentionBackend):
             fuse_score_scale=blackwell_64,
         )  # [B, Hq, Q, C]
         return out.transpose(1, 2)
+
+
+def _backend_per_group(
+    attention_backend: str
+    | AttentionBackend
+    | Mapping[str, str | AttentionBackend],
+    groups: tuple[str, ...],
+) -> dict[str, str | AttentionBackend]:
+    if not isinstance(attention_backend, Mapping):
+        return dict.fromkeys(groups, attention_backend)
+    unknown = set(attention_backend).difference(groups)
+    if unknown:
+        raise ValueError(
+            f"Unknown attention layer groups {sorted(unknown)}. Valid groups "
+            f"are {list(groups)}."
+        )
+    return {
+        group: cast(
+            str | AttentionBackend,
+            attention_backend.get(group, "torch"),
+        )
+        for group in groups
+    }

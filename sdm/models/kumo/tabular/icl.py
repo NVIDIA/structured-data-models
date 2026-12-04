@@ -12,6 +12,7 @@ from torch.nn import GELU, Embedding, Linear, ModuleList, Sequential
 from sdm.cache import Cache, KVCacheEntry, Unquantized
 from sdm.models.kumo.tabular.block import KumoTabularTransformerBlock
 from sdm.nn import LogScale, RMSNorm
+from sdm.nn.attention_backend import AttentionBackend
 
 
 class ICLBlock(torch.nn.Module):
@@ -23,6 +24,7 @@ class ICLBlock(torch.nn.Module):
         num_layers: int,
         num_heads: int,
         num_key_value_heads_for_query: int | None = None,
+        attention_backend: str | AttentionBackend = "torch",
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:
@@ -45,6 +47,7 @@ class ICLBlock(torch.nn.Module):
                     num_heads=num_heads,
                     **factory_kwargs,
                 ),
+                attention_backend=attention_backend,
                 **factory_kwargs,
             )
             for _ in range(num_layers)

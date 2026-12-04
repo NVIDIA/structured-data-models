@@ -34,6 +34,7 @@ from sdm.models.tabfm.ckpt import remap_ckpt
 from sdm.models.tabfm.icl import ICLBlock
 from sdm.models.tabfm.recipe import default_recipe
 from sdm.models.tabfm.row_embedding import RowEmbedding
+from sdm.nn.attention_backend import AttentionBackend, _backend_per_group
 
 
 class TabFM(ICLModel):
@@ -70,6 +71,13 @@ class TabFM(ICLModel):
         accept_license: Whether to accept the `TabFM Non-Commercial License
             v1.0 <https://huggingface.co/google/tabfm-1.0.0-pytorch/blob/main/
             LICENSE>`__ without showing the interactive license prompt.
+        attention_backend: The name of the attention backend of all
+            attention layers. To list available attention backends, call
+            ``AttentionBackend.list_registry()``. A mapping sets it per layer
+            group, ``"icl"`` (in-context learning) or ``"row_embedding"``;
+            groups left out use ``"torch"``, and unknown groups raise a
+            :class:`ValueError`. A call that the backend can't run raises a
+            :class:`RuntimeError`.
         device: The device.
     """
 
@@ -107,6 +115,7 @@ class TabFM(ICLModel):
         task: TaskLike | Iterable[TaskLike] | None,
         pretrained: bool = True,
         accept_license: bool = False,
+        attention_backend: str | Mapping[str, str] = "torch",
         device: torch.device | str | None = None,
     ) -> None:
         super().__init__(task=task)
@@ -115,6 +124,7 @@ class TabFM(ICLModel):
         for task in self.tasks:
             self.models[task] = _TabFM(
                 num_classes=10 if task == Task.classification else 0,
+                attention_backend=attention_backend,
                 device="meta" if pretrained else device,
             )
 
@@ -246,11 +256,18 @@ class _TabFM(torch.nn.Module):
         num_readout_tokens: int = 8,
         num_icl_layers: int = 24,
         num_icl_heads: int = 8,
+        attention_backend: str
+        | AttentionBackend
+        | Mapping[str, str | AttentionBackend] = "torch",
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:
         super().__init__()
         factory_kwargs: dict[str, Any] = {"device": device, "dtype": dtype}
+        backend = _backend_per_group(
+            attention_backend=attention_backend,
+            groups=("icl", "row_embedding"),
+        )
 
         self.row_embedding = RowEmbedding(
             num_classes=num_classes,
@@ -263,6 +280,7 @@ class _TabFM(torch.nn.Module):
             num_frequencies=num_frequencies,
             num_inducing_points=num_inducing_points,
             num_readout_tokens=num_readout_tokens,
+            attention_backend=backend["row_embedding"],
             **factory_kwargs,
         )
         self.icl_block = ICLBlock(
@@ -271,6 +289,7 @@ class _TabFM(torch.nn.Module):
             channels=num_readout_tokens * channels,
             num_layers=num_icl_layers,
             num_heads=num_icl_heads,
+            attention_backend=backend["icl"],
             **factory_kwargs,
         )
 
