@@ -107,7 +107,7 @@ class ICLBlock(torch.nn.Module):
                     return_key_value=cache is not None and cache.is_recording,
                     kv_cache_dtype=None
                     if cache is None
-                    else cache.kv_cache_dtype,
+                    else cache.kv_cache_dtype.get("icl"),
                     out=None
                     if torch.is_grad_enabled() or train_size is not None
                     else x[..., R_train:, :]

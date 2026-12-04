@@ -23,6 +23,7 @@ else:
     _attn_fwd__qk_e4m3__pv_e4m3__scale_head = _attn_fwd_impl
 
 T = TypeVar("T", bound="AttentionBackend")
+V = TypeVar("V")
 
 
 class AttentionBackend(abc.ABC):
@@ -323,24 +324,17 @@ class FP8AttentionBackend(AttentionBackend):
         return out.transpose(1, 2)
 
 
-def _backend_per_group(
-    attention_backend: str
-    | AttentionBackend
-    | Mapping[str, str | AttentionBackend],
+def _per_group(
+    value: V | Mapping[str, V],
     groups: tuple[str, ...],
-) -> dict[str, str | AttentionBackend]:
-    if not isinstance(attention_backend, Mapping):
-        return dict.fromkeys(groups, attention_backend)
-    unknown = set(attention_backend).difference(groups)
+    default: V,
+) -> dict[str, V]:
+    if not isinstance(value, Mapping):
+        return dict.fromkeys(groups, value)
+    unknown = set(value).difference(groups)
     if unknown:
         raise ValueError(
             f"Unknown attention layer groups {sorted(unknown)}. Valid groups "
             f"are {list(groups)}."
         )
-    return {
-        group: cast(
-            str | AttentionBackend,
-            attention_backend.get(group, "torch"),
-        )
-        for group in groups
-    }
+    return {group: cast(V, value.get(group, default)) for group in groups}

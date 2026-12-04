@@ -265,15 +265,9 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
         **kwargs: object,
     ) -> None:
         self._mode = Cache.Mode.record
-        kv_cache_dtype = kwargs.pop("kv_cache_dtype", None)
-        if isinstance(kv_cache_dtype, KVCacheDType):
-            self._kv_cache_dtype: KVCacheDType = kv_cache_dtype
-        elif isinstance(kv_cache_dtype, str | None):
-            self._kv_cache_dtype = KVCacheDType.from_registry(kv_cache_dtype)
-        else:
-            raise TypeError(
-                f"Unsupported key/value cache dtype '{kv_cache_dtype}'"
-            )
+        self._kv_cache_dtype = cast(
+            Mapping[str, KVCacheDType], kwargs.pop("kv_cache_dtype", {})
+        )
         self._items: dict[Hashable, object] = dict(*args, **kwargs)
         # The dimensions of entries that follow the table; see `_record`.
         self._dims: dict[Hashable, Mapping[int, int]] = {}
@@ -289,8 +283,8 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
         return self._mode == Cache.Mode.replay
 
     @property
-    def kv_cache_dtype(self) -> KVCacheDType:
-        r"""The storage dtype of key/value projections cached by ICL layers."""
+    def kv_cache_dtype(self) -> Mapping[str, KVCacheDType]:
+        r"""The storage dtype of key/value projections by layer group."""
         return self._kv_cache_dtype
 
     def size(self) -> int:

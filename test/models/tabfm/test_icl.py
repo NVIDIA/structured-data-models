@@ -5,7 +5,7 @@ from typing import cast
 
 import torch
 
-from sdm.cache import Cache, KVCacheEntry
+from sdm.cache import Cache, Float8PerHead, KVCacheEntry
 from sdm.models.tabfm.icl import ICLBlock
 
 
@@ -25,7 +25,7 @@ def test_icl_block_fp8_query_scales() -> None:
     blocks[1].load_state_dict(blocks[0].state_dict(), strict=False)
     x = torch.randn(2, 3, 8)
     y = torch.randint(3, (2, 3))
-    caches = [Cache(kv_cache_dtype="fp8_per_head") for _ in blocks]
+    caches = [Cache(kv_cache_dtype={"icl": Float8PerHead()}) for _ in blocks]
     with torch.no_grad():
         for block, cache in zip(blocks, caches, strict=True):
             block(x.clone(), y, cache=cache)

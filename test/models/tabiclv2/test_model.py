@@ -169,12 +169,19 @@ def test_num_estimators(
     model.clear()
 
 
-def test_fit_fp8_quantizes_only_icl_cache() -> None:
+@pytest.mark.parametrize(
+    ("kv_cache_dtype", "row_embedding"),
+    [({"icl": "fp8_per_head"}, False), ("fp8_per_head", True)],
+)
+def test_fit_kv_cache_dtype(
+    kv_cache_dtype: str | dict[str, str],
+    row_embedding: bool,
+) -> None:
     model = TabICLv2(pretrained=False)
     model.fit(
         x=torch.randn(5, 6),
         y=torch.randn(5, 1),
-        kv_cache_dtype="fp8_per_head",
+        kv_cache_dtype=kv_cache_dtype,
     )
 
     assert model._cache is not None
@@ -188,9 +195,18 @@ def test_fit_fp8_quantizes_only_icl_cache() -> None:
         if isinstance(entry, KVCacheEntry)
     }
     assert quantized == {
-        ("row_embedding", False, False),
+        ("row_embedding", row_embedding, row_embedding),
         ("icl_block", True, True),
     }
+
+
+def test_fit_kv_cache_dtype_unknown_group() -> None:
+    with pytest.raises(ValueError, match="Unknown attention layer groups"):
+        TabICLv2(pretrained=False).fit(
+            x=torch.randn(5, 6),
+            y=torch.randn(5, 1),
+            kv_cache_dtype={"icll": "fp8_per_head"},
+        )
 
 
 @withCUDA

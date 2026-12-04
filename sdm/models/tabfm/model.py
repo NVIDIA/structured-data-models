@@ -34,7 +34,7 @@ from sdm.models.tabfm.ckpt import remap_ckpt
 from sdm.models.tabfm.icl import ICLBlock
 from sdm.models.tabfm.recipe import default_recipe
 from sdm.models.tabfm.row_embedding import RowEmbedding
-from sdm.nn.attention_backend import AttentionBackend, _backend_per_group
+from sdm.nn.attention_backend import AttentionBackend, _per_group
 
 
 class TabFM(ICLModel):
@@ -264,9 +264,10 @@ class _TabFM(torch.nn.Module):
     ) -> None:
         super().__init__()
         factory_kwargs: dict[str, Any] = {"device": device, "dtype": dtype}
-        backend = _backend_per_group(
-            attention_backend=attention_backend,
+        backend: dict[str, str | AttentionBackend] = _per_group(
+            value=attention_backend,
             groups=("icl", "row_embedding"),
+            default="torch",
         )
 
         self.row_embedding = RowEmbedding(

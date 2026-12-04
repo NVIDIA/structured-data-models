@@ -21,8 +21,9 @@ from sdm import (
 )
 from sdm._inference import inference_mode
 from sdm._memory import set_pinned_max_round_threshold
-from sdm.cache import Cache
+from sdm.cache import Cache, KVCacheDType
 from sdm.models.base import Callback, Model
+from sdm.nn.attention_backend import _per_group
 from sdm.processing.execution import (
     MemberContext,
     MemberQuery,
@@ -253,6 +254,7 @@ class ICLModel(Model):
         estimator_batch_size: int | None = 1,
         callbacks: Sequence[Callback] | None = None,
         generator: torch.Generator | None = None,
+        kv_cache_dtype: str | Mapping[str, str] | None = None,
         **kwargs: Any,
     ) -> None:
         r"""Fit and cache in-context examples.
@@ -285,6 +287,13 @@ class ICLModel(Model):
             callbacks: Callbacks applied in sequence to this model call.
             generator: Pseudorandom number generator used for sampling during
                 pre-processing and model execution.
+            kv_cache_dtype: The name of the storage dtype of the keys and
+                values that all attention layers cache for :meth:`predict`,
+                or ``None`` to keep them as computed. To list available K/V
+                cache dtypes, call ``KVCacheDType.list_registry()``. A mapping
+                sets it per layer group, ``"icl"`` (in-context learning) or
+                ``"row_embedding"``; groups left out keep them as computed,
+                and unknown groups raise a :class:`ValueError`.
             kwargs: Additional keyword arguments passed to the model.
         """
         if context_only_columns and not self.supports_context_only_columns:
@@ -294,7 +303,15 @@ class ICLModel(Model):
             )
 
         callbacks = () if callbacks is None else callbacks
-        kv_cache_dtype = kwargs.pop("kv_cache_dtype", None)
+        names: dict[str, str | None] = _per_group(
+            value=kv_cache_dtype,
+            groups=("icl", "row_embedding"),
+            default=None,
+        )
+        kv_cache_dtypes = {
+            group: KVCacheDType.from_registry(name)
+            for group, name in names.items()
+        }
 
         self.clear()
 
@@ -357,7 +374,7 @@ class ICLModel(Model):
                     ),
                     class_values=class_values[batch],
                     categorical_mask=categorical_mask,
-                    kv_cache_dtype=kv_cache_dtype,
+                    kv_cache_dtype=kv_cache_dtypes,
                 )
                 self._forward(
                     x_context=context.x,
