@@ -656,6 +656,7 @@ def test_compile_predict_copies() -> None:
     # uncompiled.
     for copied in (copy.deepcopy(model), pickle.loads(pickle.dumps(model))):
         copied.predict(x[40:])
+        assert copied._compiled_models is None
     assert counter.frame_count == 1
 
 
