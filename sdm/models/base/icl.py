@@ -3,8 +3,7 @@
 
 import abc
 import copy
-from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
-from contextlib import ContextDecorator
+from collections.abc import Hashable, Iterable, Mapping, Sequence
 from typing import Any, ClassVar, cast
 
 import torch
@@ -22,9 +21,9 @@ from sdm import (
 )
 from sdm._inference import inference_mode
 from sdm._memory import set_pinned_max_round_threshold
-from sdm.cache import Cache
+from sdm.cache import Cache, KVCacheDType
 from sdm.models.base import Callback, Model
-from sdm.models.base.compile import compile_predict
+from sdm.nn.attention_backend import _per_group
 from sdm.processing.execution import (
     MemberContext,
     MemberQuery,
@@ -59,6 +58,9 @@ class ICLModel(Model):
 
     #: Whether this model supports additional related context.
     supports_related_tables: ClassVar[bool]
+
+    #: The groups of attention layers in this model.
+    attention_groups: ClassVar[tuple[str, ...]] = ()
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
@@ -255,6 +257,7 @@ class ICLModel(Model):
         estimator_batch_size: int | None = 1,
         callbacks: Sequence[Callback] | None = None,
         generator: torch.Generator | None = None,
+        kv_cache_dtype: str | Mapping[str, str] | None = None,
         **kwargs: Any,
     ) -> None:
         r"""Fit and cache in-context examples.
@@ -287,6 +290,14 @@ class ICLModel(Model):
             callbacks: Callbacks applied in sequence to this model call.
             generator: Pseudorandom number generator used for sampling during
                 pre-processing and model execution.
+            kv_cache_dtype: The name of the storage dtype of the keys and
+                values that all attention layers cache for :meth:`predict`,
+                or ``None`` to keep them as computed. To list available K/V
+                cache dtypes, call ``KVCacheDType.list_registry()``. A mapping
+                sets it per group of :attr:`attention_groups`; groups left out
+                keep them as computed, and unknown groups raise a
+                :class:`ValueError`. Models without attention groups accept
+                ``None`` only.
             kwargs: Additional keyword arguments passed to the model.
         """
         if context_only_columns and not self.supports_context_only_columns:
@@ -294,9 +305,22 @@ class ICLModel(Model):
                 f"{self.__class__.__name__!r} does not support context-only "
                 "columns"
             )
+        if kv_cache_dtype is not None and not self.attention_groups:
+            raise ValueError(
+                f"{self.__class__.__name__!r} does not support K/V cache "
+                "dtypes"
+            )
 
         callbacks = () if callbacks is None else callbacks
-        kv_cache_dtype = kwargs.pop("kv_cache_dtype", None)
+        names: dict[str, str | None] = _per_group(
+            value=kv_cache_dtype,
+            groups=self.attention_groups,
+            default=None,
+        )
+        kv_cache_dtypes = {
+            group: KVCacheDType.from_registry(name)
+            for group, name in names.items()
+        }
 
         self.clear()
 
@@ -359,7 +383,7 @@ class ICLModel(Model):
                     ),
                     class_values=class_values[batch],
                     categorical_mask=categorical_mask,
-                    kv_cache_dtype=kv_cache_dtype,
+                    kv_cache_dtype=kv_cache_dtypes,
                 )
                 self._forward(
                     x_context=context.x,
@@ -393,10 +417,6 @@ class ICLModel(Model):
             cache[i] = batch_cache
 
         self._cache = cache.freeze()
-
-        # Prepare the stream before compiled predict to avoid recompilation.
-        if x.is_cuda and x.device not in self._transfer_streams:
-            self._transfer_streams[x.device] = torch.cuda.Stream(x.device)
 
     def predict(
         self,
@@ -537,27 +557,6 @@ class ICLModel(Model):
             inference_mode("grad" if requires_grad else "inference"),
         ):
             return recipe_execution.transform_output(outs)
-
-    def _compile_predict(self, **kwargs: Any) -> Callable[..., TableTensor]:
-        r"""Compile :meth:`predict` using :func:`torch.compile`.
-
-        Args:
-            kwargs: Keyword arguments passed to
-                :func:`~sdm.models.base.compile.compile_predict`.
-
-        Returns:
-            The compiled function, which is called like :meth:`predict`.
-            :meth:`predict` itself is not compiled.
-        """
-        return compile_predict(self, **kwargs)
-
-    def _default_dynamic_dims(self) -> tuple[int, ...]:
-        r"""Return the default dynamic dimensions of a compiled query."""
-        return ()
-
-    def _dynamic_compile_patches(self) -> list[ContextDecorator]:
-        r"""Return the compiler settings for dynamic dimensions."""
-        return []
 
     # Abstract Methods ########################################################
 

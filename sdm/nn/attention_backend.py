@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import abc
-from collections.abc import Callable
-from typing import cast
+from collections.abc import Callable, Mapping
+from typing import ClassVar, TypeVar, cast
 
 import torch
 from torch import Tensor
@@ -22,9 +22,50 @@ except ImportError:
 else:
     _attn_fwd__qk_e4m3__pv_e4m3__scale_head = _attn_fwd_impl
 
+T = TypeVar("T", bound="AttentionBackend")
+V = TypeVar("V")
+
 
 class AttentionBackend(abc.ABC):
-    r"""Base class for attention kernels of an attention layer."""
+    r"""Base class for attention kernels of an attention layer.
+
+    Attributes:
+        use_query_scale: Whether fit stores a query scale for this layer and
+            :meth:`forward` uses it.
+    """
+
+    use_query_scale: bool = False
+    _registry: ClassVar[dict[str, type["AttentionBackend"]]] = {}
+
+    @staticmethod
+    def register(name: str) -> Callable[[type[T]], type[T]]:
+        r"""Registers a subclass under ``name`` for :meth:`from_registry`.
+
+        Args:
+            name: The name of the attention backend.
+        """
+
+        def decorator(subclass: type[T]) -> type[T]:
+            AttentionBackend._registry[name] = subclass
+            return subclass
+
+        return decorator
+
+    @staticmethod
+    def from_registry(name: str) -> "AttentionBackend":
+        r"""Returns the attention backend registered under ``name``.
+
+        Args:
+            name: The name of the attention backend.
+        """
+        if name not in AttentionBackend._registry:
+            raise ValueError(f"Unsupported attention backend '{name}'")
+        return AttentionBackend._registry[name]()
+
+    @staticmethod
+    def list_registry() -> list[str]:
+        r"""Returns the names of the registered attention backends."""
+        return list(AttentionBackend._registry)
 
     @abc.abstractmethod
     def supports(
@@ -66,10 +107,16 @@ class AttentionBackend(abc.ABC):
         is_causal: bool,
         dropout_p: float,
         scale: float | None,
+        query_scale: Tensor | None,
     ) -> Tensor:
-        r"""Returns the attention output with shape ``[B, Q, Hq, Cv]``."""
+        r"""Returns the attention output with shape ``[B, Q, Hq, Cv]``.
+
+        Backends with ``use_query_scale`` set use ``query_scale`` with shape
+        ``[B, 1, Hq, 1]`` as their scales if given.
+        """
 
 
+@AttentionBackend.register("torch")
 class TorchAttentionBackend(AttentionBackend):
     r"""Attention backend using PyTorch's scaled dot-product attention."""
 
@@ -98,6 +145,7 @@ class TorchAttentionBackend(AttentionBackend):
         is_causal: bool,
         dropout_p: float,
         scale: float | None,
+        query_scale: Tensor | None,
     ) -> Tensor:  # [B, Q, Hq, Cv]
         key, value = cast(Tensor, key), cast(Tensor, value)
         if seqused_key_value is not None:
@@ -123,6 +171,7 @@ class TorchAttentionBackend(AttentionBackend):
         )
 
 
+@AttentionBackend.register("fa3")
 class FlashAttention3Backend(AttentionBackend):
     r"""Attention backend using FlashAttention-3 on Hopper GPUs.
 
@@ -161,6 +210,7 @@ class FlashAttention3Backend(AttentionBackend):
         is_causal: bool,
         dropout_p: float,
         scale: float | None,
+        query_scale: Tensor | None,
     ) -> Tensor:  # [B, Q, Hq, C]
         return flash_attention(
             query=query,
@@ -171,15 +221,24 @@ class FlashAttention3Backend(AttentionBackend):
         )
 
 
+@AttentionBackend.register("fp8")
 class FP8AttentionBackend(AttentionBackend):
     r"""Attention backend with FP8 (E4M3) matrix multiplications.
 
     It reads keys and values quantized with ``Float8PerHead`` and quantizes
-    queries with one scale per batch element and head. It runs on GPUs with
-    compute capability 8.9, 9.0, 12.0 or 12.1 and 32, 64, 128 or 256 channels
-    per head, and declines masks, padding, causal attention, dropout,
-    gradients, and ``torch.compile``.
+    queries with one scale per batch element and head, taken from
+    ``query_scale`` or computed per call. It runs on GPUs with compute
+    capability 8.9, 9.0, 12.0 or 12.1 and 32, 64, 128 or 256 channels per
+    head, and declines masks, padding, causal attention, dropout, gradients,
+    and ``torch.compile``.
+
+    Args:
+        use_query_scale: Whether to use the given query scales, e.g. those
+            stored at fit, instead of computing them from each call's queries.
     """
+
+    def __init__(self, use_query_scale: bool = True) -> None:
+        self.use_query_scale = use_query_scale
 
     def supports(  # noqa: D102
         self,
@@ -233,6 +292,7 @@ class FP8AttentionBackend(AttentionBackend):
         is_causal: bool,
         dropout_p: float,
         scale: float | None,
+        query_scale: Tensor | None,
     ) -> Tensor:  # [B, Q, Hq, C]
         assert _attn_fwd__qk_e4m3__pv_e4m3__scale_head is not None
         key, value = cast(QuantizedTensor, key), cast(QuantizedTensor, value)
@@ -242,7 +302,11 @@ class FP8AttentionBackend(AttentionBackend):
             if torch.is_autocast_enabled(device)
             else query.dtype
         )
-        fp8_query = QuantizedTensor.quantize(query, dim=(-3, -1))
+        fp8_query = QuantizedTensor.quantize(
+            tensor=query,
+            dim=(-3, -1),
+            scale=query_scale if self.use_query_scale else None,
+        )
 
         # Launch settings measured to avoid register spills:
         channels, context = query.size(-1), key.size(-3)
@@ -271,3 +335,27 @@ class FP8AttentionBackend(AttentionBackend):
             fuse_score_scale=blackwell_64,
         )  # [B, Hq, Q, C]
         return out.transpose(1, 2)
+
+
+@AttentionBackend.register("fp8_dynamic")
+class FP8DynamicAttentionBackend(FP8AttentionBackend):
+    r"""``FP8AttentionBackend`` with ``use_query_scale=False``."""
+
+    def __init__(self) -> None:
+        super().__init__(use_query_scale=False)
+
+
+def _per_group(
+    value: V | Mapping[str, V],
+    groups: tuple[str, ...],
+    default: V,
+) -> dict[str, V]:
+    if not isinstance(value, Mapping):
+        return dict.fromkeys(groups, value)
+    unknown = set(value).difference(groups)
+    if unknown:
+        raise ValueError(
+            f"Unknown attention layer groups {sorted(unknown)}. Valid groups "
+            f"are {list(groups)}."
+        )
+    return {group: cast(V, value.get(group, default)) for group in groups}

@@ -10,7 +10,11 @@ from torch import Tensor
 
 from sdm.cache import Float8PerHead, QuantizedTensor
 from sdm.nn import SDPA
-from sdm.nn.attention_backend import FP8AttentionBackend, TorchAttentionBackend
+from sdm.nn.attention_backend import (
+    AttentionBackend,
+    FP8AttentionBackend,
+    TorchAttentionBackend,
+)
 from sdm.testing import onlyCUDA
 
 
@@ -47,7 +51,7 @@ def test_torch_attention_backend(num_key_value_heads: int, mask: str) -> None:
         "scale": 0.5,
     }
     assert backend.supports(query, key, value, **options)
-    out = backend.forward(query, key, value, **options)
+    out = backend.forward(query, key, value, query_scale=None, **options)
     torch.testing.assert_close(out, expected)
 
 
@@ -66,13 +70,17 @@ def test_sdpa_backend() -> None:
     query = torch.randn(2, 3, 5, 4, 8)  # [..., Q, Hq, C]
     key = torch.randn(2, 3, 7, 4, 8)  # [..., KV, Hkv, C]
     value = torch.randn_like(key)
-    sdpa = SDPA(num_query_heads=4, backend="torch")
-    sdpa.backend = MyAttentionBackend()
-    fa3 = SDPA(num_query_heads=4, backend="fa3")
+    sdpa = SDPA(num_query_heads=4, attention_backend=MyAttentionBackend())
+    fa3 = SDPA(num_query_heads=4, attention_backend="fa3")
+    fp8_sdpa = SDPA(num_query_heads=4, attention_backend="fp8")
 
     assert sdpa(query, key, value).eq(0).all()
     with pytest.raises(RuntimeError, match="FlashAttention3Backend does not"):
         fa3(query, key, value, is_causal=True)
+    with pytest.raises(RuntimeError, match="FP8AttentionBackend does not"):
+        fp8_sdpa(query, key, value)
+    with pytest.raises(ValueError, match="Unsupported attention backend"):
+        SDPA(num_query_heads=4, attention_backend="unknown")
 
     # Backends that can't read quantized keys or values get them dequantized:
     torch_sdpa = SDPA(num_query_heads=4)
@@ -94,6 +102,11 @@ def test_sdpa_backend() -> None:
         actual=torch_sdpa(query, key, quantized_value),
         expected=torch_sdpa(query, key, dequantized_value),
     )
+
+
+def test_attention_backend_list_registry() -> None:
+    names = AttentionBackend.list_registry()
+    assert {"torch", "fa3", "fp8", "fp8_dynamic"} <= set(names)
 
 
 @onlyCUDA
@@ -167,12 +180,14 @@ def test_fp8_attention_backend(channels: int, context: int) -> None:
             query=query,
             key=quantized_key,
             value=quantized_value,
+            query_scale=None,
             **options,
         )
         expected = TorchAttentionBackend().forward(
             query=query,
             key=quantized_key.dequantize(query.dtype),
             value=quantized_value.dequantize(query.dtype),
+            query_scale=None,
             **options,
         )
 
@@ -181,3 +196,36 @@ def test_fp8_attention_backend(channels: int, context: int) -> None:
     error = (out.float() - expected.float()).square().mean(dim=(1, 3)).sqrt()
     norm = expected.float().square().mean(dim=(1, 3)).sqrt()
     assert error.div(norm).max() < 0.08
+
+
+@onlyCUDA
+def test_fp8_attention_backend_query_scale() -> None:
+    pytest.importorskip("triton")
+    capability = torch.cuda.get_device_capability()
+    if capability not in {(8, 9), (9, 0), (12, 0), (12, 1)}:
+        pytest.skip("FP8AttentionBackend does not support this GPU")
+    query = torch.randn(2, 129, 8, 64, device="cuda", dtype=torch.float16)
+    key = torch.randn(2, 513, 2, 64, device="cuda", dtype=torch.float16)
+    fp8 = Float8PerHead()
+    options = {
+        "key": fp8.quantize(key),
+        "value": fp8.quantize(torch.randn_like(key)),
+        "attn_mask": None,
+        "seqused_key_value": None,
+        "is_causal": False,
+        "dropout_p": 0.0,
+        "scale": None,
+    }
+    query_scale = torch.full((2, 1, 8, 1), 1e-3, device="cuda")
+    backend = FP8AttentionBackend()
+    dynamic = AttentionBackend.from_registry("fp8_dynamic")
+
+    with torch.inference_mode():
+        expected = backend.forward(query, query_scale=None, **options)
+        torch.testing.assert_close(
+            actual=dynamic.forward(query, query_scale=query_scale, **options),
+            expected=expected,
+        )
+        out = backend.forward(query, query_scale=query_scale, **options)
+
+    assert not out.equal(expected)

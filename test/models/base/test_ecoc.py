@@ -145,6 +145,6 @@ def test_ecoc_keeps_kv_cache_dtype() -> None:
         x=torch.randn(13, 11),
         y=torch.randperm(12)[:11],
         num_classes=12,
-        cache=Cache(kv_cache_dtype="fp8_per_head"),
+        cache=Cache(kv_cache_dtype={"icl": Float8PerHead()}),
     )
-    assert isinstance(caches[0].kv_cache_dtype, Float8PerHead)
+    assert isinstance(caches[0].kv_cache_dtype["icl"], Float8PerHead)
