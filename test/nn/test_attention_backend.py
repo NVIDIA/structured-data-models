@@ -106,7 +106,7 @@ def test_sdpa_backend() -> None:
 
 def test_attention_backend_list_registry() -> None:
     names = AttentionBackend.list_registry()
-    assert {"torch", "fa3", "fp8", "fp8_call_scale"} <= set(names)
+    assert {"torch", "fa3", "fp8", "fp8_dynamic"} <= set(names)
 
 
 @onlyCUDA
@@ -217,15 +217,15 @@ def test_fp8_attention_backend_query_scale() -> None:
         "scale": None,
     }
     query_scale = torch.full((2, 1, 8, 1), 1e-3, device="cuda")
-    fit = FP8AttentionBackend()
-    call = AttentionBackend.from_registry("fp8_call_scale")
+    backend = FP8AttentionBackend()
+    dynamic = AttentionBackend.from_registry("fp8_dynamic")
 
     with torch.inference_mode():
-        expected = fit.forward(query, query_scale=None, **options)
+        expected = backend.forward(query, query_scale=None, **options)
         torch.testing.assert_close(
-            actual=call.forward(query, query_scale=query_scale, **options),
+            actual=dynamic.forward(query, query_scale=query_scale, **options),
             expected=expected,
         )
-        out = fit.forward(query, query_scale=query_scale, **options)
+        out = backend.forward(query, query_scale=query_scale, **options)
 
     assert not out.equal(expected)

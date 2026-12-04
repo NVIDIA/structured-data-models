@@ -3,7 +3,7 @@
 
 import abc
 from collections.abc import Callable, Mapping
-from typing import ClassVar, Literal, TypeVar, cast
+from typing import ClassVar, TypeVar, cast
 
 import torch
 from torch import Tensor
@@ -226,12 +226,12 @@ class FP8AttentionBackend(AttentionBackend):
     and ``torch.compile``.
 
     Args:
-        query_scale: ``"fit"`` (default) uses given query scales, and
-            ``"call"`` computes them from each call's queries.
+        use_query_scale: Whether to use the given query scales, e.g. those
+            stored at fit, instead of computing them from each call's queries.
     """
 
-    def __init__(self, query_scale: Literal["fit", "call"] = "fit") -> None:
-        self.query_scale = query_scale
+    def __init__(self, use_query_scale: bool = True) -> None:
+        self.use_query_scale = use_query_scale
 
     def supports(  # noqa: D102
         self,
@@ -298,7 +298,7 @@ class FP8AttentionBackend(AttentionBackend):
         fp8_query = QuantizedTensor.quantize(
             tensor=query,
             dim=(-3, -1),
-            scale=query_scale if self.query_scale == "fit" else None,
+            scale=query_scale if self.use_query_scale else None,
         )
 
         # Launch settings measured to avoid register spills:
@@ -330,12 +330,12 @@ class FP8AttentionBackend(AttentionBackend):
         return out.transpose(1, 2)
 
 
-@AttentionBackend.register("fp8_call_scale")
-class FP8CallScaleAttentionBackend(FP8AttentionBackend):
-    r"""``FP8AttentionBackend`` with ``query_scale="call"``."""
+@AttentionBackend.register("fp8_dynamic")
+class FP8DynamicAttentionBackend(FP8AttentionBackend):
+    r"""``FP8AttentionBackend`` with ``use_query_scale=False``."""
 
     def __init__(self) -> None:
-        super().__init__(query_scale="call")
+        super().__init__(use_query_scale=False)
 
 
 def _backend_per_group(
