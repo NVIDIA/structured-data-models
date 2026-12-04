@@ -230,7 +230,9 @@ class FP8AttentionBackend(AttentionBackend):
     ``query_scale`` or computed per call. It runs on GPUs with compute
     capability 8.9, 9.0, 12.0 or 12.1 and 32, 64, 128 or 256 channels per
     head, and declines masks, padding, causal attention, dropout, gradients,
-    and ``torch.compile``.
+    and ``torch.compile``. On H100 (compute capability 9.0), it saves memory
+    but is slower than 16-bit attention; keys and values cached in FP8 save
+    memory with the ``"torch"`` backend too.
 
     Args:
         use_query_scale: Whether to use the given query scales, e.g. those
