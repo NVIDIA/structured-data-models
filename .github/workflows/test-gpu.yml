@@ -76,6 +76,7 @@ jobs:
       - name: Install package
         run: |
           RAPIDS_INDEX_URL="${NV_GHA_RUNNERS_PYPI_ANACONDA_CACHE_URL:-https://pypi.nvidia.com}"
+          # numpy<2.5: the current cudf doesn't support numpy 2.5+ yet.
           uv pip install \
             --torch-backend=cu132 \
             'torch==2.15.*' \
@@ -83,6 +84,7 @@ jobs:
             --find-links=https://data.pyg.org/whl/torch-2.15.0+cu132.html \
             --index-strategy=unsafe-best-match \
             --group=test \
+            'numpy<2.5' \
             .
 
       - name: GPU sanity check
