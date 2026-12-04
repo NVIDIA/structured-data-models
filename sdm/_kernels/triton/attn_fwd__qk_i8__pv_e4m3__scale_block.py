@@ -77,7 +77,6 @@ def _attn_fwd__qk_i8__pv_e4m3__scale_block_kernel(
     attn_scale: tl.constexpr,
     block_q: tl.constexpr,
     block_kv: tl.constexpr,
-    fp32_tile_sums: tl.constexpr,
 ) -> None:
     """Write attention outputs for one query tile and head per program."""
     query_block, batch_query_head = tl.program_id(0), tl.program_id(1)
@@ -134,13 +133,9 @@ def _attn_fwd__qk_i8__pv_e4m3__scale_block_kernel(
             mask=indices[:, None] < context_stride,
             other=0.0,
         )
-        weights = weights.to(tl.float8e4nv)
-        if fp32_tile_sums:
-            # Ada sums FP8 products into a large accumulator imprecisely, so
-            # start each tile from a zero Triton can't fold into it.
-            acc = acc * correction[:, None] + tl.dot(weights, v, acc * 0.0)
-        else:
-            acc = acc * correction[:, None] + tl.dot(weights, v)
+        # FP16 sums of 64 weights up to 2^8 and values up to 2.25 stay finite:
+        tile = tl.dot(weights.to(tl.float8e4nv), v, out_dtype=tl.float16)
+        acc = acc * correction[:, None] + tile.to(tl.float32)
         row_max = new_max
     out = acc * value_scale[None, :] / weight_sum[:, None]
     tl.store(
@@ -169,8 +164,8 @@ def attn_fwd__qk_i8__pv_e4m3__scale_block(
     Args:
         q: Queries with shape ``[B, Hq, Q, C]``.
         k: INT8 keys with shape ``[B, Hkv, KV, C]``.
-        v: FP8 values with shape ``[B, Hkv, C, KV]`` and contiguous rows,
-            which may be zero-padded.
+        v: FP8 values of magnitude at most 2.25 with shape ``[B, Hkv, C, KV]``
+            and contiguous rows, which may be zero-padded.
         ks: Key scales per ``context_tile`` rows with shape
             ``[B, Hkv, ceil(KV / context_tile)]``.
         vs: Value scales per channel with shape ``[B, Hkv, C]``.
@@ -188,7 +183,6 @@ def attn_fwd__qk_i8__pv_e4m3__scale_block(
     q, qs = _quantize_i8_block(q, block=query_tile)
     output = q.new_empty(q.shape, dtype=dtype)
     batch_tile = 65_535 // h
-    fp32_tile_sums = torch.cuda.get_device_capability(q.device) == (8, 9)
     with torch.cuda.device(q.device):
         for start in range(0, b, batch_tile):
             batch = slice(start, start + batch_tile)
@@ -212,7 +206,6 @@ def attn_fwd__qk_i8__pv_e4m3__scale_block(
                 attn_scale=d**-0.5 if scale is None else scale,
                 block_q=query_tile,
                 block_kv=context_tile,
-                fp32_tile_sums=fp32_tile_sums,
                 num_warps=warps,
                 num_stages=stages,
             )

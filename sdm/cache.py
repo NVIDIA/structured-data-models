@@ -254,8 +254,8 @@ class Int8KeyFloat8Value(KVCacheDType):
     """Quantizes keys to INT8 and values to FP8 as in `SageAttention2 <https://arxiv.org/abs/2411.10958>`_.
 
     Keys share one FP32 scale per head and block of 64 keys, and values one
-    per head and channel. Dequantized keys lack their mean per head, which
-    softmax attention ignores.
+    per head and channel that maps them to at most 2.25 in magnitude.
+    Dequantized keys lack their mean per head, which softmax attention ignores.
     """
 
     block_size: ClassVar[int] = 64
@@ -276,7 +276,12 @@ class Int8KeyFloat8Value(KVCacheDType):
         rows = scale.repeat_interleave(self.block_size, dim=-1)[..., :n]
         qkey = key.div_(rows[..., None]).round_().to(torch.int8)
 
-        fp8_value = QuantizedTensor.quantize(value.detach(), dim=-3)
+        # Attention sums 64 weighted values in FP16, finite for values <= 2.25:
+        fp8_value = QuantizedTensor.quantize(
+            value.detach(),
+            dim=-3,
+            scale=value.detach().abs().amax(dim=-3, keepdim=True) / 2.25,
+        )
         qvalue = fp8_value.qdata.new_zeros(
             *value.size()[:-3], *value.size()[-2:], n + padding
         )  # [..., H, C, KV']
