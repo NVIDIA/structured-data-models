@@ -211,6 +211,7 @@ def attn_fwd__qk_e4m3__pv_e4m3__scale_head(
                 fuse_score_scale=fuse_score_scale,
                 num_warps=warps,
                 num_stages=stages,
+                enable_fp_fusion=True,
             )
 
     return output
