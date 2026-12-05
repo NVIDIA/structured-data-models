@@ -361,6 +361,8 @@ data-aria-dark="Switch to auto color mode">
 <dt class="sig sig-object py" id="sdm.cache.KVCacheDType">
 <span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">sdm.cache.</span></span><span class="sig-name descname"><span class="pre">KVCacheDType</span></span><a class="headerlink" href="#sdm.cache.KVCacheDType" title="Link to this definition">#</a></dt>
 <dd><p>Base class for the storage dtype of cached key/value projections.</p>
+<p><a class="reference internal" href="#sdm.cache.KVCacheDType.quantize" title="sdm.cache.KVCacheDType.quantize"><code class="xref py py-meth docutils literal notranslate"><span class="pre">quantize()</span></code></a> returns entries in the memory layout that attention
+reads, contiguous unless the storage dtype needs otherwise.</p>
 <dl class="py method">
 <dt class="sig sig-object py" id="sdm.cache.KVCacheDType.register">
 <span class="property"><span class="k"><span class="pre">static</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">register</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">name</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><span class="pre">str</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><span class="pre">None</span></a></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><a class="reference external" href="https://docs.python.org/3/library/collections.abc.html#collections.abc.Callable" title="(in Python v3.15)"><span class="pre">Callable</span></a><span class="p"><span class="pre">[</span></span><span class="p"><span class="pre">[</span></span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#type" title="(in Python v3.15)"><span class="pre">type</span></a><span class="p"><span class="pre">[</span></span><span class="pre">T</span><span class="p"><span class="pre">]</span></span><span class="p"><span class="pre">]</span></span><span class="p"><span class="pre">,</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#type" title="(in Python v3.15)"><span class="pre">type</span></a><span class="p"><span class="pre">[</span></span><span class="pre">T</span><span class="p"><span class="pre">]</span></span><span class="p"><span class="pre">]</span></span></span></span><a class="headerlink" href="#sdm.cache.KVCacheDType.register" title="Link to this definition">#</a></dt>
@@ -448,7 +450,7 @@ queries they were recorded with.</p></li>
   </main>
 </div>
 
-      <script src="../../_static/documentation_options.js?v=9962c413"></script>
+      <script src="../../_static/documentation_options.js?v=ee632d07"></script>
       <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
       <script src="../../_static/clipboard.min.js?v=a7894cd8"></script>
