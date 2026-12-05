@@ -1,11 +1,13 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+import copy
 from contextlib import nullcontext
 from typing import Any
 
 import pytest
 import torch
+from torch._dynamo.testing import CompileCounterWithBackend
 
 from sdm import TableTensor
 from sdm.models import KumoForecast
@@ -126,3 +128,82 @@ def test_missingness(
     if horizon > 24:
         short = model(x, y, x_query=torch.empty(24, 0, device=device))
         torch.testing.assert_close(out.numerical[:24], short.numerical)
+
+
+@pytest.mark.usefixtures("compilation")
+@pytest.mark.parametrize("variant", ["cross", "independent", "missingness"])
+def test_compile_predict(variant: str) -> None:
+    counter = CompileCounterWithBackend("eager")
+    model = KumoForecast(
+        cross_channel=variant != "independent",
+        missingness=variant == "missingness",
+        pretrained=False,
+        device="meta",
+        compile={"backend": counter, "fullgraph": True},
+    )
+    sizes: dict[str, Any] = {
+        "channels": 32,
+        "hidden_channels": 48,
+        "num_layers": 2,
+        "num_heads": 4,
+        "cross_channel_heads": 4,
+    }
+    if variant == "missingness":
+        model.model = kumo_forecast._KumoForecastMissingness(**sizes)
+    else:
+        model.model = kumo_forecast._KumoForecast(
+            cross_channel=variant == "cross", **sizes
+        )
+    # Copies forecast uncompiled.
+    reference = copy.deepcopy(model)
+
+    # Forecasts with other variates, contexts, horizons, estimator batches
+    # and numbers of DARR windows share one graph, also when sizes are equal
+    # in the first one, here 2 windows and 2 variates. A single window (one
+    # estimator per batch) and a single variate compile once more each. The
+    # last forecast encodes more DARR windows than one kernel call of
+    # attention takes, in chunks.
+    forecasts = (
+        # (rows, targets, covariates, horizon, estimators, batch, alpha)
+        (600, 1, 1, 72, 2, 2, 1.0),
+        (800, 1, 0, 200, 4, 2, 1.0),
+        (1500, 2, 1, 100, 2, 2, 0.5),
+        (1200, 3, 0, 150, 1, 1, 0.0),
+        (520, 5, 4, 24, 3, 3, 1.0),
+        (40_000, 2, 0, 24, 2, 2, 0.5),
+    )
+    for (
+        rows,
+        targets,
+        covariates,
+        horizon,
+        estimators,
+        batch,
+        alpha,
+    ) in forecasts:
+        if variant == "missingness" and alpha < 1:
+            continue
+        data = torch.randn(rows, targets + covariates).cumsum(0)
+        data[::7, 0] = torch.nan
+        x = TableTensor.from_tensor(data[:, targets:])
+        y = TableTensor.from_tensor(data[:, :targets])
+        query = torch.empty(horizon, 0)
+        kwargs: dict[str, Any] = {
+            "num_estimators": estimators,
+            "estimator_batch_size": batch,
+            "alpha": alpha,
+            "batch_size": 1024,
+        }
+        torch.testing.assert_close(
+            actual=model(x, y, query, **kwargs).numerical,
+            expected=reference(x, y, query, **kwargs).numerical,
+            atol=1e-4,
+            rtol=1e-4,
+        )
+    assert reference._compiled_models is None
+    # Missingness runs a single variate as the 7 variates it was trained on,
+    # and has no DARR, so it never sees a single variate or window.
+    assert counter.frame_count == (1 if variant == "missingness" else 3)
+    # Compiled code runs attention itself.
+    for graph in counter.graphs:
+        assert all("sdm.sdpa" not in str(n.target) for n in graph.graph.nodes)

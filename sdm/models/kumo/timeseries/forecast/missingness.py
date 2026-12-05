@@ -47,12 +47,10 @@ class AdaptiveRevIN(torch.nn.Module):
         mean, scale = mean.detach(), scale.detach()
 
         prior = torch.where(self.initialized, self.prior, 1)
-        extra = x.size(-2) - prior.size(-2)
-        if extra > 0:
-            prior = torch.cat(
-                [prior, prior.mean(-2, keepdim=True).expand(extra, 1)], -2
-            )
-        prior = prior[: x.size(-2)]
+        # Variates beyond the prior use its mean, without a branch on the
+        # number of variates, which compiled code would specialize on.
+        mean_prior = prior.mean(-2, keepdim=True).expand(x.size(-2), 1)
+        prior = torch.cat([prior, mean_prior], -2)[: x.size(-2)]
         rate = 1 - observed.sum((-2, -1)) / (valid.sum(-1) * x.size(-1))
         shrinkage = ((rate - 0.5) / 0.5).clamp(0, 0.9).to(x.dtype)
         shrinkage = shrinkage[..., None, None]
