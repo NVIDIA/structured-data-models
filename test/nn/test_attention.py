@@ -1013,27 +1013,43 @@ def test_transformer_block_chunked_sage_cache() -> None:
         device="cuda",
     )
     query = torch.randn(3, 7, 128, device="cuda")
+    key_value = torch.randn(3, 513, 128, device="cuda")
+    backend = SageAttentionBackend()
+    options = {
+        "attn_mask": None,
+        "seqused_key_value": None,
+        "is_causal": False,
+        "dropout_p": 0.0,
+        "scale": None,
+    }
 
+    outs = []
     with torch.no_grad():  # Use no grad context to enable chunking
-        _, kv = module(
-            query=query,
-            key_value=torch.randn(3, 513, 128, device="cuda"),
-            return_key_value=True,
-            kv_cache_dtype=Int8KeyFloat8Value(),
-            batch_size_limit=1,
-        )
+        for batch_size_limit in (None, 1):  # Chunked when 1
+            _, kv = module(
+                query=query,
+                key_value=key_value,
+                return_key_value=True,
+                kv_cache_dtype=Int8KeyFloat8Value(),
+                batch_size_limit=batch_size_limit,
+            )
+            value = cast(QuantizedTensor, kv.value)
+            # Each channel's row of values stays padded to 16-byte loads:
+            assert value.qdata.stride(-1) % 16 == 0
+            assert backend.supports(
+                query.view(3, 7, 2, 64), kv.key, kv.value, **options
+            )
+            outs.append(
+                backend.forward(
+                    query.view(3, 7, 2, 64),
+                    kv.key,
+                    kv.value,
+                    query_scale=None,
+                    **options,
+                )
+            )
 
-    # Chunked recording keeps the layout that the backend reads:
-    assert SageAttentionBackend().supports(
-        query=query.view(3, 7, 2, 64),
-        key=kv.key,
-        value=kv.value,
-        attn_mask=None,
-        seqused_key_value=None,
-        is_causal=False,
-        dropout_p=0.0,
-        scale=None,
-    )
+    torch.testing.assert_close(actual=outs[1], expected=outs[0])
 
 
 @onlyCUDA
