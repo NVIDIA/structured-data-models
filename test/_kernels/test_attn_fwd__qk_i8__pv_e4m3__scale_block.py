@@ -68,6 +68,7 @@ def relative_rms(actual: Tensor, expected: Tensor) -> float:
         (1, 8, 16, 4097),
         (1, 2, 129, 513),
         (2, 8, 129, 40),
+        (3, 2, 3, 2560),
     ],
 )
 def test_attention(
@@ -103,3 +104,31 @@ def test_long_context_accumulation() -> None:
         atol=0.01,
         rtol=0.01,
     )
+
+
+def test_few_rows_do_not_depend_on_their_call() -> None:
+    # A call with few query rows splits the context over programs; each row
+    # must get the same output whatever else is in such a call.
+    with torch.inference_mode():
+        q = torch.randn(1, 8, 20, 64, device="cuda", dtype=torch.float16)
+        k = torch.randn(1, 2, 30001, 64, device="cuda", dtype=torch.float16)
+        k8, ks, v8, vs, _, _ = quantize(k=k, v=torch.randn_like(k))
+
+        def attend(q: Tensor) -> Tensor:
+            return attn_fwd__qk_i8__pv_e4m3__scale_block(
+                q=q, k=k8, v=v8, ks=ks, vs=vs, dtype=q.dtype
+            )
+
+        out = attend(q)
+        others = torch.randn_like(q[:, :, :16])
+        for row in (0, 19):
+            for rows in (
+                q[:, :, row : row + 1],
+                torch.cat([others, q[:, :, row : row + 1]], 2),
+            ):
+                torch.testing.assert_close(
+                    actual=attend(rows.contiguous())[:, :, -1:],
+                    expected=out[:, :, row : row + 1],
+                    rtol=0,
+                    atol=0,
+                )
