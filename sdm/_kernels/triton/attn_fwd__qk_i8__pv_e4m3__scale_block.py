@@ -249,7 +249,7 @@ def attn_fwd__qk_i8__pv_e4m3__scale_block(
 
     Args:
         q: Queries with shape ``[B, Hq, Q, C]``.
-        k: INT8 keys with shape ``[B, Hkv, KV, C]``.
+        k: INT8 keys with shape ``[B, Hkv, KV, C]`` and ``KV > 0``.
         v: FP8 values of magnitude at most 2.25 with shape ``[B, Hkv, C, KV]``
             and contiguous rows, which may be zero-padded.
         ks: Key scales per ``context_tile`` rows with shape
@@ -266,6 +266,8 @@ def attn_fwd__qk_i8__pv_e4m3__scale_block(
     b, h, m, d = q.shape
     if k.size(1) == 0 or h % k.size(1):
         raise ValueError("The number of K/V heads must divide the query heads")
+    if k.size(-2) == 0:
+        raise ValueError("Expected at least one key")
     if scale is not None and scale <= 0:
         raise ValueError(f"Expected a positive scale (got {scale})")
     if v.stride(-2) % 16:
