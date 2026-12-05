@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import time
 import traceback
 from pathlib import Path
 
@@ -24,6 +25,7 @@ from benchmark.tabular.talent.models import (
     MODEL_CONFIGS,
     UnsupportedDatasetError,
     register_sdm_method,
+    warmup_compile,
 )
 
 SEED_NUM = 15
@@ -35,6 +37,10 @@ def _write(path: Path, record: dict[str, object]) -> None:
     temporary = path.with_suffix(".json.tmp")
     temporary.write_text(json.dumps(record, indent=2) + "\n")
     temporary.replace(path)
+
+
+def _num_graphs() -> int:
+    return torch._dynamo.utils.counters["stats"]["unique_graphs"]
 
 
 parser = argparse.ArgumentParser(description=__doc__)
@@ -72,12 +78,22 @@ parser.add_argument(
     help="'fp8' runs FP8 attention and 'sage' SageAttention2++-style INT8 "
     "attention on datasets large enough to benefit.",
 )
+parser.add_argument(
+    "--compile",
+    action="store_true",
+    help="Run predictions compiled, after an untimed warm-up compiles them.",
+)
 args = parser.parse_args()
 if args.attention_backend != "torch" and args.finetune:
     raise ValueError(
         f"--attention-backend {args.attention_backend} is only supported for "
         "inference for now; drop --finetune or --attention-backend "
         f"{args.attention_backend}."
+    )
+if args.compile and (args.finetune or args.attention_backend != "torch"):
+    raise ValueError(
+        "--compile is only supported for inference with the 'torch' "
+        "attention backend for now."
     )
 
 register_sdm_method()
@@ -117,6 +133,21 @@ config = {
 if args.attention_backend != "torch":
     model_label += f"-{args.attention_backend}"
     method += f"-{args.attention_backend.upper()}"
+if args.compile:
+    config["general"]["compile"] = True
+    model_label += "-compile"
+    method += "-Compiled"
+    # TALENT times fits and predictions only. Compile on synthetic data
+    # before them, so that they compile nothing; compiling raises after.
+    tic = time.perf_counter()
+    with torch._dynamo.config.patch(fail_on_recompile_limit_hit=True):
+        warmup_compile(config)
+    torch.compiler.set_stance("fail_on_recompile")
+    graphs = _num_graphs()
+    print(
+        f"Warm-up compiled {graphs} graphs "
+        f"in {time.perf_counter() - tic:.0f} s"
+    )
 
 failed = False
 for dataset in datasets:
@@ -150,6 +181,10 @@ for dataset in datasets:
             tune_threshold=False,
             return_method=True,
         )
+        if args.compile and _num_graphs() != graphs:
+            raise RuntimeError(
+                f"{dataset} compiled {_num_graphs() - graphs} graphs"
+            )
         record = {
             "status": "success",
             "dataset": dataset,

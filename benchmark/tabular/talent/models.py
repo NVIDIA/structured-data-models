@@ -5,14 +5,16 @@
 
 from __future__ import annotations
 
+import gc
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from functools import lru_cache, partial
+from functools import cache, lru_cache, partial
 from typing import Any, Literal, cast
 
 import numpy as np
 import pandas as pd
+import TALENT
 import torch
 import torch.nn.functional as F
 from TALENT.model.lib.data import (
@@ -47,7 +49,7 @@ from benchmark.tabular.fp8 import (
 )
 
 Task = Literal["classification", "regression"]
-ModelFactory = Callable[[Task, torch.device], sdm.models.ICLModel]
+ModelFactory = Callable[..., sdm.models.ICLModel]
 
 # `factory` is `@lru_cache`d, so fine-tuning would leak across shared
 # instances without resetting pristine weights before every fit().
@@ -71,28 +73,35 @@ class ModelConfig:
 def _create_tabiclv2(
     task: Task,
     device: torch.device,
+    compile: bool = False,
 ) -> sdm.models.TabICLv2:
-    return sdm.models.TabICLv2(task=task, device=device)
+    return sdm.models.TabICLv2(task=task, device=device, compile=compile)
 
 
 @lru_cache(maxsize=2)
 def _create_kumo_tabular(
     task: Task,
     device: torch.device,
+    *,
     size: Literal["small", "medium", "large"],
+    compile: bool = False,
 ) -> sdm.models.KumoTabular:
-    return sdm.models.KumoTabular(task=task, size=size, device=device)
+    return sdm.models.KumoTabular(
+        task=task, size=size, device=device, compile=compile
+    )
 
 
 @lru_cache(maxsize=1)
 def _create_tabfm(
     task: Task,
     device: torch.device,
+    compile: bool = False,
 ) -> sdm.models.TabFM:
     return sdm.models.TabFM(
         task=task,
         accept_license=True,
         device=device,
+        compile=compile,
     )
 
 
@@ -136,6 +145,17 @@ MODEL_CONFIGS = {
         max_classes=10,
     ),
 }
+
+
+@cache
+def _compiled_model(
+    config: ModelConfig,
+    task: Task,
+    device: torch.device,
+) -> sdm.models.ICLModel:
+    # Compiled code belongs to the model object, so all fits of a task share
+    # one model, also where `factory` keeps fewer.
+    return config.factory(task, device, compile=True)
 
 
 def _target_vector(values: np.ndarray) -> np.ndarray:
@@ -193,7 +213,13 @@ class SDMMethod(Method):
             "finetune_val_frac", FINETUNE_VAL_FRAC
         )
         self._attention_backend = general.get("attention_backend", "torch")
+        self._compile = general.get("compile", False)
         self._numerical_stypes: list[str] = []
+        if self._compile:
+            # TALENT times `fit` and `predict`, not this constructor: release
+            # the previous fit of the shared model here.
+            task: Task = "regression" if is_regression else "classification"
+            _compiled_model(self._config, task, self._device).clear()
 
     def data_format(
         self,
@@ -336,7 +362,11 @@ class SDMMethod(Method):
         x_train = self._to_table(N_train, C_train)
         y_train = self._to_target(self.y["train"])
         task: Task = "regression" if self.is_regression else "classification"
-        self.model = self._config.factory(task, self._device)
+        self.model = (
+            _compiled_model(self._config, task, self._device)
+            if self._compile
+            else self._config.factory(task, self._device)
+        )
         self.attention_backend = "torch"
         backend = self._attention_backend
         if backend != "torch":
@@ -469,3 +499,96 @@ def register_sdm_method() -> None:
             "TALENT already has a different method registered as 'sdm'."
         )
     METHOD_REGISTRY[spec.name] = spec
+
+
+# The synthetic tables of the warm-up, `(rows, numerical, categorical)`, cover
+# what compiles separately: a single column, mixed and categorical columns,
+# more columns than Kumo Tabular keeps (500), and many context rows.
+_WARMUP_TABLES = (
+    (96, 1, 0),
+    (96, 4, 2),
+    (96, 0, 3),
+    (96, 600, 0),
+    (2_500, 6, 0),
+)
+_WARMUP_QUERY_ROWS = (1, 2, 3, 37)
+
+
+def _subset(
+    data: tuple[dict[str, np.ndarray] | None, ...],
+    splits: tuple[str, ...],
+    rows: int | None = None,
+) -> tuple[dict[str, np.ndarray] | None, ...]:
+    return tuple(
+        None if arrays is None else {s: arrays[s][:rows] for s in splits}
+        for arrays in data
+    )
+
+
+def warmup_compile(config: dict[str, Any]) -> None:
+    """Compile the predictions of the model of ``config`` on synthetic data.
+
+    Runs TALENT with ``config`` as the benchmark does, on synthetic tables of
+    every task, so that later runs on real tables compile nothing.
+    """
+    max_classes = MODEL_CONFIGS[config["general"]["model"]].max_classes
+    rng = np.random.default_rng(0)
+    for task_type, num_classes in (
+        ("binclass", 2),
+        ("multiclass", 3),
+        # More classes than the models have outputs.
+        ("multiclass", 12),
+        ("regression", 0),
+    ):
+        if max_classes is not None and num_classes > max_classes:
+            continue
+        for rows, num_numerical, num_categorical in _WARMUP_TABLES:
+            # Kumo Tabular Large caches ~100 GB of keys and values in host
+            # memory for a wide table with more classes than outputs; TALENT
+            # has none (at most 141 columns).
+            if num_classes > 10 and num_numerical > 500:
+                continue
+            sizes = {"train": rows, "val": 16, "test": 3_000}
+            N = {
+                s: rng.standard_normal((n, num_numerical))
+                for s, n in sizes.items()
+            }
+            C = {
+                s: rng.choice(["a", "b", "c"], (n, num_categorical))
+                for s, n in sizes.items()
+            }
+            y = {
+                s: np.arange(n) % num_classes
+                if num_classes
+                else rng.standard_normal(n)
+                for s, n in sizes.items()
+            }
+            data = (
+                N if num_numerical else None,
+                C if num_categorical else None,
+                y,
+            )
+            info = {
+                "task_type": task_type,
+                "n_num_features": num_numerical,
+                "n_cat_features": num_categorical,
+            }
+            result = TALENT.run(
+                "sdm",
+                _subset(data, ("train", "val")),
+                _subset(data, ("test",)),
+                info,
+                config=config,
+                tune=False,
+                tune_threshold=False,
+                return_method=True,
+            )
+            # TALENT predicts all test rows, these predict a few.
+            for num_rows in _WARMUP_QUERY_ROWS:
+                result.method.predict(
+                    _subset(data, ("test",), num_rows), info, "best-val"
+                )
+    # Return the memory that the warm-up cached.
+    gc.collect()
+    torch.cuda.empty_cache()
+    torch._C._host_emptyCache()
