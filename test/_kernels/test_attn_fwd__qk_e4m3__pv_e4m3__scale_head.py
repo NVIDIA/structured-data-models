@@ -155,6 +155,45 @@ def test_periodic_attention_matches_cached_query_slice(
         assert cached.isfinite().all()
 
 
+@pytest.mark.parametrize("optimized", [False, True])
+@pytest.mark.parametrize("context", [513, 8193])
+def test_padded_values_get_no_weight(context: int, optimized: bool) -> None:
+    with torch.inference_mode():
+        q = torch.randn(1, 8, 129, 64, device="cuda", dtype=torch.float16)
+        k = torch.randn(1, 2, context, 64, device="cuda", dtype=torch.float16)
+        q8, qs = quantize(q)
+        k8, ks = quantize(k)
+        v8, vs = quantize(torch.randn_like(k))
+        v8 = v8.transpose(-1, -2)
+        # Pad V rows with the largest FP8 value, so weight on them shows.
+        padded = torch.full(
+            size=(*v8.shape[:-1], context + 16 - context % 16),
+            fill_value=448.0,
+            device="cuda",
+        ).to(torch.float8_e4m3fn)
+        padded[..., :context] = v8
+        opts: dict[str, Any] = {
+            "qs": qs,
+            "ks": ks,
+            "vs": vs,
+            "dtype": q.dtype,
+            "query_tile": 128,
+            "accumulation_chunk": 0 if optimized else 16,
+            "scale_weights_in_exp": optimized,
+            "fuse_score_scale": optimized,
+        }
+        torch.testing.assert_close(
+            actual=attn_fwd__qk_e4m3__pv_e4m3__scale_head(
+                q=q8, k=k8, v=padded, **opts
+            ),
+            expected=attn_fwd__qk_e4m3__pv_e4m3__scale_head(
+                q=q8, k=k8, v=v8.contiguous(), **opts
+            ),
+            rtol=1e-3,
+            atol=2e-5,
+        )
+
+
 def test_launch_over_grid_limit() -> None:
     # 8,193 batch elements x 8 heads exceed the 65,535 programs CUDA allows
     # along the batch-head grid axis, so the last 2 run in a second launch.
