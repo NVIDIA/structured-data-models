@@ -338,9 +338,10 @@ class SDMMethod(Method):
         task: Task = "regression" if self.is_regression else "classification"
         self.model = self._config.factory(task, self._device)
         self.attention_backend = "torch"
-        if self._attention_backend != "torch":
-            if use_fp8(*x_train.shape):
-                self.attention_backend = self._attention_backend
+        backend = self._attention_backend
+        if backend != "torch":
+            used = use_fp8(*x_train.shape)
+            self.attention_backend = backend if used else "torch"
             set_attention_backend(self.model, self.attention_backend)
         generator = torch.Generator(device=self._device).manual_seed(
             self.args.seed
