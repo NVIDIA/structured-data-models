@@ -6,9 +6,9 @@
 from __future__ import annotations
 
 import copy
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from functools import partial
-from typing import Any, ClassVar, cast
+from typing import Any, ClassVar, Literal, cast
 
 import torch
 import torch.nn.functional as F
@@ -18,6 +18,7 @@ from sdm import CategoricalTensor, Recipe, Stype, TableTensor
 from sdm._inference import inference_mode
 from sdm.models import Callback, Model
 from sdm.models._huggingface import download_checkpoint
+from sdm.models.base.compile import compile_model
 from sdm.models.kumo.timeseries.anomaly.ckpt import remap_ckpt
 from sdm.models.kumo.timeseries.anomaly.denoiser import DiffusionDenoiser
 from sdm.models.kumo.timeseries.anomaly.embedding import SideEmbedding
@@ -56,6 +57,12 @@ class KumoAnomaly(Model):
     Args:
         pretrained: Whether to load the pretrained checkpoint.
         device: The device.
+        compile: Whether to compile the denoiser with :func:`torch.compile`,
+            or the settings to compile it with, see
+            :class:`~sdm.models.ICLModel`. Experimental: only calls without
+            gradients run compiled. The denoiser sees windows of rows padded
+            to a fixed size, so ``"dynamic_dims"`` only switches whether their
+            number may change; a single window compiles separately.
     """
 
     supported_feature_stypes: ClassVar[frozenset[Stype]] = frozenset(
@@ -87,10 +94,21 @@ class KumoAnomaly(Model):
         self,
         pretrained: bool = True,
         device: torch.device | str | None = None,
+        compile: bool | Mapping[str, Any] = False,
     ) -> None:
         super().__init__()
 
         self.model = _KumoAnomaly(device=device)
+        # Settings of `torch.compile` for the denoiser; `None` compiles
+        # nothing.
+        self._compile_kwargs: dict[str, Any] | None = None
+        if compile is True:
+            self._compile_kwargs = {}
+        elif compile is not False:
+            self._compile_kwargs = dict(compile)
+        # The compiled denoiser, built on the first call without gradients,
+        # see `_predict_noise_to_run`.
+        self._compiled_predict_noise: Callable[..., Tensor] | None = None
 
         if pretrained:
             self._load_from_pretrained(device=device)
@@ -187,6 +205,7 @@ class KumoAnomaly(Model):
                 num_samples=num_samples,
                 num_steps=num_steps,
                 generator=generator,
+                compiled_predict_noise=self._predict_noise_to_run(),
             )
 
             scs = scs_threshold(out, query.x.numerical).long()
@@ -214,6 +233,43 @@ class KumoAnomaly(Model):
             inference_mode("grad" if requires_grad else "inference"),
         ):
             return recipe_execution.transform_output([out])[0]
+
+    def _predict_noise_to_run(self) -> Callable[..., Tensor] | None:
+        # Calls without gradients run the denoiser compiled.
+        if self._compile_kwargs is None or torch.is_grad_enabled():
+            return None
+        if self._compiled_predict_noise is None:
+            self._compiled_predict_noise = self._compile_predict_noise(
+                **self._compile_kwargs
+            )
+        return self._compiled_predict_noise
+
+    def _compile_predict_noise(
+        self,
+        dynamic_dims: tuple[Literal[-2, -1], ...] = (-2, -1),
+        **kwargs: Any,
+    ) -> Callable[..., Tensor]:
+        # The denoiser sees a batch of windows, `[B, D, W]`, padded to fixed
+        # numbers of rows `W` and columns `D`. `B` follows the rows and the
+        # series, so it is dynamic whenever anything is.
+        return partial(
+            _call_compiled_predict_noise,
+            compile_model(self.model.predict_noise, **kwargs),
+            bool(dynamic_dims),
+        )
+
+    def __getstate__(self) -> dict[str, object]:
+        # Like `torch.nn.Module.compile`, compiling is a runtime choice:
+        # copies and loaded models run uncompiled.
+        state = super().__getstate__()
+        state.pop("_compile_kwargs", None)
+        state.pop("_compiled_predict_noise", None)
+        return state
+
+    def __setstate__(self, state: dict[str, object]) -> None:
+        super().__setstate__(state)
+        self._compile_kwargs = None
+        self._compiled_predict_noise = None
 
 
 class _KumoAnomaly(torch.nn.Module):
@@ -259,6 +315,7 @@ class _KumoAnomaly(torch.nn.Module):
         num_blocks: int = 4,
         batch_size: int = 32,
         generator: torch.Generator | None = None,
+        compiled_predict_noise: Callable[..., Tensor] | None = None,
     ) -> Tensor:  # [..., R]
 
         if x.size(-1) > self.in_channels:
@@ -291,6 +348,7 @@ class _KumoAnomaly(torch.nn.Module):
                     num_samples=num_samples,
                     num_blocks=num_blocks,
                     generator=generator,
+                    predict_noise=compiled_predict_noise or self.predict_noise,
                 )
                 for _x in window.split(batch_size)
             ],
@@ -309,6 +367,7 @@ class _KumoAnomaly(torch.nn.Module):
         num_samples: int,
         num_blocks: int,
         generator: torch.Generator | None,
+        predict_noise: Callable[..., Tensor],
     ) -> Tensor:  # [B, R, D]
 
         B, R, _ = x.size()
@@ -324,8 +383,8 @@ class _KumoAnomaly(torch.nn.Module):
         for strategy in range(2):
             mask = ((blocks % 2) == strategy).to(x.dtype)
             mask = mask.unsqueeze(1).expand_as(x)  # [B, D, R]
-            predict_noise = partial(
-                self.predict_noise,
+            predict_strategy_noise = partial(
+                predict_noise,
                 cond=mask * x,
                 target_mask=1 - mask,
                 side_info=self.side_embedding(time, mask),
@@ -333,7 +392,7 @@ class _KumoAnomaly(torch.nn.Module):
             )
             for i in range(num_samples):
                 noise = torch.empty_like(x).normal_(generator=generator)
-                sample = sampler(noise, predict_noise) * std + mean
+                sample = sampler(noise, predict_strategy_noise) * std + mean
                 out[i] += (1 - mask) * sample
 
         return out.median(dim=0).values.transpose(1, 2)
@@ -354,3 +413,26 @@ class _KumoAnomaly(torch.nn.Module):
             step=step,
             strategy=strategy,
         )
+
+
+def _call_compiled_predict_noise(
+    compiled_predict_noise: Callable[..., Tensor],
+    dynamic: bool,
+    x: Tensor,  # [B, D, W]
+    step: Tensor,  # [1]
+    strategy: Tensor,  # [1]
+    **kwargs: Tensor,  # [B, *, D, W]
+) -> Tensor:  # [B, D, W]
+    # A single window runs as two copies, as the fast path of
+    # `TransformerEncoderLayer` fails compiled for one in float32.
+    batch = x.size(0)
+    if batch == 1:
+        x = torch.cat([x, x])
+        kwargs = {
+            key: torch.cat([value, value]) for key, value in kwargs.items()
+        }
+    # Batches of windows of all sizes share one graph:
+    if dynamic:
+        for tensor in (x, *kwargs.values()):
+            torch._dynamo.maybe_mark_dynamic(tensor, 0)
+    return compiled_predict_noise(x, step, strategy=strategy, **kwargs)[:batch]
