@@ -1049,7 +1049,14 @@ def test_transformer_block_chunked_sage_cache() -> None:
                 )
             )
 
-    torch.testing.assert_close(actual=outs[1], expected=outs[0])
+    # cuBLAS may project batches of one and three rows differently, which
+    # can move an INT8 key by one step:
+    torch.testing.assert_close(
+        actual=outs[1],
+        expected=outs[0],
+        atol=1e-3,
+        rtol=0,
+    )
 
 
 @onlyCUDA
