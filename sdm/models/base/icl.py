@@ -381,6 +381,8 @@ class ICLModel(Model):
         )
         if offload_cache:
             set_pinned_max_round_threshold(mb=1)
+            # Creating a stream needs device memory, which the fit may use up.
+            self._transfer_stream(x.device)
 
         class_values = _class_values(contexts, estimator_batch_size)
         batches = _batch_slices(
