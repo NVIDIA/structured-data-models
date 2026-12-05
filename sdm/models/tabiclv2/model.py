@@ -123,6 +123,12 @@ class TabICLv2(ICLModel):
             :class:`ValueError`. A call that the backend can't run raises a
             :class:`RuntimeError`.
         device: The device.
+        compile: Whether to compile the model of each task with
+            :func:`torch.compile`, or the settings to compile it with, see
+            :class:`~sdm.models.ICLModel`. Experimental: only
+            :meth:`~sdm.models.ICLModel.predict` runs compiled for now.
+            Hierarchical classification of more than 10 classes runs
+            uncompiled.
     """
 
     supported_feature_stypes: ClassVar[frozenset[Stype]] = frozenset(
@@ -166,8 +172,9 @@ class TabICLv2(ICLModel):
         pretrained: bool = True,
         attention_backend: str | Mapping[str, str] = "torch",
         device: torch.device | str | None = None,
+        compile: bool | Mapping[str, Any] = False,
     ) -> None:
-        super().__init__(task=task)
+        super().__init__(task=task, compile=compile)
 
         self.models: ModuleDict[TaskLike, torch.nn.Module] = ModuleDict()
         for task in self.tasks:
@@ -248,8 +255,10 @@ class TabICLv2(ICLModel):
                 dtype=torch.int64 if classes is not None else x.dtype,
             )
 
+        models = self._models_to_run(cache)
+
         if classes is None:
-            out = self.models[Task.regression](x, y, cache=cache)
+            out = models[Task.regression](x, y, cache=cache)
             return TableTensor(
                 columns={
                     Stype.numerical: [f"q{i:03d}" for i in range(1, 1000)]
@@ -257,8 +266,14 @@ class TabICLv2(ICLModel):
                 numerical=out,
             )
 
-        out = self.models[Task.classification](
-            x, y, cache=cache, num_classes=len(classes)
+        # Up to 10 classes, the model does not depend on their number, so one
+        # compiled model serves all of them. The tree of hierarchical
+        # classification of more classes depends on the fitted table, so it
+        # runs uncompiled.
+        if len(classes) > 10:
+            models = self.models
+        out = models[Task.classification](
+            x, y, cache=cache, num_classes=max(len(classes), 10)
         )
         return TableTensor(
             columns={Stype.numerical: [str(i) for i in classes.tolist()]},
