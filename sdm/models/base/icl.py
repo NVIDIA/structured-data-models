@@ -428,7 +428,8 @@ class ICLModel(Model):
                     **kwargs,
                 )
 
-            if offload_cache:
+            # Keep the first batch on device so predict starts without a copy.
+            if offload_cache and i > 0:
                 # Keep class labels on GPU for compiled prediction.
                 classes = batch_cache.pop("classes")
                 try:  # Copy to pinned CPU memory:
