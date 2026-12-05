@@ -239,7 +239,8 @@ def test_cache_int8_key_fp8_value(rows: int) -> None:
     torch.testing.assert_close(
         actual=quantized_key.dequantize(torch.float32),
         expected=key - key.mean(dim=1, keepdim=True),
-        atol=0.1,
+        # Rounding to the nearest step errs by up to half a scale:
+        atol=float(quantized_key.scale.max()) / 2 * 1.01,
         rtol=0,
     )
     torch.testing.assert_close(
