@@ -13,7 +13,7 @@ from collections.abc import (
     Mapping,
     MutableMapping,
 )
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import ClassVar, NamedTuple, Self, TypeVar, cast, overload
 
@@ -126,7 +126,7 @@ class QuantizedTensor(DeviceMixin):
         yield self.scale
 
     def _apply_tensor(self, fn: Callable[[Tensor], Tensor]) -> Self:
-        return self.__class__(qdata=fn(self.qdata), scale=fn(self.scale))
+        return replace(self, qdata=fn(self.qdata), scale=fn(self.scale))
 
 
 @dataclass(frozen=True, eq=False)
@@ -174,6 +174,32 @@ class Float8Tensor(QuantizedTensor):
 
     def dequantize(self, dtype: torch.dtype) -> Tensor:  # noqa: D102
         return self.qdata.to(dtype).mul_(self.scale)
+
+
+@dataclass(frozen=True, eq=False)
+class Int8Tensor(QuantizedTensor):
+    r"""A tensor stored as INT8 values and FP32 scales.
+
+    Args:
+        qdata: The quantized values.
+        scale: The scales of ``qdata``, broadcastable to it once each is
+            repeated ``block_size`` times along dimension ``-3``.
+        block_size: The number of consecutive rows along dimension ``-3``
+            that share a scale.
+    """
+
+    block_size: int
+
+    def __post_init__(self) -> None:
+        if self.qdata.dtype != torch.int8 or self.scale.dtype != torch.float32:
+            raise ValueError(
+                f"Expected INT8 values and FP32 scales (got "
+                f"'{self.qdata.dtype}' and '{self.scale.dtype}')"
+            )
+
+    def dequantize(self, dtype: torch.dtype) -> Tensor:  # noqa: D102
+        scale = self.scale.repeat_interleave(self.block_size, dim=-3)
+        return self.qdata.to(dtype).mul_(scale[..., : self.size(-3), :, :])
 
 
 def _fp8_scale(tensor: Tensor, dim: int | tuple[int, ...]) -> Tensor:

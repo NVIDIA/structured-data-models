@@ -11,6 +11,7 @@ from sdm.cache import (
     Cache,
     Float8PerHead,
     Float8Tensor,
+    Int8Tensor,
     KVCacheDType,
     KVCacheEntry,
     QuantizedTensor,
@@ -160,6 +161,26 @@ def test_float8_tensor_scale_products_stay_normal() -> None:
     x = torch.zeros(1, 4, 2, 8, dtype=torch.bfloat16)
     scale = Float8Tensor.quantize(x, dim=(-3, -1)).scale
     assert (scale * scale).min() >= torch.finfo(torch.float32).tiny
+
+
+def test_int8_tensor() -> None:
+    qdata = torch.randint(-127, 128, (2, 100, 3, 4), dtype=torch.int8)
+    scale = torch.rand(2, 2, 3, 1)  # One per 64 rows: [B, 2, H, 1]
+    quantized = Int8Tensor(qdata=qdata, scale=scale, block_size=64)
+    assert isinstance(quantized, QuantizedTensor)
+
+    torch.testing.assert_close(
+        actual=quantized.dequantize(torch.float32),
+        expected=torch.cat(
+            [qdata[:, :64] * scale[:, :1], qdata[:, 64:] * scale[:, 1:]],
+            dim=1,
+        ),
+    )
+    assert quantized.to("meta").block_size == 64
+    with pytest.raises(ValueError, match="Expected INT8"):
+        Int8Tensor(qdata=qdata.float(), scale=scale, block_size=64)
+    with pytest.raises(ValueError, match="Expected INT8"):
+        Int8Tensor(qdata=qdata, scale=scale.half(), block_size=64)
 
 
 @pytest.mark.parametrize("dtype", [torch.float32, torch.float16])
