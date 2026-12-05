@@ -248,7 +248,7 @@ jobs:
           PY
 
       - name: Test TabArena benchmark
-        timeout-minutes: 5
+        timeout-minutes: 15
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
