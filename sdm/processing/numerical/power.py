@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import math
+from collections.abc import Callable
 
 import torch
 from torch import Tensor
@@ -12,6 +13,17 @@ from sdm.processing.numerical._stats import (
     _constant_feature_mask,
     _isfinite,
 )
+
+_triton_optimize_power_lambdas: Callable[..., Tensor] | None = None
+try:
+    from sdm._kernels.triton.power_fit import (
+        optimize_power_lambdas as _optimize_power_lambdas_impl,
+    )
+except ImportError:
+    pass
+else:
+    _triton_optimize_power_lambdas = _optimize_power_lambdas_impl
+
 
 # Keep GPU execution batched; adaptive per-column stopping would resynchronize.
 # For float32 overflow-safe bounds, 44 golden steps reaches ~1.48e-8.
@@ -245,6 +257,8 @@ class PowerTransform(Processor, InvertibleMixin):
     Args:
         standardize: If ``True``, standardize each transformed numerical
             column using statistics fitted after the power transform.
+        use_triton_fit: Enable the experimental CUDA likelihood optimizer
+            for float32 or float64 fit inputs.
     """
 
     handles_stypes = (Stype.numerical,)
@@ -259,9 +273,11 @@ class PowerTransform(Processor, InvertibleMixin):
         self,
         *,
         standardize: bool = True,
+        use_triton_fit: bool = False,
     ) -> None:
         super().__init__()
         self.standardize = standardize
+        self.use_triton_fit = use_triton_fit
         self.register_buffer("lambdas", torch.empty(0))
         self.register_buffer("max", torch.empty(0))
         self.register_buffer("mean", torch.empty(0))
@@ -274,6 +290,22 @@ class PowerTransform(Processor, InvertibleMixin):
         *,
         count: Tensor,
     ) -> Tensor:
+        if (
+            self.use_triton_fit
+            and _triton_optimize_power_lambdas is not None
+            and inp.is_cuda
+            and torch.version.cuda is not None
+            and inp.dtype in (torch.float32, torch.float64)
+            and inp.numel() > 0
+            and not (torch.is_grad_enabled() and inp.requires_grad)
+        ):
+            left, right = _yeojohnson_bounds(inp)
+            return _triton_optimize_power_lambdas(
+                inp,
+                left.masked_fill(constant_features, 1.0),
+                right.masked_fill(constant_features, 1.0),
+                _YEOJOHNSON_OPTIMIZATION_STEPS,
+            )
         return _optimize_lambdas(inp, constant_features, count=count)
 
     def _fit(
