@@ -7,12 +7,14 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, TypeVar
 
 import torch
 from torch import Tensor
 
 from sdm.cache import Cache, _mark_dynamic
+
+T = TypeVar("T")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -58,9 +60,9 @@ class CompilationConfig:
 
 
 def compile_model(
-    model: Callable[..., Tensor],
+    model: Callable[..., T],
     **kwargs: Any,
-) -> Callable[..., Tensor]:
+) -> Callable[..., T]:
     r"""Compile the model of one task using :func:`torch.compile`.
 
     The compiled code specializes on the Python values among its inputs and
