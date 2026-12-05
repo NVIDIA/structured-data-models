@@ -25,7 +25,12 @@ from sdm.nn import (
     SoftplusScale,
     TransformerBlock,
 )
-from sdm.nn.attention_backend import FP8AttentionBackend, TorchAttentionBackend
+from sdm.nn.attention_backend import (
+    AttentionBackend,
+    FP8AttentionBackend,
+    SageAttentionBackend,
+    TorchAttentionBackend,
+)
 from sdm.testing import onlyCUDA, withCUDA
 
 
@@ -996,11 +1001,57 @@ def test_transformer_block_chunked_quantized_cache(
 
 
 @onlyCUDA
-def test_attention_fp8_backend() -> None:
+def test_transformer_block_chunked_sage_cache() -> None:
     pytest.importorskip("triton")
     capability = torch.cuda.get_device_capability()
     if capability not in {(8, 9), (9, 0), (12, 0), (12, 1)}:
-        pytest.skip("FP8AttentionBackend does not support this GPU")
+        pytest.skip("SageAttentionBackend does not support this GPU")
+    module = TransformerBlock(
+        channels=128,
+        num_query_heads=2,
+        mlp=None,
+        device="cuda",
+    )
+    query = torch.randn(3, 7, 128, device="cuda")
+
+    with torch.no_grad():  # Use no grad context to enable chunking
+        _, kv = module(
+            query=query,
+            key_value=torch.randn(3, 513, 128, device="cuda"),
+            return_key_value=True,
+            kv_cache_dtype=Int8KeyFloat8Value(),
+            batch_size_limit=1,
+        )
+
+    # Chunked recording keeps the layout that the backend reads:
+    assert SageAttentionBackend().supports(
+        query=query.view(3, 7, 2, 64),
+        key=kv.key,
+        value=kv.value,
+        attn_mask=None,
+        seqused_key_value=None,
+        is_causal=False,
+        dropout_p=0.0,
+        scale=None,
+    )
+
+
+@onlyCUDA
+@pytest.mark.parametrize(
+    ("kv_cache_dtype", "backend"),
+    [
+        (Float8PerHead(), FP8AttentionBackend()),
+        (Int8KeyFloat8Value(), SageAttentionBackend()),
+    ],
+)
+def test_attention_quantized_backend(
+    kv_cache_dtype: KVCacheDType,
+    backend: AttentionBackend,
+) -> None:
+    pytest.importorskip("triton")
+    capability = torch.cuda.get_device_capability()
+    if capability not in {(8, 9), (9, 0), (12, 0), (12, 1)}:
+        pytest.skip(f"{type(backend).__name__} does not support this GPU")
     module = Attention(channels=128, num_query_heads=2, device="cuda")
     with torch.no_grad():
         module.out_lin.weight.copy_(torch.eye(128))
@@ -1012,12 +1063,12 @@ def test_attention_fp8_backend() -> None:
 
     with torch.inference_mode(), torch.autocast("cuda", dtype=torch.float16):
         expected = module(query=query, key_value=key_value)
-        module.sdpa.backend = FP8AttentionBackend()
+        module.sdpa.backend = backend
         out, cache = module(
             query=query,
             key_value=key_value,
             return_key_value=True,
-            kv_cache_dtype=Float8PerHead(),
+            kv_cache_dtype=kv_cache_dtype,
         )
         cached_out = module(query=query, key_value=cache)
         other_out = module(query=other_query, key_value=cache)
