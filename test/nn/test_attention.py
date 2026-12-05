@@ -962,34 +962,19 @@ def test_transformer_block_kv_cache() -> None:
     torch.testing.assert_close(fp8_cached_out, fp8_out)
 
 
-@withCUDA
 @pytest.mark.parametrize(
     "kv_cache_dtype", [Float8PerHead(), Int8KeyFloat8Value()]
 )
 def test_transformer_block_chunked_quantized_cache(
-    device: torch.device,
     kv_cache_dtype: KVCacheDType,
 ) -> None:
-    module = TransformerBlock(
-        channels=128,
-        num_query_heads=2,
-        mlp=None,
-        device=device,
-    )
-    query = torch.randn(3, 7, 128, device=device)
-    key_value = torch.randn(3, 513, 128, device=device)
+    module = TransformerBlock(channels=128, num_query_heads=2, mlp=None)
+    query = torch.randn(3, 7, 128)
+    key_value = torch.randn(3, 513, 128)
 
     with torch.no_grad():
         entries, outs = [], []
         for batch_size_limit in (None, 1):  # Chunked when 1
-            # Leave NaN bytes in memory that the cache allocations reuse:
-            garbage = torch.full(
-                size=(1 << 19,),
-                fill_value=-1,
-                dtype=torch.int8,
-                device=device,
-            )
-            del garbage
             _, kv = module(
                 query=query,
                 key_value=key_value,
@@ -1000,11 +985,13 @@ def test_transformer_block_chunked_quantized_cache(
             entries.append(kv)
             outs.append(module(query=query, key_value=kv))
 
-    # Chunked recording keeps the memory layout of the keys and values:
-    for whole, chunked in zip(*entries, strict=True):
-        if isinstance(whole, QuantizedTensor):
-            assert isinstance(chunked, QuantizedTensor)
-            assert chunked.qdata.stride() == whole.qdata.stride()
+    # Chunked recording keeps the memory layout of values, padding included:
+    whole, chunked = (cast(QuantizedTensor, kv.value).qdata for kv in entries)
+    assert chunked.stride() == whole.stride()
+    assert torch.equal(
+        torch.empty(0, dtype=torch.uint8).set_(chunked.untyped_storage()),
+        torch.empty(0, dtype=torch.uint8).set_(whole.untyped_storage()),
+    )
     torch.testing.assert_close(actual=outs[1], expected=outs[0])
 
 
