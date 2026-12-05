@@ -264,7 +264,7 @@ class KVCacheDType(abc.ABC):
 
 @KVCacheDType.register(None)
 class Unquantized(KVCacheDType):
-    r"""Stores key/value projections without quantization."""
+    r"""Stores key/value projections as they are."""
 
     def quantize(self, entry: KVCacheEntry) -> KVCacheEntry:  # noqa: D102
         return entry._apply_tensor(lambda tensor: tensor.contiguous())
