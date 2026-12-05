@@ -118,7 +118,7 @@ def _attend_tile(
     weight_sum = weight_sum * correction + tl.sum(weights, 1)  # ty: ignore[invalid-argument-type]
     v_ptrs = v_ptr + indices[:, None] + dims[None, :] * context_stride
     if masked:
-        v = tl.load(v_ptrs, mask=indices[:, None] < context_stride, other=0.0)
+        v = tl.load(v_ptrs, mask=indices[:, None] < n_context, other=0.0)
     else:
         v = tl.load(v_ptrs)
     # Put the weights in key order: [Q, g, a, b, c] -> [Q, g, b, a, c].
