@@ -5,17 +5,19 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from typing import Any, ClassVar
+from collections.abc import Callable, Mapping
+from functools import partial
+from typing import Any, ClassVar, Literal
 
 import torch
 from torch import Tensor
 
 from sdm import Recipe, RelatedTables, Stype, TableTensor, Task
 from sdm._warnings import warn_once
-from sdm.cache import Cache
+from sdm.cache import Cache, _mark_dynamic
 from sdm.models import ICLModel
 from sdm.models._huggingface import download_checkpoint
+from sdm.models.base.compile import compile_model
 from sdm.models.kumo.timeseries.forecast.ckpt import (
     remap_ckpt,
     remap_missingness_ckpt,
@@ -72,6 +74,13 @@ class KumoForecast(ICLModel):
             (using 96-step context and 24-step forecast blocks).
         pretrained: Whether to load the pretrained checkpoint.
         device: The device.
+        compile: Whether to compile the encoder with :func:`torch.compile`,
+            or the settings to compile it with, see
+            :class:`~sdm.models.ICLModel`. Experimental: only forecasts
+            without gradients run compiled for now. ``"dynamic_dims"`` refers
+            to the variates (columns); the number of windows is dynamic
+            whenever anything is. A single window or variate compiles
+            separately.
 
     Additional Forward Parameters:
         alpha (float): Blend weight between direct and retrieved forecasts.
@@ -122,8 +131,9 @@ class KumoForecast(ICLModel):
         missingness: bool = False,
         pretrained: bool = True,
         device: torch.device | str | None = None,
+        compile: bool | Mapping[str, Any] = False,
     ) -> None:
-        super().__init__(task=Task.regression)
+        super().__init__(task=Task.regression, compile=compile)
         self.cross_channel = cross_channel
 
         if missingness and not self.cross_channel:
@@ -221,6 +231,19 @@ class KumoForecast(ICLModel):
         kwargs.update(alpha=alpha, k=k, temperature=temperature)
         return super().forward(x_context, y_context, x_query, *args, **kwargs)
 
+    def _encoder(self) -> Callable[..., tuple[Tensor, Tensor, Tensor]]:
+        # Forecasts are one-shot, without a fitted cache, so all forecasts
+        # without gradients run the encoder compiled.
+        if self._compile_kwargs is None or torch.is_grad_enabled():
+            return self.model
+        if self._compiled_models is None:
+            self._compiled_models = {
+                Task.regression: _compile_encoder(
+                    self.model, **self._compile_kwargs
+                )
+            }
+        return self._compiled_models[Task.regression]
+
     def fit(self, *args: Any, **kwargs: Any) -> None:
         r""":meta private:"""  # noqa: D415
         raise NotImplementedError(
@@ -290,6 +313,9 @@ class KumoForecast(ICLModel):
 
         mask = perm = None
         if isinstance(self.model, _KumoForecastMissingness):
+            # Always a mask, so that the compiled encoder gets the same
+            # arguments with and without the trained variates.
+            mask = torch.ones(x.size(-2), dtype=torch.bool, device=x.device)
             channels = ("OT", "HUFL", "HULL", "LUFL", "LULL", "MUFL", "MULL")
             if len(set(columns)) == len(columns) and all(
                 name in channels[1:] for name in columns[1:]
@@ -311,28 +337,24 @@ class KumoForecast(ICLModel):
                 )
                 mask[perm] = True
 
+        encode = self._encoder()
+        if mask is not None:
+            encode = partial(encode, mask=mask)
+
         # Forecast:
         last_x = x[..., -self.model.context_size :]
-        if isinstance(self.model, _KumoForecast):
-            encoded, mean, scale = self.model.encode(last_x)  # [..., C, P, D]
-            out = self.model.decode(encoded, mean, scale)
-        else:
-            assert isinstance(self.model, _KumoForecastMissingness)
-            out = self.model(last_x, mask)
+        encoded, mean, scale = encode(last_x)  # [..., C, P, D]
+        out = self.model.decode(encoded, mean, scale)
 
         # Autoregressive Forecasts:
         if horizon > prediction_size and (alpha != 0 or not use_darr):
             outs = [out]
             for _ in range(prediction_size, horizon, prediction_size):
-                if mask is not None:
-                    out[..., ~mask, :] = torch.nan
+                if mask is not None:  # Without a device sync:
+                    out.masked_fill_(~mask.unsqueeze(-1), torch.nan)
                 last_x = last_x[..., prediction_size:]
                 last_x = torch.cat([last_x, out], dim=-1)
-                if isinstance(self.model, _KumoForecast):
-                    out = self.model(last_x)
-                else:
-                    assert isinstance(self.model, _KumoForecastMissingness)
-                    out = self.model(last_x, mask)
+                out = self.model.decode(*encode(last_x))
                 outs.append(out)
             out = torch.cat(outs, dim=-1)
         out = out[..., :horizon]
@@ -343,6 +365,7 @@ class KumoForecast(ICLModel):
                 x=x,
                 horizon=memory_horizon,
                 batch_size=batch_size,
+                encode=encode,
             )  # [..., N, D]
             query = embed(encoded)  # [..., D]
 
@@ -435,13 +458,6 @@ class _KumoForecast(torch.nn.Module):
             **factory_kwargs,
         )
 
-    def forward(
-        self,
-        x: Tensor,  # [..., C, R]
-    ) -> Tensor:  # [..., C, prediction_size]
-        encoded, mean, scale = self.encode(x)
-        return self.decode(encoded, mean, scale)
-
     def decode(self, encoded: Tensor, mean: Tensor, scale: Tensor) -> Tensor:
         out = self.head(encoded.flatten(-2)).float()
         return self.revin.inverse(out, mean, scale)
@@ -451,6 +467,7 @@ class _KumoForecast(torch.nn.Module):
         x: Tensor,  # [..., C, R]
         horizon: int,
         batch_size: int,
+        encode: Callable[..., tuple[Tensor, Tensor, Tensor]],
     ) -> Tensor:  # [..., N, D]
         window = x.unfold(
             dimension=-1,
@@ -469,15 +486,15 @@ class _KumoForecast(torch.nn.Module):
                 :,
                 : self.context_size,
             ]
-            x, _, _ = self.encode(x)
+            x, _, _ = encode(x)
             key[..., start : start + batch_size, :] = embed(x)
 
         return key
 
-    def encode(
+    def forward(
         self,
         x: Tensor,  # [..., C, R]
-    ) -> tuple[Tensor, Tensor, Tensor]:
+    ) -> tuple[Tensor, Tensor, Tensor]:  # [..., C, P, D], [..., C, 1] * 2
         mean, scale = self.revin.stats(x, correction=0)
         x = self.revin(x, mean, scale)
         x = x.nan_to_num(nan=0, posinf=0, neginf=0)
@@ -551,11 +568,14 @@ class _KumoForecastMissingness(torch.nn.Module):
             **factory_kwargs,
         )
 
+    def decode(self, encoded: Tensor, mean: Tensor, scale: Tensor) -> Tensor:
+        return self.head(encoded.flatten(-2)) * scale + mean
+
     def forward(
         self,
         x: Tensor,  # [..., C, R]
         mask: Tensor | None = None,  # [..., C]
-    ) -> Tensor:  # [..., C, prediction_size]
+    ) -> tuple[Tensor, Tensor, Tensor]:  # [..., C, P, D], [..., C, 1] * 2
         if mask is None:
             mask = torch.ones(x.size(-2), dtype=torch.bool, device=x.device)
         observed = x.isfinite() & mask.unsqueeze(-1)
@@ -579,4 +599,72 @@ class _KumoForecastMissingness(torch.nn.Module):
         x = self.icl(x, attn_mask=bias)
         x = self.cross_channel(x, patch_observed, mask)
         x = self.missingness_adapter(x, patch_observed, mask)
-        return self.head(x.flatten(-2)) * scale + mean
+        return x, mean, scale
+
+
+def _compile_encoder(
+    model: _KumoForecast | _KumoForecastMissingness,
+    dynamic_dims: tuple[Literal[-2, -1], ...] = (-2, -1),
+    **kwargs: Any,
+) -> Callable[..., tuple[Tensor, Tensor, Tensor]]:
+    # The encoder sees `[N, C, L]`: windows, variates and time steps. `N` is
+    # dynamic whenever anything is, and `L` is fixed.
+    dims = (-3, *dynamic_dims) if dynamic_dims else ()
+    patches = model.context_size // model.patch_size
+    compiled = compile_model(
+        partial(_encode_in_bounds, model, patches), **kwargs
+    )
+    return partial(_call_compiled_encode, model, compiled, dims, patches)
+
+
+def _encode_in_bounds(
+    encode: Callable[..., tuple[Tensor, Tensor, Tensor]],
+    patches: int,
+    x: Tensor,  # [N, C, L]
+    *args: Tensor,
+) -> tuple[Tensor, Tensor, Tensor]:
+    # Attention runs over the patches of `N * C` series and over the series
+    # of `N * patches` patches. With the bounds that `_call_compiled_encode`
+    # keeps, compiled code knows that each takes one kernel call, so it runs
+    # attention itself.
+    torch._check(x.size(0) * x.size(1) <= 65_535)
+    torch._check(x.size(0) * patches <= 65_535)
+    return encode(x, *args)
+
+
+def _call_compiled_encode(
+    encode: Callable[..., tuple[Tensor, Tensor, Tensor]],
+    compiled_encode: Callable[..., tuple[Tensor, Tensor, Tensor]],
+    dynamic_dims: tuple[int, ...],
+    patches: int,
+    x: Tensor,  # [..., C, L]
+    mask: Tensor | None = None,  # [C]
+) -> tuple[Tensor, Tensor, Tensor]:  # [..., C, P, D], [..., C, 1], [..., C, 1]
+    # By position, as compiled code that gets the mask by keyword no longer
+    # knows the bounds of `_encode_in_bounds`.
+    args = () if mask is None else (mask,)
+    # No windows run uncompiled, as compiled code assumes sizes of zero, and
+    # so do more variates than one kernel call of attention takes.
+    if x.numel() == 0 or x.size(-2) > 65_535:
+        return encode(x, *args)
+
+    # Windows of all estimators run in chunks whose attention takes one
+    # kernel call. Inputs are copies, as compiled code depends on the tensor
+    # that a view was made from.
+    batch = x.size()[:-2]
+    for arg in args:
+        _mark_dynamic(arg, {-1: -1}, dynamic_dims)
+    outs = []
+    for chunk in x.reshape(-1, *x.size()[-2:]).split(
+        65_535 // max(x.size(-2), patches)
+    ):
+        chunk = chunk.clone(memory_format=torch.contiguous_format)
+        _mark_dynamic(chunk, {-3: -3, -1: -2}, dynamic_dims)
+        outs.append(compiled_encode(chunk, *args))
+    encoded, mean, scale = (
+        (torch.cat(out) if len(out) > 1 else out[0]).reshape(
+            *batch, *out[0].size()[1:]
+        )
+        for out in zip(*outs, strict=True)
+    )
+    return encoded, mean, scale
