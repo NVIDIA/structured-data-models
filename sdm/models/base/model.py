@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import abc
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
+from contextlib import AbstractContextManager, nullcontext
 from functools import partial
 from typing import ClassVar, Generic, Self, TypeVar
 
@@ -50,18 +51,14 @@ class Model(torch.nn.Module, abc.ABC):
 
     def _prefetch(
         self,
-        items: Sequence[T],
+        items: Sequence[Cache],
         device: torch.device,
-    ) -> "_Prefetcher[T]":
+    ) -> AbstractContextManager[Iterable[Cache]]:
+        if items and all(item._is_on_device(device) for item in items):
+            return nullcontext(items)
 
         stream: torch.cuda.Stream | None = None
-        if device.type == "cuda" and any(
-            tensor.device != device
-            for item in items
-            for tensor in (
-                item._tensors() if isinstance(item, DeviceMixin) else [item]
-            )
-        ):
+        if device.type == "cuda":
             stream = self._transfer_stream(device)
 
         return _Prefetcher(items, device, stream)

@@ -817,3 +817,29 @@ def test_estimator_batching_groups_by_layout_not_names(
         estimator_batch_size=None,
     )
     torch.testing.assert_close(model.predict(x).numerical, expected.numerical)
+
+
+@pytest.mark.parametrize("device", ["cpu", "meta"])
+@pytest.mark.parametrize("mixed", [False, True])
+def test_prefetch_cache_devices(device: str, mixed: bool) -> None:
+    model = _RecordingModel()
+    cache = Cache(
+        tensor=torch.ones(2),
+        nested=Cache(tensor=torch.ones(3, device="meta" if mixed else "cpu")),
+    ).freeze()
+    if mixed and device == "cpu":
+        # A meta tensor cannot be copied back to CPU.
+        with (
+            pytest.raises(NotImplementedError, match="Cannot copy out"),
+            model._prefetch([cache], torch.device(device)) as caches,
+        ):
+            list(caches)
+        return
+
+    with model._prefetch([cache], torch.device(device)) as caches:
+        (result,) = caches
+        assert cast(torch.Tensor, result["tensor"]).device.type == device
+        nested = cast(Cache, result["nested"])
+        assert cast(torch.Tensor, nested["tensor"]).device.type == device
+        if device == "cpu":
+            assert result is cache

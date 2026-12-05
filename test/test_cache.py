@@ -257,3 +257,47 @@ def test_cache_int8_key_fp8_value(rows: int) -> None:
 def test_kv_cache_dtype_list_registry() -> None:
     names = set(KVCacheDType.list_registry())
     assert {None, "fp8_per_head", "int8_key_fp8_value"} <= names
+
+
+@pytest.mark.parametrize("freeze", [False, True])
+def test_cache_residency(freeze: bool) -> None:
+    cache = Cache(
+        nested=[Cache(tensor=torch.ones(2))],
+        entry=KVCacheEntry(key=torch.ones(3), value=torch.ones(3)),
+    )
+    if freeze:
+        cache.freeze()
+
+    assert cache._is_on_device(torch.device("cpu"))
+    assert not cache._is_on_device(torch.device("meta"))
+
+    moved = cache.to("meta")
+    assert moved._is_on_device(torch.device("meta"))
+    assert not moved._is_on_device(torch.device("cpu"))
+    assert cache._is_on_device(torch.device("cpu"))
+
+
+@pytest.mark.parametrize("freeze", [False, True])
+def test_cache_mixed_residency(freeze: bool) -> None:
+    cache = Cache(
+        classes=torch.ones(2, device="meta"),
+        nested={"entry": KVCacheEntry(key=torch.ones(3), value=torch.ones(3))},
+    )
+    if freeze:
+        cache.freeze()
+
+    assert not cache._is_on_device(torch.device("cpu"))
+    assert not cache._is_on_device(torch.device("meta"))
+    assert cache.to("meta")._is_on_device(torch.device("meta"))
+
+
+def test_cache_residency_after_loading() -> None:
+    cache = Cache(nested=Cache(tensor=torch.ones(2))).freeze()
+    stream = io.BytesIO()
+    torch.save(cache, stream)
+    stream.seek(0)
+    restored = torch.load(stream, map_location="meta", weights_only=False)
+
+    assert restored._is_on_device(torch.device("meta"))
+    assert not restored._is_on_device(torch.device("cpu"))
+    assert cast(Cache, restored["nested"])._is_on_device(torch.device("meta"))

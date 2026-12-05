@@ -370,6 +370,7 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
         **kwargs: object,
     ) -> None:
         self._mode = Cache.Mode.record
+        self._devices: frozenset[torch.device] | None = None
         self._kv_cache_dtype = cast(
             Mapping[str, KVCacheDType], kwargs.pop("kv_cache_dtype", {})
         )
@@ -407,6 +408,9 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
                 value._mode = Cache.Mode.replay
                 for item in value.values():
                     _freeze(item)
+                value._devices = frozenset(
+                    tensor.device for tensor in value._tensors()
+                )
             elif isinstance(value, (list, tuple)):
                 for item in value:
                     _freeze(item)
@@ -416,6 +420,11 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
 
         _freeze(self)
         return self
+
+    def _is_on_device(self, device: torch.device) -> bool:
+        if self._devices is not None:
+            return self._devices <= {device}
+        return all(tensor.device == device for tensor in self._tensors())
 
     def _record(
         self,
@@ -504,6 +513,12 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
         )
         # Caches saved before they recorded dimensions have none.
         self.__dict__.update({"_dims": {}} | state)
+        # Recompute residency after loading with a possible map_location.
+        self._devices = (
+            frozenset(tensor.device for tensor in self._tensors())
+            if self.is_replaying
+            else None
+        )
         if not pinned or not torch.cuda.is_available():
             return
 
@@ -560,4 +575,8 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
         out._kv_cache_dtype = self._kv_cache_dtype
         out._mode = self._mode
         out._dims = dict(self._dims)
+        if out.is_replaying:
+            out._devices = frozenset(
+                tensor.device for tensor in out._tensors()
+            )
         return out
