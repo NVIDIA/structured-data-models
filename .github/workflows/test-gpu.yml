@@ -291,7 +291,7 @@ jobs:
           python -m benchmark.tabular.talent.main --model tabiclv2 --dataset-path "${RUNNER_TEMP}/talent/data" --dataset boston
           python -m benchmark.tabular.talent.evaluate
 
-      - name: Test TALENT benchmark with FP8 attention
+      - name: Test TALENT benchmark (FP8)
         timeout-minutes: 20
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
@@ -305,7 +305,7 @@ jobs:
           python -m benchmark.tabular.talent.main --model kumo-tabular-large --dataset-path "${RUNNER_TEMP}/talent/data" --dataset houses --attention-backend fp8
           python -m benchmark.tabular.talent.evaluate --model kumo-tabular-large-fp8
 
-      - name: Test TALENT benchmark with SageAttention
+      - name: Test TALENT benchmark (Sage)
         timeout-minutes: 20
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
