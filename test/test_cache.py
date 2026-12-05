@@ -163,24 +163,30 @@ def test_float8_tensor_scale_products_stay_normal() -> None:
     assert (scale * scale).min() >= torch.finfo(torch.float32).tiny
 
 
-def test_int8_tensor() -> None:
+@pytest.mark.parametrize("block_size", [1, 64, 100])
+def test_int8_tensor(block_size: int) -> None:
     qdata = torch.randint(-127, 128, (2, 100, 3, 4), dtype=torch.int8)
-    scale = torch.rand(2, 2, 3, 1)  # One per 64 rows: [B, 2, H, 1]
-    quantized = Int8Tensor(qdata=qdata, scale=scale, block_size=64)
+    blocks = -(-100 // block_size)
+    scale = torch.rand(2, blocks, 3, 1)  # [B, ceil(R / block_size), H, 1]
+    quantized = Int8Tensor(qdata=qdata, scale=scale, block_size=block_size)
+    # The scale of each row, from the index of its block:
+    row_scale = scale[:, torch.arange(100) // block_size]
     assert isinstance(quantized, QuantizedTensor)
 
     torch.testing.assert_close(
         actual=quantized.dequantize(torch.float32),
-        expected=torch.cat(
-            [qdata[:, :64] * scale[:, :1], qdata[:, 64:] * scale[:, 1:]],
-            dim=1,
-        ),
+        expected=qdata * row_scale,
     )
-    assert quantized.to("meta").block_size == 64
+    assert quantized.to("meta").block_size == block_size
+
+
+def test_int8_tensor_rejects_invalid_data() -> None:
+    x = torch.randint(-127, 128, (2, 3, 1, 4), dtype=torch.int8)
+    scale = torch.rand(2, 3, 1, 1)
     with pytest.raises(ValueError, match="Expected INT8"):
-        Int8Tensor(qdata=qdata.float(), scale=scale, block_size=64)
+        Int8Tensor(qdata=x.float(), scale=scale, block_size=1)
     with pytest.raises(ValueError, match="Expected INT8"):
-        Int8Tensor(qdata=qdata, scale=scale.half(), block_size=64)
+        Int8Tensor(qdata=x, scale=scale.half(), block_size=1)
 
 
 @pytest.mark.parametrize("dtype", [torch.float32, torch.float16])
