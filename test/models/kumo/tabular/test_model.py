@@ -272,7 +272,9 @@ def test_estimator_batching(
     )
 
 
-@pytest.mark.parametrize("kv_cache_dtype", [None, "fp8_per_head"])
+@pytest.mark.parametrize(
+    "kv_cache_dtype", [None, "fp8_per_head", "int8_key_fp8_value"]
+)
 def test_fit_predict(
     cls_model: KumoTabular,
     reg_model: KumoTabular,
