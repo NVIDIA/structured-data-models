@@ -272,6 +272,7 @@ def attn_fwd__qk_i8__pv_e4m3__scale_block(
         padded = v.new_zeros(*v.size()[:-1], context - context % -context_tile)
         padded[..., :context] = v
         v = padded
+    k = k.contiguous()
     n = k.size(-2)
     query_tile = min(128, max(16, triton.next_power_of_2(m)))  # ty: ignore[invalid-argument-type]
     q, qs = _quantize_i8_block(q, block=query_tile)
