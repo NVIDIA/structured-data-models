@@ -182,10 +182,10 @@ class Int8Tensor(QuantizedTensor):
 
     Args:
         qdata: The quantized values.
-        scale: The scales of ``qdata``, broadcastable to it once each is
-            repeated ``block_size`` times along dimension ``-3``.
-        block_size: The number of consecutive rows along dimension ``-3``
-            that share a scale.
+        scale: One scale per ``block_size`` consecutive rows, *e.g.*, shape
+            ``[..., ceil(R / block_size), H, 1]`` for ``qdata`` of shape
+            ``[..., R, H, C]``.
+        block_size: The number of rows along dimension ``-3`` sharing a scale.
     """
 
     block_size: int
