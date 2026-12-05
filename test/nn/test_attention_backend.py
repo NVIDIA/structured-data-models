@@ -109,7 +109,7 @@ def test_sdpa_backend() -> None:
         expected=torch_sdpa(query, key, dequantized_value),
     )
     int8_key = Int8Tensor(
-        qdata=key.round().to(torch.int8),
+        qdata=key.round().clamp(-127, 127).to(torch.int8),
         scale=torch.rand(2, 3, 2, 4, 1),  # One per 4 rows: [..., 2, H, 1]
         block_size=4,
     )
