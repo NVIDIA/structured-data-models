@@ -189,7 +189,8 @@ class ICLBlock(torch.nn.Module):
 
 
 def _clone(tensor: Tensor) -> Tensor:
-    # Keep the memory layout that quantized keys and values are read in.
+    # Keep the dimension order of quantized keys and values, e.g., values
+    # stored with unit stride along rows (a dense copy drops their padding).
     return tensor.clone()
 
 
