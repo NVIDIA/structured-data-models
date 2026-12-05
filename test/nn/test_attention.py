@@ -1012,8 +1012,17 @@ def test_transformer_block_chunked_sage_cache() -> None:
         mlp=None,
         device="cuda",
     )
+    with torch.no_grad():
+        # Project keys and values exactly, whatever the batch size:
+        module.attn.qkv_lin.weight.copy_(
+            torch.eye(128, device="cuda").repeat(3, 1)
+        )
+        module.attn.qkv_lin.bias.zero_()
+
     query = torch.randn(3, 7, 128, device="cuda")
-    key_value = torch.randn(3, 513, 128, device="cuda")
+    # Multiples of 1/8 sum exactly in any order, so both recordings quantize
+    # the same keys and values:
+    key_value = torch.randint(-8, 9, (3, 513, 128), device="cuda") / 8
     backend = SageAttentionBackend()
     options = {
         "attn_mask": None,
@@ -1049,12 +1058,10 @@ def test_transformer_block_chunked_sage_cache() -> None:
                 )
             )
 
-    # cuBLAS may project batches of one and three rows differently, which
-    # can move an INT8 key by one step:
     torch.testing.assert_close(
         actual=outs[1],
         expected=outs[0],
-        atol=1e-3,
+        atol=0,
         rtol=0,
     )
 
