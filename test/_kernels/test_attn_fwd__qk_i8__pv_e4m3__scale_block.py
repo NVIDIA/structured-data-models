@@ -103,3 +103,32 @@ def test_long_context_accumulation() -> None:
         atol=0.01,
         rtol=0.01,
     )
+
+
+def test_rows_do_not_depend_on_their_call() -> None:
+    # Few query rows split the context over programs; each row must still get
+    # the same output whatever else is in its call.
+    with torch.inference_mode():
+        q = torch.randn(1, 8, 17, 64, device="cuda", dtype=torch.float16)
+        k = torch.randn(1, 2, 30001, 64, device="cuda", dtype=torch.float16)
+        k8, ks, v8, vs, k_float, v_float = quantize(k=k, v=torch.randn_like(k))
+
+        def attend(q: Tensor) -> Tensor:
+            return attn_fwd__qk_i8__pv_e4m3__scale_block(
+                q=q, k=k8, v=v8, ks=ks, vs=vs, dtype=q.dtype
+            )
+
+        out = attend(q)
+        others = torch.randn_like(q[:, :, 1:])
+        for rows in (q[:, :, :1], torch.cat([q[:, :, :1], others], 2)):
+            torch.testing.assert_close(
+                actual=attend(rows.contiguous())[:, :, :1],
+                expected=out[:, :, :1],
+                rtol=0,
+                atol=0,
+            )
+        expected = F.scaled_dot_product_attention(
+            q.float(), k_float, v_float, enable_gqa=True
+        )
+
+    assert relative_rms(out, expected) < 0.05
