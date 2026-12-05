@@ -3,8 +3,9 @@
 
 import math
 import sys
+import time
 from functools import lru_cache
-from typing import Literal, cast
+from typing import Any, Literal, cast
 
 import numpy as np
 import pandas as pd
@@ -166,14 +167,30 @@ def get_sampler(
     )
 
 
+# `--compile`: Compile predict, see `warm_up`.
+COMPILE: bool | dict[str, Any] = False
+# The number of graphs compiled by `warm_up`.
+NUM_GRAPHS: int | None = None
+
+
+def num_graphs() -> int:
+    return torch._dynamo.utils.counters["stats"]["unique_graphs"]
+
+
 @lru_cache(maxsize=1)
 def get_model(device: torch.device | str) -> sdm.models.KumoRelational:
-    return sdm.models.KumoRelational(device=device)
+    # One model per process, so that all tasks reuse its compiled steps.
+    return sdm.models.KumoRelational(device=device, compile=COMPILE)
 
 
 @register_model(search_space=search_space)
 class KumoRelationalModel(RelArenaModel):
     name = "kumo-relational"
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        if COMPILE:  # Release the previous fit, untimed.
+            get_model(torch.device("cuda:0")).clear()
 
     def fit(
         self,
@@ -299,10 +316,132 @@ class KumoRelationalModel(RelArenaModel):
         else:
             out = out["True"].numerical.squeeze(-1)
 
+        if NUM_GRAPHS is not None and num_graphs() != NUM_GRAPHS:
+            raise RuntimeError("Compiled outside of the warm-up")
+
         return out.cpu().numpy()
+
+
+class SyntheticTask(EntityTask):
+    def __init__(self, task_type: TaskType) -> None:
+        self.task_type = task_type
+        self.entity_table = "users"
+        self.entity_col = "user_id"
+        self.time_col = "timestamp"
+        self.target_col = "target"
+
+
+def synthetic_data(
+    num_labels: int,
+    num_classes: int | None,
+) -> tuple[Database, Table, Table]:
+    r"""Return a small random schema, and train and test label tables."""
+    rng = np.random.default_rng(0)
+
+    def times(n: int, days: int = 1_000, offset: int = 0) -> pd.Series:
+        delta = pd.to_timedelta(rng.integers(offset, offset + days, n), "D")
+        return pd.Timestamp("2020-01-01") + delta
+
+    def normal(n: int, *columns: str) -> dict[str, np.ndarray]:
+        return {column: rng.normal(size=n) for column in columns}
+
+    # Tables with zero, one and several columns, with and without time; the
+    # last 10 users have no events and tags:
+    num_users, num_items, num_events = 500, 50, 10_000
+    users = {"user_id": np.arange(num_users), **normal(num_users, "a", "b")}
+    items = {"item_id": np.arange(num_items), **normal(num_items, "price")}
+    events = {
+        "event_id": np.arange(num_events),
+        "user_id": rng.integers(0, num_users - 10, num_events),
+        "item_id": rng.integers(0, num_items, num_events),
+        "time": times(num_events),
+        **normal(num_events, "amount", "duration"),
+    }
+    tags = {"user_id": rng.integers(0, num_users - 10, num_users)}
+    db = Database(
+        {
+            "users": Table(pd.DataFrame(users), {}, "user_id"),
+            "items": Table(pd.DataFrame(items), {}, "item_id"),
+            "events": Table(
+                pd.DataFrame(events),
+                {"user_id": "users", "item_id": "items"},
+                "event_id",
+                "time",
+            ),
+            "tags": Table(pd.DataFrame(tags), {"user_id": "users"}),
+        }
+    )
+
+    def labels(n: int, offset: int) -> Table:
+        df = pd.DataFrame(
+            {
+                "timestamp": times(n, 100, offset),
+                # Users without events first:
+                "user_id": np.arange(n)[::-1] % num_users,
+                "target": rng.normal(size=n)
+                if num_classes is None
+                else rng.integers(0, num_classes, n),
+            }
+        )
+        return Table(df, {"user_id": "users"}, time_col="timestamp")
+
+    return db, labels(num_labels, 800), labels(1_000, 900)
+
+
+def warm_up() -> None:
+    r"""Compile predict on synthetic data before any task, untimed.
+
+    Runs the fits and predictions of the benchmark for each task type and
+    number of neighbors, with and without a context per estimator, and with
+    queries of one, a few and many rows. Afterwards, compiling again raises an
+    error.
+    """
+    global NUM_GRAPHS
+    start = time.perf_counter()
+    # Keep the global RNGs of the tasks.
+    with (
+        torch.random.fork_rng(),
+        torch._dynamo.config.patch(fail_on_recompile_limit_hit=True),
+    ):
+        for task_type, num_classes, num_labels in (
+            (CLASSIFICATION, 2, 1_000),
+            (CLASSIFICATION, 3, 3_000),  # A context per estimator.
+            (REGRESSION, None, 1_000),
+            (REGRESSION, None, 30_000),  # A context per estimator.
+        ):
+            task = SyntheticTask(task_type)
+            db, train, test = synthetic_data(num_labels, num_classes)
+            for subgraph_size in ("small", "medium", "large"):
+                model = KumoRelationalModel(
+                    {"context_size": "small", "subgraph_size": subgraph_size}
+                )
+                model.fit(task, db, train, None, seed=0)
+                # One and two users without events, one with events, a few
+                # and many users:
+                for df in (
+                    test.df[:1],
+                    test.df[:2],
+                    test.df[-1:],
+                    test.df[:37],
+                    test.df,
+                ):
+                    table = Table(df, test.fkey_col_to_pkey_table)
+                    model.predict(task, db, table)
+    torch.cuda.synchronize()
+    NUM_GRAPHS = num_graphs()
+    print(
+        f"Warm-up compiled {NUM_GRAPHS} graphs in "
+        f"{time.perf_counter() - start:.0f}s"
+    )
+    torch.compiler.set_stance("fail_on_recompile")
 
 
 if __name__ == "__main__":
     from relarena.cli import main
 
-    main(["--model", KumoRelationalModel.name, *sys.argv[1:]])
+    args = sys.argv[1:]
+    if "--compile" in args:
+        args.remove("--compile")
+        COMPILE = True
+        warm_up()
+    main(["--model", KumoRelationalModel.name, *args])
