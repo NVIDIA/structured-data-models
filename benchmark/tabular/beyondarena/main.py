@@ -15,6 +15,7 @@ from tabarena.utils.config_utils import ConfigGenerator
 from benchmark.tabular.model import (
     MODEL_CONFIGS,
     add_finetune_args,
+    check_compiled_in_warmup,
     finetune_config_overrides,
 )
 
@@ -56,6 +57,11 @@ parser.add_argument(
     help="'fp8' runs FP8 attention and 'sage' SageAttention2++-style INT8 "
     "attention on datasets large enough to benefit.",
 )
+parser.add_argument(
+    "--compile",
+    action="store_true",
+    help="Run predictions compiled, after an untimed warm-up compiles them.",
+)
 add_finetune_args(parser)
 args = parser.parse_args()
 
@@ -66,7 +72,11 @@ backend_suffix = (
 result_dir = (
     Path(__file__).parent.parent
     / "beyondarena_out"
-    / (model_config.name + backend_suffix)
+    / (
+        model_config.name
+        + backend_suffix
+        + ("-compile" if args.compile else "")
+    )
     / "outer_model"
 )
 
@@ -90,6 +100,11 @@ if args.attention_backend != "torch" and is_finetuning:
         "inference for now; pass a model without '-ft' or drop "
         f"--attention-backend {args.attention_backend}."
     )
+if args.compile and (is_finetuning or args.attention_backend != "torch"):
+    raise ValueError(
+        "--compile is only supported for inference with the 'torch' "
+        "attention backend for now."
+    )
 config.update(finetune_overrides)
 
 if finetune_overrides:
@@ -101,6 +116,8 @@ if finetune_overrides:
     result_dir = result_dir / variant
 result_dir.mkdir(parents=True, exist_ok=True)
 config["attention_backend"] = args.attention_backend
+if args.compile:
+    config["compile"] = True
 
 generator = ConfigGenerator(
     search_space={},
@@ -126,3 +143,5 @@ for job in jobs:
             torch.cuda.synchronize()
             torch._C._host_emptyCache()
             torch.cuda.empty_cache()
+    if args.compile:
+        check_compiled_in_warmup()
