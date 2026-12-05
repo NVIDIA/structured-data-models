@@ -55,7 +55,13 @@ class Model(torch.nn.Module, abc.ABC):
     ) -> "_Prefetcher[T]":
 
         stream: torch.cuda.Stream | None = None
-        if device.type == "cuda":
+        if device.type == "cuda" and any(
+            tensor.device != device
+            for item in items
+            for tensor in (
+                item._tensors() if isinstance(item, DeviceMixin) else [item]
+            )
+        ):
             stream = self._transfer_stream(device)
 
         return _Prefetcher(items, device, stream)
