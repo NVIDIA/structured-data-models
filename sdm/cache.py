@@ -89,15 +89,54 @@ class KVCacheEntry(_KVCacheEntry, DeviceMixin):
 
 @dataclass(frozen=True, eq=False)
 class QuantizedTensor(DeviceMixin):
+    r"""Base class for tensors stored as quantized values and FP32 scales.
+
+    Args:
+        qdata: The quantized values.
+        scale: The scales of ``qdata``.
+    """
+
+    qdata: Tensor
+    scale: Tensor
+
+    @overload
+    def size(self) -> torch.Size: ...
+
+    @overload
+    def size(self, dim: int) -> int: ...
+
+    def size(self, dim: int | None = None) -> torch.Size | int:
+        r"""Returns the size of the quantized values.
+
+        Args:
+            dim: The dimension to return the size of, or all if ``None``.
+        """
+        return self.qdata.size(dim)
+
+    @abc.abstractmethod
+    def dequantize(self, dtype: torch.dtype) -> Tensor:
+        r"""Returns the tensor in ``dtype``.
+
+        Args:
+            dtype: The target dtype.
+        """
+
+    def _tensors(self) -> Iterator[Tensor]:
+        yield self.qdata
+        yield self.scale
+
+    def _apply_tensor(self, fn: Callable[[Tensor], Tensor]) -> Self:
+        return self.__class__(qdata=fn(self.qdata), scale=fn(self.scale))
+
+
+@dataclass(frozen=True, eq=False)
+class Float8Tensor(QuantizedTensor):
     r"""A tensor stored as FP8 (E4M3) values and FP32 scales.
 
     Args:
         qdata: The quantized values.
         scale: The scales of ``qdata``, broadcastable to it.
     """
-
-    qdata: Tensor
-    scale: Tensor
 
     def __post_init__(self) -> None:
         if (
@@ -133,34 +172,8 @@ class QuantizedTensor(DeviceMixin):
         qdata = (tensor / scale).clamp_(-448, 448).to(torch.float8_e4m3fn)
         return cls(qdata=qdata, scale=scale.float())
 
-    @overload
-    def size(self) -> torch.Size: ...
-
-    @overload
-    def size(self, dim: int) -> int: ...
-
-    def size(self, dim: int | None = None) -> torch.Size | int:
-        r"""Returns the size of the quantized values.
-
-        Args:
-            dim: The dimension to return the size of, or all if ``None``.
-        """
-        return self.qdata.size(dim)
-
-    def dequantize(self, dtype: torch.dtype) -> Tensor:
-        r"""Returns the tensor in ``dtype``.
-
-        Args:
-            dtype: The target dtype.
-        """
+    def dequantize(self, dtype: torch.dtype) -> Tensor:  # noqa: D102
         return self.qdata.to(dtype).mul_(self.scale)
-
-    def _tensors(self) -> Iterator[Tensor]:
-        yield self.qdata
-        yield self.scale
-
-    def _apply_tensor(self, fn: Callable[[Tensor], Tensor]) -> Self:
-        return self.__class__(qdata=fn(self.qdata), scale=fn(self.scale))
 
 
 def _fp8_scale(tensor: Tensor, dim: int | tuple[int, ...]) -> Tensor:
@@ -239,8 +252,8 @@ class Float8PerHead(KVCacheDType):
     def quantize(self, entry: KVCacheEntry) -> KVCacheEntry:  # noqa: D102
         key, value = cast(Tensor, entry.key), cast(Tensor, entry.value)
         mean = key.mean(dim=-3, keepdim=True, dtype=torch.float32)
-        key = QuantizedTensor.quantize(key - mean.to(key.dtype), dim=(-3, -1))
-        value = QuantizedTensor.quantize(value, dim=(-3, -1))  # [..., 1, H, 1]
+        key = Float8Tensor.quantize(key - mean.to(key.dtype), dim=(-3, -1))
+        value = Float8Tensor.quantize(value, dim=(-3, -1))  # [..., 1, H, 1]
         return entry._replace(key=key, value=value)
 
 
