@@ -28,10 +28,10 @@ from sdm.testing import onlyCUDA, onlyMPS
 def _build(
     task: Literal["classification", "regression"],
     size: Literal["small", "medium", "large"],
-    compile_predict: bool | dict[str, Any] = False,
+    compile: bool | dict[str, Any] = False,
 ) -> KumoTabular:
     model = KumoTabular(
-        task=task, size=size, pretrained=False, compile_predict=compile_predict
+        task=task, size=size, pretrained=False, compile=compile
     )
     # Residual branches are zero-initialized, so an untrained model maps every
     # row onto the same constant. Randomize them to make the prediction depend
@@ -493,7 +493,7 @@ def test_compile_predict(
 ) -> None:
     counter = CompileCounter()
     model = _build(
-        task, "small", compile_predict={"backend": counter, "fullgraph": True}
+        task, "small", compile={"backend": counter, "fullgraph": True}
     )
     code = torch.arange(48, dtype=torch.int32).remainder(3).unsqueeze(-1)
     x = torch.cat(
@@ -567,7 +567,7 @@ def test_compile_predict(
         model = _build(
             task,
             "small",
-            compile_predict={"backend": counter, "dynamic_dims": dims},
+            compile={"backend": counter, "dynamic_dims": dims},
         )
         model.fit(x[:40], y, num_estimators=4)
         for query in (x[40:], x[41:44], x[42:43]):
@@ -582,7 +582,7 @@ def test_compile_predict_refit(
 ) -> None:
     counter = CompileCounter()
     model = _build(
-        task, "small", compile_predict={"backend": counter, "fullgraph": True}
+        task, "small", compile={"backend": counter, "fullgraph": True}
     )
     # Fits on tables with other numbers of rows, other numbers and names of
     # columns, other batches of estimators and, in classification, more
@@ -635,7 +635,7 @@ def test_compile_predict_refit(
 @pytest.mark.usefixtures("compilation")
 def test_compile_predict_gradients() -> None:
     counter = CompileCounter()
-    model = _build("regression", "small", compile_predict={"backend": counter})
+    model = _build("regression", "small", compile={"backend": counter})
     x = torch.randn(48, 4)
     model.fit(x[:40], torch.randn(40, 1), num_estimators=2)
     # Predictions with gradients run uncompiled, and reach the query.
@@ -648,7 +648,7 @@ def test_compile_predict_gradients() -> None:
 @pytest.mark.usefixtures("compilation")
 def test_compile_predict_copies() -> None:
     counter = CompileCounter()
-    model = _build("regression", "small", compile_predict={"backend": counter})
+    model = _build("regression", "small", compile={"backend": counter})
     x = torch.randn(48, 4)
     model.fit(x[:40], torch.randn(40, 1), num_estimators=2)
     model.predict(x[40:])
@@ -678,7 +678,7 @@ def test_compile_predict_query_categories() -> None:
     model = _build(
         "regression",
         "small",
-        compile_predict={"backend": counter, "fullgraph": True},
+        compile={"backend": counter, "fullgraph": True},
     )
     model.fit(table(["a", "b", "c", "a", "b", "c"]), torch.randn(6, 1))
     # Fits run uncompiled.
@@ -720,7 +720,7 @@ def test_compile_predict_category_counts() -> None:
     model = _build(
         "regression",
         "small",
-        compile_predict={"backend": counter, "fullgraph": True},
+        compile={"backend": counter, "fullgraph": True},
     )
     # One graph serves fits that count 55 and 52 categories, more than the
     # 50 above which the default recipe adds a count column.
@@ -748,7 +748,7 @@ def test_compile_predict_offloaded_fp8_cache() -> None:
     model = _build(
         "regression",
         "small",
-        compile_predict={"backend": counter, "fullgraph": True},
+        compile={"backend": counter, "fullgraph": True},
     ).cuda()
     x = torch.randn(48, 4, device="cuda")
     # On discrete GPUs, fits of more than one estimator offload the cache to
