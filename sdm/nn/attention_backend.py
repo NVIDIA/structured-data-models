@@ -242,8 +242,7 @@ def _supports_quantized(
     dropout_p: float,
 ) -> bool:
     return (
-        not torch.compiler.is_compiling()
-        and query.is_cuda
+        query.is_cuda
         and torch.cuda.get_device_capability(query.device)
         in {(8, 9), (9, 0), (12, 0), (12, 1)}
         and value.size(-1) == query.size(-1)
@@ -307,6 +306,7 @@ class FP8AttentionBackend(AttentionBackend):
     ) -> bool:
         return (
             _attn_fwd__qk_e4m3__pv_e4m3__scale_head is not None
+            and not torch.compiler.is_compiling()
             and isinstance(key, Float8Tensor)
             and isinstance(value, Float8Tensor)
             and _supports_quantized(
@@ -417,6 +417,7 @@ class SageAttentionBackend(AttentionBackend):
     ) -> bool:
         return (
             _attn_fwd__qk_i8__pv_e4m3__scale_block is not None
+            and not torch.compiler.is_compiling()
             and isinstance(key, Int8Tensor)
             and isinstance(value, Float8Tensor)
             and _supports_quantized(
