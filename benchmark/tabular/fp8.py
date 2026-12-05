@@ -7,9 +7,9 @@ import sdm
 from sdm.nn import SDPA
 from sdm.nn.attention_backend import AttentionBackend
 
-# Measured on an RTX 5090 with KumoTabular large and TabICLv2: FP8 made fit and
-# predict 2-17% faster from 8,192 training rows up to 100 columns, and was not
-# faster with fewer rows or with 500 columns.
+# Measured for FP8 on an RTX 5090 with KumoTabular large and TabICLv2: FP8 made
+# fit and predict 2-17% faster from 8,192 training rows up to 100 columns, and
+# was not faster with fewer rows or with 500 columns. Sage uses the same gate.
 FP8_MIN_ROWS = 8192
 FP8_MAX_COLUMNS = 100
 # The key/value cache dtype that each 8-bit attention backend reads.
@@ -20,7 +20,7 @@ KV_CACHE_DTYPES = {
 
 
 def use_fp8(rows: int, columns: int) -> bool:
-    """Whether FP8 attention speeds up fitting and predicting on a table."""
+    """Whether 8-bit attention speeds up fitting and predicting on a table."""
     return rows >= FP8_MIN_ROWS and columns <= FP8_MAX_COLUMNS
 
 
