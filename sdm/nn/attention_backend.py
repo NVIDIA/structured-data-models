@@ -233,8 +233,11 @@ class FP8AttentionBackend(AttentionBackend):
     and ``torch.compile``.
 
     Args:
-        use_query_scale: Whether to use the given query scales, e.g. those
-            stored at fit, instead of computing them from each call's queries.
+        use_query_scale: Whether to use supplied query scales when available.
+            Reusing per-head scales from context rows keeps query quantization
+            independent of which prediction rows are batched together. See the
+            `"Attention Quantization for Tabular Foundation Models"
+            <https://arxiv.org/abs/2609.13031>`_ paper.
     """
 
     def __init__(self, use_query_scale: bool = True) -> None:
