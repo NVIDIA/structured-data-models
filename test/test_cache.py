@@ -139,7 +139,7 @@ def test_kv_cache_entry_scales() -> None:
     assert query_scale.is_meta
 
 
-def test_quantized_tensor_quantize_with_scale() -> None:
+def test_float8_tensor_quantize_with_scale() -> None:
     x = torch.tensor([1.0, -2.0, 1000.0])
     quantized = Float8Tensor.quantize(x, dim=-1, scale=torch.tensor([0.5]))
     torch.testing.assert_close(
@@ -148,7 +148,7 @@ def test_quantized_tensor_quantize_with_scale() -> None:
     )
 
 
-def test_quantized_tensor_rejects_invalid_data() -> None:
+def test_float8_tensor_rejects_invalid_data() -> None:
     x = torch.randn(2, 3, 1, 4)
     with pytest.raises(ValueError, match="Expected FP8"):
         Float8Tensor(qdata=x, scale=x)
@@ -156,7 +156,7 @@ def test_quantized_tensor_rejects_invalid_data() -> None:
         Float8Tensor(qdata=x.to(torch.float8_e4m3fn), scale=x.half())
 
 
-def test_quantized_tensor_scale_products_stay_normal() -> None:
+def test_float8_tensor_scale_products_stay_normal() -> None:
     x = torch.zeros(1, 4, 2, 8, dtype=torch.bfloat16)
     scale = Float8Tensor.quantize(x, dim=(-3, -1)).scale
     assert (scale * scale).min() >= torch.finfo(torch.float32).tiny
