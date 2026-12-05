@@ -256,8 +256,8 @@ def _attn_fwd_combine_kernel(
     row_max = tl.full((block_q,), -float("inf"), tl.float32)
     weight_sum = tl.full((block_q,), 0, tl.float32)
     acc = tl.full((block_q, head_dim), 0, tl.float32)
-    for chunk in range(n_chunks):
-        index = chunk.to(tl.int64) * chunk_stride + offset
+    index = offset
+    for _ in range(n_chunks):
         chunk_max = tl.load(partial_max_ptr + index, mask=mask, other=0.0)
         new_max = tl.maximum(row_max, chunk_max)
         scale = tl.exp2(row_max - new_max)
@@ -271,6 +271,7 @@ def _attn_fwd_combine_kernel(
             other=0.0,
         )
         row_max = new_max
+        index += chunk_stride
     value_scale = tl.load(
         v_scale_ptr + (batch * n_kv_heads + kv_head) * head_dim + dims
     )
