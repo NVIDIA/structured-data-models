@@ -450,7 +450,7 @@ def attn_fwd__qk_i8__pv_e4m3__scale_block(
     k, ks, vs = k.contiguous(), ks.contiguous(), vs.contiguous()
     n = k.size(-2)
     # Few query rows split the context into chunks set by its length and the
-    # GPU only. The test leaves out the batch size, so all estimator batches
+    # GPU only. The check leaves out the batch size, so all estimator batches
     # of one prediction take the same path.
     hkv = k.size(1)
     split_tile = min(128, 16 * triton.next_power_of_2(h // hkv))  # ty: ignore[invalid-argument-type]
