@@ -136,7 +136,7 @@ def test_icl_block_fp8_query_scales(train_size: list[int] | None) -> None:
 
 @pytest.mark.parametrize(
     ("attention_backend", "stored"),
-    [("fp8", True), ("fp8_dynamic", False)],
+    [("fp8", True), ("fp8_dynamic", False), ("sage", False)],
 )
 def test_icl_block_fp8_attention_backend_query_scales(
     attention_backend: str,

@@ -25,7 +25,12 @@ from sdm.nn import (
     SoftplusScale,
     TransformerBlock,
 )
-from sdm.nn.attention_backend import FP8AttentionBackend, TorchAttentionBackend
+from sdm.nn.attention_backend import (
+    AttentionBackend,
+    FP8AttentionBackend,
+    SageAttentionBackend,
+    TorchAttentionBackend,
+)
 from sdm.testing import onlyCUDA, withCUDA
 
 
@@ -996,11 +1001,87 @@ def test_transformer_block_chunked_quantized_cache(
 
 
 @onlyCUDA
-def test_attention_fp8_backend() -> None:
+def test_transformer_block_chunked_sage_cache() -> None:
     pytest.importorskip("triton")
     capability = torch.cuda.get_device_capability()
     if capability not in {(8, 9), (9, 0), (12, 0), (12, 1)}:
-        pytest.skip("FP8AttentionBackend does not support this GPU")
+        pytest.skip("SageAttentionBackend does not support this GPU")
+    module = TransformerBlock(
+        channels=128,
+        num_query_heads=2,
+        mlp=None,
+        device="cuda",
+    )
+    with torch.no_grad():
+        # Project keys and values exactly, whatever the batch size:
+        module.attn.qkv_lin.weight.copy_(
+            torch.eye(128, device="cuda").repeat(3, 1)
+        )
+        module.attn.qkv_lin.bias.zero_()
+
+    query = torch.randn(3, 7, 128, device="cuda")
+    # Multiples of 1/8 sum exactly in any order, so both recordings quantize
+    # the same keys and values:
+    key_value = torch.randint(-8, 9, (3, 513, 128), device="cuda") / 8
+    backend = SageAttentionBackend()
+    options = {
+        "attn_mask": None,
+        "seqused_key_value": None,
+        "is_causal": False,
+        "dropout_p": 0.0,
+        "scale": None,
+    }
+
+    outs = []
+    with torch.no_grad():  # Use no grad context to enable chunking
+        for batch_size_limit in (None, 1):  # Chunked when 1
+            _, kv = module(
+                query=query,
+                key_value=key_value,
+                return_key_value=True,
+                kv_cache_dtype=Int8KeyFloat8Value(),
+                batch_size_limit=batch_size_limit,
+            )
+            value = cast(QuantizedTensor, kv.value)
+            # Each channel's row of values stays padded to 16-byte loads:
+            assert value.qdata.stride(-1) % 16 == 0
+            assert backend.supports(
+                query.view(3, 7, 2, 64), kv.key, kv.value, **options
+            )
+            outs.append(
+                backend.forward(
+                    query.view(3, 7, 2, 64),
+                    kv.key,
+                    kv.value,
+                    query_scale=None,
+                    **options,
+                )
+            )
+
+    torch.testing.assert_close(
+        actual=outs[1],
+        expected=outs[0],
+        atol=0,
+        rtol=0,
+    )
+
+
+@onlyCUDA
+@pytest.mark.parametrize(
+    ("kv_cache_dtype", "backend"),
+    [
+        (Float8PerHead(), FP8AttentionBackend()),
+        (Int8KeyFloat8Value(), SageAttentionBackend()),
+    ],
+)
+def test_attention_quantized_backend(
+    kv_cache_dtype: KVCacheDType,
+    backend: AttentionBackend,
+) -> None:
+    pytest.importorskip("triton")
+    capability = torch.cuda.get_device_capability()
+    if capability not in {(8, 9), (9, 0), (12, 0), (12, 1)}:
+        pytest.skip(f"{type(backend).__name__} does not support this GPU")
     module = Attention(channels=128, num_query_heads=2, device="cuda")
     with torch.no_grad():
         module.out_lin.weight.copy_(torch.eye(128))
@@ -1012,12 +1093,12 @@ def test_attention_fp8_backend() -> None:
 
     with torch.inference_mode(), torch.autocast("cuda", dtype=torch.float16):
         expected = module(query=query, key_value=key_value)
-        module.sdpa.backend = FP8AttentionBackend()
+        module.sdpa.backend = backend
         out, cache = module(
             query=query,
             key_value=key_value,
             return_key_value=True,
-            kv_cache_dtype=Float8PerHead(),
+            kv_cache_dtype=kv_cache_dtype,
         )
         cached_out = module(query=query, key_value=cache)
         other_out = module(query=other_query, key_value=cache)
