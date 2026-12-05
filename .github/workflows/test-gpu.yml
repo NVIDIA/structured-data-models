@@ -263,12 +263,19 @@ jobs:
           python -m benchmark.tabular.beyondarena.main --model tabiclv2 --dataset parkinsons_biomedical_voice_measurements --subset lite
           python -m benchmark.tabular.beyondarena.evaluate
 
-      - name: Test BeyondArena benchmark with FP8 attention
+      - name: Test BeyondArena benchmark (FP8)
         timeout-minutes: 5
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
           python -m benchmark.tabular.beyondarena.main --model kumo-tabular-large --dataset houses --subset lite --attention-backend fp8
+
+      - name: Test BeyondArena benchmark (Sage)
+        timeout-minutes: 5
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          python -m benchmark.tabular.beyondarena.main --model kumo-tabular-large --dataset houses --subset lite --attention-backend sage
 
       - name: Test TALENT benchmark
         timeout-minutes: 5
@@ -284,7 +291,7 @@ jobs:
           python -m benchmark.tabular.talent.main --model tabiclv2 --dataset-path "${RUNNER_TEMP}/talent/data" --dataset boston
           python -m benchmark.tabular.talent.evaluate
 
-      - name: Test TALENT benchmark with FP8 attention
+      - name: Test TALENT benchmark (FP8)
         timeout-minutes: 20
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
@@ -297,3 +304,17 @@ jobs:
           unzip -q "${TALENT_ARCHIVE}" 'data/houses/*' -d "${RUNNER_TEMP}/talent"
           python -m benchmark.tabular.talent.main --model kumo-tabular-large --dataset-path "${RUNNER_TEMP}/talent/data" --dataset houses --attention-backend fp8
           python -m benchmark.tabular.talent.evaluate --model kumo-tabular-large-fp8
+
+      - name: Test TALENT benchmark (Sage)
+        timeout-minutes: 20
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          TALENT_ARCHIVE=$(hf download \
+            LAMDA-Tabular/TALENT dataset-latest.zip \
+            --repo-type dataset \
+            --revision 7bd276bcb7f6b4c0998025855528bd76bd88f13d \
+            --quiet)
+          unzip -qo "${TALENT_ARCHIVE}" 'data/houses/*' -d "${RUNNER_TEMP}/talent"
+          python -m benchmark.tabular.talent.main --model kumo-tabular-large --dataset-path "${RUNNER_TEMP}/talent/data" --dataset houses --attention-backend sage
+          python -m benchmark.tabular.talent.evaluate --model kumo-tabular-large-sage
