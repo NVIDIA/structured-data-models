@@ -166,6 +166,14 @@ jobs:
           path: /home/runner/.cache/openml
           key: tabarena-blood-transfusion-service-center
 
+      # Save a new entry each run so that newly compiled kernels are kept.
+      - name: Cache Triton kernels
+        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae  # v5.0.5
+        with:
+          path: /home/runner/.triton/cache
+          key: triton-${{ matrix.runner }}-${{ hashFiles('sdm/_kernels/triton/**') }}-${{ github.run_id }}
+          restore-keys: triton-${{ matrix.runner }}-${{ hashFiles('sdm/_kernels/triton/**') }}-
+
       - name: Install uv
         uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39  # v8.2.0
         with:
@@ -277,7 +285,7 @@ jobs:
         run: |
           python -m benchmark.tabular.beyondarena.main --model kumo-tabular-large --dataset houses --subset lite --attention-backend sage
 
-      - name: Test TALENT benchmark
+      - name: Download TALENT datasets
         timeout-minutes: 5
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
@@ -287,7 +295,13 @@ jobs:
             --repo-type dataset \
             --revision 7bd276bcb7f6b4c0998025855528bd76bd88f13d \
             --quiet)
-          unzip -q "${TALENT_ARCHIVE}" 'data/boston/*' -d "${RUNNER_TEMP}/talent"
+          unzip -q "${TALENT_ARCHIVE}" 'data/boston/*' 'data/houses/*' -d "${RUNNER_TEMP}/talent"
+
+      - name: Test TALENT benchmark
+        timeout-minutes: 5
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
           python -m benchmark.tabular.talent.main --model tabiclv2 --dataset-path "${RUNNER_TEMP}/talent/data" --dataset boston
           python -m benchmark.tabular.talent.evaluate
 
@@ -296,12 +310,6 @@ jobs:
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
-          TALENT_ARCHIVE=$(hf download \
-            LAMDA-Tabular/TALENT dataset-latest.zip \
-            --repo-type dataset \
-            --revision 7bd276bcb7f6b4c0998025855528bd76bd88f13d \
-            --quiet)
-          unzip -q "${TALENT_ARCHIVE}" 'data/houses/*' -d "${RUNNER_TEMP}/talent"
           python -m benchmark.tabular.talent.main --model kumo-tabular-large --dataset-path "${RUNNER_TEMP}/talent/data" --dataset houses --attention-backend fp8
           python -m benchmark.tabular.talent.evaluate --model kumo-tabular-large-fp8
 
@@ -310,11 +318,5 @@ jobs:
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
-          TALENT_ARCHIVE=$(hf download \
-            LAMDA-Tabular/TALENT dataset-latest.zip \
-            --repo-type dataset \
-            --revision 7bd276bcb7f6b4c0998025855528bd76bd88f13d \
-            --quiet)
-          unzip -qo "${TALENT_ARCHIVE}" 'data/houses/*' -d "${RUNNER_TEMP}/talent"
           python -m benchmark.tabular.talent.main --model kumo-tabular-large --dataset-path "${RUNNER_TEMP}/talent/data" --dataset houses --attention-backend sage
           python -m benchmark.tabular.talent.evaluate --model kumo-tabular-large-sage
