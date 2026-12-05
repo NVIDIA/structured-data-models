@@ -10,7 +10,7 @@ from torch import Tensor
 
 from sdm._kernels.flash_attention import flash_attention
 from sdm._kernels.sdpa import sdpa
-from sdm.cache import QuantizedTensor
+from sdm.cache import Float8Tensor, QuantizedTensor
 
 _attn_fwd__qk_e4m3__pv_e4m3__scale_head: Callable[..., Tensor] | None = None
 try:
@@ -258,8 +258,8 @@ class FP8AttentionBackend(AttentionBackend):
         return (
             _attn_fwd__qk_e4m3__pv_e4m3__scale_head is not None
             and not torch.compiler.is_compiling()
-            and isinstance(key, QuantizedTensor)
-            and isinstance(value, QuantizedTensor)
+            and isinstance(key, Float8Tensor)
+            and isinstance(value, Float8Tensor)
             and key.scale.size() == (*key.size()[:-3], 1, key.size(-2), 1)
             and value.scale.size()
             == (*value.size()[:-3], 1, value.size(-2), 1)
@@ -298,14 +298,14 @@ class FP8AttentionBackend(AttentionBackend):
         query_scale: Tensor | None,
     ) -> Tensor:  # [B, Q, Hq, C]
         assert _attn_fwd__qk_e4m3__pv_e4m3__scale_head is not None
-        key, value = cast(QuantizedTensor, key), cast(QuantizedTensor, value)
+        key, value = cast(Float8Tensor, key), cast(Float8Tensor, value)
         device = query.device.type
         dtype = (
             torch.get_autocast_dtype(device)
             if torch.is_autocast_enabled(device)
             else query.dtype
         )
-        fp8_query = QuantizedTensor.quantize(
+        fp8_query = Float8Tensor.quantize(
             tensor=query,
             dim=(-3, -1),
             scale=query_scale if self.use_query_scale else None,

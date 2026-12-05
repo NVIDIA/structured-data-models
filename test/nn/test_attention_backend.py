@@ -8,7 +8,12 @@ import torch
 import torch.nn.functional as F
 from torch import Tensor
 
-from sdm.cache import Float8PerHead, KVCacheEntry, QuantizedTensor
+from sdm.cache import (
+    Float8PerHead,
+    Float8Tensor,
+    KVCacheEntry,
+    QuantizedTensor,
+)
 from sdm.nn import SDPA
 from sdm.nn.attention_backend import (
     AttentionBackend,
@@ -146,7 +151,7 @@ def test_fp8_attention_backend(channels: int, context: int) -> None:
     assert not backend.supports(query, quantized_key, value, **options)
     assert not backend.supports(
         query=query,
-        key=QuantizedTensor.quantize(key, dim=(0, 1, 2, 3)),
+        key=Float8Tensor.quantize(key, dim=(0, 1, 2, 3)),
         value=quantized_value,
         **options,
     )
@@ -158,7 +163,7 @@ def test_fp8_attention_backend(channels: int, context: int) -> None:
     )
     assert not backend.supports(
         query=query,
-        key=QuantizedTensor.quantize(
+        key=Float8Tensor.quantize(
             tensor=key.detach().requires_grad_(), dim=(-3, -1)
         ),
         value=quantized_value,

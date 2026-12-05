@@ -10,7 +10,12 @@ import torch
 import torch.nn.functional as F
 from torch import Tensor
 
-from sdm.cache import Float8PerHead, KVCacheEntry, QuantizedTensor
+from sdm.cache import (
+    Float8PerHead,
+    Float8Tensor,
+    KVCacheEntry,
+    QuantizedTensor,
+)
 from sdm.nn import (
     SDPA,
     Attention,
@@ -449,7 +454,7 @@ class FP8QueryBackend(TorchAttentionBackend):
         **kwargs: Any,
     ) -> Tensor:
         self.query = query
-        fp8_query = QuantizedTensor.quantize(
+        fp8_query = Float8Tensor.quantize(
             tensor=query,
             dim=(-3, -1),
             scale=query_scale,

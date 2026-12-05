@@ -7,7 +7,7 @@ import pytest
 import torch
 from torch import Tensor
 
-from sdm.cache import QuantizedTensor
+from sdm.cache import Float8Tensor
 
 pytest.importorskip("triton")
 from sdm._kernels.triton.attn_fwd__qk_e4m3__pv_e4m3__scale_head import (
@@ -27,7 +27,7 @@ pytestmark = [
 def quantize(x: Tensor) -> tuple[Tensor, Tensor]:
     # [B, H, S, D] -> FP8 [B, H, S, D] and FP32 per-head scales [B, H, 1, 1].
     x = x.transpose(1, 2)
-    quantized = QuantizedTensor.quantize(x, dim=(-3, -1))
+    quantized = Float8Tensor.quantize(x, dim=(-3, -1))
     return (
         quantized.qdata.transpose(1, 2).contiguous(),
         quantized.scale.transpose(1, 2).contiguous(),
