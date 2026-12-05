@@ -12,7 +12,13 @@ from torch import Tensor
 from torch.nn import Linear
 
 from sdm._memory import chunk_memory_limit
-from sdm.cache import KVCacheDType, KVCacheEntry, QuantizedTensor, _fp8_scale
+from sdm.cache import (
+    KVCacheDType,
+    KVCacheEntry,
+    QuantizedTensor,
+    Unquantized,
+    _fp8_scale,
+)
 from sdm.nn import QueryScaling
 from sdm.nn.attention_backend import AttentionBackend
 
@@ -443,9 +449,7 @@ class Attention(torch.nn.Module):
             # CUDA autocast runs RMSNorm in fp32, so cast explicitly before
             # caching: https://github.com/pytorch/pytorch/blob/v2.13.0/aten/src/ATen/autocast_mode.h#L875
             entry = KVCacheEntry(key=key.to(value.dtype), value=value)
-            if kv_cache_dtype is not None:
-                entry = kv_cache_dtype.quantize(entry)
-            entry = entry._apply_tensor(lambda tensor: tensor.contiguous())
+            entry = (kv_cache_dtype or Unquantized()).quantize(entry)
         else:
             entry = KVCacheEntry(key=key, value=value)
         key, value = entry.key, entry.value
@@ -828,7 +832,7 @@ class TransformerBlock(torch.nn.Module):
 
                 if flat_kv is None:
                     flat_kv = chunk_kv._apply_tensor(
-                        lambda t: t.new_empty(batch_size, *t.size()[-3:])
+                        lambda t: _new_like(t, batch_size)
                     )
                 for flat, kv in zip(
                     flat_kv._tensors(), chunk_kv._tensors(), strict=True
@@ -963,6 +967,21 @@ class TransformerBlock(torch.nn.Module):
         )
         limit = chunk_memory_limit(device) // max(bytes_per_example, 1)
         return max(limit, 1)
+
+
+def _new_like(tensor: Tensor, batch_size: int) -> Tensor:
+    if tensor.is_contiguous():
+        return tensor.new_empty(batch_size, *tensor.size()[1:])
+    # Keep the memory layout of quantized keys and values, zero padding
+    # included.
+    batch_stride = max(
+        size * stride
+        for size, stride in zip(tensor.size()[1:], tensor.stride()[1:])
+    )
+    return tensor.new_zeros(batch_size * batch_stride).as_strided(
+        size=(batch_size, *tensor.size()[1:]),
+        stride=(batch_stride, *tensor.stride()[1:]),
+    )
 
 
 def _flatten(tensor: Tensor | QuantizedTensor, batch_shape: torch.Size) -> Any:

@@ -6,7 +6,13 @@ from typing import cast
 import pytest
 import torch
 
-from sdm.cache import Cache, Float8PerHead, KVCacheEntry
+from sdm.cache import (
+    Cache,
+    Float8PerHead,
+    Int8KeyFloat8Value,
+    KVCacheEntry,
+    QuantizedTensor,
+)
 from sdm.models.kumo.tabular.icl import ICLBlock
 from sdm.nn.attention_backend import TorchAttentionBackend
 from sdm.testing import withCUDA
@@ -153,3 +159,28 @@ def test_icl_block_fp8_attention_backend_query_scales(
         cast(KVCacheEntry, entry).query_scale is not None
         for entry in cache.values()
     ] == [stored]
+
+
+def test_icl_block_int8_key_fp8_value_cache_layout() -> None:
+    # The cache keeps fewer key/value heads than fit attends with.
+    block = ICLBlock(
+        num_classes=3,
+        out_channels=4,
+        channels=8,
+        num_layers=1,
+        num_heads=2,
+        num_key_value_heads_for_query=1,
+    )
+    cache = Cache(kv_cache_dtype={"icl": Int8KeyFloat8Value()})
+    with torch.no_grad():
+        block(
+            x=torch.randn(2, 70, 8), y=torch.randint(3, (2, 70)), cache=cache
+        )
+
+    entry = cast(KVCacheEntry, cache["icl_block.layer0"])
+    key = cast(QuantizedTensor, entry.key)
+    value = cast(QuantizedTensor, entry.value)
+    assert key.size(-2) == value.size(-2) == 1
+    # Keys stay `[..., H, KV, C]` and values `[..., H, C, KV]` in memory:
+    assert key.qdata.transpose(-3, -2).is_contiguous()
+    assert value.qdata.stride(-3) == 1

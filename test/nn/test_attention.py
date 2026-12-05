@@ -13,6 +13,8 @@ from torch import Tensor
 from sdm.cache import (
     Float8PerHead,
     Float8Tensor,
+    Int8KeyFloat8Value,
+    KVCacheDType,
     KVCacheEntry,
     QuantizedTensor,
 )
@@ -958,6 +960,39 @@ def test_transformer_block_kv_cache() -> None:
     assert isinstance(fp8_kv.key, QuantizedTensor)
     torch.testing.assert_close(fp8_out, direct_out, atol=0.25, rtol=0)
     torch.testing.assert_close(fp8_cached_out, fp8_out)
+
+
+@pytest.mark.parametrize(
+    "kv_cache_dtype", [Float8PerHead(), Int8KeyFloat8Value()]
+)
+def test_transformer_block_chunked_quantized_cache(
+    kv_cache_dtype: KVCacheDType,
+) -> None:
+    module = TransformerBlock(channels=128, num_query_heads=2, mlp=None)
+    query = torch.randn(3, 7, 128)
+    key_value = torch.randn(3, 513, 128)
+
+    with torch.no_grad():
+        entries, outs = [], []
+        for batch_size_limit in (None, 1):  # Chunked when 1
+            _, kv = module(
+                query=query,
+                key_value=key_value,
+                return_key_value=True,
+                kv_cache_dtype=kv_cache_dtype,
+                batch_size_limit=batch_size_limit,
+            )
+            entries.append(kv)
+            outs.append(module(query=query, key_value=kv))
+
+    # Chunked recording keeps the memory layout of values, padding included:
+    whole, chunked = (cast(QuantizedTensor, kv.value).qdata for kv in entries)
+    assert chunked.stride() == whole.stride()
+    assert torch.equal(
+        torch.empty(0, dtype=torch.uint8).set_(chunked.untyped_storage()),
+        torch.empty(0, dtype=torch.uint8).set_(whole.untyped_storage()),
+    )
+    torch.testing.assert_close(actual=outs[1], expected=outs[0])
 
 
 @onlyCUDA
