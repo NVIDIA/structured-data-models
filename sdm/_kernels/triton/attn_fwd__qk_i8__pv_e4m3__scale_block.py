@@ -246,7 +246,7 @@ def _attn_fwd_combine_kernel(
     block_q: tl.constexpr,
 ) -> None:
     """Merge the context chunks' softmax states for a tile of query rows."""
-    query_block, batch_query_head = tl.program_id(0), tl.program_id(1)
+    batch_query_head, query_block = tl.program_id(0), tl.program_id(1)
     batch = batch_query_head // n_q_heads
     kv_head = batch_query_head % n_q_heads // (n_q_heads // n_kv_heads)
     rows = query_block * block_q + tl.arange(0, block_q)
@@ -310,7 +310,7 @@ def _attn_fwd_split__qk_i8__pv_e4m3__scale_block_kernel(
     block_kv: tl.constexpr,
 ) -> None:
     """Store one context chunk's softmax state for a tile of query rows."""
-    query_block, batch_kv_head, chunk = (
+    batch_kv_head, query_block, chunk = (
         tl.program_id(0),
         tl.program_id(1),
         tl.program_id(2),
@@ -470,58 +470,54 @@ def attn_fwd__qk_i8__pv_e4m3__scale_block(
         partial = state[: rows * d].view(chunks, b, h, m, d)
         partial_max = state[rows * d : rows * (d + 1)].view(chunks, b, h, m)
         partial_sum = state[rows * (d + 1) :].view(chunks, b, h, m)
-        batch_tile = 65_535 // h
         with torch.cuda.device(q.device):
-            for start in range(0, b, batch_tile):
-                batch = slice(start, start + batch_tile)
-                batches = min(batch_tile, b - start)
-                cast(Any, _attn_fwd_split__qk_i8__pv_e4m3__scale_block_kernel)[
-                    (query_blocks, batches * hkv, chunks)  # ty: ignore[invalid-argument-type]
-                ](
-                    q[batch],
-                    k[batch],
-                    v[batch],
-                    ks[batch],
-                    partial[:, batch],
-                    partial_max[:, batch],
-                    partial_sum[:, batch],
-                    n_q_heads=h,
-                    n_kv_heads=hkv,
-                    n_queries=m,
-                    n_context=n,
-                    q_batch_stride=q.stride(0),
-                    q_head_stride=q.stride(1),
-                    q_row_stride=q.stride(2),
-                    v_batch_stride=v.stride(0),
-                    v_head_stride=v.stride(1),
-                    context_stride=v.stride(2),
-                    chunk_tiles=chunk_tiles,
-                    chunk_stride=b * h * m,
-                    head_dim=d,
-                    attn_scale=d**-0.5 if scale is None else scale,
-                    block_q=split_tile,
-                    block_kv=context_tile,
-                    num_warps=warps,
-                    num_stages=stages,
-                    enable_fp_fusion=True,
-                )
-                cast(Any, _attn_fwd_combine_kernel)[
-                    (triton.cdiv(m, 64), batches * h)  # ty: ignore[invalid-argument-type]
-                ](
-                    partial[:, batch],
-                    partial_max[:, batch],
-                    partial_sum[:, batch],
-                    vs[batch],
-                    output[batch],
-                    n_q_heads=h,
-                    n_kv_heads=hkv,
-                    n_queries=m,
-                    n_chunks=chunks,
-                    chunk_stride=b * h * m,
-                    head_dim=d,
-                    block_q=64,
-                    enable_fp_fusion=True,
-                )
+            cast(Any, _attn_fwd_split__qk_i8__pv_e4m3__scale_block_kernel)[
+                (b * hkv, query_blocks, chunks)
+            ](
+                q,
+                k,
+                v,
+                ks,
+                partial,
+                partial_max,
+                partial_sum,
+                n_q_heads=h,
+                n_kv_heads=hkv,
+                n_queries=m,
+                n_context=n,
+                q_batch_stride=q.stride(0),
+                q_head_stride=q.stride(1),
+                q_row_stride=q.stride(2),
+                v_batch_stride=v.stride(0),
+                v_head_stride=v.stride(1),
+                context_stride=v.stride(2),
+                chunk_tiles=chunk_tiles,
+                chunk_stride=b * h * m,
+                head_dim=d,
+                attn_scale=d**-0.5 if scale is None else scale,
+                block_q=split_tile,
+                block_kv=context_tile,
+                num_warps=warps,
+                num_stages=stages,
+                enable_fp_fusion=True,
+            )
+            cast(Any, _attn_fwd_combine_kernel)[
+                (b * h, triton.cdiv(m, 64))  # ty: ignore[invalid-argument-type]
+            ](
+                partial,
+                partial_max,
+                partial_sum,
+                vs,
+                output,
+                n_q_heads=h,
+                n_kv_heads=hkv,
+                n_queries=m,
+                n_chunks=chunks,
+                chunk_stride=b * h * m,
+                head_dim=d,
+                block_q=64,
+                enable_fp_fusion=True,
+            )
 
         return output
     query_tile = min(128, max(16, triton.next_power_of_2(m)))  # ty: ignore[invalid-argument-type]
