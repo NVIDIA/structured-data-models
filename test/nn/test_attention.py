@@ -555,6 +555,26 @@ def test_attention_fp8_kv_cache_broadcast() -> None:
     assert out.size() == (2, 4, 8)
 
 
+@withCUDA
+def test_sdpa_fp8_kv_cache_key_mean(device: torch.device) -> None:
+    # Keys with a large mean and deviations from it that FP8 stores exactly:
+    deviation = torch.randint(2, (2, 3, 2, 8), device=device) * 2.0 - 1
+    key = 4 + torch.cat([deviation, -deviation], dim=1)  # [B, KV, H, C]
+    value = torch.randn_like(key)
+    query = torch.randn(2, 5, 2, 8, device=device)
+    attn_mask = torch.rand(2, 2, 5, 6, device=device) < 0.5
+    attn_mask[..., 0] = True
+    entry = Float8PerHead().quantize(KVCacheEntry(key=key, value=value))
+    sdpa = SDPA(num_query_heads=2)
+
+    # Softmax attention ignores the mean that cached keys lack:
+    for mask in (None, attn_mask):
+        torch.testing.assert_close(
+            actual=sdpa(query, entry.key, value, attn_mask=mask),
+            expected=sdpa(query, key, value, attn_mask=mask),
+        )
+
+
 def test_empty_query_chunking_preserves_unbroadcast_shape() -> None:
     channels = 8
     module = TransformerBlock(

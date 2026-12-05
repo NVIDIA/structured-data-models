@@ -8,7 +8,7 @@ import torch
 import torch.nn.functional as F
 from torch import Tensor
 
-from sdm.cache import Float8PerHead, QuantizedTensor
+from sdm.cache import Float8PerHead, KVCacheEntry, QuantizedTensor
 from sdm.nn import SDPA
 from sdm.nn.attention_backend import (
     AttentionBackend,
@@ -84,9 +84,9 @@ def test_sdpa_backend() -> None:
 
     # Backends that can't read quantized keys or values get them dequantized:
     torch_sdpa = SDPA(num_query_heads=4)
-    fp8 = Float8PerHead()
-    quantized_key = fp8.quantize(key)
-    quantized_value = fp8.quantize(value)
+    quantized = Float8PerHead().quantize(KVCacheEntry(key=key, value=value))
+    quantized_key = cast(QuantizedTensor, quantized.key)
+    quantized_value = cast(QuantizedTensor, quantized.value)
     dequantized_key = quantized_key.dequantize(query.dtype)
     dequantized_value = quantized_value.dequantize(query.dtype)
     assert sdpa(query, quantized_key, quantized_value).eq(0).all()
@@ -131,8 +131,9 @@ def test_fp8_attention_backend(channels: int, context: int) -> None:
     query *= torch.linspace(0.25, 1, 16, device="cuda").view(2, 1, 8, 1)
     key *= key.new_tensor([0.5, 1, 0.25, 0.75]).view(2, 1, 2, 1)
     value *= value.new_tensor([0.01, 1, 100, 0.1]).view(2, 1, 2, 1)
-    fp8 = Float8PerHead()
-    quantized_key, quantized_value = fp8.quantize(key), fp8.quantize(value)
+    quantized = Float8PerHead().quantize(KVCacheEntry(key=key, value=value))
+    quantized_key = cast(QuantizedTensor, quantized.key)
+    quantized_value = cast(QuantizedTensor, quantized.value)
     options = {
         "attn_mask": None,
         "seqused_key_value": None,
@@ -157,7 +158,9 @@ def test_fp8_attention_backend(channels: int, context: int) -> None:
     )
     assert not backend.supports(
         query=query,
-        key=fp8.quantize(key.detach().requires_grad_()),
+        key=QuantizedTensor.quantize(
+            tensor=key.detach().requires_grad_(), dim=(-3, -1)
+        ),
         value=quantized_value,
         **options,
     )
@@ -206,10 +209,12 @@ def test_fp8_attention_backend_query_scale() -> None:
         pytest.skip("FP8AttentionBackend does not support this GPU")
     query = torch.randn(2, 129, 8, 64, device="cuda", dtype=torch.float16)
     key = torch.randn(2, 513, 2, 64, device="cuda", dtype=torch.float16)
-    fp8 = Float8PerHead()
+    entry = Float8PerHead().quantize(
+        entry=KVCacheEntry(key=key, value=torch.randn_like(key))
+    )
     options = {
-        "key": fp8.quantize(key),
-        "value": fp8.quantize(torch.randn_like(key)),
+        "key": entry.key,
+        "value": entry.value,
         "attn_mask": None,
         "seqused_key_value": None,
         "is_causal": False,
