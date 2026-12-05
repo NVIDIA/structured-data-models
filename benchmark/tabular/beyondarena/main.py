@@ -56,6 +56,11 @@ parser.add_argument(
     help="'fp8' runs FP8 attention and 'sage' SageAttention2++-style INT8 "
     "attention on datasets large enough to benefit.",
 )
+parser.add_argument(
+    "--compile",
+    action="store_true",
+    help="Run predictions compiled, after an untimed warm-up compiles them.",
+)
 add_finetune_args(parser)
 args = parser.parse_args()
 
@@ -66,7 +71,11 @@ backend_suffix = (
 result_dir = (
     Path(__file__).parent.parent
     / "beyondarena_out"
-    / (model_config.name + backend_suffix)
+    / (
+        model_config.name
+        + backend_suffix
+        + ("-compile" if args.compile else "-eager")
+    )
     / "outer_model"
 )
 
@@ -90,6 +99,8 @@ if args.attention_backend != "torch" and is_finetuning:
         "inference for now; pass a model without '-ft' or drop "
         f"--attention-backend {args.attention_backend}."
     )
+if args.compile and is_finetuning:
+    raise ValueError("--compile is only supported for inference for now.")
 config.update(finetune_overrides)
 
 if finetune_overrides:
@@ -101,6 +112,8 @@ if finetune_overrides:
     result_dir = result_dir / variant
 result_dir.mkdir(parents=True, exist_ok=True)
 config["attention_backend"] = args.attention_backend
+if args.compile:
+    config["compile"] = True
 
 generator = ConfigGenerator(
     search_space={},
@@ -117,6 +130,9 @@ jobs = context.build_jobs(
     subset=args.subset or ["core"],
     dataset_names=[args.dataset] if args.dataset is not None else None,
 )
+if args.compile:
+    # No timed fit or prediction may compile.
+    torch.compiler.set_stance("fail_on_recompile")
 for job in jobs:
     try:
         context.run_jobs(jobs=[job], expname=result_dir, register=False)

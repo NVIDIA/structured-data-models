@@ -262,6 +262,13 @@ jobs:
           python -m benchmark.tabular.tabarena.main --model tabiclv2 --dataset blood-transfusion-service-center
           python -m benchmark.tabular.tabarena.evaluate
 
+      - name: Benchmark TabArena (compiled)
+        timeout-minutes: 15
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          python -m benchmark.tabular.tabarena.main --model tabiclv2 --dataset blood-transfusion-service-center --compile
+
       - name: Benchmark BeyondArena
         timeout-minutes: 5
         env:
@@ -269,6 +276,13 @@ jobs:
         run: |
           python -m benchmark.tabular.beyondarena.main --model tabiclv2 --dataset parkinsons_biomedical_voice_measurements --subset lite
           python -m benchmark.tabular.beyondarena.evaluate
+
+      - name: Benchmark BeyondArena (compiled)
+        timeout-minutes: 15
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          python -m benchmark.tabular.beyondarena.main --model tabiclv2 --dataset parkinsons_biomedical_voice_measurements --subset lite --compile
 
       - name: Benchmark BeyondArena (FP8)
         timeout-minutes: 5
