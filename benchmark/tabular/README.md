@@ -50,8 +50,7 @@ python -m benchmark.tabular.tabarena.main \
   --dataset blood-transfusion-service-center
 ```
 
-You can also pass `--attention-backend fp8` to run attention in FP8 on datasets large enough to benefit.
-Pass `--attention-backend sage` instead for SageAttention2++-style INT8 attention on the same datasets.
+You can also pass `--attention-backend fp8` for FP8 attention or `--attention-backend sage` for SageAttention2++-style INT8 attention on datasets large enough to benefit.
 
 ### Fine-tuning
 
