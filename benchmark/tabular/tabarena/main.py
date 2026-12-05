@@ -60,7 +60,7 @@ parser.add_argument(
 parser.add_argument(
     "--compile",
     action="store_true",
-    help="Run predictions compiled, after an untimed warm-up compiles them.",
+    help="Enable torch.compile. A warm-up step compiles the graphs first.",
 )
 add_finetune_args(parser)
 args = parser.parse_args()
