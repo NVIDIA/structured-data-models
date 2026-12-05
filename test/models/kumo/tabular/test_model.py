@@ -751,8 +751,8 @@ def test_compile_predict_offloaded_fp8_cache() -> None:
         compile={"backend": counter, "fullgraph": True},
     ).cuda()
     x = torch.randn(48, 4, device="cuda")
-    # On discrete GPUs, fits of more than one estimator offload the cache to
-    # the CPU, and compiled predictions copy it back.
+    # On discrete GPUs, fits of more than one estimator offload all but the
+    # first batch's cache to the CPU, and compiled predictions copy those back.
     model.fit(
         x=x[:40],
         y=torch.randn(40, 1, device="cuda"),
