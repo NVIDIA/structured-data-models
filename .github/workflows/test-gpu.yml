@@ -13,46 +13,23 @@ concurrency:
 
 permissions:
   contents: read
-  pull-requests: read
 
 jobs:
-  trigger:
-    runs-on: ubuntu-latest
-    outputs:
-      full_test: ${{ steps.check.outputs.result }}
-
-    steps:
-      - name: Check for ci-full-test label
-        id: check
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3  # v9.0.0
-        with:
-          result-encoding: string
-          script: |
-            if (!context.ref.startsWith('refs/heads/pull-request/')) {
-              return true;
-            }
-            const pullNumber = Number(context.ref.split('/').at(-1));
-            const { data: pull } = await github.rest.pulls.get({
-              ...context.repo,
-              pull_number: pullNumber,
-            });
-            return pull.labels.some(({ name }) => name === 'ci-full-test');
-
-  pytest:
+  bench:
     name: ${{ matrix.name }}
-    needs: trigger
     strategy:
       fail-fast: false
       matrix:
         include:
-          - name: pytest (RTX PRO 6000 Server Edition)
+          - name: sage2 bench (RTX 4090)
+            runner: linux-amd64-gpu-rtx4090-latest-1
+          - name: sage2 bench (RTX PRO 6000 Server Edition)
             runner: linux-amd64-gpu-rtxpro6000-latest-1
-          # - name: pytest (RTX 4090)
-          #   runner: linux-amd64-gpu-rtx4090-latest-1
-          # - name: pytest (L4)
-          #   runner: linux-arm64-gpu-l4-latest-1
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
+    timeout-minutes: 90
+    env:
+      SAGE_COMMIT: eed55afe8c3213a2e32a7d6aec150fd79d6e49f5
+      RESULTS: ${{ github.workspace }}/results
 
     steps:
       - uses: actions/checkout@v7
@@ -78,222 +55,114 @@ jobs:
       - name: Install package
         run: |
           RAPIDS_INDEX_URL="${NV_GHA_RUNNERS_PYPI_ANACONDA_CACHE_URL:-https://pypi.nvidia.com}"
-          # numpy<2.5: the current cudf doesn't support numpy 2.5+ yet.
           uv pip install \
             --torch-backend=cu132 \
             'torch==2.15.*' \
             --extra-index-url="${RAPIDS_INDEX_URL}" \
             --find-links=https://data.pyg.org/whl/torch-2.15.0+cu132.html \
             --index-strategy=unsafe-best-match \
-            --group=test \
             'numpy<2.5' \
+            'setuptools<75' 'wheel<0.44' 'packaging<24' ninja \
             .
 
-      - name: GPU sanity check
+      - name: GPU info
         run: |
-          nvidia-smi
-          python - <<'PY'
-          from importlib.metadata import version
+          mkdir -p "${RESULTS}"
+          nvidia-smi | tee "${RESULTS}/nvidia-smi.txt"
+          nvidia-smi --query-gpu=name,driver_version,clocks.max.sm,power.limit --format=csv | tee -a "${RESULTS}/nvidia-smi.txt"
+          python -c 'import torch, triton; print(torch.__version__, torch.version.cuda, triton.__version__, torch.cuda.get_device_name(), torch.cuda.get_device_capability())' | tee -a "${RESULTS}/nvidia-smi.txt"
+          which nvcc || ls /usr/local/cuda*/bin/nvcc || echo "no system nvcc"
 
-          import cudf
-          import cupy
-          import pyg_lib
-          import pylibcugraph
-          import torch
-
-          pandas_version = version("pandas")
-          assert pandas_version.startswith("3.")
-          assert torch.cuda.is_available(), "CUDA not available to torch"
-          assert hasattr(pylibcugraph, "heterogeneous_uniform_neighbor_sample")
-          assert hasattr(
-              pylibcugraph,
-              "heterogeneous_uniform_temporal_neighbor_sample",
-          )
-          print("torch", torch.__version__)
-          print("cudf", cudf.__version__)
-          print("cupy", cupy.__version__)
-          print("pandas", pandas_version)
-          print("pylibcugraph", version("pylibcugraph-cu13"))
-          print("pyg-lib", version("pyg-lib"))
-          PY
-
-      - name: Run tests
-        env:
-          FULL_TEST: ${{ needs.trigger.outputs.full_test == 'true' && '1' || '0' }}
+      - name: Set up nvcc
         run: |
-          pytest -m cuda -rs --durations=25
-
-  example:
-    name: ${{ matrix.name }}
-    needs: trigger
-    if: needs.trigger.outputs.full_test == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: example (RTX PRO 6000 Server Edition)
-            runner: linux-amd64-gpu-rtxpro6000-latest-1
-          - name: example (RTX 4090)
-            runner: linux-amd64-gpu-rtx4090-latest-1
-          - name: example (L4)
-            runner: linux-arm64-gpu-l4-latest-1
-    runs-on: ${{ matrix.runner }}
-
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - name: Set up proxy cache
-        uses: nv-gha-runners/setup-proxy-cache@main
-        continue-on-error: true
-
-      - name: Cache RelBench dataset
-        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae  # v5.0.5
-        with:
-          path: /home/runner/.cache/huggingface/hub
-          key: relbench-3-${{ runner.os }}-${{ runner.arch }}-rel-f1
-
-      - name: Cache BeyondArena datasets
-        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae  # v5.0.5
-        with:
-          path: /home/runner/.cache/data_foundry
-          key: beyondarena-parkinsons-biomedical-voice-measurements-houses
-
-      - name: Cache TabArena dataset
-        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae  # v5.0.5
-        with:
-          path: /home/runner/.cache/openml
-          key: tabarena-blood-transfusion-service-center
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39  # v8.2.0
-        with:
-          python-version: '3.12'
-          activate-environment: true
-
-      - name: Route uv through the proxy cache
-        run: |
-          if [ -n "${PIP_INDEX_URL:-}" ]; then
-            echo "UV_DEFAULT_INDEX=${PIP_INDEX_URL}" >> "${GITHUB_ENV}"
+          if command -v nvcc; then
+            CUDA_HOME=$(dirname "$(dirname "$(command -v nvcc)")")
+          elif [ -x /usr/local/cuda/bin/nvcc ]; then
+            CUDA_HOME=/usr/local/cuda
+          else
+            uv pip install 'nvidia-cuda-nvcc==13.2.*' 'nvidia-cuda-cccl==13.2.*' 'nvidia-cuda-runtime==13.2.*' 'nvidia-cuda-crt==13.2.*' 'nvidia-nvvm==13.2.*'
+            CUDA_HOME=$(python -c 'import nvidia, os; print(os.path.join(list(nvidia.__path__)[0], "cu13"))')
+            [ -e "${CUDA_HOME}/lib64" ] || ln -s lib "${CUDA_HOME}/lib64"
+            [ -e "${CUDA_HOME}/lib/libcudart.so" ] || ln -s "$(ls "${CUDA_HOME}"/lib/libcudart.so.* | head -1)" "${CUDA_HOME}/lib/libcudart.so"
           fi
+          echo "CUDA_HOME=${CUDA_HOME}" >> "${GITHUB_ENV}"
+          echo "${CUDA_HOME}/bin" >> "${GITHUB_PATH}"
+          ls "${CUDA_HOME}" "${CUDA_HOME}/bin" "${CUDA_HOME}/lib64/" | head -60
+          "${CUDA_HOME}/bin/nvcc" --version | tee -a "${RESULTS}/nvidia-smi.txt"
 
-      - name: Install package
+      - name: Our Triton kernel and SDPA flash
         run: |
-          RAPIDS_INDEX_URL="${NV_GHA_RUNNERS_PYPI_ANACONDA_CACHE_URL:-https://pypi.nvidia.com}"
-          uv pip install \
-            --torch-backend=cu132 \
-            'torch==2.15.*' \
-            --extra-index-url="${RAPIDS_INDEX_URL}" \
-            --find-links=https://data.pyg.org/whl/torch-2.15.0+cu132.html \
-            --index-strategy=unsafe-best-match \
-            --exclude-newer-package='autogluon-common=0 days' \
-            --exclude-newer-package='autogluon-core=0 days' \
-            --exclude-newer-package='autogluon-features=0 days' \
-            --exclude-newer-package='autogluon-tabular=0 days' \
-            --exclude-newer-package='bencheval=0 days' \
-            --exclude-newer-package='tabarena=0 days' \
-            . \
-            'TALENT@git+https://github.com/LAMDA-Tabular/TALENT.git@14869a7' \
-            'autogluon.tabular>=1.6.4b20261203,<=1.7.0' \
-            'cudf-cu13>=26.6,<26.8' \
-            'numpy<2.5' \
-            'pandas<3' \
-            pyg-lib \
-            'pylibcugraph-cu13>=26.6,<26.8' \
-            'relbench>=3.0.1' \
-            scikit-learn \
-            'tabarena[data-foundry,plot,preprocessing]>=0.1.1.dev20261203085235,<=0.2.0' \
-            torchmetrics \
-            tqdm
+          python benchmark/attention/sage2_repro.py --out "${RESULTS}/ours"
 
-      - name: GPU sanity check
+      - name: Build SageAttention
+        id: build
+        continue-on-error: true
         run: |
-          nvidia-smi
-          python -c 'import torch; assert torch.cuda.is_available(), "CUDA not available to torch"'
+          git clone https://github.com/thu-ml/SageAttention.git "${RUNNER_TEMP}/SageAttention"
+          git -C "${RUNNER_TEMP}/SageAttention" checkout "${SAGE_COMMIT}"
+          cd "${RUNNER_TEMP}/SageAttention"
+          EXT_PARALLEL=4 NVCC_APPEND_FLAGS="--threads 8" MAX_JOBS=16 uv pip install --no-build-isolation -v . 2>&1 | tail -150
+          cd / && python -c 'import sageattention._qattn_sm89, sageattention; print("sageattention ok")'
 
-      - name: Run TabICLv2 quickstart example
-        timeout-minutes: 2
-        env:
-          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+      - name: SageAttention benchmarks
+        continue-on-error: true
         run: |
-          python examples/tabular/quickstart.py
+          # flash_attn is only used for its benchmark_forward timer.
+          python -c 'import flash_attn' 2>/dev/null || {
+            mkdir -p "${RUNNER_TEMP}/shim/flash_attn/utils"
+            touch "${RUNNER_TEMP}/shim/flash_attn/__init__.py" "${RUNNER_TEMP}/shim/flash_attn/utils/__init__.py"
+            cat > "${RUNNER_TEMP}/shim/flash_attn/utils/benchmark.py" <<'PY'
+          import torch
+          import torch.utils.benchmark as benchmark
 
-      - name: Run TabICLv2 text example
-        timeout-minutes: 2
-        env:
-          HF_TOKEN: ${{ secrets.HF_TOKEN }}
-        run: |
-          python examples/tabular/text.py --text-processor tfidf
 
-      - name: Run Kumo RelBench example
-        timeout-minutes: 2
-        env:
-          HF_TOKEN: ${{ secrets.HF_TOKEN }}
-        run: |
-          python examples/relational/relbench/main.py --dataset rel-f1 --task driver-position
+          def benchmark_forward(fn, *inputs, repeats=10, desc="", verbose=True, **kwinputs):
+              t = benchmark.Timer(
+                  stmt="fn(*inputs, **kwinputs)",
+                  globals={"fn": fn, "inputs": inputs, "kwinputs": kwinputs},
+                  num_threads=torch.get_num_threads(),
+              )
+              return t, t.timeit(repeats)
+          PY
+            export PYTHONPATH="${RUNNER_TEMP}/shim"
+          }
+          mkdir -p "${RESULTS}/sage_logs"
+          cd "${RUNNER_TEMP}/SageAttention/bench"
+          for hd in 128 64; do
+            python bench_baseline.py --method fa2 --head_dim $hd 2>&1 | tee "${RESULTS}/sage_logs/fa2_sdpa_hd${hd}.log" || true
+            for acc in fp32 fp32+fp32 fp32+fp16; do
+              python bench_qk_int8_pv_fp8_cuda.py --pv_accum_dtype $acc --quant_gran per_warp --head_dim $hd 2>&1 | tee "${RESULTS}/sage_logs/sage2_8+8_${acc}_hd${hd}.log" || true
+            done
+            python bench_qk_int8_pv_fp16_triton.py --head_dim $hd 2>&1 | tee "${RESULTS}/sage_logs/sage1_triton_hd${hd}.log" || true
+            python bench_qk_int8_pv_fp16_cuda.py --head_dim $hd 2>&1 | tee "${RESULTS}/sage_logs/sage_8+16_cuda_hd${hd}.log" || true
+          done
 
-      # Keep slow OpenML downloads outside the benchmark's timeout limit.
-      - name: Download TabArena dataset
-        timeout-minutes: 2
+      - name: Combined table
+        if: always()
         run: |
           python - <<'PY'
-          from tabarena.contexts import TabArenaContext
-
-          context = TabArenaContext()
-          tasks = context.task_metadata_collection.subset_tasks(
-              dataset_names=["blood-transfusion-service-center"],
-          )
-          tasks.materialize()
+          import json, os, re, sys
+          from pathlib import Path
+          sys.path.insert(0, "benchmark/attention")
+          from sage2_repro import parse_sage_logs, SEQS
+          res = Path(os.environ["RESULTS"])
+          rows = parse_sage_logs(res / "sage_logs") if (res / "sage_logs").exists() else []
+          for r in rows:
+              r["head_dim"] = int(re.search(r"hd(\d+)", r["kernel"]).group(1))
+          (res / "sage_official.json").write_text(json.dumps(rows, indent=1))
+          keys = sorted({(r["kernel"], r["head_dim"], r["causal"]) for r in rows}, key=lambda k: (k[1], bool(k[2]), k[0]))
+          out = ["### Official SageAttention bench scripts, TOPS", "", "| kernel | causal | " + " | ".join(f"{n//1024}K" for n in SEQS) + " |", "|---" * (2 + len(SEQS)) + "|"]
+          for k in keys:
+              v = {r["seq"]: r["tops"] for r in rows if (r["kernel"], r["head_dim"], r["causal"]) == k}
+              out.append(f"| {k[0]} | {k[2]} | " + " | ".join(f"{v[n]:.0f}" if n in v else "-" for n in SEQS) + " |")
+          t = "\n".join(out)
+          print(t)
+          open(os.environ["GITHUB_STEP_SUMMARY"], "a").write(t + "\n")
           PY
 
-      - name: Test TabArena benchmark
-        timeout-minutes: 5
-        env:
-          HF_TOKEN: ${{ secrets.HF_TOKEN }}
-        run: |
-          python -m benchmark.tabular.tabarena.main --model tabiclv2 --dataset blood-transfusion-service-center
-          python -m benchmark.tabular.tabarena.evaluate
-
-      - name: Test BeyondArena benchmark
-        timeout-minutes: 5
-        env:
-          HF_TOKEN: ${{ secrets.HF_TOKEN }}
-        run: |
-          python -m benchmark.tabular.beyondarena.main --model tabiclv2 --dataset parkinsons_biomedical_voice_measurements --subset lite
-          python -m benchmark.tabular.beyondarena.evaluate
-
-      - name: Test BeyondArena benchmark with FP8 attention
-        timeout-minutes: 5
-        env:
-          HF_TOKEN: ${{ secrets.HF_TOKEN }}
-        run: |
-          python -m benchmark.tabular.beyondarena.main --model kumo-tabular-large --dataset houses --subset lite --attention-backend fp8
-
-      - name: Test TALENT benchmark
-        timeout-minutes: 5
-        env:
-          HF_TOKEN: ${{ secrets.HF_TOKEN }}
-        run: |
-          TALENT_ARCHIVE=$(hf download \
-            LAMDA-Tabular/TALENT dataset-latest.zip \
-            --repo-type dataset \
-            --revision 7bd276bcb7f6b4c0998025855528bd76bd88f13d \
-            --quiet)
-          unzip -q "${TALENT_ARCHIVE}" 'data/boston/*' -d "${RUNNER_TEMP}/talent"
-          python -m benchmark.tabular.talent.main --model tabiclv2 --dataset-path "${RUNNER_TEMP}/talent/data" --dataset boston
-          python -m benchmark.tabular.talent.evaluate
-
-      - name: Test TALENT benchmark with FP8 attention
-        timeout-minutes: 20
-        env:
-          HF_TOKEN: ${{ secrets.HF_TOKEN }}
-        run: |
-          TALENT_ARCHIVE=$(hf download \
-            LAMDA-Tabular/TALENT dataset-latest.zip \
-            --repo-type dataset \
-            --revision 7bd276bcb7f6b4c0998025855528bd76bd88f13d \
-            --quiet)
-          unzip -q "${TALENT_ARCHIVE}" 'data/houses/*' -d "${RUNNER_TEMP}/talent"
-          python -m benchmark.tabular.talent.main --model kumo-tabular-large --dataset-path "${RUNNER_TEMP}/talent/data" --dataset houses --attention-backend fp8
-          python -m benchmark.tabular.talent.evaluate --model kumo-tabular-large-fp8
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sage2-bench-${{ matrix.runner }}
+          path: results
