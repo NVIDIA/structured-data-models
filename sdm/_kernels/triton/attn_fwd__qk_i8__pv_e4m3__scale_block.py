@@ -256,7 +256,8 @@ def attn_fwd__qk_i8__pv_e4m3__scale_block(
             ``[B, Hkv, ceil(KV / context_tile)]``.
         vs: Value scales per channel with shape ``[B, Hkv, C]``.
         dtype: The output dtype.
-        scale: Attention score multiplier. ``None`` uses ``1 / sqrt(C)``.
+        scale: Positive attention score multiplier. ``None`` uses
+            ``1 / sqrt(C)``.
         context_tile: The number of context rows per loop step, at most 64
             to keep FP16 sums of weighted values finite.
         warps: The number of warps per program.
@@ -265,6 +266,8 @@ def attn_fwd__qk_i8__pv_e4m3__scale_block(
     b, h, m, d = q.shape
     if k.size(1) == 0 or h % k.size(1):
         raise ValueError("The number of K/V heads must divide the query heads")
+    if scale is not None and scale <= 0:
+        raise ValueError(f"Expected a positive scale (got {scale})")
     if v.stride(-2) % 16:
         # Rows that aren't 16-byte aligned (copies drop the cache's zero
         # padding) slow down loads, so pad them again:
