@@ -47,6 +47,8 @@ jobs:
         include:
           - name: pytest (RTX PRO 6000 Server Edition)
             runner: linux-amd64-gpu-rtxpro6000-latest-1
+          # - name: pytest (RTX 4090)
+          #   runner: linux-amd64-gpu-rtx4090-latest-1
           # - name: pytest (L4)
           #   runner: linux-arm64-gpu-l4-latest-1
     runs-on: ${{ matrix.runner }}
@@ -131,6 +133,8 @@ jobs:
         include:
           - name: example (RTX PRO 6000 Server Edition)
             runner: linux-amd64-gpu-rtxpro6000-latest-1
+          - name: example (RTX 4090)
+            runner: linux-amd64-gpu-rtx4090-latest-1
           - name: example (L4)
             runner: linux-arm64-gpu-l4-latest-1
     runs-on: ${{ matrix.runner }}
@@ -150,11 +154,11 @@ jobs:
           path: /home/runner/.cache/huggingface/hub
           key: relbench-3-${{ runner.os }}-${{ runner.arch }}-rel-f1
 
-      - name: Cache BeyondArena dataset
+      - name: Cache BeyondArena datasets
         uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae  # v5.0.5
         with:
           path: /home/runner/.cache/data_foundry
-          key: beyondarena-parkinsons-biomedical-voice-measurements
+          key: beyondarena-parkinsons-biomedical-voice-measurements-houses
 
       - name: Cache TabArena dataset
         uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae  # v5.0.5
@@ -259,6 +263,13 @@ jobs:
           python -m benchmark.tabular.beyondarena.main --model tabiclv2 --dataset parkinsons_biomedical_voice_measurements --subset lite
           python -m benchmark.tabular.beyondarena.evaluate
 
+      - name: Test BeyondArena benchmark with FP8 attention
+        timeout-minutes: 5
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          python -m benchmark.tabular.beyondarena.main --model kumo-tabular-large --dataset houses --subset lite --attention-backend fp8
+
       - name: Test TALENT benchmark
         timeout-minutes: 5
         env:
@@ -272,3 +283,17 @@ jobs:
           unzip -q "${TALENT_ARCHIVE}" 'data/boston/*' -d "${RUNNER_TEMP}/talent"
           python -m benchmark.tabular.talent.main --model tabiclv2 --dataset-path "${RUNNER_TEMP}/talent/data" --dataset boston
           python -m benchmark.tabular.talent.evaluate
+
+      - name: Test TALENT benchmark with FP8 attention
+        timeout-minutes: 20
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          TALENT_ARCHIVE=$(hf download \
+            LAMDA-Tabular/TALENT dataset-latest.zip \
+            --repo-type dataset \
+            --revision 7bd276bcb7f6b4c0998025855528bd76bd88f13d \
+            --quiet)
+          unzip -q "${TALENT_ARCHIVE}" 'data/houses/*' -d "${RUNNER_TEMP}/talent"
+          python -m benchmark.tabular.talent.main --model kumo-tabular-large --dataset-path "${RUNNER_TEMP}/talent/data" --dataset houses --attention-backend fp8
+          python -m benchmark.tabular.talent.evaluate --model kumo-tabular-large-fp8
