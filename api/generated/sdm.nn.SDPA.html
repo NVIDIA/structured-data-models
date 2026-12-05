@@ -375,8 +375,10 @@ attention (GQA); setting it to <code class="docutils literal notranslate"><span 
 <li><p><strong>attention_backend</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a><em> | </em><em>AttentionBackend</em>) – The attention backend, or its name: <code class="docutils literal notranslate"><span class="pre">&quot;torch&quot;</span></code>
 (default), <code class="docutils literal notranslate"><span class="pre">&quot;fa3&quot;</span></code> for FlashAttention-3 on Hopper with FP16/BF16
 inputs, <code class="docutils literal notranslate"><span class="pre">&quot;fp8&quot;</span></code> for FP8 attention on keys and values quantized
-with one scale per head, or <code class="docutils literal notranslate"><span class="pre">&quot;fp8_dynamic&quot;</span></code> for <code class="docutils literal notranslate"><span class="pre">&quot;fp8&quot;</span></code> with
-query scales computed per call.</p></li>
+with one scale per head, <code class="docutils literal notranslate"><span class="pre">&quot;fp8_dynamic&quot;</span></code> for <code class="docutils literal notranslate"><span class="pre">&quot;fp8&quot;</span></code> with
+query scales computed per call, or <code class="docutils literal notranslate"><span class="pre">&quot;sage&quot;</span></code> for INT8/FP8
+attention on keys and values quantized as
+<code class="docutils literal notranslate"><span class="pre">&quot;int8_key_fp8_value&quot;</span></code>.</p></li>
 </ul>
 </dd>
 </dl>
@@ -442,7 +444,7 @@ with <code class="docutils literal notranslate"><span class="pre">use_query_scal
   </main>
 </div>
 
-      <script src="../../_static/documentation_options.js?v=ee632d07"></script>
+      <script src="../../_static/documentation_options.js?v=678aee30"></script>
       <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
       <script src="../../_static/clipboard.min.js?v=a7894cd8"></script>
