@@ -166,7 +166,6 @@ jobs:
           path: /home/runner/.cache/openml
           key: tabarena-blood-transfusion-service-center
 
-      # Save a new entry each run so that newly compiled kernels are kept.
       - name: Cache Triton kernels
         uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae  # v5.0.5
         with:
