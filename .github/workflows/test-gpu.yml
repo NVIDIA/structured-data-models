@@ -62,7 +62,7 @@ jobs:
             --find-links=https://data.pyg.org/whl/torch-2.15.0+cu132.html \
             --index-strategy=unsafe-best-match \
             'numpy<2.5' \
-            'setuptools<75' 'wheel<0.44' 'packaging<24' ninja \
+            setuptools wheel packaging ninja \
             .
 
       - name: GPU info
