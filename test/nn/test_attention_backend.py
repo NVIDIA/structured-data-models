@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+from dataclasses import replace
 from typing import cast
 
 import pytest
@@ -230,7 +231,7 @@ def test_fp8_attention_backend(channels: int, context: int) -> None:
 
 @onlyCUDA
 @pytest.mark.parametrize(
-    ("channels", "context"), [(32, 513), (64, 8193), (128, 40)]
+    ("channels", "context"), [(32, 513), (64, 8193), (64, 512), (128, 40)]
 )
 def test_sage_attention_backend(channels: int, context: int) -> None:
     pytest.importorskip("triton")
@@ -279,6 +280,20 @@ def test_sage_attention_backend(channels: int, context: int) -> None:
         query=query.detach().requires_grad_(),
         key=quantized_key,
         value=quantized_value,
+        **options,
+    )
+    assert not backend.supports(
+        query=query,
+        key=replace(quantized_key, block_size=32),
+        value=quantized_value,
+        **options,
+    )
+    assert not backend.supports(
+        query=query,
+        key=quantized_key,
+        value=replace(
+            quantized_value, qdata=quantized_value.qdata.contiguous()
+        ),
         **options,
     )
     supports = torch.compile(backend.supports, fullgraph=True)
