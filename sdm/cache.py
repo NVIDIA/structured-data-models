@@ -215,7 +215,11 @@ T = TypeVar("T", bound="KVCacheDType")
 
 
 class KVCacheDType(abc.ABC):
-    r"""Base class for the storage dtype of cached key/value projections."""
+    r"""Base class for the storage dtype of cached key/value projections.
+
+    :meth:`quantize` returns entries in the memory layout that attention
+    reads, contiguous unless the storage dtype needs otherwise.
+    """
 
     _registry: ClassVar[dict[str | None, type["KVCacheDType"]]] = {}
 
@@ -260,7 +264,7 @@ class KVCacheDType(abc.ABC):
 
 @KVCacheDType.register(None)
 class Unquantized(KVCacheDType):
-    r"""Leaves key/value projections as computed."""
+    r"""Stores key/value projections without quantization."""
 
     def quantize(self, entry: KVCacheEntry) -> KVCacheEntry:  # noqa: D102
         return entry._apply_tensor(lambda tensor: tensor.contiguous())
@@ -304,6 +308,7 @@ class Int8KeyFloat8Value(KVCacheDType):
 
     def quantize(self, entry: KVCacheEntry) -> KVCacheEntry:  # noqa: D102
         key, value = cast(Tensor, entry.key), cast(Tensor, entry.value)
+        value = value.detach()
         key = (
             key.detach()
             .transpose(-3, -2)
@@ -320,9 +325,9 @@ class Int8KeyFloat8Value(KVCacheDType):
 
         # Attention sums 64 weighted values in FP16, finite for values <= 2.25:
         fp8_value = Float8Tensor.quantize(
-            value.detach(),
+            value,
             dim=-3,
-            scale=value.detach().abs().amax(dim=-3, keepdim=True) / 2.25,
+            scale=value.abs().amax(dim=-3, keepdim=True) / 2.25,
         )
         qvalue = fp8_value.qdata.new_zeros(
             *value.size()[:-3], *value.size()[-2:], n + padding
