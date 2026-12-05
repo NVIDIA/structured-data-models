@@ -11,6 +11,7 @@ from torch import Tensor
 from sdm.cache import (
     Float8PerHead,
     Float8Tensor,
+    Int8Tensor,
     KVCacheEntry,
     QuantizedTensor,
 )
@@ -107,6 +108,15 @@ def test_sdpa_backend() -> None:
         actual=torch_sdpa(query, key, quantized_value),
         expected=torch_sdpa(query, key, dequantized_value),
     )
+    int8_key = Int8Tensor(
+        qdata=key.round().clamp(-127, 127).to(torch.int8),
+        scale=torch.rand(2, 3, 2, 4, 1),  # One per 4 rows: [..., 2, H, 1]
+        block_size=4,
+    )
+    torch.testing.assert_close(
+        actual=torch_sdpa(query, int8_key, value),
+        expected=torch_sdpa(query, int8_key.dequantize(query.dtype), value),
+    )
 
 
 def test_attention_backend_list_registry() -> None:
@@ -152,6 +162,16 @@ def test_fp8_attention_backend(channels: int, context: int) -> None:
     assert not backend.supports(
         query=query,
         key=Float8Tensor.quantize(key, dim=(0, 1, 2, 3)),
+        value=quantized_value,
+        **options,
+    )
+    assert not backend.supports(
+        query=query,
+        key=Int8Tensor(
+            qdata=key.to(torch.int8),
+            scale=quantized_key.scale,
+            block_size=context,
+        ),
         value=quantized_value,
         **options,
     )
