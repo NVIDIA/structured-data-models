@@ -272,7 +272,9 @@ def test_estimator_batching(
     )
 
 
-@pytest.mark.parametrize("kv_cache_dtype", [None, "fp8_per_head"])
+@pytest.mark.parametrize(
+    "kv_cache_dtype", [None, "fp8_per_head", "int8_key_fp8_value"]
+)
 def test_fit_predict(
     cls_model: KumoTabular,
     reg_model: KumoTabular,
@@ -325,20 +327,29 @@ def test_fit_predict(
 
 
 @onlyCUDA
-def test_fit_predict_fp8_attention_backend() -> None:
+@pytest.mark.parametrize("size", ["small", "medium"])
+@pytest.mark.parametrize(
+    ("kv_cache_dtype", "attention_backend"),
+    [("fp8_per_head", "fp8"), ("int8_key_fp8_value", "sage")],
+)
+def test_fit_predict_quantized_attention_backend(
+    size: Literal["small", "medium"],
+    kv_cache_dtype: str,
+    attention_backend: str,
+) -> None:
     pytest.importorskip("triton")
     capability = torch.cuda.get_device_capability()
     if capability not in {(8, 9), (9, 0), (12, 0), (12, 1)}:
-        pytest.skip("FP8AttentionBackend does not support this GPU")
-    model = _build("regression", "small").cuda()
-    fp8_model = KumoTabular(
+        pytest.skip(f"{attention_backend!r} does not support this GPU")
+    model = _build("regression", size).cuda()
+    quantized_model = KumoTabular(
         task="regression",
-        size="small",
+        size=size,
         pretrained=False,
-        attention_backend={"icl": "fp8"},
+        attention_backend={"icl": attention_backend},
         device="cuda",
     )
-    fp8_model.load_state_dict(model.state_dict())
+    quantized_model.load_state_dict(model.state_dict())
     x = torch.randn(300, 6, device="cuda")
     y = x.sum(dim=-1, keepdim=True)
 
@@ -346,16 +357,16 @@ def test_fit_predict_fp8_attention_backend() -> None:
         x=x[:200],
         y=y[:200],
         recipe=_recipe(),
-        kv_cache_dtype={"icl": "fp8_per_head"},
+        kv_cache_dtype={"icl": kv_cache_dtype},
     )
     expected = model.predict(x[200:])
-    fp8_model.fit(
+    quantized_model.fit(
         x=x[:200],
         y=y[:200],
         recipe=_recipe(),
-        kv_cache_dtype={"icl": "fp8_per_head"},
+        kv_cache_dtype={"icl": kv_cache_dtype},
     )
-    actual = fp8_model.predict(x[200:])
+    actual = quantized_model.predict(x[200:])
 
     assert not actual.numerical.equal(expected.numerical)
     torch.testing.assert_close(

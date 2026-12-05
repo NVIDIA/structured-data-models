@@ -1,6 +1,8 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+# ruff: noqa: D205
+
 import abc
 from collections.abc import (
     Callable,
@@ -11,7 +13,7 @@ from collections.abc import (
     Mapping,
     MutableMapping,
 )
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import ClassVar, NamedTuple, Self, TypeVar, cast, overload
 
@@ -87,15 +89,54 @@ class KVCacheEntry(_KVCacheEntry, DeviceMixin):
 
 @dataclass(frozen=True, eq=False)
 class QuantizedTensor(DeviceMixin):
+    r"""Base class for tensors stored as quantized values and FP32 scales.
+
+    Args:
+        qdata: The quantized values.
+        scale: The scales of ``qdata``.
+    """
+
+    qdata: Tensor
+    scale: Tensor
+
+    @overload
+    def size(self) -> torch.Size: ...
+
+    @overload
+    def size(self, dim: int) -> int: ...
+
+    def size(self, dim: int | None = None) -> torch.Size | int:
+        r"""Returns the size of the quantized values.
+
+        Args:
+            dim: The dimension to return the size of, or all if ``None``.
+        """
+        return self.qdata.size(dim)
+
+    @abc.abstractmethod
+    def dequantize(self, dtype: torch.dtype) -> Tensor:
+        r"""Returns the tensor in ``dtype``.
+
+        Args:
+            dtype: The target dtype.
+        """
+
+    def _tensors(self) -> Iterator[Tensor]:
+        yield self.qdata
+        yield self.scale
+
+    def _apply_tensor(self, fn: Callable[[Tensor], Tensor]) -> Self:
+        return replace(self, qdata=fn(self.qdata), scale=fn(self.scale))
+
+
+@dataclass(frozen=True, eq=False)
+class Float8Tensor(QuantizedTensor):
     r"""A tensor stored as FP8 (E4M3) values and FP32 scales.
 
     Args:
         qdata: The quantized values.
         scale: The scales of ``qdata``, broadcastable to it.
     """
-
-    qdata: Tensor
-    scale: Tensor
 
     def __post_init__(self) -> None:
         if (
@@ -131,34 +172,38 @@ class QuantizedTensor(DeviceMixin):
         qdata = (tensor / scale).clamp_(-448, 448).to(torch.float8_e4m3fn)
         return cls(qdata=qdata, scale=scale.float())
 
-    @overload
-    def size(self) -> torch.Size: ...
+    def dequantize(self, dtype: torch.dtype) -> Tensor:  # noqa: D102
+        # Fused attention kernels require channels with unit stride:
+        qdata = self.qdata.to(dtype, memory_format=torch.contiguous_format)
+        return qdata.mul_(self.scale)
 
-    @overload
-    def size(self, dim: int) -> int: ...
 
-    def size(self, dim: int | None = None) -> torch.Size | int:
-        r"""Returns the size of the quantized values.
+@dataclass(frozen=True, eq=False)
+class Int8Tensor(QuantizedTensor):
+    r"""A tensor stored as INT8 values and FP32 scales.
 
-        Args:
-            dim: The dimension to return the size of, or all if ``None``.
-        """
-        return self.qdata.size(dim)
+    Args:
+        qdata: The quantized values.
+        scale: One scale per ``block_size`` consecutive rows, *e.g.*, shape
+            ``[..., ceil(R / block_size), H, 1]`` for ``qdata`` of shape
+            ``[..., R, H, C]``.
+        block_size: The number of rows along dimension ``-3`` sharing a scale.
+    """
 
-    def dequantize(self, dtype: torch.dtype) -> Tensor:
-        r"""Returns the tensor in ``dtype``.
+    block_size: int
 
-        Args:
-            dtype: The target dtype.
-        """
-        return self.qdata.to(dtype).mul_(self.scale)
+    def __post_init__(self) -> None:
+        if self.qdata.dtype != torch.int8 or self.scale.dtype != torch.float32:
+            raise ValueError(
+                f"Expected INT8 values and FP32 scales (got "
+                f"'{self.qdata.dtype}' and '{self.scale.dtype}')"
+            )
 
-    def _tensors(self) -> Iterator[Tensor]:
-        yield self.qdata
-        yield self.scale
-
-    def _apply_tensor(self, fn: Callable[[Tensor], Tensor]) -> Self:
-        return self.__class__(qdata=fn(self.qdata), scale=fn(self.scale))
+    def dequantize(self, dtype: torch.dtype) -> Tensor:  # noqa: D102
+        scale = self.scale.repeat_interleave(self.block_size, dim=-3)
+        # Fused attention kernels require channels with unit stride:
+        qdata = self.qdata.to(dtype, memory_format=torch.contiguous_format)
+        return qdata.mul_(scale[..., : self.size(-3), :, :])
 
 
 def _fp8_scale(tensor: Tensor, dim: int | tuple[int, ...]) -> Tensor:
@@ -170,7 +215,11 @@ T = TypeVar("T", bound="KVCacheDType")
 
 
 class KVCacheDType(abc.ABC):
-    r"""Base class for the storage dtype of cached key/value projections."""
+    r"""Base class for the storage dtype of cached key/value projections.
+
+    :meth:`quantize` returns entries in the memory layout that attention
+    reads, contiguous unless the storage dtype needs otherwise.
+    """
 
     _registry: ClassVar[dict[str | None, type["KVCacheDType"]]] = {}
 
@@ -205,39 +254,95 @@ class KVCacheDType(abc.ABC):
         return list(KVCacheDType._registry)
 
     @abc.abstractmethod
-    def quantize(
-        self,
-        tensor: Tensor | QuantizedTensor,
-    ) -> Tensor | QuantizedTensor:
-        r"""Returns ``tensor`` in this storage dtype, or as is if quantized.
+    def quantize(self, entry: KVCacheEntry) -> KVCacheEntry:
+        r"""Returns ``entry`` in this storage dtype.
 
         Args:
-            tensor: Key or value projections as computed by attention.
+            entry: Key and value projections as computed by attention.
         """
 
 
 @KVCacheDType.register(None)
 class Unquantized(KVCacheDType):
-    r"""Leaves key/value projections as computed."""
+    r"""Stores key/value projections as they are."""
 
-    def quantize(  # noqa: D102
-        self,
-        tensor: Tensor | QuantizedTensor,
-    ) -> Tensor | QuantizedTensor:
-        return tensor
+    def quantize(self, entry: KVCacheEntry) -> KVCacheEntry:  # noqa: D102
+        return entry._apply_tensor(lambda tensor: tensor.contiguous())
 
 
 @KVCacheDType.register("fp8_per_head")
 class Float8PerHead(KVCacheDType):
-    r"""Quantizes key/value to FP8 (E4M3) with one FP32 scale per head."""
+    r"""Per-head FP8 (E4M3) key/value cache format with keys smoothed as in the
+    `"SageAttention: Accurate 8-Bit Attention for Plug-and-play Inference
+    Acceleration" <https://arxiv.org/abs/2410.02367>`_ paper.
 
-    def quantize(  # noqa: D102
-        self,
-        tensor: Tensor | QuantizedTensor,
-    ) -> QuantizedTensor:
-        if isinstance(tensor, QuantizedTensor):
-            return tensor
-        return QuantizedTensor.quantize(tensor, dim=(-3, -1))  # [..., 1, H, 1]
+    Each head has one FP32 scale. Keys are smoothed by subtracting their mean
+    over rows per head and channel before quantization.
+    This leaves attention unchanged, since softmax is invariant to a shift
+    shared by all keys of a query, and spends FP8's range on the differences
+    between keys.
+    """
+
+    def quantize(self, entry: KVCacheEntry) -> KVCacheEntry:  # noqa: D102
+        key, value = cast(Tensor, entry.key), cast(Tensor, entry.value)
+        mean = key.mean(dim=-3, keepdim=True, dtype=torch.float32)
+        key = Float8Tensor.quantize(key - mean.to(key.dtype), dim=(-3, -1))
+        value = Float8Tensor.quantize(value, dim=(-3, -1))  # [..., 1, H, 1]
+        entry = entry._replace(key=key, value=value)
+        return entry._apply_tensor(lambda tensor: tensor.contiguous())
+
+
+@KVCacheDType.register("int8_key_fp8_value")
+class Int8KeyFloat8Value(KVCacheDType):
+    """Quantizes keys to INT8 and values to FP8 (E4M3).
+
+    Keys share one FP32 scale per head and block of 64 keys, and values one
+    per head and channel that maps them to at most 2.25 in magnitude.
+    Dequantized keys lack their mean over rows per head and channel, which
+    softmax attention ignores.
+    """
+
+    block_size: ClassVar[int] = 64
+
+    def quantize(self, entry: KVCacheEntry) -> KVCacheEntry:  # noqa: D102
+        key, value = cast(Tensor, entry.key), cast(Tensor, entry.value)
+        value = value.detach()
+        key = (
+            key.detach()
+            .transpose(-3, -2)
+            .clone(memory_format=torch.contiguous_format)
+        )  # [..., H, KV, C]
+        key -= key.mean(dim=-2, keepdim=True, dtype=torch.float32).to(key)
+        n, padding = key.size(-2), -key.size(-2) % self.block_size
+        amax = key.new_zeros(*key.size()[:-2], n + padding, dtype=torch.float)
+        amax[..., :n] = key.abs().amax(dim=-1)  # [..., H, KV']
+        scale = amax.unflatten(-1, (-1, self.block_size)).amax(dim=-1)
+        scale = scale.div_(127).clamp_min_(1e-12)  # [..., H, KV' / 64]
+        rows = scale.repeat_interleave(self.block_size, dim=-1)[..., :n]
+        qkey = key.div_(rows[..., None]).round_().to(torch.int8)
+
+        # Attention sums 64 weighted values in FP16, finite for values <= 2.25:
+        fp8_value = Float8Tensor.quantize(
+            value,
+            dim=-3,
+            scale=value.abs().amax(dim=-3, keepdim=True) / 2.25,
+        )
+        qvalue = fp8_value.qdata.new_zeros(
+            *value.size()[:-3], *value.size()[-2:], n + padding
+        )  # [..., H, C, KV']
+        qvalue[..., :n] = fp8_value.qdata.movedim(-3, -1)
+
+        return entry._replace(
+            key=Int8Tensor(
+                qdata=qkey.transpose(-3, -2),  # [..., KV, H, C]
+                scale=scale.transpose(-2, -1)[..., None],
+                block_size=self.block_size,
+            ),
+            value=Float8Tensor(
+                qdata=qvalue[..., :n].movedim(-1, -3),  # [..., KV, H, C]
+                scale=fp8_value.scale,  # [..., 1, H, C]
+            ),
+        )
 
 
 class Cache(MutableMapping[Hashable, object], DeviceMixin):
