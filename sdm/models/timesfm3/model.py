@@ -20,18 +20,22 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from functools import partial
 from itertools import product
-from typing import Any, ClassVar, cast
+from typing import Any, ClassVar, Literal, cast
 
 import torch
 from torch import Tensor
 from torch.nn import ReLU
 
-from sdm import Recipe, RelatedTables, Stype, TableTensor, Task
-from sdm.cache import Cache
+from sdm import Recipe, RelatedTables, Stype, TableTensor, Task, TaskLike
+from sdm._memory import split_size
+from sdm.cache import Cache, _mark_dynamic
 from sdm.models._huggingface import download_checkpoint
 from sdm.models.base import ICLModel
+from sdm.models.base.compile import compile_model
+from sdm.models.timesfm3.block import TimesFM3TransformerBlock
 from sdm.models.timesfm3.ckpt import remap_ckpt
 from sdm.models.timesfm3.icl import ICLBlock
 from sdm.models.timesfm3.recipe import default_recipe
@@ -90,6 +94,13 @@ class TimesFM3(ICLModel):
             v1.0 <https://huggingface.co/google/timesfm-3.0-pytorch/blob/main/
             LICENSE>`__ without showing the interactive license prompt.
         device: The device.
+        compile: Whether to compile the transformer with
+            :func:`torch.compile`, or the settings to compile it with, see
+            :class:`~sdm.models.ICLModel`. Experimental: only
+            :meth:`~sdm.models.ICLModel.predict` runs compiled for now.
+            ``"dynamic_dims"`` refers to the patches (rows) and the variates
+            (columns). A batch of one, a single variate and leading missing
+            values, which mask patches, compile separately.
     """
 
     supported_feature_stypes: ClassVar[frozenset[Stype]] = frozenset(
@@ -130,8 +141,9 @@ class TimesFM3(ICLModel):
         pretrained: bool = True,
         accept_license: bool = False,
         device: torch.device | str | None = None,
+        compile: bool | Mapping[str, Any] = False,
     ) -> None:
-        super().__init__(task=Task.regression)
+        super().__init__(task=Task.regression, compile=compile)
 
         self.model = _TimesFM3(device="meta" if pretrained else device)
 
@@ -143,6 +155,33 @@ class TimesFM3(ICLModel):
     def default_recipe(self) -> Recipe:
         r""":meta private:"""  # noqa: D415
         return default_recipe()
+
+    @property
+    def models(self) -> dict[TaskLike, torch.nn.Module]:
+        r""":meta private:"""  # noqa: D415
+        return {Task.regression: self.model}
+
+    def _compile_models(
+        self,
+        dynamic_dims: tuple[Literal[-2, -1], ...] = (-2, -1),
+        **kwargs: Any,
+    ) -> dict[TaskLike, Callable[..., Tensor]]:
+        # The transformer sees `[B, C, N, *]`: series and estimators of a
+        # batch, variates and patches of rows. `B` is dynamic whenever anything
+        # is.
+        dims = (-3, *dynamic_dims) if dynamic_dims else ()
+        compiled_transform = partial(
+            _call_compiled_transform,
+            self.model,
+            compile_model(self.model.transform, **kwargs),
+            dims,
+        )
+        return {
+            Task.regression: partial(
+                self.model,
+                compiled_transform=compiled_transform,
+            ),
+        }
 
     def _load_from_pretrained(
         self,
@@ -206,10 +245,12 @@ class TimesFM3(ICLModel):
             cache["x_context_only"] = x_context_only
             cache["y"] = y
 
-        if x_query is None:
+        # A query without rows skips the model, which would compile once more
+        # for the single patch of a short context.
+        if x_query is None or x_query.size(-2) == 0:
             out = y.new_empty((*y.size()[:-2], 0, y.size(-1) * 9))
         else:
-            out = self.model(
+            out = self._models_to_run(cache)[Task.regression](
                 x_context=x_context,
                 x_query=x_query.numerical,
                 x_context_only=x_context_only,
@@ -274,6 +315,8 @@ class _TimesFM3(torch.nn.Module):
         x_query: Tensor,  # [..., R_test, C]
         x_context_only: Tensor,  # [..., R_train, *]
         y: Tensor,  # [..., R_train, *]
+        compiled_transform: Callable[[Tensor, Tensor | None], Tensor]
+        | None = None,
     ) -> Tensor:  # [..., R_test, Y, num_quantiles]
 
         *B, R_test, C = x_query.size()
@@ -329,8 +372,8 @@ class _TimesFM3(torch.nn.Module):
             dim=-1,
         )  # [..., C, N, *]
 
-        x = self.patch_embedding(x)  # [..., C, N, D]
-        out = self.icl_block(x, patch_mask=patch_mask)  # [..., C, N, O * Q]
+        transform = compiled_transform or self.transform
+        out = transform(x, patch_mask)  # [..., C, N, O * Q]
         out = out.unflatten(-1, (self.output_patch_size, -1)).float()
         first = mid // P - 1
 
@@ -384,3 +427,56 @@ class _TimesFM3(torch.nn.Module):
         # Stitch overlapping predictions together:
         out = crossfade_patches(out, step=P, dim=-3)
         return out[..., :R_test, :].transpose(-3, -2)  # [..., R_test, *, Q]
+
+    def transform(
+        self,
+        x: Tensor,  # [..., C, N, 2 * (P + O)]
+        patch_mask: Tensor | None = None,  # [..., C, N]
+    ) -> Tensor:  # [..., C, N, O * Q]
+        r"""Embed the patches and run the transformer on them."""
+        x = self.patch_embedding(x)  # [..., C, N, D]
+        return self.icl_block(x, patch_mask=patch_mask)
+
+
+def _call_compiled_transform(
+    model: _TimesFM3,
+    compiled_transform: Callable[[Tensor, Tensor | None], Tensor],
+    dynamic_dims: tuple[int, ...],
+    x: Tensor,  # [..., C, N, *]
+    patch_mask: Tensor | None,  # [..., C, N]
+) -> Tensor:  # [..., C, N, *]
+    # One dimension of series and estimators, `[B, C, N, *]`:
+    batch = x.size()[:-3]
+    x = x.reshape(-1, *x.size()[-3:])
+    # Series are independent of each other: chunks of series, whose size
+    # compiled code cannot choose, bound the memory of attention.
+    block = cast(TimesFM3TransformerBlock, model.icl_block.time_blocks[0])
+    item_bytes = x.size(-3) * block.peak_bytes_per_example(
+        element_size=x.element_size(),
+        query_length=x.size(-2),
+    )
+    size = split_size(x.size(0), item_bytes, x.device)
+    xs = x.split(size)
+    masks = (
+        [None] * len(xs)
+        if patch_mask is None
+        else patch_mask.reshape(-1, *patch_mask.size()[-2:]).split(size)
+    )
+    outs = [
+        _call_compiled_chunk(compiled_transform, dynamic_dims, *chunk)
+        for chunk in zip(xs, masks, strict=True)
+    ]
+    out = outs[0] if len(outs) == 1 else torch.cat(outs)
+    return out.reshape(*batch, *out.size()[1:])
+
+
+def _call_compiled_chunk(
+    compiled_transform: Callable[[Tensor, Tensor | None], Tensor],
+    dynamic_dims: tuple[int, ...],
+    x: Tensor,  # [B, C, N, *]
+    patch_mask: Tensor | None,  # [B, C, N]
+) -> Tensor:  # [B, C, N, *]
+    _mark_dynamic(x, {-3: -4, -1: -3, -2: -2}, dynamic_dims)
+    if patch_mask is not None:
+        _mark_dynamic(patch_mask, {-3: -3, -1: -2, -2: -1}, dynamic_dims)
+    return compiled_transform(x, patch_mask)
