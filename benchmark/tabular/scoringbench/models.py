@@ -6,9 +6,10 @@
 from __future__ import annotations
 
 import abc
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from functools import partial
+from functools import cache, partial
 from typing import ClassVar, Literal
 
 import numpy as np
@@ -36,20 +37,28 @@ from benchmark.tabular.finetune import (
 class ModelConfig:
     name: str
     method: str
-    factory: Callable[[torch.device], sdm.models.ICLModel]
+    factory: Callable[..., sdm.models.ICLModel]
     autocast_dtype: torch.dtype
     num_estimators: int
 
 
-def _create_tabiclv2(device: torch.device) -> sdm.models.TabICLv2:
-    return sdm.models.TabICLv2(task="regression", device=device)
+def _create_tabiclv2(
+    device: torch.device,
+    compile: bool = False,
+) -> sdm.models.TabICLv2:
+    return sdm.models.TabICLv2(
+        task="regression", device=device, compile=compile
+    )
 
 
 def _create_kumo_tabular(
     device: torch.device,
     size: Literal["small", "medium", "large"],
+    compile: bool = False,
 ) -> sdm.models.KumoTabular:
-    return sdm.models.KumoTabular(task="regression", size=size, device=device)
+    return sdm.models.KumoTabular(
+        task="regression", size=size, device=device, compile=compile
+    )
 
 
 MODEL_CONFIGS = {
@@ -84,6 +93,16 @@ MODEL_CONFIGS = {
 }
 
 
+@cache
+def _compiled_model(
+    config: ModelConfig,
+    device: torch.device,
+) -> sdm.models.ICLModel:
+    # Compiled graphs belong to the model object, so all fits of the process
+    # share one compiled model.
+    return config.factory(device, compile=True)
+
+
 class SDMQuantileWrapper(ProbabilisticWrapper, abc.ABC):
     config: ClassVar[ModelConfig]
 
@@ -93,6 +112,7 @@ class SDMQuantileWrapper(ProbabilisticWrapper, abc.ABC):
         device: torch.device | str | None = None,
         seed: int = 42,
         batch_size: int | None = None,
+        compile: bool = False,
         finetune: bool = False,
         finetune_epochs: int = FINETUNE_EPOCHS,
         finetune_iters_per_epoch: int = FINETUNE_ITERS_PER_EPOCH,
@@ -114,7 +134,14 @@ class SDMQuantileWrapper(ProbabilisticWrapper, abc.ABC):
         self.finetune_train_size = finetune_train_size
         self.finetune_context_frac = finetune_context_frac
         self.finetune_val_frac = finetune_val_frac
-        self.model = self.config.factory(self.device)
+        if compile:
+            # ScoringBench constructs the wrapper outside of its timer: free
+            # the previous fit's cache here, as it frees a fold's model.
+            self.model = _compiled_model(self.config, self.device)
+            self.model.clear()
+            torch.cuda.empty_cache()
+        else:
+            self.model = self.config.factory(self.device)
 
     def fit(self, X: pd.DataFrame, y: pd.Series) -> SDMQuantileWrapper:
         self._set_train_range(y)
@@ -189,6 +216,46 @@ class SDMQuantileWrapper(ProbabilisticWrapper, abc.ABC):
 
     def predict(self, X: pd.DataFrame) -> np.ndarray:
         return self.predict_distribution(X).mean
+
+
+def num_graphs() -> int:
+    return torch._dynamo.utils.counters["stats"]["unique_graphs"]
+
+
+def warmup(factory: Callable[[], SDMQuantileWrapper]) -> int:
+    """Compile the predictions of ``factory``'s wrappers on synthetic data.
+
+    The fits cover what compiles separately: tables of one and of several
+    columns, wider than Kumo Tabular's 500 columns per estimator, long
+    contexts, and queries of one and of more rows. ScoringBench's fits run
+    one estimator per batch. Afterwards, compiling again raises.
+
+    Returns:
+        The number of compiled graphs.
+    """
+    start = time.perf_counter()
+    rng = np.random.default_rng(0)
+    with (
+        torch.random.fork_rng(),
+        torch._dynamo.config.patch(fail_on_recompile_limit_hit=True),
+    ):
+        for rows, columns in ((96, 1), (96, 6), (96, 700), (2_500, 6)):
+            X = pd.DataFrame(rng.standard_normal((rows + 600, columns)))
+            X = X.add_prefix("x")
+            if columns > 1:
+                # ScoringBench passes categorical columns as integer codes.
+                X["x0"] = rng.integers(3, size=len(X))
+            y = pd.Series(rng.standard_normal(rows), name="y")
+            model = factory().fit(X.iloc[:rows], y)
+            for query_rows in (1, 3, 37, 600):
+                model.predict_distribution(X.iloc[rows : rows + query_rows])
+    graphs = num_graphs()
+    print(
+        f"[compile] warm-up compiled {graphs} graphs in "
+        f"{time.perf_counter() - start:.0f} s"
+    )
+    torch.compiler.set_stance("fail_on_recompile")
+    return graphs
 
 
 class SDMTabICLv2Wrapper(SDMQuantileWrapper):
