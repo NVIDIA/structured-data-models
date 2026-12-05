@@ -263,14 +263,14 @@ jobs:
           python -m benchmark.tabular.beyondarena.main --model tabiclv2 --dataset parkinsons_biomedical_voice_measurements --subset lite
           python -m benchmark.tabular.beyondarena.evaluate
 
-      - name: Test BeyondArena benchmark with FP8 attention
+      - name: Test BeyondArena benchmark (FP8)
         timeout-minutes: 5
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
           python -m benchmark.tabular.beyondarena.main --model kumo-tabular-large --dataset houses --subset lite --attention-backend fp8
 
-      - name: Test BeyondArena benchmark with SageAttention
+      - name: Test BeyondArena benchmark (Sage)
         timeout-minutes: 5
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
