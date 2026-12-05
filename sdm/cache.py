@@ -294,15 +294,13 @@ class Float8PerHead(KVCacheDType):
 
 @KVCacheDType.register("int8_key_fp8_value")
 class Int8KeyFloat8Value(KVCacheDType):
-    r"""Quantizes keys to INT8 and values to FP8 (E4M3) as in the
-    `"SageAttention2++: A More Efficient Implementation of SageAttention2"
-    <https://arxiv.org/abs/2505.21136>`_ paper.
+    """Quantizes keys to INT8 and values to FP8 (E4M3).
 
     Keys share one FP32 scale per head and block of 64 keys, and values one
     per head and channel that maps them to at most 2.25 in magnitude.
     Dequantized keys lack their mean over rows per head and channel, which
     softmax attention ignores.
-    """  # noqa: D205
+    """
 
     block_size: ClassVar[int] = 64
 
