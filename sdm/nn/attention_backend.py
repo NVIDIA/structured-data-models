@@ -429,6 +429,13 @@ class SageAttentionBackend(AttentionBackend):
                 dropout_p=dropout_p,
             )
             and key.block_size == Int8KeyFloat8Value.block_size
+            and key.scale.size()
+            == (
+                *key.size()[:-3],
+                -(-key.size(-3) // key.block_size),
+                key.size(-2),
+                1,
+            )
             and value.scale.size()
             == (*value.size()[:-3], 1, *value.size()[-2:])
             and value.qdata.stride(-3) == 1
