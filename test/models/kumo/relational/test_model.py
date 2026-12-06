@@ -387,7 +387,7 @@ def test_compile_predict(
         task=task,
         pretrained=False,
         compilation_config=CompilationConfig(
-            torch_compile={"backend": counter, "fullgraph": True}
+            torch_compile_kwargs={"backend": counter, "fullgraph": True}
         ),
     )
     for parameter in model.parameters():

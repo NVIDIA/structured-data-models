@@ -510,7 +510,7 @@ def test_compile_predict(
         task,
         "small",
         compilation_config=CompilationConfig(
-            torch_compile={"backend": counter, "fullgraph": True}
+            torch_compile_kwargs={"backend": counter, "fullgraph": True}
         ),
     )
     code = torch.arange(48, dtype=torch.int32).remainder(3).unsqueeze(-1)
@@ -586,7 +586,7 @@ def test_compile_predict(
             task,
             "small",
             compilation_config=CompilationConfig(
-                dynamic_dims=dims, torch_compile={"backend": counter}
+                dynamic_dims=dims, torch_compile_kwargs={"backend": counter}
             ),
         )
         model.fit(x[:40], y, num_estimators=4)
@@ -612,7 +612,7 @@ def test_compile_predict_refit(
         task,
         "small",
         compilation_config=CompilationConfig(
-            torch_compile={"backend": counter, "fullgraph": True}
+            torch_compile_kwargs={"backend": counter, "fullgraph": True}
         ),
     )
     # Fits on tables with other numbers of rows, other numbers and names of
@@ -670,7 +670,7 @@ def test_compile_predict_gradients() -> None:
         "regression",
         "small",
         compilation_config=CompilationConfig(
-            torch_compile={"backend": counter}
+            torch_compile_kwargs={"backend": counter}
         ),
     )
     x = torch.randn(48, 4)
@@ -689,7 +689,7 @@ def test_compile_predict_copies() -> None:
         "regression",
         "small",
         compilation_config=CompilationConfig(
-            torch_compile={"backend": counter}
+            torch_compile_kwargs={"backend": counter}
         ),
     )
     x = torch.randn(48, 4)
@@ -722,7 +722,7 @@ def test_compile_predict_query_categories() -> None:
         "regression",
         "small",
         compilation_config=CompilationConfig(
-            torch_compile={"backend": counter, "fullgraph": True}
+            torch_compile_kwargs={"backend": counter, "fullgraph": True}
         ),
     )
     model.fit(table(["a", "b", "c", "a", "b", "c"]), torch.randn(6, 1))
@@ -766,7 +766,7 @@ def test_compile_predict_category_counts() -> None:
         "regression",
         "small",
         compilation_config=CompilationConfig(
-            torch_compile={"backend": counter, "fullgraph": True}
+            torch_compile_kwargs={"backend": counter, "fullgraph": True}
         ),
     )
     # One graph serves fits that count 55 and 52 categories, more than the
@@ -796,7 +796,7 @@ def test_compile_predict_offloaded_fp8_cache() -> None:
         "regression",
         "small",
         compilation_config=CompilationConfig(
-            torch_compile={"backend": counter, "fullgraph": True}
+            torch_compile_kwargs={"backend": counter, "fullgraph": True}
         ),
     ).cuda()
     x = torch.randn(48, 4, device="cuda")

@@ -37,16 +37,17 @@ class CompilationConfig:
         model = KumoTabular(
             compilation_config=CompilationConfig(
                 dynamic_dims=("rows",),
-                torch_compile={"mode": "max-autotune-no-cudagraphs"},
+                torch_compile_kwargs={"mode": "max-autotune-no-cudagraphs"},
             )
         )
 
     Args:
-        torch_compile: Keyword arguments passed to :func:`torch.compile`.
-            ``dynamic`` defaults to ``False``, so that only the sizes of
-            ``dynamic_dims`` may change without compiling again.
-            ``isolate_recompiles`` defaults to ``True``, so that the models of
-            the tasks do not share one limit on the number of compilations.
+        torch_compile_kwargs: Keyword arguments passed to
+            :func:`torch.compile`. ``dynamic`` defaults to ``False``, so that
+            only the sizes of ``dynamic_dims`` may change without compiling
+            again. ``isolate_recompiles`` defaults to ``True``, so that the
+            models of the tasks do not share one limit on the number of
+            compilations.
         dynamic_dims: The names of the dimensions whose sizes may change
             without compiling again, among those the model supports, see
             :attr:`~sdm.models.ICLModel.supported_dynamic_dims`, *e.g.*,
@@ -55,7 +56,7 @@ class CompilationConfig:
             dimensions are dynamic; ``()`` makes all sizes static.
     """
 
-    torch_compile: Mapping[str, Any] = field(default_factory=dict)
+    torch_compile_kwargs: Mapping[str, Any] = field(default_factory=dict)
     dynamic_dims: tuple[str, ...] | None = None
 
 
