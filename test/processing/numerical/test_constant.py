@@ -142,3 +142,58 @@ def test_unique_filter_nan(device: torch.device) -> None:
 
     assert output.numerical_columns == ("2",)
     torch.testing.assert_close(output.numerical, data[:, [2]], equal_nan=True)
+
+
+@withCUDA
+def test_drop_constant_columns_ensemble_keeps_columns_with_batch_dimension(
+    device: torch.device,
+) -> None:
+    # Column 0 is constant; columns 1 and 2 vary. With a leading batch
+    # dimension the kept columns must match the 2-D fit.
+    data = torch.tensor(
+        [[1.0, 0.0, 5.0], [1.0, 1.0, 5.0], [1.0, 2.0, 6.0]],
+        device=device,
+    )
+    batched = TableTensor.from_tensor(data.expand(2, 3, 3).contiguous())
+    ensemble = EnsembleTable.from_table(batched, num_members=2)
+
+    processor = DropConstantColumns().fit_ensemble(ensemble)
+    output = processor.transform_ensemble(ensemble)
+
+    assert output[0].numerical_columns == ("1", "2")
+    assert output[0].numerical.equal(batched.numerical[..., [1, 2]])
+
+
+@withCUDA
+def test_drop_constant_columns_from_tables_with_batch_dimension(
+    device: torch.device,
+) -> None:
+    data = torch.tensor(
+        [[1.0, 0.0, 5.0], [1.0, 1.0, 5.0], [1.0, 2.0, 6.0]],
+        device=device,
+    )
+    first = TableTensor.from_tensor(data.expand(2, 3, 3).contiguous())
+    second = TableTensor.from_tensor(data.expand(2, 3, 3).contiguous())
+    ensemble = EnsembleTable.from_tables([first, second], [0, 1])
+
+    processor = DropConstantColumns().fit_ensemble(ensemble)
+
+    output = processor.transform_ensemble(ensemble)
+    assert output[0].numerical_columns == ("1", "2")
+    assert output[1].numerical_columns == ("1", "2")
+
+
+@withCUDA
+def test_drop_constant_columns_fit_with_batch_dimension(
+    device: torch.device,
+) -> None:
+    data = torch.tensor(
+        [[1.0, 0.0, 5.0], [1.0, 1.0, 5.0], [1.0, 2.0, 6.0]],
+        device=device,
+    )
+    table = TableTensor.from_tensor(data.expand(2, 3, 3).contiguous())
+
+    output = DropConstantColumns().fit_transform(table)
+
+    assert output.numerical_columns == ("1", "2")
+    assert output.numerical.equal(table.numerical[..., [1, 2]])
