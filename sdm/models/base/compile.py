@@ -5,13 +5,58 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from typing import Any
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from typing import Any, Literal
 
 import torch
 from torch import Tensor
 
 from sdm.cache import Cache, _mark_dynamic
+
+# The dimensions of the query of tables, `[R, D]`, by name.
+_QUERY_DIMS: dict[str, Literal[-2, -1]] = {"rows": -2, "columns": -1}
+
+
+@dataclass(frozen=True, kw_only=True)
+class CompilationConfig:
+    r"""The settings to compile an :class:`~sdm.models.ICLModel` with.
+
+    Experimental: only :meth:`~sdm.models.ICLModel.predict` runs compiled for
+    now, and only the model: it sees tensors only, not the names of the
+    columns or of the classes, so later fits on other tables reuse it. Fits,
+    training and predictions with gradients run uncompiled, and so do copies
+    and loaded models, as compiling is a runtime choice.
+
+    .. code-block:: python
+
+        from sdm.models import CompilationConfig, KumoTabular
+
+        model = KumoTabular(compilation_config=CompilationConfig())
+
+        model = KumoTabular(
+            compilation_config=CompilationConfig(
+                dynamic_dims=("rows",),
+                torch_compile={"mode": "max-autotune-no-cudagraphs"},
+            )
+        )
+
+    Args:
+        torch_compile: Keyword arguments passed to :func:`torch.compile`.
+            ``dynamic`` defaults to ``False``, so that only the sizes of
+            ``dynamic_dims`` may change without compiling again.
+            ``isolate_recompiles`` defaults to ``True``, so that the models of
+            the tasks do not share one limit on the number of compilations.
+        dynamic_dims: The names of the dimensions whose sizes may change
+            without compiling again, among those the model supports, see
+            :attr:`~sdm.models.ICLModel.supported_dynamic_dims`, *e.g.*,
+            ``"rows"`` or ``"columns"`` of the query. With them, so may the
+            number of estimators of a batch. If ``None``, all supported
+            dimensions are dynamic; ``()`` makes all sizes static.
+    """
+
+    torch_compile: Mapping[str, Any] = field(default_factory=dict)
+    dynamic_dims: tuple[str, ...] | None = None
 
 
 def compile_model(

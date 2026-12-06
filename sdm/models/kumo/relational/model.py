@@ -24,7 +24,7 @@ from sdm import (
 )
 from sdm._memory import split_size
 from sdm.cache import Cache
-from sdm.models import ICLModel
+from sdm.models import CompilationConfig, ICLModel
 from sdm.models._huggingface import download_checkpoint
 from sdm.models.base.compile import _call_compiled_model, compile_model
 from sdm.models.kumo.relational.invariant_gnn import InvariantGNN
@@ -145,15 +145,14 @@ class KumoRelational(ICLModel):
             model are initialized.
         pretrained: Whether to load the pretrained checkpoint.
         device: The device.
-        compile: Whether to compile the tensor steps of the model of each
-            task with :func:`torch.compile`, or the settings to compile them
-            with, see :class:`~sdm.models.ICLModel`. Experimental: only
-            :meth:`~sdm.models.ICLModel.predict` runs compiled for now. The
-            row embedding, a hop of the graph neural network and the
-            in-context learning block are compiled; they see neither the
-            tables nor the number of hops, so later fits on other schemas
-            reuse them. ``"dynamic_dims"`` refers to the rows and columns of
-            each table. Hierarchical classification runs uncompiled.
+        compilation_config: The settings to compile the tensor steps of the
+            model of each task with. If ``None``, nothing is compiled.
+            Experimental, see :class:`~sdm.models.CompilationConfig`. The row
+            embedding, a hop of the graph neural network and the in-context
+            learning block are compiled; they see neither the tables nor the
+            number of hops, so later fits on other schemas reuse them.
+            ``dynamic_dims`` refers to the rows and columns of each table.
+            Hierarchical classification runs uncompiled.
 
     Additional Forward Parameters:
         num_hops (int | None): The number of relational
@@ -203,9 +202,9 @@ class KumoRelational(ICLModel):
         task: TaskLike | Iterable[TaskLike] | None = None,
         pretrained: bool = True,
         device: torch.device | str | None = None,
-        compile: bool | Mapping[str, Any] = False,
+        compilation_config: CompilationConfig | None = None,
     ) -> None:
-        super().__init__(task=task, compile=compile)
+        super().__init__(task=task, compilation_config=compilation_config)
 
         self.models: ModuleDict[TaskLike, torch.nn.Module] = ModuleDict()
         for task in self.tasks:

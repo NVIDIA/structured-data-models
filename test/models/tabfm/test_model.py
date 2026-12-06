@@ -10,7 +10,7 @@ import torch
 from torch._dynamo.testing import CompileCounter
 
 from sdm import CategoricalTensor, TableTensor
-from sdm.models import TabFM
+from sdm.models import CompilationConfig, TabFM
 from sdm.models.tabfm import model as tabfm_module
 from sdm.testing import withCUDA
 
@@ -126,7 +126,9 @@ def test_compile_predict(
     model = TabFM(
         task=task,
         pretrained=False,
-        compile={"backend": counter, "fullgraph": True},
+        compilation_config=CompilationConfig(
+            torch_compile={"backend": counter, "fullgraph": True}
+        ),
     )
     for parameter in model.parameters():
         if not parameter.any():
