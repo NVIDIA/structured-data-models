@@ -189,7 +189,9 @@ class ICLBlock(torch.nn.Module):
 
 
 def _clone(tensor: Tensor) -> Tensor:
-    return tensor.clone(memory_format=torch.contiguous_format)
+    # Keep the dimension order of quantized keys and values, e.g., values
+    # stored with unit stride along rows (a dense copy drops their padding).
+    return tensor.clone()
 
 
 # Keep the guard for PyTorch 2.7; 2.8+ can use the decorator directly.
