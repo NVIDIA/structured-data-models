@@ -432,8 +432,7 @@ def attn_fwd__qk_i8__pv_e4m3__scale_block(
         context_tile: The number of context rows per loop step, at most 64
             to keep FP16 sums of weighted values finite.
         warps: The number of warps per program.
-        stages: The number of software pipeline stages. ``None`` uses 4, or 3
-            for 256 channels to fit shared memory.
+        stages: The number of software pipeline stages.
     """
     b, h, m, d = q.shape
     if k.size(1) == 0 or h % k.size(1):
