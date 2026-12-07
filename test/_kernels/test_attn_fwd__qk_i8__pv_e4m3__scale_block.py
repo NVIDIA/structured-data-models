@@ -132,3 +132,14 @@ def test_few_rows_do_not_depend_on_their_call() -> None:
                     rtol=0,
                     atol=0,
                 )
+
+
+def test_group_larger_than_split_tile() -> None:
+    with torch.inference_mode():
+        q = torch.randn(1, 256, 16, 64, device="cuda", dtype=torch.float16)
+        k = torch.randn(1, 1, 4097, 64, device="cuda", dtype=torch.float16)
+        v = torch.randn_like(k)
+        actual, expected = attention(q=q, k=k, v=v)
+
+    assert actual.isfinite().all()
+    assert relative_rms(actual, expected) < 0.05

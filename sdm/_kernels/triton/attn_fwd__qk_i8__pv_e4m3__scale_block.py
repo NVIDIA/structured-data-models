@@ -454,11 +454,17 @@ def attn_fwd__qk_i8__pv_e4m3__scale_block(
     # blocks per SM grows with the context length.
     hkv = k.size(1)
     split_tile = min(128, 16 * triton.next_power_of_2(h // hkv))  # ty: ignore[invalid-argument-type]
-    query_blocks = triton.cdiv(m, split_tile // (h // hkv))  # ty: ignore[invalid-argument-type]
     n_tiles = triton.cdiv(n, context_tile)  # ty: ignore[invalid-argument-type]
     chunks = max(1, min(n_tiles // 16, _num_sms(q.device) // 8))
+    # Cap the split scratch at 1 GiB:
+    chunks = min(chunks, (1 << 30) // max(1, b * h * m * (d + 2) * 4))
     blocks = triton.cdiv(m, 128) * b * h  # ty: ignore[invalid-argument-type]
-    if chunks > 1 and blocks < _num_sms(q.device) * max(1.5, n / 20_000):
+    if (
+        chunks > 1
+        and h // hkv <= split_tile
+        and blocks < _num_sms(q.device) * max(1.5, n / 20_000)
+    ):
+        query_blocks = triton.cdiv(m, split_tile // (h // hkv))  # ty: ignore[invalid-argument-type]
         chunk_tiles = triton.cdiv(n_tiles, chunks)  # ty: ignore[invalid-argument-type]
         chunks = triton.cdiv(n_tiles, chunk_tiles)  # ty: ignore[invalid-argument-type]
         if q.stride(-1) != 1:
