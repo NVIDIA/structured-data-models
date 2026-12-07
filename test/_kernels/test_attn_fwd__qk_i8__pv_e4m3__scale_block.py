@@ -88,6 +88,26 @@ def test_attention(
     assert relative_rms(actual, expected) < 0.05
 
 
+@pytest.mark.parametrize("channel_step", [1, 2])
+def test_strided_queries(channel_step: int) -> None:
+    with torch.inference_mode():
+        q = torch.randn(
+            2,
+            258,
+            8,
+            64 * channel_step,
+            device="cuda",
+            dtype=torch.bfloat16,
+        )
+        q = q[:, 1::2, :, ::channel_step].transpose(1, 2)
+        k = torch.randn(2, 2, 65, 64, device="cuda", dtype=q.dtype)
+        v = torch.randn_like(k)
+        actual, _ = attention(q=q, k=k, v=v)
+        expected, _ = attention(q=q.contiguous(), k=k, v=v)
+
+    torch.testing.assert_close(actual, expected, atol=0, rtol=0)
+
+
 def test_long_context_accumulation() -> None:
     # Uniform attention over many values with a shared offset sums large
     # weighted values; each one must still count.

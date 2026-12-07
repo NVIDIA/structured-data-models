@@ -16,67 +16,6 @@ from triton.language.extra import libdevice
 
 
 @triton.jit
-def _quantize_i8_block_kernel(
-    x_ptr,
-    out_ptr,
-    scale_ptr,
-    n_heads,
-    n_rows,
-    batch_stride,
-    head_stride,
-    row_stride,
-    head_dim: tl.constexpr,
-    block: tl.constexpr,
-) -> None:
-    """Quantize a block of rows of one head to INT8 with one scale per row."""
-    batch_head, row_block = tl.program_id(0), tl.program_id(1)
-    offset = batch_head.to(tl.int64) * n_rows * head_dim
-    rows = row_block * block + tl.arange(0, block)
-    dims = tl.arange(0, head_dim)
-    mask = rows[:, None] < n_rows
-    x = tl.load(
-        x_ptr
-        + (batch_head // n_heads).to(tl.int64) * batch_stride
-        + (batch_head % n_heads).to(tl.int64) * head_stride
-        + rows[:, None].to(tl.int64) * row_stride
-        + dims[None, :],
-        mask=mask,
-        other=0.0,
-    ).to(tl.float32)
-    scale = tl.maximum(tl.max(tl.abs(x), 1) / 127.0, 1e-12)  # ty: ignore[invalid-argument-type]
-    tl.store(
-        out_ptr + offset + rows[:, None] * head_dim + dims[None, :],
-        libdevice.rint(x / scale[:, None]).to(tl.int8),
-        mask=mask,
-    )
-    tl.store(scale_ptr + batch_head * n_rows + rows, scale, mask=rows < n_rows)
-
-
-def _quantize_i8_block(x: Tensor, block: int) -> tuple[Tensor, Tensor]:
-    b, h, s, d = x.shape
-    if x.stride(-1) != 1:
-        x = x.contiguous()
-    out = x.new_empty(x.shape, dtype=torch.int8)
-    scale = x.new_empty(b, h, s, dtype=torch.float32)
-    with torch.cuda.device(x.device):
-        cast(Any, _quantize_i8_block_kernel)[(b * h, triton.cdiv(s, block))](  # ty: ignore[invalid-argument-type]
-            x,
-            out,
-            scale,
-            n_heads=h,
-            n_rows=s,
-            batch_stride=x.stride(0),
-            head_stride=x.stride(1),
-            row_stride=x.stride(2),
-            head_dim=d,
-            block=block,
-            enable_fp_fusion=True,
-        )
-
-    return out, scale
-
-
-@triton.jit
 def _attend_tile(
     q,
     q_scale,
@@ -134,7 +73,6 @@ def _attn_fwd__qk_i8__pv_e4m3__scale_block_kernel(
     q_ptr,
     k_ptr,
     v_ptr,
-    q_scale_ptr,
     k_scale_ptr,
     v_scale_ptr,
     out_ptr,
@@ -142,6 +80,9 @@ def _attn_fwd__qk_i8__pv_e4m3__scale_block_kernel(
     n_kv_heads: tl.constexpr,
     n_queries,
     n_context,
+    q_batch_stride,
+    q_head_stride,
+    q_row_stride,
     v_batch_stride,
     v_head_stride,
     context_stride,
@@ -156,24 +97,22 @@ def _attn_fwd__qk_i8__pv_e4m3__scale_block_kernel(
     query_head = batch_query_head % n_q_heads
     kv_head = query_head // (n_q_heads // n_kv_heads)
     batch_kv_head = batch * n_kv_heads + kv_head
-    q_offset = batch_query_head.to(tl.int64) * n_queries * head_dim
+    out_offset = batch_query_head.to(tl.int64) * n_queries * head_dim
     kv_offset = batch_kv_head.to(tl.int64) * n_context * head_dim
     rows = query_block * block_q + tl.arange(0, block_q)
     dims = tl.arange(0, head_dim)
     q = tl.load(
-        q_ptr + q_offset + rows[:, None] * head_dim + dims[None, :],
+        q_ptr
+        + batch.to(tl.int64) * q_batch_stride
+        + query_head.to(tl.int64) * q_head_stride
+        + rows[:, None].to(tl.int64) * q_row_stride
+        + dims[None, :],
         mask=rows[:, None] < n_queries,
-        other=0,
-    )
-    q_scale = (
-        tl.load(
-            q_scale_ptr + batch_query_head * n_queries + rows,
-            mask=rows < n_queries,
-            other=1.0,
-        )
-        * attn_scale
-        * 1.4426950408889634
-    )
+        other=0.0,
+    ).to(tl.float32)
+    q_scale = tl.maximum(tl.max(tl.abs(q), 1) / 127.0, 1e-12)  # ty: ignore[invalid-argument-type]
+    q = libdevice.rint(q / q_scale[:, None]).to(tl.int8)
+    q_scale = q_scale * attn_scale * 1.4426950408889634
     k_ptr += kv_offset
     k_scale_ptr += batch_kv_head * tl.cdiv(n_context, block_kv)  # ty: ignore[invalid-argument-type]
     v_ptr += (
@@ -223,7 +162,7 @@ def _attn_fwd__qk_i8__pv_e4m3__scale_block_kernel(
         )
     out = acc * value_scale[None, :] / weight_sum[:, None]
     tl.store(
-        out_ptr + q_offset + rows[:, None] * head_dim + dims[None, :],
+        out_ptr + out_offset + rows[:, None] * head_dim + dims[None, :],
         out,
         mask=rows[:, None] < n_queries,
     )
@@ -280,7 +219,8 @@ def attn_fwd__qk_i8__pv_e4m3__scale_block(
     k, ks, vs = k.contiguous(), ks.contiguous(), vs.contiguous()
     n = k.size(-2)
     query_tile = min(128, max(16, triton.next_power_of_2(m)))  # ty: ignore[invalid-argument-type]
-    q, qs = _quantize_i8_block(q, block=query_tile)
+    if q.stride(-1) != 1:
+        q = q.contiguous()
     output = q.new_empty(q.shape, dtype=dtype)
     batch_tile = 65_535 // h
     with torch.cuda.device(q.device):
@@ -291,7 +231,6 @@ def attn_fwd__qk_i8__pv_e4m3__scale_block(
                 q[batch],
                 k[batch],
                 v[batch],
-                qs[batch],
                 ks[batch],
                 vs[batch],
                 output[batch],
@@ -299,6 +238,9 @@ def attn_fwd__qk_i8__pv_e4m3__scale_block(
                 n_kv_heads=k.size(1),
                 n_queries=m,
                 n_context=n,
+                q_batch_stride=q.stride(0),
+                q_head_stride=q.stride(1),
+                q_row_stride=q.stride(2),
                 v_batch_stride=v.stride(0),
                 v_head_stride=v.stride(1),
                 context_stride=v.stride(2),
