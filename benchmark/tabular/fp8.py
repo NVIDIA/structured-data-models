@@ -7,9 +7,6 @@ import sdm
 from sdm.nn import SDPA
 from sdm.nn.attention_backend import AttentionBackend
 
-# Measured on an RTX PRO 6000 with KumoTabular-Large on TabArena and
-# BeyondArena: 8-bit attention is faster from about 4,096 context rows and
-# not faster below, regardless of the number of columns.
 MIN_CONTEXT_ROWS = 4096
 
 # The key/value cache dtype that each 8-bit attention backend reads.
