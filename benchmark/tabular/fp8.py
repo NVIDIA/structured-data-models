@@ -17,7 +17,6 @@ KV_CACHE_DTYPES = {
 
 
 def use_8bit_attention(context_rows: int) -> bool:
-    """Whether 8-bit attention speeds up fitting and predicting on a table."""
     return context_rows >= MIN_CONTEXT_ROWS
 
 
