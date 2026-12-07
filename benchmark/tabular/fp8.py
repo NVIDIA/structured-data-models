@@ -7,6 +7,8 @@ import sdm
 from sdm.nn import SDPA
 from sdm.nn.attention_backend import AttentionBackend
 
+MIN_CONTEXT_ROWS = 4096
+
 # The key/value cache dtype that each 8-bit attention backend reads.
 KV_CACHE_DTYPES = {
     "fp8": {"icl": "fp8_per_head"},
@@ -14,9 +16,8 @@ KV_CACHE_DTYPES = {
 }
 
 
-def use_fp8(rows: int, columns: int) -> bool:
-    """Whether to use 8-bit attention for a table."""
-    return True
+def use_8bit_attention(context_rows: int) -> bool:
+    return context_rows >= MIN_CONTEXT_ROWS
 
 
 # TODO: Support changing attention backend in-place.
