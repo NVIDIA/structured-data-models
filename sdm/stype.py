@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, Literal, TypeAlias
 import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
+from numpy.typing import NDArray
 
 import sdm
 
@@ -200,9 +201,9 @@ def infer_stypes(
                 ):
                     return dict.fromkeys(table.columns, Stype.numerical)
                 if len(table):
-                    values = table.to_numpy(copy=False)
-                    low, high = values.min(axis=0), values.max(axis=0)
-                    if (low >= 0).all() and (high <= 1).all():
+                    binary = _binary_int8_values(table)
+                    if binary is not None:
+                        _, low, high = binary
                         return {
                             name: Stype.categorical
                             if varied
@@ -260,6 +261,24 @@ def infer_stypes(
 
 
 # Helpers #####################################################################
+
+
+def _binary_int8_values(
+    table: pd.DataFrame,
+) -> tuple[NDArray[np.int8], NDArray[np.int8], NDArray[np.int8]] | None:
+    # Reject common nonbinary inputs before pandas may copy a fragmented frame.
+    if len(table) > 32:
+        head = table.iloc[:32].to_numpy(copy=False)
+        if head.min() < 0 or head.max() > 1:
+            return None
+    values = table.to_numpy(copy=False)
+    high = values.max(axis=0)
+    if (high > 1).any():
+        return None
+    low = values.min(axis=0)
+    if (low < 0).any():
+        return None
+    return values, low, high
 
 
 def _infer_arrow_stype(
