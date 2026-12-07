@@ -13,8 +13,8 @@ from torch.nn import Linear
 
 from sdm._memory import chunk_memory_limit
 from sdm.cache import (
-    KVCacheDType,
     KVCacheEntry,
+    KVCacheFormat,
     QuantizedTensor,
     Unquantized,
     _fp8_scale,
@@ -318,7 +318,7 @@ class Attention(torch.nn.Module):
         *,
         is_causal: bool = False,
         return_key_value: Literal[False] = False,
-        kv_cache_dtype: KVCacheDType | None = None,
+        kv_cache_dtype: KVCacheFormat | None = None,
     ) -> Tensor: ...
 
     @overload
@@ -333,7 +333,7 @@ class Attention(torch.nn.Module):
         *,
         is_causal: bool = False,
         return_key_value: Literal[True],
-        kv_cache_dtype: KVCacheDType | None = None,
+        kv_cache_dtype: KVCacheFormat | None = None,
     ) -> tuple[Tensor, KVCacheEntry]: ...
 
     @overload
@@ -348,7 +348,7 @@ class Attention(torch.nn.Module):
         *,
         is_causal: bool = False,
         return_key_value: bool,
-        kv_cache_dtype: KVCacheDType | None = None,
+        kv_cache_dtype: KVCacheFormat | None = None,
     ) -> Tensor | tuple[Tensor, KVCacheEntry]: ...
 
     def forward(
@@ -362,7 +362,7 @@ class Attention(torch.nn.Module):
         *,
         is_causal: bool = False,
         return_key_value: bool = False,
-        kv_cache_dtype: KVCacheDType | None = None,
+        kv_cache_dtype: KVCacheFormat | None = None,
     ) -> Tensor | tuple[Tensor, KVCacheEntry]:  # [..., Q, C]
         r"""The forward pass.
 
@@ -624,7 +624,7 @@ class TransformerBlock(torch.nn.Module):
         *,
         is_causal: bool = False,
         return_key_value: Literal[False] = False,
-        kv_cache_dtype: KVCacheDType | None = None,
+        kv_cache_dtype: KVCacheFormat | None = None,
         batch_size_limit: int | Literal["auto"] | None = None,
         out: Tensor | None = None,
     ) -> Tensor: ...
@@ -641,7 +641,7 @@ class TransformerBlock(torch.nn.Module):
         *,
         is_causal: bool = False,
         return_key_value: Literal[True],
-        kv_cache_dtype: KVCacheDType | None = None,
+        kv_cache_dtype: KVCacheFormat | None = None,
         batch_size_limit: int | Literal["auto"] | None = None,
         out: Tensor | None = None,
     ) -> tuple[Tensor, KVCacheEntry]: ...
@@ -658,7 +658,7 @@ class TransformerBlock(torch.nn.Module):
         *,
         is_causal: bool = False,
         return_key_value: bool,
-        kv_cache_dtype: KVCacheDType | None = None,
+        kv_cache_dtype: KVCacheFormat | None = None,
         batch_size_limit: int | Literal["auto"] | None = None,
         out: Tensor | None = None,
     ) -> Tensor | tuple[Tensor, KVCacheEntry]: ...
@@ -674,7 +674,7 @@ class TransformerBlock(torch.nn.Module):
         *,
         is_causal: bool = False,
         return_key_value: bool = False,
-        kv_cache_dtype: KVCacheDType | None = None,
+        kv_cache_dtype: KVCacheFormat | None = None,
         batch_size_limit: int | Literal["auto"] | None = None,
         out: Tensor | None = None,
     ) -> Tensor | tuple[Tensor, KVCacheEntry]:  # [..., Q, C]
@@ -882,7 +882,7 @@ class TransformerBlock(torch.nn.Module):
         *,
         is_causal: bool = False,
         return_key_value: bool = False,
-        kv_cache_dtype: KVCacheDType | None = None,
+        kv_cache_dtype: KVCacheFormat | None = None,
         out: Tensor | None = None,
     ) -> Tensor | tuple[Tensor, KVCacheEntry]:  # [..., Q, C]
 

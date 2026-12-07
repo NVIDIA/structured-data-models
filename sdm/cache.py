@@ -211,67 +211,67 @@ def _fp8_scale(tensor: Tensor, dim: int | tuple[int, ...]) -> Tensor:
     return amax / 448
 
 
-T = TypeVar("T", bound="KVCacheDType")
+T = TypeVar("T", bound="KVCacheFormat")
 
 
-class KVCacheDType(abc.ABC):
-    r"""Base class for the storage dtype of cached key/value projections.
+class KVCacheFormat(abc.ABC):
+    r"""Base class for the storage format of cached key/value projections.
 
     :meth:`quantize` returns entries in the memory layout that attention
-    reads, contiguous unless the storage dtype needs otherwise.
+    reads, contiguous unless the format requires a different layout.
     """
 
-    _registry: ClassVar[dict[str | None, type["KVCacheDType"]]] = {}
+    _registry: ClassVar[dict[str | None, type["KVCacheFormat"]]] = {}
 
     @staticmethod
     def register(name: str | None) -> Callable[[type[T]], type[T]]:
         r"""Registers a subclass under ``name`` for :meth:`from_registry`.
 
         Args:
-            name: The name of the storage dtype, or ``None`` for the default.
+            name: The name of the storage format, or ``None`` for the default.
         """
 
         def decorator(subclass: type[T]) -> type[T]:
-            KVCacheDType._registry[name] = subclass
+            KVCacheFormat._registry[name] = subclass
             return subclass
 
         return decorator
 
     @staticmethod
-    def from_registry(name: str | None) -> "KVCacheDType":
-        r"""Returns the storage dtype registered under ``name``.
+    def from_registry(name: str | None) -> "KVCacheFormat":
+        r"""Returns the storage format registered under ``name``.
 
         Args:
-            name: The name of the storage dtype, or ``None`` for the default.
+            name: The name of the storage format, or ``None`` for the default.
         """
-        if name not in KVCacheDType._registry:
+        if name not in KVCacheFormat._registry:
             raise ValueError(f"Unsupported key/value cache dtype '{name}'")
-        return KVCacheDType._registry[name]()
+        return KVCacheFormat._registry[name]()
 
     @staticmethod
     def list_registry() -> list[str | None]:
-        r"""Returns the names of the registered storage dtypes."""
-        return list(KVCacheDType._registry)
+        r"""Returns the names of the registered storage formats."""
+        return list(KVCacheFormat._registry)
 
     @abc.abstractmethod
     def quantize(self, entry: KVCacheEntry) -> KVCacheEntry:
-        r"""Returns ``entry`` in this storage dtype.
+        r"""Returns ``entry`` in this storage format.
 
         Args:
             entry: Key and value projections as computed by attention.
         """
 
 
-@KVCacheDType.register(None)
-class Unquantized(KVCacheDType):
+@KVCacheFormat.register(None)
+class Unquantized(KVCacheFormat):
     r"""Stores key/value projections as they are."""
 
     def quantize(self, entry: KVCacheEntry) -> KVCacheEntry:  # noqa: D102
         return entry._apply_tensor(lambda tensor: tensor.contiguous())
 
 
-@KVCacheDType.register("fp8_per_head")
-class Float8PerHead(KVCacheDType):
+@KVCacheFormat.register("fp8_per_head")
+class Float8PerHead(KVCacheFormat):
     r"""Per-head FP8 (E4M3) key/value cache format with keys smoothed as in the
     `"SageAttention: Accurate 8-Bit Attention for Plug-and-play Inference
     Acceleration" <https://arxiv.org/abs/2410.02367>`_ paper.
@@ -292,8 +292,8 @@ class Float8PerHead(KVCacheDType):
         return entry._apply_tensor(lambda tensor: tensor.contiguous())
 
 
-@KVCacheDType.register("int8_key_fp8_value")
-class Int8KeyFloat8Value(KVCacheDType):
+@KVCacheFormat.register("int8_key_fp8_value")
+class Int8KeyFloat8Value(KVCacheFormat):
     """Quantizes keys to INT8 and values to FP8 (E4M3).
 
     Keys share one FP32 scale per head and block of 64 keys, and values one
@@ -371,7 +371,7 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
     ) -> None:
         self._mode = Cache.Mode.record
         self._kv_cache_dtype = cast(
-            Mapping[str, KVCacheDType], kwargs.pop("kv_cache_dtype", {})
+            Mapping[str, KVCacheFormat], kwargs.pop("kv_cache_dtype", {})
         )
         self._items: dict[Hashable, object] = dict(*args, **kwargs)
         # The dimensions of entries that follow the table; see `_record`.
@@ -388,8 +388,8 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
         return self._mode == Cache.Mode.replay
 
     @property
-    def kv_cache_dtype(self) -> Mapping[str, KVCacheDType]:
-        r"""The storage dtype of key/value projections by layer group."""
+    def kv_cache_dtype(self) -> Mapping[str, KVCacheFormat]:
+        r"""The storage format of key/value projections by layer group."""
         return self._kv_cache_dtype
 
     def size(self) -> int:

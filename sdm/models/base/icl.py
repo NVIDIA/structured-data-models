@@ -22,7 +22,7 @@ from sdm import (
 )
 from sdm._inference import inference_mode
 from sdm._memory import set_pinned_max_round_threshold
-from sdm.cache import Cache, KVCacheDType
+from sdm.cache import Cache, KVCacheFormat
 from sdm.models.base import Callback, Model
 from sdm.models.base.compile import _call_compiled_model, compile_model
 from sdm.nn.attention_backend import _per_group
@@ -320,14 +320,14 @@ class ICLModel(Model):
             callbacks: Callbacks applied in sequence to this model call.
             generator: Pseudorandom number generator used for sampling during
                 pre-processing and model execution.
-            kv_cache_dtype: The name of the storage dtype of the keys and
+            kv_cache_dtype: The name of the storage format of the keys and
                 values that all attention layers cache for :meth:`predict`,
                 or ``None`` to keep them as computed. To list available K/V
-                cache dtypes, call ``KVCacheDType.list_registry()``. A mapping
-                sets it per group of :attr:`attention_groups`; groups left out
-                keep them as computed, and unknown groups raise a
-                :class:`ValueError`. Models without attention groups accept
-                ``None`` only.
+                cache formats, call ``KVCacheFormat.list_registry()``. Pass a
+                mapping keyed by :attr:`attention_groups`. Omitted groups
+                keep keys and values as computed. Unknown
+                groups raise a :class:`ValueError`. Models without attention
+                groups accept ``None`` only.
             kwargs: Additional keyword arguments passed to the model.
         """
         if context_only_columns and not self.supports_context_only_columns:
@@ -348,7 +348,7 @@ class ICLModel(Model):
             default=None,
         )
         kv_cache_dtypes = {
-            group: KVCacheDType.from_registry(name)
+            group: KVCacheFormat.from_registry(name)
             for group, name in names.items()
         }
 

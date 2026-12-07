@@ -14,8 +14,8 @@ from sdm.cache import (
     Float8PerHead,
     Float8Tensor,
     Int8KeyFloat8Value,
-    KVCacheDType,
     KVCacheEntry,
+    KVCacheFormat,
     QuantizedTensor,
 )
 from sdm.nn import (
@@ -971,7 +971,7 @@ def test_transformer_block_kv_cache() -> None:
     "kv_cache_dtype", [Float8PerHead(), Int8KeyFloat8Value()]
 )
 def test_transformer_block_chunked_quantized_cache(
-    kv_cache_dtype: KVCacheDType,
+    kv_cache_dtype: KVCacheFormat,
 ) -> None:
     module = TransformerBlock(channels=128, num_query_heads=2, mlp=None)
     query = torch.randn(3, 7, 128)
@@ -1075,7 +1075,7 @@ def test_transformer_block_chunked_sage_cache() -> None:
     ],
 )
 def test_attention_quantized_backend(
-    kv_cache_dtype: KVCacheDType,
+    kv_cache_dtype: KVCacheFormat,
     backend: AttentionBackend,
 ) -> None:
     pytest.importorskip("triton")
