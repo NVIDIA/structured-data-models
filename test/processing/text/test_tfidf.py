@@ -9,6 +9,21 @@ from sdm.processing import TFIDF
 from sdm.testing import onlyCUDA
 
 
+def test_preserves_leading_dimensions() -> None:
+    table = TableTensor.from_tensor(
+        StringTensor.from_list(
+            [
+                [["ab"], ["ac"]],
+                [["ab"], ["bc"]],
+            ]
+        )
+    )
+
+    output = TFIDF(ngram_range=(2, 2)).fit_transform(table)
+
+    assert output.numerical.shape[:-1] == (2, 2)
+
+
 def test_rows_are_l2_normalized() -> None:
     table = TableTensor.from_tensor(
         StringTensor.from_list([["short"], ["a much longer text cell"]])

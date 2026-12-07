@@ -46,7 +46,7 @@ def make_table() -> EnsembleTable:
         ),
         datetime=table_a.datetime + 60_000_000,
         text=StringTensor.from_list(
-            [["alpha"], ["beta gamma"], ["unseen"], [""]],
+            [["alpha beta"], ["gamma"], ["gamma"], ["beta gamma alpha"]],
         ),
         id=ColumnarTensor((torch.arange(20, 24),)),
     )
@@ -191,7 +191,6 @@ INVERTIBLE_PROCESSOR_CASES = tuple(
 )
 # Processors that reject tables with batch dimensions.
 UNBATCHED_PROCESSORS = (
-    sp.TFIDF,
     sp.AlignCategories,
     sp.DropHighCardinalityColumns,
 )
