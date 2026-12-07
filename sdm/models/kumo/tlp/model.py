@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any, ClassVar, cast
 
 import numpy as np
@@ -49,6 +49,8 @@ _PROMPT_PREFIX_TEMPLATE = _Prompt(
 
 # The part of the user turn of a query row, with a soft token for its verdict:
 _PROMPT_SUFFIX_TEMPLATE = _Prompt(
+    "{% if query_description and query_description.strip() %}"
+    " Query description: {{ query_description.strip() }}\n{% endif %}"
     "{{ row }}\n"
     "Predict {{ target }} (options: {{ options }}):"
     " Statistical verdict:<$verdict$>"
@@ -81,7 +83,8 @@ class KumoLabsTLP(ICLModel):
 
     Textual context is passed via ``description``, ``column_descriptions``
     and ``class_descriptions``, either to :meth:`fit` or as additional
-    forward parameters.
+    forward parameters, and text about each query row via
+    ``query_descriptions`` as an additional forward parameter.
 
     Args:
         pretrained: Whether to load the pretrained checkpoint.
@@ -98,6 +101,10 @@ class KumoLabsTLP(ICLModel):
             the table's order. (default: ``None``)
         class_descriptions (dict[str, str] | None): What each class of the
             target means, by class. (default: ``None``)
+        query_descriptions (Sequence[str | None] | None): Text about each
+            query row, such as an event it belongs to, one entry per row of
+            ``x_query`` (``None`` for a row without). Each text is presented
+            right before its row. (default: ``None``)
     """
 
     supported_feature_stypes: ClassVar[frozenset[Stype]] = frozenset(
@@ -241,6 +248,7 @@ class KumoLabsTLP(ICLModel):
         description: str | None = None,
         column_descriptions: Mapping[str, str] | None = None,
         class_descriptions: dict[str, str] | None = None,
+        query_descriptions: Sequence[str | None] | None = None,
         **kwargs: Any,
     ) -> TableTensor:  # [R_query, num_classes]
         if cache is not None and cache.is_replaying:
@@ -305,13 +313,18 @@ class KumoLabsTLP(ICLModel):
             context=prompt["context"],
             columns=[c["name"] for c in summary["columns"][:-1]],
         )
+        if query_descriptions is None:
+            query_descriptions = [None] * len(rows)
         suffixes = [
             _PROMPT_SUFFIX_TEMPLATE.encode(
                 self.lm.embed,
-                text_values=summary | {"row": row},
+                text_values=summary
+                | {"row": row, "query_description": query_description},
                 soft_values={"verdict": verdict.to(self.lm.dtype)},
             )
-            for row, verdict in zip(rows, verdicts, strict=True)
+            for row, query_description, verdict in zip(
+                rows, query_descriptions, verdicts, strict=True
+            )
         ]
         logits = self.lm(
             prefix_state=prompt["prefix_state"],

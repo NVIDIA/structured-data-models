@@ -320,3 +320,32 @@ def test_options_show_class_descriptions(
 
     prompt = "".join(texts)
     assert "(options: A=0 (dry) (40%) B=1 (40%) C=2 (wet) (20%))" in prompt
+
+
+@torch.inference_mode()
+def test_query_descriptions_precede_their_rows(
+    model: KumoLabsTLP, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    device = torch.device("cpu")
+    x_context, y_context = _context(device)
+    texts: list[str] = []
+    embed = model.lm.embed
+
+    def recording_embed(text: str) -> Tensor:
+        texts.append(text)
+        return embed(text)
+
+    monkeypatch.setattr(model.lm, "embed", recording_embed)
+
+    model(
+        x_context,
+        y_context,
+        _query(device),
+        query_descriptions=["A storm is passing ", None],
+    )
+
+    prompt = "".join(texts)
+    assert (
+        " Query description: A storm is passing\n Query row: n0=2.5" in prompt
+    )
+    assert prompt.count("Query description") == 1

@@ -222,6 +222,9 @@ scoringbench_out/
 evals/
 datasets.json
 
+# Tabular examples
+examples/tabular/tlp/data/
+
 # Time Series benchmarks
 gift_eval_out/
 fev_bench_out/

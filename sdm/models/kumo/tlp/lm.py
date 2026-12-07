@@ -130,7 +130,7 @@ class _LMClassifier(Module):
 
         prefix = torch.cat([self.embed(self._user_start), prefix])  # [P', D]
         past = DynamicCache(config=self.model.config)
-        self._decode([prefix], past)
+        self._decode([prefix], past, num_prefix=0)
         prefix_state = []
         for layer in past.layers:
             state = {}
@@ -165,10 +165,24 @@ class _LMClassifier(Module):
                 groups.append([])
             groups[-1].append(i)
 
+        # Linear attention layers do not track how many tokens they have seen,
+        # so the prefix length is read off the attention keys:
+        num_prefix = next(
+            (
+                state["key"].size(-2)
+                for state in prefix_state
+                if "key" in state
+            ),
+            0,
+        )
         logits = torch.empty(len(suffixes), num_options, device=reply.device)
         for group in groups:
             past = self._expand(prefix_state, num_rows=len(group))
-            last = self._decode([suffixes[i] for i in group], past)  # [B, D]
+            last = self._decode(
+                [suffixes[i] for i in group],
+                past,
+                num_prefix=num_prefix,
+            )  # [B, D]
             options = self.model.get_output_embeddings()(last)  # [B, V]
             logits[group] = options[:, self._option_ids[:num_options]].float()
         return logits
@@ -197,10 +211,10 @@ class _LMClassifier(Module):
         self,
         suffixes: list[Tensor],  # [L_i, D]
         past: DynamicCache,
+        num_prefix: int,
     ) -> Tensor:  # [R, D]
         padded = pad_sequence(suffixes, batch_first=True)  # [R, L, D]
         num_rows, max_length = padded.size()[:2]
-        num_prefix = past.get_seq_length()
 
         lengths = torch.tensor(
             [suffix.size(0) for suffix in suffixes],
