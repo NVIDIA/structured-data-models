@@ -39,8 +39,6 @@ def make_table() -> EnsembleTable:
         id=ColumnarTensor((torch.arange(10, 14),)),
     )
     table_b = TableTensor(
-        # Differs in order, sign, scale, and offset, so that batch elements
-        # cannot share fitted statistics.
         numerical=numerical.flip(0) * -3 + 5,
         categorical=CategoricalTensor(
             code=torch.tensor([[-1], [1], [0], [-1]], dtype=torch.int32),
@@ -98,8 +96,6 @@ def _make_reduction_table() -> EnsembleTable:
 class ProcessorCase:
     processor: sp.Processor
     make_table: Callable[[], EnsembleTable] = make_table
-    # Draws random state per batch element, so batched outputs differ from
-    # unbatched ones.
     random_per_batch_element: bool = False
 
 

@@ -166,8 +166,6 @@ class AlignCategories(EnsembleProcessor):
         align_codes: bool,
     ) -> tuple[tuple[tuple[Tensor, ...], ...], Tensor | None]:
         codes = table.categorical.code
-        if codes.dim() == 2:
-            codes = codes.unsqueeze(0)
         assert codes.dim() == 3
         aligned_codes = torch.full_like(codes, -1) if align_codes else None
 
@@ -202,14 +200,13 @@ class AlignCategories(EnsembleProcessor):
         self,
         table: TableTensor,
     ) -> tuple[tuple[tuple[Tensor, ...], ...], tuple[TableTensor, ...]]:
-        single_table = table.categorical.code.dim() == 2
         fitted_categories, aligned_codes = self._fit_columns(
             table,
             align_codes=True,
         )
         assert aligned_codes is not None
         aligned_tables = tuple(
-            (table if single_table else table[batch_index]).replace_blocks(
+            table[batch_index].replace_blocks(
                 categorical=CategoricalTensor(
                     aligned_codes[batch_index],
                     categories=batch_categories,
@@ -218,41 +215,6 @@ class AlignCategories(EnsembleProcessor):
             for batch_index, batch_categories in enumerate(fitted_categories)
         )
         return fitted_categories, aligned_tables
-
-    def _fit(
-        self,
-        table: TableTensor,
-        *,
-        generator: torch.Generator | None = None,
-    ) -> None:
-        assert table.dim() == 2
-        fitted_categories, _ = self._fit_columns(
-            table,
-            align_codes=False,
-        )
-        self._categories = BufferList(
-            BufferList(categories) for categories in fitted_categories
-        )
-
-    def _fit_transform(
-        self,
-        table: TableTensor,
-        *,
-        generator: torch.Generator | None = None,
-    ) -> TableTensor:
-        assert table.dim() == 2
-        fitted_categories, aligned_tables = self._fit_and_align(table)
-        self._categories = BufferList(
-            BufferList(categories) for categories in fitted_categories
-        )
-        return aligned_tables[0]
-
-    def _transform(self, table: TableTensor) -> TableTensor:
-        assert table.dim() == 2
-        return self._align_to_categories(
-            table,
-            cast(Sequence[Sequence[Tensor]], self._categories),
-        )[0]
 
     @staticmethod
     def _member_table_ids(
@@ -392,9 +354,6 @@ class AlignCategories(EnsembleProcessor):
         fitted_categories: Sequence[Sequence[Tensor]],
     ) -> tuple[TableTensor, ...]:
         codes = table.categorical.code
-        single_table = codes.dim() == 2
-        if single_table:
-            codes = codes.unsqueeze(0)
         aligned_codes = torch.full_like(codes, -1)
         # Keyed by the fitted categories themselves, as `id()` would bind
         # compiled code to the tensors of a single fit.
@@ -482,7 +441,7 @@ class AlignCategories(EnsembleProcessor):
             )
 
         return tuple(
-            (table if single_table else table[batch_index]).replace_blocks(
+            table[batch_index].replace_blocks(
                 categorical=CategoricalTensor(
                     aligned_codes[batch_index],
                     categories=tuple(batch_categories),
