@@ -19,6 +19,7 @@ from torch import Tensor
 from typing_extensions import override
 
 from sdm import NaT, Stype, StypeLike
+from sdm.stype import _binary_int8_values
 from sdm.tensor import CategoricalTensor, ColumnarTensor, StringTensor
 from sdm.tensor.io import arrow_as_tensor, to_arrow, to_cudf
 from sdm.tensor.mixin import _record_compiled_stream, _resolve_device
@@ -115,10 +116,10 @@ def _binary_categorical_from_pandas(
     df: pd.DataFrame,
     device: torch.device | str,
 ) -> CategoricalTensor | None:
-    values = df.to_numpy(copy=False)
-    low, high = values.min(axis=0), values.max(axis=0)
-    if (low < 0).any() or (high > 1).any():
+    binary = _binary_int8_values(df)
+    if binary is None:
         return None
+    values, low, high = binary
 
     # The first observed value is code zero, as with pandas factorization.
     first = values[0]
