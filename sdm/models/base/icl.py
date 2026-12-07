@@ -607,9 +607,6 @@ class ICLModel(Model):
         self,
         cache: Cache | None,
     ) -> Mapping[TaskLike, Callable[..., Tensor]]:
-        # Predictions from a fitted cache without gradients run the compiled
-        # models; fits, training and predictions with gradients run the models
-        # as they are.
         config = self._compilation_config
         if (
             config is None
