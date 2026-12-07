@@ -37,7 +37,7 @@ from benchmark.tabular.finetune import (
 from benchmark.tabular.fp8 import (
     KV_CACHE_DTYPES,
     set_attention_backend,
-    use_fp8,
+    use_8bit_attention,
 )
 
 Task = Literal["classification", "regression"]
@@ -149,7 +149,7 @@ class SDMModel(AbstractTorchModel, abc.ABC):
         backend = params["attention_backend"]
         if backend != "torch":
             rows = min(len(X), params["max_context_size"] or len(X))
-            used = use_fp8(rows)
+            used = use_8bit_attention(rows)
             self._backend = backend if used else "torch"
             set_attention_backend(self.model, self._backend)
             print(
