@@ -41,7 +41,7 @@ from benchmark.tabular.finetune import (
     kumo_small_binary_epochs,
 )
 from benchmark.tabular.fp8 import (
-    KV_CACHE_DTYPES,
+    KV_CACHE_FORMATS,
     set_attention_backend,
     use_8bit_attention,
 )
@@ -388,7 +388,7 @@ class SDMMethod(Method):
                 y=y_train,
                 num_estimators=self._num_estimators,
                 generator=generator,
-                kv_cache_dtype=KV_CACHE_DTYPES.get(self.attention_backend),
+                kv_cache_format=KV_CACHE_FORMATS.get(self.attention_backend),
             )
         if x_train.is_cuda:
             torch.cuda.synchronize(x_train.device)

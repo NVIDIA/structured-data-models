@@ -245,7 +245,7 @@ class KVCacheFormat(abc.ABC):
             name: The name of the storage format, or ``None`` for the default.
         """
         if name not in KVCacheFormat._registry:
-            raise ValueError(f"Unsupported key/value cache dtype '{name}'")
+            raise ValueError(f"Unsupported key/value cache format '{name}'")
         return KVCacheFormat._registry[name]()
 
     @staticmethod
@@ -370,8 +370,8 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
         **kwargs: object,
     ) -> None:
         self._mode = Cache.Mode.record
-        self._kv_cache_dtype = cast(
-            Mapping[str, KVCacheFormat], kwargs.pop("kv_cache_dtype", {})
+        self._kv_cache_format = cast(
+            Mapping[str, KVCacheFormat], kwargs.pop("kv_cache_format", {})
         )
         self._items: dict[Hashable, object] = dict(*args, **kwargs)
         # The dimensions of entries that follow the table; see `_record`.
@@ -388,9 +388,9 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
         return self._mode == Cache.Mode.replay
 
     @property
-    def kv_cache_dtype(self) -> Mapping[str, KVCacheFormat]:
+    def kv_cache_format(self) -> Mapping[str, KVCacheFormat]:
         r"""The storage format of key/value projections by layer group."""
-        return self._kv_cache_dtype
+        return self._kv_cache_format
 
     def size(self) -> int:
         r"""The size in bytes of tensor data stored in this cache."""
@@ -502,6 +502,9 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
         pinned = set(
             cast(tuple[int, ...], state.pop("_pinned_tensor_indices", ()))
         )
+        # Older caches stored the format under the dtype name.
+        legacy_format = state.pop("_kv_cache_dtype", {})
+        state.setdefault("_kv_cache_format", legacy_format)
         # Caches saved before they recorded dimensions have none.
         self.__dict__.update({"_dims": {}} | state)
         if not pinned or not torch.cuda.is_available():
@@ -557,7 +560,7 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
         out = self.__class__(
             {key: _apply(value) for key, value in self.items()}
         )
-        out._kv_cache_dtype = self._kv_cache_dtype
+        out._kv_cache_format = self._kv_cache_format
         out._mode = self._mode
         out._dims = dict(self._dims)
         return out

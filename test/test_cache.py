@@ -218,7 +218,7 @@ def test_cache_fp8_per_head(dtype: torch.dtype) -> None:
     assert isinstance(
         KVCacheFormat.from_registry("fp8_per_head"), Float8PerHead
     )
-    with pytest.raises(ValueError, match="Unsupported key/value cache dtype"):
+    with pytest.raises(ValueError, match="Unsupported key/value cache format"):
         KVCacheFormat.from_registry("unknown")
 
 
@@ -254,6 +254,6 @@ def test_cache_int8_key_fp8_value(rows: int) -> None:
     )
 
 
-def test_kv_cache_dtype_list_registry() -> None:
+def test_kv_cache_format_list_registry() -> None:
     names = set(KVCacheFormat.list_registry())
     assert {None, "fp8_per_head", "int8_key_fp8_value"} <= names

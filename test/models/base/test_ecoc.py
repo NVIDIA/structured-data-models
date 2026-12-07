@@ -133,7 +133,7 @@ def test_ecoc_members(device: torch.device) -> None:
     torch.testing.assert_close(replayed, scores)
 
 
-def test_ecoc_keeps_kv_cache_dtype() -> None:
+def test_ecoc_keeps_kv_cache_format() -> None:
     model = MyModel(10)
     caches: list[Cache] = []
     model.register_forward_pre_hook(
@@ -145,6 +145,6 @@ def test_ecoc_keeps_kv_cache_dtype() -> None:
         x=torch.randn(13, 11),
         y=torch.randperm(12)[:11],
         num_classes=12,
-        cache=Cache(kv_cache_dtype={"icl": Float8PerHead()}),
+        cache=Cache(kv_cache_format={"icl": Float8PerHead()}),
     )
-    assert isinstance(caches[0].kv_cache_dtype["icl"], Float8PerHead)
+    assert isinstance(caches[0].kv_cache_format["icl"], Float8PerHead)

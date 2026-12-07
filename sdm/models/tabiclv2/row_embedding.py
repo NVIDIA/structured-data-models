@@ -186,9 +186,9 @@ class RowEmbedding(torch.nn.Module):
                 query=x,  # [..., C, R, D]
                 key_value=key_value,  # [..., C, R_train, D]
                 return_key_value=cache is not None and cache.is_recording,
-                kv_cache_dtype=None
+                kv_cache_format=None
                 if cache is None
-                else cache.kv_cache_dtype.get("row_embedding"),
+                else cache.kv_cache_format.get("row_embedding"),
                 batch_size_limit="auto",
                 out=None if torch.is_grad_enabled() else x,
             )  # [..., C, R, D]

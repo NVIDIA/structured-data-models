@@ -198,9 +198,9 @@ class RowEmbedding(torch.nn.Module):
                     if cache is not None and cache.is_replaying
                     else x[..., :R_train, :],
                     return_key_value=cache is not None and cache.is_recording,
-                    kv_cache_dtype=None
+                    kv_cache_format=None
                     if cache is None
-                    else cache.kv_cache_dtype.get("row_embedding"),
+                    else cache.kv_cache_format.get("row_embedding"),
                     batch_size_limit="auto",
                     out=None if buffer is None else x,
                 )  # [..., C, R, D]

@@ -29,7 +29,7 @@ def test_icl_block_fp8_query_scales() -> None:
     blocks[1].load_state_dict(blocks[0].state_dict(), strict=False)
     x = torch.randn(2, 3, 8)
     y = torch.randint(3, (2, 3))
-    caches = [Cache(kv_cache_dtype={"icl": Float8PerHead()}) for _ in blocks]
+    caches = [Cache(kv_cache_format={"icl": Float8PerHead()}) for _ in blocks]
     with torch.no_grad():
         for block, cache in zip(blocks, caches, strict=True):
             block(x.clone(), y, cache=cache)

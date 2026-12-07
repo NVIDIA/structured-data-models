@@ -287,7 +287,7 @@ class ICLModel(Model):
         estimator_batch_size: int | None = 1,
         callbacks: Sequence[Callback] | None = None,
         generator: torch.Generator | None = None,
-        kv_cache_dtype: str | Mapping[str, str] | None = None,
+        kv_cache_format: str | Mapping[str, str] | None = None,
         **kwargs: Any,
     ) -> None:
         r"""Fit and cache in-context examples.
@@ -320,34 +320,38 @@ class ICLModel(Model):
             callbacks: Callbacks applied in sequence to this model call.
             generator: Pseudorandom number generator used for sampling during
                 pre-processing and model execution.
-            kv_cache_dtype: The name of the storage format of the keys and
-                values that all attention layers cache for :meth:`predict`,
-                or ``None`` to keep them as computed. To list available K/V
-                cache formats, call ``KVCacheFormat.list_registry()``. Pass a
-                mapping keyed by :attr:`attention_groups`. Omitted groups
-                keep keys and values as computed. Unknown
-                groups raise a :class:`ValueError`. Models without attention
-                groups accept ``None`` only.
+            kv_cache_format: The format name for keys and values cached
+                for :meth:`predict`, or ``None`` to keep them as computed.
+                To list the supported formats, call
+                ``KVCacheFormat.list_registry()``. Pass a mapping keyed by
+                :attr:`attention_groups` to set per-group formats. Omitted
+                groups keep keys and values as computed. Unknown groups
+                raise a :class:`ValueError`. Models without attention groups
+                accept ``None`` only.
             kwargs: Additional keyword arguments passed to the model.
         """
+        if "kv_cache_dtype" in kwargs:
+            raise TypeError(
+                "`kv_cache_dtype` was renamed to `kv_cache_format`"
+            )
         if context_only_columns and not self.supports_context_only_columns:
             raise ValueError(
                 f"{self.__class__.__name__!r} does not support context-only "
                 "columns"
             )
-        if kv_cache_dtype is not None and not self.attention_groups:
+        if kv_cache_format is not None and not self.attention_groups:
             raise ValueError(
                 f"{self.__class__.__name__!r} does not support K/V cache "
-                "dtypes"
+                "formats"
             )
 
         callbacks = () if callbacks is None else callbacks
         names: dict[str, str | None] = _per_group(
-            value=kv_cache_dtype,
+            value=kv_cache_format,
             groups=self.attention_groups,
             default=None,
         )
-        kv_cache_dtypes = {
+        kv_cache_formats = {
             group: KVCacheFormat.from_registry(name)
             for group, name in names.items()
         }
@@ -415,7 +419,7 @@ class ICLModel(Model):
                     ),
                     class_values=class_values[batch],
                     categorical_mask=categorical_mask,
-                    kv_cache_dtype=kv_cache_dtypes,
+                    kv_cache_format=kv_cache_formats,
                 )
                 self._forward(
                     x_context=context.x,

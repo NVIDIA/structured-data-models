@@ -273,12 +273,12 @@ def test_estimator_batching(
 
 
 @pytest.mark.parametrize(
-    "kv_cache_dtype", [None, "fp8_per_head", "int8_key_fp8_value"]
+    "kv_cache_format", [None, "fp8_per_head", "int8_key_fp8_value"]
 )
 def test_fit_predict(
     cls_model: KumoTabular,
     reg_model: KumoTabular,
-    kv_cache_dtype: str | None,
+    kv_cache_format: str | None,
 ) -> None:
     x_context, x_query = _features()
     for num_classes in (3, 11):
@@ -295,14 +295,14 @@ def test_fit_predict(
             y=target,
             recipe=_recipe(),
             generator=torch.Generator().manual_seed(0),
-            kv_cache_dtype=kv_cache_dtype,
+            kv_cache_format=kv_cache_format,
         )
         actual = cls_model.predict(x_query)
 
         assert actual.size() == (2, num_classes)
         assert actual.allclose(
             expected,
-            atol=1e-5 if kv_cache_dtype is None else 0.05,
+            atol=1e-5 if kv_cache_format is None else 0.05,
         )
         assert actual.columns == expected.columns
 
@@ -314,7 +314,7 @@ def test_fit_predict(
         x=x_context,
         y=target,
         recipe=recipe,
-        kv_cache_dtype=kv_cache_dtype,
+        kv_cache_format=kv_cache_format,
     )
     actual = reg_model.predict(x_query)
 
@@ -322,19 +322,19 @@ def test_fit_predict(
         actual.numerical,
         expected.numerical,
         atol=1e-4,
-        rtol=1e-4 if kv_cache_dtype is None else 0.02,
+        rtol=1e-4 if kv_cache_format is None else 0.02,
     )
 
 
 @onlyCUDA
 @pytest.mark.parametrize("size", ["small", "medium"])
 @pytest.mark.parametrize(
-    ("kv_cache_dtype", "attention_backend"),
+    ("kv_cache_format", "attention_backend"),
     [("fp8_per_head", "fp8"), ("int8_key_fp8_value", "sage")],
 )
 def test_fit_predict_quantized_attention_backend(
     size: Literal["small", "medium"],
-    kv_cache_dtype: str,
+    kv_cache_format: str,
     attention_backend: str,
 ) -> None:
     pytest.importorskip("triton")
@@ -357,14 +357,14 @@ def test_fit_predict_quantized_attention_backend(
         x=x[:200],
         y=y[:200],
         recipe=_recipe(),
-        kv_cache_dtype={"icl": kv_cache_dtype},
+        kv_cache_format={"icl": kv_cache_format},
     )
     expected = model.predict(x[200:])
     quantized_model.fit(
         x=x[:200],
         y=y[:200],
         recipe=_recipe(),
-        kv_cache_dtype={"icl": kv_cache_dtype},
+        kv_cache_format={"icl": kv_cache_format},
     )
     actual = quantized_model.predict(x[200:])
 
@@ -768,7 +768,7 @@ def test_compile_predict_offloaded_fp8_cache() -> None:
         x=x[:40],
         y=torch.randn(40, 1, device="cuda"),
         num_estimators=2,
-        kv_cache_dtype="fp8_per_head",
+        kv_cache_format="fp8_per_head",
     )
 
     reference = _uncompiled(model)
