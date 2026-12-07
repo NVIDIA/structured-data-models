@@ -454,14 +454,14 @@ def attn_fwd__qk_i8__pv_e4m3__scale_block(
     # Programs take at most 32 query rows of 256 channels to avoid register
     # spills:
     wide = d == 256
-    if stages is None:
-        stages = 3 if wide else 4
     # Few query blocks split the context into chunks. The break-even number of
     # blocks per SM grows with the context length.
     hkv = k.size(1)
     split_tile = (
         32 if wide else min(128, 16 * triton.next_power_of_2(h // hkv))  # ty: ignore[invalid-argument-type]
     )
+    if stages is None:
+        stages = 3 if wide else 4
     n_tiles = triton.cdiv(n, context_tile)  # ty: ignore[invalid-argument-type]
     chunks = max(1, min(n_tiles // 16, _num_sms(q.device) // 8))
     # Cap the split scratch at 1 GiB:
@@ -535,8 +535,10 @@ def attn_fwd__qk_i8__pv_e4m3__scale_block(
             )
 
         return output
-    query_tile = min(32 if wide else 128, max(16, triton.next_power_of_2(m)))  # ty: ignore[invalid-argument-type]
+    query_tile = min(128, max(16, triton.next_power_of_2(m)))  # ty: ignore[invalid-argument-type]
     q, qs = _quantize_i8_block(q, block=query_tile)
+    if wide:
+        query_tile = min(query_tile, 32)
     output = q.new_empty(q.shape, dtype=dtype)
     batch_tile = 65_535 // h
     with torch.cuda.device(q.device):
