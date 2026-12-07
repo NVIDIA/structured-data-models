@@ -340,7 +340,7 @@ class SDMMethod(Method):
         self.attention_backend = "torch"
         backend = self._attention_backend
         if backend != "torch":
-            used = use_fp8(*x_train.shape)
+            used = use_fp8(len(x_train))
             self.attention_backend = backend if used else "torch"
             set_attention_backend(self.model, self.attention_backend)
         generator = torch.Generator(device=self._device).manual_seed(

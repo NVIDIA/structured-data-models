@@ -7,6 +7,11 @@ import sdm
 from sdm.nn import SDPA
 from sdm.nn.attention_backend import AttentionBackend
 
+# Measured on an RTX PRO 6000 with KumoTabular-Large on TabArena and
+# BeyondArena: 8-bit attention is faster from about 4,096 training rows and
+# not faster below, regardless of the number of columns.
+FP8_MIN_ROWS = 4096
+
 # The key/value cache dtype that each 8-bit attention backend reads.
 KV_CACHE_DTYPES = {
     "fp8": {"icl": "fp8_per_head"},
@@ -14,9 +19,9 @@ KV_CACHE_DTYPES = {
 }
 
 
-def use_fp8(rows: int, columns: int) -> bool:
-    """Whether to use 8-bit attention for a table."""
-    return True
+def use_fp8(rows: int) -> bool:
+    """Whether 8-bit attention speeds up fitting and predicting on a table."""
+    return rows >= FP8_MIN_ROWS
 
 
 # TODO: Support changing attention backend in-place.

@@ -149,7 +149,7 @@ class SDMModel(AbstractTorchModel, abc.ABC):
         backend = params["attention_backend"]
         if backend != "torch":
             rows = min(len(X), params["max_context_size"] or len(X))
-            used = use_fp8(rows, X.shape[1])
+            used = use_fp8(rows)
             self._backend = backend if used else "torch"
             set_attention_backend(self.model, self._backend)
             print(
