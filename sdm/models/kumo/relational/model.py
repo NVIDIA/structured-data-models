@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from functools import partial
-from typing import Any, ClassVar, Literal, cast
+from typing import Any, ClassVar, cast
 
 import torch
 from torch import Tensor
@@ -299,7 +299,7 @@ class KumoRelational(ICLModel):
 
     def _compile_models(
         self,
-        dynamic_dims: tuple[Literal[-2, -1], ...] = (-2, -1),
+        dynamic_dims: tuple[int, ...] = (-2, -1),
         **kwargs: Any,
     ) -> dict[TaskLike, Callable[..., Tensor]]:
         return {

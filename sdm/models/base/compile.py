@@ -7,15 +7,12 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import Any
 
 import torch
 from torch import Tensor
 
 from sdm.cache import Cache, _mark_dynamic
-
-# The dimensions of the query of tables, `[R, D]`, by name.
-_QUERY_DIMS: dict[str, Literal[-2, -1]] = {"rows": -2, "columns": -1}
 
 
 @dataclass(frozen=True, kw_only=True)

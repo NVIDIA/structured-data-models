@@ -5,7 +5,7 @@ import abc
 import copy
 from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
 from functools import partial
-from typing import Any, ClassVar, Literal, cast
+from typing import Any, ClassVar, cast
 
 import torch
 from torch import Tensor
@@ -25,7 +25,6 @@ from sdm._memory import set_pinned_max_round_threshold
 from sdm.cache import Cache, KVCacheDType
 from sdm.models.base import Callback, Model
 from sdm.models.base.compile import (
-    _QUERY_DIMS,
     CompilationConfig,
     _call_compiled_model,
     compile_model,
@@ -73,9 +72,13 @@ class ICLModel(Model):
     #: The groups of attention layers in this model.
     attention_groups: ClassVar[tuple[str, ...]] = ()
 
-    #: The dimensions whose sizes compiled predictions may keep dynamic, see
+    #: The dimensions whose sizes compiled predictions may keep dynamic, by
+    #: name, and their index in the query, see
     #: :class:`~sdm.models.CompilationConfig`.
-    supported_dynamic_dims: ClassVar[tuple[str, ...]] = tuple(_QUERY_DIMS)
+    supported_dynamic_dims: ClassVar[Mapping[str, int]] = {
+        "rows": -2,
+        "columns": -1,
+    }
 
     # The model of each task, which compiled predictions run compiled.
     models: "torch.nn.ModuleDict[TaskLike, torch.nn.Module]"
@@ -620,14 +623,16 @@ class ICLModel(Model):
             if names is None:
                 names = self.supported_dynamic_dims
             self._compiled_models = self._compile_models(
-                dynamic_dims=tuple(_QUERY_DIMS[name] for name in names),
+                dynamic_dims=tuple(
+                    self.supported_dynamic_dims[name] for name in names
+                ),
                 **config.torch_compile_kwargs,
             )
         return self._compiled_models
 
     def _compile_models(
         self,
-        dynamic_dims: tuple[Literal[-2, -1], ...] = (-2, -1),
+        dynamic_dims: tuple[int, ...] = (-2, -1),
         **kwargs: Any,
     ) -> dict[TaskLike, Callable[..., Tensor]]:
         # `dynamic_dims` are dimensions of the query, `[R, D]`. The model also
