@@ -168,7 +168,7 @@ class AlignCategories(EnsembleProcessor):
         codes = table.categorical.code
         if codes.dim() == 2:
             codes = codes.unsqueeze(0)
-        assert codes.dim() == 3
+        assert codes.dim() == 3 or codes.size(-1) == 0
         aligned_codes = torch.full_like(codes, -1) if align_codes else None
 
         # Accumulate ragged vocabularies in batch-major order: [batch][column].

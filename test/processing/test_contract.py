@@ -196,6 +196,32 @@ UNBATCHED_PROCESSORS = (
 )
 
 
+@pytest.mark.parametrize(
+    "processor_type",
+    UNBATCHED_PROCESSORS,
+    ids=lambda processor_type: processor_type.__name__,
+)
+def test_unbatched_processors_skip_batched_groups_without_their_columns(
+    processor_type: type[sp.Processor],
+) -> None:
+    categorical = TableTensor.from_tensor(
+        torch.tensor([[0], [1], [1]], dtype=torch.int64)
+    )
+    numerical = TableTensor.from_tensor(torch.randn(2, 3, 2))
+    table = EnsembleTable.from_tables((categorical, numerical), (0, 1))
+    processor = next(
+        case.processor
+        for case in PROCESSOR_CASES
+        if type(case.processor) is processor_type
+    )
+
+    output = sp.EnsembleProcessor.as_processor(
+        deepcopy(processor)
+    ).fit_transform_ensemble(table)
+
+    assert output[1].equal(numerical)
+
+
 def test_all_public_processors_have_contract_cases() -> None:
     public_processors = set()
     for name in sp.__all__:
