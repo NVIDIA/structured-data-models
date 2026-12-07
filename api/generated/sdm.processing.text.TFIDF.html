@@ -360,6 +360,9 @@ delimited words are space-padded before windowing, so a word shorter than
 weights per text column. Transform replaces text with concatenated
 numerical features (one per retained n-gram), applies those idf weights,
 L2-normalizes each row, and ignores n-grams unseen at fit time.</p>
+<p>Batch elements share one vocabulary per column, and <code class="docutils literal notranslate"><span class="pre">max_features</span></code> ranks
+n-grams over all of them, while idf weights are computed per batch
+element.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
@@ -413,7 +416,7 @@ column. <code class="docutils literal notranslate"><span class="pre">None</span>
   </main>
 </div>
 
-      <script src="../../_static/documentation_options.js?v=be0610b5"></script>
+      <script src="../../_static/documentation_options.js?v=27f74ef8"></script>
       <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
       <script src="../../_static/clipboard.min.js?v=a7894cd8"></script>
