@@ -238,6 +238,7 @@ class TFIDF(EnsembleProcessor):
         self,
         table: TableTensor,
     ) -> _TFIDFState:
+        assert table.dim() == 2
         device = table.text.device
         vocabularies: list[pa.Array] = []
         idfs: list[Tensor] = []

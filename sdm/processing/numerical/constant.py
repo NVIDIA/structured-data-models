@@ -53,28 +53,27 @@ class DropConstantColumns(EnsembleProcessor):
         self._kept_indices = cast(tuple[tuple[int, ...], ...], state)
 
     def _keep_mask(self, data: torch.Tensor) -> torch.Tensor:
-        # [N, C] or [..., N, C] -> [C] or [..., C].
+        # [G, ..., N, C] -> [G, C]: batch elements share one column schema.
         # Preserve the schema when too few rows can exceed the threshold.
         if data.size(-2) <= self.threshold:
             return data.new_ones(
-                (*data.shape[:-2], data.size(-1)),
+                (data.size(0), data.size(-1)),
                 dtype=torch.bool,
             )
         if self.threshold == 1:
             # Any mismatch with the first row proves a second unique value.
             different = (data != data[..., :1, :]).any(dim=-2)
-            return different & ~data.isnan().all(dim=-2)
+            mask = different & ~data.isnan().all(dim=-2)
+        else:
+            # A sorted column with k unique values has k - 1 transitions.
+            values = data.sort(dim=-2).values
+            left, right = values[..., :-1, :], values[..., 1:, :]
+            changed = (right != left) & ~(right.isnan() & left.isnan())
+            mask = changed.sum(dim=-2) >= self.threshold
 
-        # A sorted column with k unique values has k - 1 transitions.
-        values = data.sort(dim=-2).values
-        left, right = values[..., :-1, :], values[..., 1:, :]
-        changed = (right != left) & ~(right.isnan() & left.isnan())
-        return changed.sum(dim=-2) >= self.threshold
-
-    def _keep_batch_mask(self, data: torch.Tensor) -> torch.Tensor:
-        # [G, B..., R, C] -> [G, C]: batch elements share one column schema.
-        mask = self._keep_mask(data)
-        return mask.reshape(mask.size(0), -1, mask.size(-1)).any(1)
+        if mask.ndim > 2:
+            return mask.flatten(1, -2).any(dim=1)
+        return mask
 
     @staticmethod
     def _select_columns(
@@ -104,7 +103,7 @@ class DropConstantColumns(EnsembleProcessor):
         *,
         generator: torch.Generator | None = None,
     ) -> None:
-        keep = self._keep_batch_mask(table.numerical.unsqueeze(0))[0].tolist()
+        keep = self._keep_mask(table.numerical.unsqueeze(0))[0].tolist()
         self._kept_indices = (
             tuple(index for index, kept in enumerate(keep) if kept),
         )
@@ -130,8 +129,7 @@ class DropConstantColumns(EnsembleProcessor):
         groups = tuple(ensemble_table._iter_groups())
         if sum(group.size(0) for group in groups) == 1:
             group = groups[0]
-            # [B..., C] -> [C]: batch elements share one column schema.
-            keep = self._keep_batch_mask(group.numerical)[0].tolist()
+            keep = self._keep_mask(group.numerical)[0].tolist()
             kept_indices = tuple(
                 index for index, kept in enumerate(keep) if kept
             )
@@ -141,7 +139,7 @@ class DropConstantColumns(EnsembleProcessor):
         masks = ensemble_table.replace_groups(
             [
                 TableTensor.from_tensor(
-                    tensor=self._keep_batch_mask(group.numerical)
+                    tensor=self._keep_mask(group.numerical)
                     .to(dtype=group.numerical.dtype)
                     .unsqueeze(-2),
                     columns=group.numerical_columns,
