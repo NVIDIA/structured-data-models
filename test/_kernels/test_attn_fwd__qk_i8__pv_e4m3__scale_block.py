@@ -71,15 +71,21 @@ def relative_rms(actual: Tensor, expected: Tensor) -> float:
         (3, 2, 3, 2560),
     ],
 )
+@pytest.mark.parametrize("channels", [64, 256])
 def test_attention(
-    batch: int, kv_heads: int, queries: int, context: int
+    batch: int, kv_heads: int, queries: int, context: int, channels: int
 ) -> None:
     with torch.inference_mode():
         q = torch.randn(
-            batch, 8, queries, 64, device="cuda", dtype=torch.float16
+            batch, 8, queries, channels, device="cuda", dtype=torch.float16
         )
         k = torch.randn(
-            batch, kv_heads, context, 64, device="cuda", dtype=torch.float16
+            batch,
+            kv_heads,
+            context,
+            channels,
+            device="cuda",
+            dtype=torch.float16,
         )
         v = torch.randn_like(k)
         actual, expected = attention(q=q, k=k, v=v)

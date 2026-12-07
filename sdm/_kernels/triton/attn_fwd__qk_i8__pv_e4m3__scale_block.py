@@ -409,7 +409,7 @@ def attn_fwd__qk_i8__pv_e4m3__scale_block(
     scale: float | None = None,
     context_tile: int = 64,
     warps: int = 4,
-    stages: int = 4,
+    stages: int | None = None,
 ) -> Tensor:
     """Returns attention with INT8 QK^T and FP8 (E4M3) PV accumulated in FP16
     from the `"SageAttention2++: A More Efficient Implementation of
@@ -432,7 +432,8 @@ def attn_fwd__qk_i8__pv_e4m3__scale_block(
         context_tile: The number of context rows per loop step, at most 64
             to keep FP16 sums of weighted values finite.
         warps: The number of warps per program.
-        stages: The number of software pipeline stages.
+        stages: The number of software pipeline stages. ``None`` uses 4, or 3
+            for 256 channels to fit shared memory.
     """
     b, h, m, d = q.shape
     if k.size(1) == 0 or h % k.size(1):
@@ -450,10 +451,17 @@ def attn_fwd__qk_i8__pv_e4m3__scale_block(
         v = padded
     k, ks, vs = k.contiguous(), ks.contiguous(), vs.contiguous()
     n = k.size(-2)
+    # Programs take at most 32 query rows of 256 channels to avoid register
+    # spills:
+    wide = d == 256
+    if stages is None:
+        stages = 3 if wide else 4
     # Few query blocks split the context into chunks. The break-even number of
     # blocks per SM grows with the context length.
     hkv = k.size(1)
-    split_tile = min(128, 16 * triton.next_power_of_2(h // hkv))  # ty: ignore[invalid-argument-type]
+    split_tile = (
+        32 if wide else min(128, 16 * triton.next_power_of_2(h // hkv))  # ty: ignore[invalid-argument-type]
+    )
     n_tiles = triton.cdiv(n, context_tile)  # ty: ignore[invalid-argument-type]
     chunks = max(1, min(n_tiles // 16, _num_sms(q.device) // 8))
     # Cap the split scratch at 1 GiB:
@@ -507,8 +515,9 @@ def attn_fwd__qk_i8__pv_e4m3__scale_block(
                 num_stages=stages,
                 enable_fp_fusion=True,
             )
+            combine_tile = 32 if wide else 64
             cast(Any, _attn_fwd_combine_kernel)[
-                (b * h, triton.cdiv(m, 64))  # ty: ignore[invalid-argument-type]
+                (b * h, triton.cdiv(m, combine_tile))  # ty: ignore[invalid-argument-type]
             ](
                 partial,
                 partial_max,
@@ -521,12 +530,12 @@ def attn_fwd__qk_i8__pv_e4m3__scale_block(
                 n_chunks=chunks,
                 chunk_stride=b * h * m,
                 head_dim=d,
-                block_q=64,
+                block_q=combine_tile,
                 enable_fp_fusion=True,
             )
 
         return output
-    query_tile = min(128, max(16, triton.next_power_of_2(m)))  # ty: ignore[invalid-argument-type]
+    query_tile = min(32 if wide else 128, max(16, triton.next_power_of_2(m)))  # ty: ignore[invalid-argument-type]
     q, qs = _quantize_i8_block(q, block=query_tile)
     output = q.new_empty(q.shape, dtype=dtype)
     batch_tile = 65_535 // h
