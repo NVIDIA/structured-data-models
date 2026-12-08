@@ -13,8 +13,8 @@ from sdm.cache import (
     Float8Tensor,
     Int8KeyFloat8Value,
     Int8Tensor,
-    KVCacheDType,
     KVCacheEntry,
+    KVCacheFormat,
     QuantizedTensor,
 )
 from sdm.testing import onlyCUDA, withCUDA
@@ -216,10 +216,10 @@ def test_cache_fp8_per_head(dtype: torch.dtype) -> None:
     )
 
     assert isinstance(
-        KVCacheDType.from_registry("fp8_per_head"), Float8PerHead
+        KVCacheFormat.from_registry("fp8_per_head"), Float8PerHead
     )
-    with pytest.raises(ValueError, match="Unsupported key/value cache dtype"):
-        KVCacheDType.from_registry("unknown")
+    with pytest.raises(ValueError, match="Unsupported key/value cache format"):
+        KVCacheFormat.from_registry("unknown")
 
 
 @pytest.mark.parametrize("rows", [5, 64, 100])
@@ -250,10 +250,10 @@ def test_cache_int8_key_fp8_value(rows: int) -> None:
         rtol=2**-4,
     )
     assert isinstance(
-        KVCacheDType.from_registry("int8_key_fp8_value"), Int8KeyFloat8Value
+        KVCacheFormat.from_registry("int8_key_fp8_value"), Int8KeyFloat8Value
     )
 
 
-def test_kv_cache_dtype_list_registry() -> None:
-    names = set(KVCacheDType.list_registry())
+def test_kv_cache_format_list_registry() -> None:
+    names = set(KVCacheFormat.list_registry())
     assert {None, "fp8_per_head", "int8_key_fp8_value"} <= names

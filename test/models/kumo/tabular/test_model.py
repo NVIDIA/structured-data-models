@@ -20,7 +20,7 @@ from sdm import (
     Stype,
     TableTensor,
 )
-from sdm.models import Callback, KumoTabular
+from sdm.models import Callback, CompilationConfig, KumoTabular
 from sdm.nn.attention_backend import AttentionBackend, TorchAttentionBackend
 from sdm.testing import onlyCUDA, onlyMPS
 
@@ -28,10 +28,13 @@ from sdm.testing import onlyCUDA, onlyMPS
 def _build(
     task: Literal["classification", "regression"],
     size: Literal["small", "medium", "large"],
-    compile: bool | dict[str, Any] = False,
+    compilation_config: CompilationConfig | None = None,
 ) -> KumoTabular:
     model = KumoTabular(
-        task=task, size=size, pretrained=False, compile=compile
+        task=task,
+        size=size,
+        pretrained=False,
+        compilation_config=compilation_config,
     )
     # Residual branches are zero-initialized, so an untrained model maps every
     # row onto the same constant. Randomize them to make the prediction depend
@@ -273,12 +276,12 @@ def test_estimator_batching(
 
 
 @pytest.mark.parametrize(
-    "kv_cache_dtype", [None, "fp8_per_head", "int8_key_fp8_value"]
+    "kv_cache_format", [None, "fp8_per_head", "int8_key_fp8_value"]
 )
 def test_fit_predict(
     cls_model: KumoTabular,
     reg_model: KumoTabular,
-    kv_cache_dtype: str | None,
+    kv_cache_format: str | None,
 ) -> None:
     x_context, x_query = _features()
     for num_classes in (3, 11):
@@ -295,14 +298,14 @@ def test_fit_predict(
             y=target,
             recipe=_recipe(),
             generator=torch.Generator().manual_seed(0),
-            kv_cache_dtype=kv_cache_dtype,
+            kv_cache_format=kv_cache_format,
         )
         actual = cls_model.predict(x_query)
 
         assert actual.size() == (2, num_classes)
         assert actual.allclose(
             expected,
-            atol=1e-5 if kv_cache_dtype is None else 0.05,
+            atol=1e-5 if kv_cache_format is None else 0.05,
         )
         assert actual.columns == expected.columns
 
@@ -314,7 +317,7 @@ def test_fit_predict(
         x=x_context,
         y=target,
         recipe=recipe,
-        kv_cache_dtype=kv_cache_dtype,
+        kv_cache_format=kv_cache_format,
     )
     actual = reg_model.predict(x_query)
 
@@ -322,19 +325,19 @@ def test_fit_predict(
         actual.numerical,
         expected.numerical,
         atol=1e-4,
-        rtol=1e-4 if kv_cache_dtype is None else 0.02,
+        rtol=1e-4 if kv_cache_format is None else 0.02,
     )
 
 
 @onlyCUDA
 @pytest.mark.parametrize("size", ["small", "medium"])
 @pytest.mark.parametrize(
-    ("kv_cache_dtype", "attention_backend"),
+    ("kv_cache_format", "attention_backend"),
     [("fp8_per_head", "fp8"), ("int8_key_fp8_value", "sage")],
 )
 def test_fit_predict_quantized_attention_backend(
     size: Literal["small", "medium"],
-    kv_cache_dtype: str,
+    kv_cache_format: str,
     attention_backend: str,
 ) -> None:
     pytest.importorskip("triton")
@@ -357,14 +360,14 @@ def test_fit_predict_quantized_attention_backend(
         x=x[:200],
         y=y[:200],
         recipe=_recipe(),
-        kv_cache_dtype={"icl": kv_cache_dtype},
+        kv_cache_format={"icl": kv_cache_format},
     )
     expected = model.predict(x[200:])
     quantized_model.fit(
         x=x[:200],
         y=y[:200],
         recipe=_recipe(),
-        kv_cache_dtype={"icl": kv_cache_dtype},
+        kv_cache_format={"icl": kv_cache_format},
     )
     actual = quantized_model.predict(x[200:])
 
@@ -504,7 +507,11 @@ def test_compile_predict(
 ) -> None:
     counter = CompileCounter()
     model = _build(
-        task, "small", compile={"backend": counter, "fullgraph": True}
+        task,
+        "small",
+        compilation_config=CompilationConfig(
+            torch_compile_kwargs={"backend": counter, "fullgraph": True}
+        ),
     )
     code = torch.arange(48, dtype=torch.int32).remainder(3).unsqueeze(-1)
     x = torch.cat(
@@ -573,17 +580,26 @@ def test_compile_predict(
 
     # The caller chooses the dynamic dimensions. Queries of 8, 3 and 1 rows
     # compile 3 graphs without dynamic rows, and 1 graph with them.
-    for dims, graphs in (((), 3), ((-2,), 1)):
+    for dims, graphs in (((), 3), (("rows",), 1)):
         counter = CompileCounter()
         model = _build(
             task,
             "small",
-            compile={"backend": counter, "dynamic_dims": dims},
+            compilation_config=CompilationConfig(
+                dynamic_dims=dims, torch_compile_kwargs={"backend": counter}
+            ),
         )
         model.fit(x[:40], y, num_estimators=4)
         for query in (x[40:], x[41:44], x[42:43]):
             model.predict(query)
         assert counter.frame_count == graphs
+
+    with pytest.raises(ValueError, match="Unknown dynamic dimensions"):
+        _build(
+            task,
+            "small",
+            compilation_config=CompilationConfig(dynamic_dims=("estimators",)),
+        )
 
 
 @pytest.mark.usefixtures("compilation")
@@ -593,7 +609,11 @@ def test_compile_predict_refit(
 ) -> None:
     counter = CompileCounter()
     model = _build(
-        task, "small", compile={"backend": counter, "fullgraph": True}
+        task,
+        "small",
+        compilation_config=CompilationConfig(
+            torch_compile_kwargs={"backend": counter, "fullgraph": True}
+        ),
     )
     # Fits on tables with other numbers of rows, other numbers and names of
     # columns, other batches of estimators and, in classification, more
@@ -646,7 +666,13 @@ def test_compile_predict_refit(
 @pytest.mark.usefixtures("compilation")
 def test_compile_predict_gradients() -> None:
     counter = CompileCounter()
-    model = _build("regression", "small", compile={"backend": counter})
+    model = _build(
+        "regression",
+        "small",
+        compilation_config=CompilationConfig(
+            torch_compile_kwargs={"backend": counter}
+        ),
+    )
     x = torch.randn(48, 4)
     model.fit(x[:40], torch.randn(40, 1), num_estimators=2)
     # Predictions with gradients run uncompiled, and reach the query.
@@ -659,7 +685,13 @@ def test_compile_predict_gradients() -> None:
 @pytest.mark.usefixtures("compilation")
 def test_compile_predict_copies() -> None:
     counter = CompileCounter()
-    model = _build("regression", "small", compile={"backend": counter})
+    model = _build(
+        "regression",
+        "small",
+        compilation_config=CompilationConfig(
+            torch_compile_kwargs={"backend": counter}
+        ),
+    )
     x = torch.randn(48, 4)
     model.fit(x[:40], torch.randn(40, 1), num_estimators=2)
     model.predict(x[40:])
@@ -689,7 +721,9 @@ def test_compile_predict_query_categories() -> None:
     model = _build(
         "regression",
         "small",
-        compile={"backend": counter, "fullgraph": True},
+        compilation_config=CompilationConfig(
+            torch_compile_kwargs={"backend": counter, "fullgraph": True}
+        ),
     )
     model.fit(table(["a", "b", "c", "a", "b", "c"]), torch.randn(6, 1))
     # Fits run uncompiled.
@@ -731,7 +765,9 @@ def test_compile_predict_category_counts() -> None:
     model = _build(
         "regression",
         "small",
-        compile={"backend": counter, "fullgraph": True},
+        compilation_config=CompilationConfig(
+            torch_compile_kwargs={"backend": counter, "fullgraph": True}
+        ),
     )
     # One graph serves fits that count 55 and 52 categories, more than the
     # 50 above which the default recipe adds a count column.
@@ -759,7 +795,9 @@ def test_compile_predict_offloaded_fp8_cache() -> None:
     model = _build(
         "regression",
         "small",
-        compile={"backend": counter, "fullgraph": True},
+        compilation_config=CompilationConfig(
+            torch_compile_kwargs={"backend": counter, "fullgraph": True}
+        ),
     ).cuda()
     x = torch.randn(48, 4, device="cuda")
     # On discrete GPUs, fits of more than one estimator offload the cache to
@@ -768,7 +806,7 @@ def test_compile_predict_offloaded_fp8_cache() -> None:
         x=x[:40],
         y=torch.randn(40, 1, device="cuda"),
         num_estimators=2,
-        kv_cache_dtype="fp8_per_head",
+        kv_cache_format="fp8_per_head",
     )
 
     reference = _uncompiled(model)

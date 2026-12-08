@@ -29,7 +29,7 @@ from torch.nn import ModuleDict
 from sdm import Recipe, RelatedTables, Stype, TableTensor, Task, TaskLike
 from sdm.cache import Cache
 from sdm.models._huggingface import download_checkpoint
-from sdm.models.base import ICLModel
+from sdm.models.base import CompilationConfig, ICLModel
 from sdm.models.tabfm.ckpt import remap_ckpt
 from sdm.models.tabfm.icl import ICLBlock
 from sdm.models.tabfm.recipe import default_recipe
@@ -79,10 +79,9 @@ class TabFM(ICLModel):
             :class:`ValueError`. A call that the backend can't run raises a
             :class:`RuntimeError`.
         device: The device.
-        compile: Whether to compile the model of each task with
-            :func:`torch.compile`, or the settings to compile it with, see
-            :class:`~sdm.models.ICLModel`. Experimental: only
-            :meth:`~sdm.models.ICLModel.predict` runs compiled for now.
+        compilation_config: The settings to compile the model of each task
+            with. If ``None``, nothing is compiled. Experimental, see
+            :class:`~sdm.models.CompilationConfig`.
     """
 
     supported_feature_stypes: ClassVar[frozenset[Stype]] = frozenset(
@@ -122,9 +121,9 @@ class TabFM(ICLModel):
         accept_license: bool = False,
         attention_backend: str | Mapping[str, str] = "torch",
         device: torch.device | str | None = None,
-        compile: bool | Mapping[str, Any] = False,
+        compilation_config: CompilationConfig | None = None,
     ) -> None:
-        super().__init__(task=task, compile=compile)
+        super().__init__(task=task, compilation_config=compilation_config)
 
         self.models: ModuleDict[TaskLike, torch.nn.Module] = ModuleDict()
         for task in self.tasks:
