@@ -1,0 +1,158 @@
+diff --git a/benchmark/tabular/fp8.py b/benchmark/tabular/fp8.py
+index 08335f42e..adc14ff0c 100644
+--- a/benchmark/tabular/fp8.py
++++ b/benchmark/tabular/fp8.py
+@@ -7,7 +7,7 @@ import sdm
+ from sdm.nn import SDPA
+ from sdm.nn.attention_backend import AttentionBackend
+ 
+-MIN_CONTEXT_ROWS = 4096
++MIN_CONTEXT_ROWS = 0
+ 
+ # The key/value cache format that each 8-bit attention backend reads.
+ KV_CACHE_FORMATS = {
+diff --git a/benchmark/tabular/synthetic/sweep.py b/benchmark/tabular/synthetic/sweep.py
+new file mode 100644
+index 0000000..ae20e69
+--- /dev/null
++++ b/benchmark/tabular/synthetic/sweep.py
+@@ -0,0 +1,139 @@
++"""Runtime grid for KumoTabular-Large attention backends on random numerical tables (binary classification).
++
++One process per backend. For each (context rows, columns): fit 3 times (timed), after each fit time predict for
++every query size on prefixes of one test table; the first repeat's probabilities are saved for the 16-bit comparison.
++One JSONL row per (shape, backend); failures recorded with the exact shape and reason.
++"""
++import argparse, json, os, statistics, subprocess, sys, time, zlib
++from pathlib import Path
++
++import numpy as np
++import torch
++
++import sdm
++from benchmark.tabular.fp8 import KV_CACHE_FORMATS
++
++p = argparse.ArgumentParser()
++p.add_argument("--backend", choices=("torch", "fp8", "sage"), required=True)
++p.add_argument("--contexts", type=int, nargs="+", default=[1024, 8192, 131072])
++p.add_argument("--queries", type=int, nargs="+", default=[1, 128, 1024, 8192, 16384])
++p.add_argument("--columns", type=int, nargs="+", default=[10, 50, 100, 500])
++p.add_argument("--repeats", type=int, default=3)
++p.add_argument("--output", type=Path, required=True)
++p.add_argument("--pred-dir", type=Path, required=True)
++p.add_argument("--marker", type=Path, required=True)
++p.add_argument("--gpu-name", default="")
++a = p.parse_args()
++os.environ["SDM_ENABLE_CATEGORY_CHECKS"] = "0"
++device = torch.device("cuda")
++a.pred_dir.mkdir(parents=True, exist_ok=True)
++sha = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
++gpu = torch.cuda.get_device_name()
++backend = a.backend
++NUM_EST = 16
++
++
++def gib(v): return round(v / 2**30, 3)
++
++
++def table(rows, cols, gen):
++    x = torch.randn(rows, cols, generator=gen, device=device)
++    return sdm.TableTensor(
++        columns={"numerical": [f"num_{i}" for i in range(cols)]}, numerical=x)
++
++
++def target(rows, gen):
++    code = torch.randperm(rows, generator=gen, device=device).remainder(2).int()
++    return sdm.TableTensor(
++        columns={"categorical": ["target"]},
++        categorical=sdm.CategoricalTensor(code=code.unsqueeze(-1), categories=[torch.arange(2, device=device)]))
++
++
++model = sdm.models.KumoTabular(task="classification", attention_backend={"icl": backend}, device=device)
++
++
++def fit(x, y):
++    rows, cols = x.shape[-2:]
++    small = rows <= 2000 and rows * cols < 50_000
++    with torch.autocast("cuda", torch.float16):
++        model.fit(x=x, y=y, recipe=model.default_recipe(), num_estimators=NUM_EST,
++                  estimator_batch_size=NUM_EST if small else 1,
++                  generator=torch.Generator(device).manual_seed(0), kv_cache_format=KV_CACHE_FORMATS.get(backend))
++
++
++def predict(xq):
++    with torch.inference_mode(), torch.autocast("cuda", torch.float16):
++        return model.predict(xq)
++
++
++done_failed: dict[int, int] = {}  # columns -> smallest context that failed
++if a.output.exists():
++    for line in a.output.read_text().splitlines():
++        r = json.loads(line)
++        if r.get("backend") == backend and "error" in r:
++            c = r["columns"]; done_failed[c] = min(done_failed.get(c, 1 << 60), r["context_rows"])
++done_keys = set()
++if a.output.exists():
++    for line in a.output.read_text().splitlines():
++        r = json.loads(line)
++        if r.get("backend") == backend:
++            done_keys.add((r["context_rows"], r["columns"]))
++
++
++def emit(row):
++    row |= {"gpu": gpu, "sha": sha, "backend": backend}
++    with open(a.output, "a") as f:
++        f.write(json.dumps(row) + "\n")
++    print(json.dumps(row), flush=True)
++
++
++warmed = set()
++for ctx in sorted(a.contexts):
++    for cols in a.columns:
++        if (ctx, cols) in done_keys:
++            continue
++        base = {"context_rows": ctx, "columns": cols}
++        if cols in done_failed and ctx >= done_failed[cols]:
++            for q in a.queries:
++                emit(base | {"query_rows": q, "error": f"skipped: {done_failed[cols]} context rows already failed at {cols} columns"})
++            continue
++        a.marker.write_text(json.dumps(base))
++        try:
++            if cols not in warmed:  # untimed warm-up: load network, compile kernels for this column count
++                g = torch.Generator(device).manual_seed(1)
++                fit(table(1024, cols, g), target(1024, g)); predict(table(128, cols, g)); torch.cuda.synchronize()
++                warmed.add(cols)
++            g = torch.Generator(device).manual_seed(zlib.crc32(f"{ctx}x{cols}".encode()))
++            x, y, xt = table(ctx, cols, g), target(ctx, g), table(max(a.queries), cols, g)
++            fits, preds = [], {q: [] for q in a.queries}
++            fit_peak = fit_peak_res = 0.0
++            pred_peak = {q: 0.0 for q in a.queries}; pred_peak_res = dict(pred_peak)
++            reps, rep = a.repeats, -1
++            while rep + 1 < reps:
++                rep += 1
++                torch.cuda.synchronize(); torch.cuda.reset_peak_memory_stats(); t = time.perf_counter()
++                fit(x, y); torch.cuda.synchronize()
++                fits.append(time.perf_counter() - t)
++                if rep == 0 and fits[0] > 120:
++                    reps = 1  # slow shape: a single repeat
++                fit_peak = max(fit_peak, gib(torch.cuda.max_memory_allocated())); fit_peak_res = max(fit_peak_res, gib(torch.cuda.max_memory_reserved()))
++                for q in a.queries:
++                    xq = xt[:q]
++                    torch.cuda.synchronize(); torch.cuda.reset_peak_memory_stats(); t = time.perf_counter()
++                    out = predict(xq); torch.cuda.synchronize()
++                    preds[q].append(time.perf_counter() - t)
++                    pred_peak[q] = max(pred_peak[q], gib(torch.cuda.max_memory_allocated())); pred_peak_res[q] = max(pred_peak_res[q], gib(torch.cuda.max_memory_reserved()))
++                    if rep == 0:
++                        np.save(a.pred_dir / f"{backend}_c{ctx}_n{cols}_q{q}.npy", out.numerical.float().cpu().numpy())
++            for q in a.queries:
++                emit(base | {"query_rows": q, "fit_s": round(statistics.median(fits), 4), "fit_s_all": [round(v, 4) for v in fits],
++                             "predict_s": round(statistics.median(preds[q]), 5), "predict_s_all": [round(v, 5) for v in preds[q]],
++                             "fit_peak_allocated_gib": fit_peak, "fit_peak_reserved_gib": fit_peak_res,
++                             "predict_peak_allocated_gib": pred_peak[q], "predict_peak_reserved_gib": pred_peak_res[q]})
++            del x, y, xt
++        except torch.OutOfMemoryError as e:
++            done_failed[cols] = min(done_failed.get(cols, 1 << 60), ctx)
++            for q in a.queries:
++                emit(base | {"query_rows": q, "error": "CUDA OOM: " + str(e)[:200]})
++            torch.cuda.empty_cache()
++        a.marker.write_text("")

@@ -1,0 +1,69 @@
+{
+  "benchmark": "synthetic-runtime-grid",
+  "model": "KumoTabular-Large",
+  "commit": "4b4b1f3d460eab73e6b5005e6229fa378716caed",
+  "pr": null,
+  "branch": "main",
+  "gpu": "NVIDIA GB10",
+  "gpu_count": 1,
+  "settings": [
+    "16-bit",
+    "fp8",
+    "int8"
+  ],
+  "num_estimators": 16,
+  "autocast": "float16",
+  "min_context_rows_8bit": 0,
+  "start": "2026-12-08T07:02:41Z",
+  "end": "2026-12-08T12:21:59Z",
+  "datasets": null,
+  "excluded_datasets": [],
+  "harness": null,
+  "local_changes": [
+    "local_changes.patch"
+  ],
+  "grid": {
+    "context_rows": [
+      1024,
+      8192,
+      131072
+    ],
+    "query_rows": [
+      1,
+      128,
+      1024,
+      8192,
+      16384
+    ],
+    "columns": [
+      10,
+      50,
+      100,
+      500
+    ],
+    "task": "binary classification",
+    "column_types": "all numerical",
+    "data": "random normal features, random balanced binary target"
+  },
+  "timing": {
+    "repeats": 3,
+    "statistic": "median",
+    "method": "wall-clock around fit and predict with CUDA synchronization after an untimed warm-up fit and predict per column count; one fit per (context rows, columns) per repeat is shared by all query sizes, so fit seconds repeat across query rows; fit under autocast, predict under autocast and inference mode; one repeat only when the first fit took longer than 120 s (the 131072-row shapes; fit_repeats gives the count per row)",
+    "peak_memory": "peak allocated GPU memory over the repeats"
+  },
+  "comparison": "max and mean absolute difference of predicted class probabilities and argmax agreement against the 16-bit predictions on the same shape",
+  "env": {
+    "python": "3.12.15",
+    "torch": "2.15.0+cu132",
+    "torch_cuda": "13.2",
+    "triton": "3.9.0",
+    "driver": "580.178.04",
+    "install": "uv pip install at the commit"
+  },
+  "command": {
+    "note": "scripts/sweep.py (in local_changes.patch as benchmark/tabular/synthetic/sweep.py) --backend {torch,fp8,sage}, one process per setting, all shapes forced onto the setting"
+  },
+  "files": {
+    "runtime_grid.csv": "one row per shape and setting; status ok everywhere"
+  }
+}
