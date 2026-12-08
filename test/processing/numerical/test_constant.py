@@ -142,3 +142,14 @@ def test_unique_filter_nan(device: torch.device) -> None:
 
     assert output.numerical_columns == ("2",)
     torch.testing.assert_close(output.numerical, data[:, [2]], equal_nan=True)
+
+
+def test_drop_constant_columns_fits_groups_without_numerical_columns() -> None:
+    numerical = TableTensor.from_tensor(torch.tensor([[1.0, 2.0], [1.0, 3.0]]))
+    empty = TableTensor.from_tensor(torch.empty(2, 0))
+    ensemble = EnsembleTable.from_tables((numerical, empty), (0, 1))
+
+    output = DropConstantColumns().fit_transform_ensemble(ensemble)
+
+    assert output[0].numerical_columns == ("1",)
+    assert output[1].numerical_columns == ()
