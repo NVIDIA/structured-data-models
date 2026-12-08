@@ -10,7 +10,7 @@
   ],
   "start": "2026-12-04T08:04:11Z",
   "end": null,
-  "datasets": 300,
+  "datasets": 142,
   "min_context_rows_8bit": 8192,
   "local_changes": [],
   "datasets_8bit": 80,

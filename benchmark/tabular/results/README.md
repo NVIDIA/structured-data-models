@@ -9,3 +9,4 @@ Small benchmark result files.
 - `<setting>/runs.csv` holds one row per dataset with status, wall time and peak memory.
 - TALENT runs have no `runs.csv`. `<setting>/results_per_dataset.csv` holds one row per dataset (seed-averaged loss and its std, fit and predict time, attention backend used) and `<setting>/leaderboard.csv` holds the average ranks against TALENT's published methods.
 - Kernel microbenchmarks live under `benchmark/kernels/results/<kernel>/<date>_<short sha>_<gpu>/` with a `run.json` and the raw CSV/JSON numbers, e.g. `int8-split-kv/`.
+- Runs from the Dec 4 H100 and RTX 5080 release benchmarks use the bundle summary columns for TabArena too (`task,dataset,fold,repeat,metric_error,...`). Their `leaderboard.csv` sits at run level when both settings share one file, otherwise per setting.

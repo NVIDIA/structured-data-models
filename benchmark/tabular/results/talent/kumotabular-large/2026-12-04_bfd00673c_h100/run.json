@@ -9,7 +9,7 @@
   ],
   "start": "2026-12-04T13:21:09Z",
   "end": null,
-  "datasets": 300,
+  "datasets": 142,
   "min_context_rows_8bit": 8192,
   "local_changes": [
     "main 73a880d49 merged with aki/fu-9-fp8-runtime-context-length a98de8aac and aki/fp8-key-smoothing 947ac70d8 (commit not pushed)"

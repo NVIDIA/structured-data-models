@@ -1,0 +1,52 @@
+dataset,status,reason,start,end,exit,attempts,splits_ok,wall_s,peak_gpu_allocated_gib,peak_gpu_reserved_gib,fp8_forward_calls,max_rss_gib
+airfoil_self_noise,not run,,,,,1,30/30,,,,,
+Amazon_employee_access,ok,,2026-12-04T18:10:52Z,2026-12-04T18:11:53Z,0,1,9/9,61,1.87,3.13,0,4.719
+anneal,not run,,,,,1,30/30,,,,,
+Another-Dataset-on-used-Fiat-500,not run,,,,,1,30/30,,,,,
+APSFailure,not run,,,,,1,9/9,,,,,
+bank-marketing,ok,,2026-12-04T18:03:04Z,2026-12-04T18:04:33Z,0,1,9/9,89,2.07,3.64,0,5.539
+Bank_Customer_Churn,not run,,,,,1,9/9,,,,,
+Bioresponse,not run,,,,,1,9/9,,,,,
+blood-transfusion-service-center,not run,,,,,1,30/30,,,,,
+churn,not run,,,,,1,9/9,,,,,
+coil2000_insurance_policies,not run,,,,,1,9/9,,,,,
+concrete_compressive_strength,not run,,,,,1,30/30,,,,,
+credit-g,not run,,,,,1,30/30,,,,,
+credit_card_clients_default,ok,,2026-12-04T18:23:10Z,2026-12-04T18:24:14Z,0,1,9/9,64,1.88,3.12,0,4.641
+customer_satisfaction_in_airline,ok,,2026-12-04T17:35:51Z,2026-12-04T17:44:22Z,0,1,9/9,511,3.88,6.12,0,11.071
+diabetes,not run,,,,,1,30/30,,,,,
+Diabetes130US,ok,,2026-12-04T18:01:00Z,2026-12-04T18:04:56Z,0,1,9/9,236,3.06,4.9,0,7.441
+diamonds,ok,,2026-12-04T18:11:10Z,2026-12-04T18:12:58Z,0,1,9/9,108,3.88,7.66,0,6.047
+E-CommereShippingData,not run,,,,,1,9/9,,,,,
+Fitness_Club,not run,,,,,1,30/30,,,,,
+Food_Delivery_Time,ok,,2026-12-04T18:06:46Z,2026-12-04T18:08:50Z,0,1,9/9,124,3.31,7.02,0,5.621
+GiveMeSomeCredit,ok,,2026-12-04T17:39:35Z,2026-12-04T17:49:25Z,0,1,9/9,590,3.89,6.51,0,11.954
+hazelnut-spread-contaminant-detection,not run,,,,,1,30/30,,,,,
+healthcare_insurance_expenses,not run,,,,,1,30/30,,,,,
+heloc,not run,,,,,1,9/9,,,,,
+hiva_agnostic,not run,,,,,1,9/9,,,,,
+houses,ok,,2026-12-04T18:26:12Z,2026-12-04T18:26:44Z,0,1,9/9,32,1.64,3.76,0,3.914
+HR_Analytics_Job_Change_of_Data_Scientists,ok,,2026-12-04T18:13:31Z,2026-12-04T18:14:04Z,0,1,9/9,33,1.42,2.7,0,3.931
+in_vehicle_coupon_recommendation,ok,,2026-12-04T18:15:02Z,2026-12-04T18:15:28Z,0,1,9/9,26,1.44,2.03,0,3.631
+Is-this-a-good-customer,not run,,,,,1,30/30,,,,,
+kddcup09_appetency,not run,,,,,1,9/9,,,,,
+Marketing_Campaign,not run,,,,,1,30/30,,,,,
+maternal_health_risk,not run,,,,,1,30/30,,,,,
+miami_housing,ok,,2026-12-04T18:16:22Z,2026-12-04T18:16:48Z,0,1,9/9,26,1.26,2.99,0,3.574
+MIC,not run,,,,,1,30/30,,,,,
+NATICUSdroid,not run,,,,,1,9/9,,,,,
+online_shoppers_intention,ok,,2026-12-04T18:27:45Z,2026-12-04T18:28:13Z,0,1,9/9,28,1.25,2.3,0,3.524
+physiochemical_protein,ok,,2026-12-04T18:15:36Z,2026-12-04T18:17:03Z,0,1,9/9,87,3.33,7.02,0,5.546
+polish_companies_bankruptcy,not run,,,,,1,9/9,,,,,
+qsar-biodeg,not run,,,,,1,30/30,,,,,
+QSAR-TID-11,not run,,,,,1,9/9,,,,,
+QSAR_fish_toxicity,not run,,,,,1,30/30,,,,,
+SDSS17,ok,,2026-12-04T17:55:03Z,2026-12-04T17:58:32Z,0,1,9/9,209,2.67,4.1,0,7.562
+seismic-bumps,not run,,,,,1,9/9,,,,,
+splice,not run,,,,,1,9/9,,,,,
+students_dropout_and_academic_success,not run,,,,,1,9/9,,,,,
+superconductivity,ok,,2026-12-04T18:19:13Z,2026-12-04T18:20:33Z,0,1,9/9,80,2.25,4.25,0,4.828
+taiwanese_bankruptcy_prediction,not run,,,,,1,9/9,,,,,
+website_phishing,not run,,,,,1,30/30,,,,,
+wine_quality,not run,,,,,1,9/9,,,,,
+jm1,not run,,,,,1,9/9,,,,,
