@@ -128,6 +128,7 @@ def test_attention_backend_list_registry() -> None:
 
 
 @onlyCUDA
+@pytest.mark.usefixtures("compilation")
 @pytest.mark.parametrize(
     ("channels", "context"),
     [(32, 513), (32, 32768), (64, 513), (128, 513), (128, 32768), (256, 513)],
@@ -192,13 +193,6 @@ def test_fp8_attention_backend(channels: int, context: int) -> None:
         value=quantized_value,
         **options,
     )
-    supports = torch.compile(backend.supports, fullgraph=True)
-    assert not supports(
-        query=query,
-        key=quantized_key,
-        value=quantized_value,
-        **options,
-    )
     assert backend.supports(
         query=query,
         key=quantized_key,
@@ -221,7 +215,16 @@ def test_fp8_attention_backend(channels: int, context: int) -> None:
             query_scale=None,
             **options,
         )
+        sdpa = SDPA(
+            num_query_heads=query.size(-2),
+            num_key_value_heads=quantized_key.size(-2),
+            attention_backend=backend,
+        )
+        compiled = torch.compile(sdpa, fullgraph=True)(
+            query, quantized_key, quantized_value
+        )
 
+    assert torch.equal(compiled, out)
     assert out.dtype == expected.dtype
     # Relative errors per batch element and head:
     error = (out.float() - expected.float()).square().mean(dim=(1, 3)).sqrt()
@@ -230,6 +233,7 @@ def test_fp8_attention_backend(channels: int, context: int) -> None:
 
 
 @onlyCUDA
+@pytest.mark.usefixtures("compilation")
 @pytest.mark.parametrize(
     ("channels", "context"),
     [(32, 513), (64, 8193), (64, 512), (128, 40), (256, 513)],
@@ -297,13 +301,6 @@ def test_sage_attention_backend(channels: int, context: int) -> None:
         ),
         **options,
     )
-    supports = torch.compile(backend.supports, fullgraph=True)
-    assert not supports(
-        query=query,
-        key=quantized_key,
-        value=quantized_value,
-        **options,
-    )
     assert backend.supports(query, quantized_key, quantized_value, **options)
     assert not backend.use_query_scale
 
@@ -327,7 +324,16 @@ def test_sage_attention_backend(channels: int, context: int) -> None:
                 query_scale=None,
                 **options,
             )
+            sdpa = SDPA(
+                num_query_heads=query.size(-2),
+                num_key_value_heads=quantized_key.size(-2),
+                attention_backend=backend,
+            )
+            compiled = torch.compile(sdpa, fullgraph=True)(
+                query, quantized_key, quantized_value
+            )
 
+        assert torch.equal(compiled, out)
         assert out.dtype == expected.dtype
         # Relative errors per batch element and head:
         error = (

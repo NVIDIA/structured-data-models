@@ -9,6 +9,11 @@ import torch
 from torch import Tensor
 
 from sdm._kernels.flash_attention import flash_attention
+from sdm._kernels.fp8_attention import _triton_fp8_attention, fp8_attention
+from sdm._kernels.sage_attention import (
+    _triton_sage_attention,
+    sage_attention,
+)
 from sdm._kernels.sdpa import sdpa
 from sdm.cache import (
     Float8Tensor,
@@ -16,21 +21,6 @@ from sdm.cache import (
     Int8Tensor,
     QuantizedTensor,
 )
-
-_attn_fwd__qk_e4m3__pv_e4m3__scale_head: Callable[..., Tensor] | None = None
-_attn_fwd__qk_i8__pv_e4m3__scale_block: Callable[..., Tensor] | None = None
-try:
-    from sdm._kernels.triton.attn_fwd__qk_e4m3__pv_e4m3__scale_head import (
-        attn_fwd__qk_e4m3__pv_e4m3__scale_head as _attn_fwd_impl,
-    )
-    from sdm._kernels.triton.attn_fwd__qk_i8__pv_e4m3__scale_block import (
-        attn_fwd__qk_i8__pv_e4m3__scale_block as _i8_attn_fwd_impl,
-    )
-except ImportError:
-    pass
-else:
-    _attn_fwd__qk_e4m3__pv_e4m3__scale_head = _attn_fwd_impl
-    _attn_fwd__qk_i8__pv_e4m3__scale_block = _i8_attn_fwd_impl
 
 T = TypeVar("T", bound="AttentionBackend")
 V = TypeVar("V")
@@ -278,8 +268,8 @@ class FP8AttentionBackend(AttentionBackend):
     queries with one scale per batch element and head, taken from
     ``query_scale`` or computed per call. It runs on GPUs with compute
     capability 8.9, 9.0, 12.0 or 12.1 and 32, 64, 128 or 256 channels per
-    head, and declines masks, padding, causal attention, dropout, gradients,
-    and ``torch.compile``.
+    head, and declines masks, padding, causal attention, dropout and
+    gradients.
 
     Args:
         use_query_scale: Whether to use supplied query scales when available.
@@ -305,8 +295,7 @@ class FP8AttentionBackend(AttentionBackend):
         scale: float | None,
     ) -> bool:
         return (
-            _attn_fwd__qk_e4m3__pv_e4m3__scale_head is not None
-            and not torch.compiler.is_compiling()
+            _triton_fp8_attention is not None
             and isinstance(key, Float8Tensor)
             and isinstance(value, Float8Tensor)
             and _supports_quantized(
@@ -337,48 +326,16 @@ class FP8AttentionBackend(AttentionBackend):
         scale: float | None,
         query_scale: Tensor | None,
     ) -> Tensor:  # [B, Q, Hq, C]
-        assert _attn_fwd__qk_e4m3__pv_e4m3__scale_head is not None
         key, value = cast(Float8Tensor, key), cast(Float8Tensor, value)
-        fp8_query = Float8Tensor.quantize(
-            tensor=query,
-            dim=(-3, -1),
-            scale=query_scale if self.use_query_scale else None,
-        )
-
-        # Launch settings measured to avoid register spills:
-        channels, context = query.size(-1), key.size(-3)
-        wide = channels == 256 or (channels == 128 and context >= 32768)
-        capability = torch.cuda.get_device_capability(query.device)
-        blackwell = capability in {(12, 0), (12, 1)}
-        blackwell_64 = channels == 64 and blackwell
-        blackwell_256 = channels == 256 and blackwell
-
-        v = value.qdata.permute(0, 2, 3, 1)  # [B, Hkv, C, KV]
-        if context % 16:
-            # Zero-pad V rows to a multiple of 16 for aligned loads.
-            padded = v.new_empty(*v.shape[:-1], context + 16 - context % 16)
-            padded[..., context:].zero_()
-            padded[..., :context].copy_(v)
-            v = padded
-
-        out = _attn_fwd__qk_e4m3__pv_e4m3__scale_head(
-            q=fp8_query.qdata.transpose(1, 2).contiguous(),  # [B, Hq, Q, C]
-            k=key.qdata.transpose(1, 2).contiguous(),  # [B, Hkv, KV, C]
-            v=v.contiguous(),  # [B, Hkv, C, KV']
-            qs=fp8_query.scale.transpose(1, 2).contiguous(),  # [B, Hq, 1, 1]
-            ks=key.scale.transpose(1, 2).contiguous(),  # [B, Hkv, 1, 1]
-            vs=value.scale.transpose(1, 2).contiguous(),  # [B, Hkv, 1, 1]
-            dtype=_output_dtype(query),
-            query_tile=32 if blackwell_256 else 64 if channels == 256 else 128,
+        out = fp8_attention(
+            query=query,
+            query_scale=query_scale if self.use_query_scale else None,
+            key=key.qdata,
+            key_scale=key.scale,
+            value=value.qdata,
+            value_scale=value.scale,
             scale=scale,
-            context_tile=64
-            if wide or blackwell_64 or context < 32768
-            else 128,
-            warps=8 if wide and not blackwell_256 else 4,
-            stages=4 if blackwell_64 else 3 if blackwell_256 else 2,
-            accumulation_chunk=0 if blackwell_64 else 16,
-            scale_weights_in_exp=blackwell_64,
-            fuse_score_scale=blackwell_64,
+            dtype=_output_dtype(query),
         )  # [B, Hq, Q, C]
         return out.transpose(1, 2)
 
@@ -400,8 +357,8 @@ class SageAttentionBackend(AttentionBackend):
     It reads keys and values quantized with ``Int8KeyFloat8Value`` and
     quantizes each query row with its own scale. It runs on GPUs with compute
     capability 8.9, 9.0, 12.0 or 12.1 and 32, 64, 128 or 256 channels per
-    head, and declines masks, padding, causal attention, dropout, gradients,
-    and ``torch.compile``.
+    head, and declines masks, padding, causal attention, dropout and
+    gradients.
     """  # noqa: D205
 
     def supports(  # noqa: D102
@@ -417,8 +374,7 @@ class SageAttentionBackend(AttentionBackend):
         scale: float | None,
     ) -> bool:
         return (
-            _attn_fwd__qk_i8__pv_e4m3__scale_block is not None
-            and not torch.compiler.is_compiling()
+            _triton_sage_attention is not None
             and isinstance(key, Int8Tensor)
             and isinstance(value, Float8Tensor)
             and _supports_quantized(
@@ -457,9 +413,8 @@ class SageAttentionBackend(AttentionBackend):
         scale: float | None,
         query_scale: Tensor | None,
     ) -> Tensor:  # [B, Q, Hq, C]
-        assert _attn_fwd__qk_i8__pv_e4m3__scale_block is not None
         key, value = cast(Int8Tensor, key), cast(Float8Tensor, value)
-        out = _attn_fwd__qk_i8__pv_e4m3__scale_block(
+        out = sage_attention(
             q=query.transpose(1, 2),  # [B, Hq, Q, C]
             k=key.qdata.transpose(1, 2),  # [B, Hkv, KV, C]
             v=value.qdata.permute(0, 2, 3, 1),  # [B, Hkv, C, KV]
