@@ -1,0 +1,36 @@
+{
+  "benchmark": "TALENT",
+  "model": "TabICLv2",
+  "commit": "4b4b1f3d460eab73e6b5005e6229fa378716caed",
+  "gpu": "RTX PRO 6000 Blackwell Server Edition",
+  "gpu_count": 1,
+  "settings": [
+    "16-bit"
+  ],
+  "start": "2026-12-08T12:44:58Z",
+  "end": "2026-12-08T14:11:54Z",
+  "datasets": 300,
+  "excluded_datasets": [
+    "walking-activity"
+  ],
+  "min_context_rows_8bit": 0,
+  "local_changes": [
+    "MIN_CONTEXT_ROWS = 0 in benchmark/tabular/fp8.py (local_changes.patch)"
+  ],
+  "datasets_8bit": 300,
+  "command": {
+    "16-bit": "python -m benchmark.tabular.talent.main --model tabiclv2 --dataset-path <dataset-path> --output-dir <output-dir> --dataset <dataset>"
+  },
+  "harness": {
+    "talent": "14869a7",
+    "talent_results_for_ranks": "08301d6"
+  },
+  "env": {
+    "python": "3.12",
+    "torch": "2.15.0+cu132",
+    "torch_cuda": "13.2",
+    "triton": "3.9.0",
+    "driver": "595.112.07",
+    "vars": null
+  }
+}
