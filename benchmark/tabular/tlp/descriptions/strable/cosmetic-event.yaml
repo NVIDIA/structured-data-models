@@ -1,0 +1,133 @@
+description: >-
+  Each row is one cosmetic adverse event report in FDA's adverse event data, served by openFDA's
+  cosmetic event endpoint (reports from 2001 on): Pre-MoCRA reports from the earlier voluntary
+  system and, under the Modernization of Cosmetics Regulation Act of 2022, Expedited (15-Day)
+  serious event reports that the responsible person (the manufacturer, packer or distributor
+  named on the label) must file within 15 business days, with any new medical information
+  within a year, beside Direct voluntary reports from consumers and health professionals.
+  The curators kept reports whose outcomes include death, hospitalization or other serious
+  or important medical event and labeled each by the gravest: Death if listed, else Hospitalization,
+  else Other Serious; reports with only other outcomes (life threatening, disability, required
+  intervention, congenital anomaly) were dropped. They deleted the reaction term Death wherever
+  another term followed it and blanked lists holding only Death, so a reaction list ending
+  in Death, or a blank list, marks a report that coded a death; then they subsampled to 75,000
+  rows keeping class shares. On FDA's form, Hospitalization means an admission or a prolonged
+  stay (an emergency visit counts only if it led to admission), and Other Serious covers medically
+  important events needing neither, which for cosmetics include infection and significant
+  disfigurement: persistent rashes, second or third degree burns, significant hair loss. Most
+  reports name talc body powders (Johnson's Baby Powder, Shower to Shower) with ovarian, fallopian
+  tube or peritoneal cancer or mesothelioma; such reports surged after 2015 with the lawsuits
+  against Johnson and Johnson. FDA calls the link between genital talc use and ovarian cancer
+  possible but unproven, and asbestos, which can occur near talc deposits, is the main cause
+  of mesothelioma. Whether a cancer report carries Death tends to track how lethal the cancer
+  is: over half of ovarian cancers are found after spreading to distant sites, only about
+  half of women with invasive epithelial ovarian cancer survive five years (92 percent when
+  localized, 71 regional, 32 distant), fewer past age 60, fallopian tube cancer is similar,
+  and pleural mesothelioma's five-year survival is about 15 percent. So a cancer report of
+  any stage may carry Death, likelier at stage III or IV, with mesothelioma, at older age
+  and when the event began years before the report, while hair loss, rashes, burns or infections
+  fit Other Serious unless an admission or a death is listed. Reaction terms name the condition,
+  not the care received, so Hospitalization is hard to tell from Other Serious.
+column_descriptions:
+  "report_number": >-
+    FDA's case number for the report
+  "age": >-
+    patient's age in the unit of age_unit; among cancer reports older age leans Death, as
+    ovarian cancer survival falls with age
+  "age_unit": >-
+    unit of age: Year(s), Decade(s) (age given in decades), Month(s), Week(s) or Day(s)
+  "gender": >-
+    patient's sex; ovarian and fallopian tube cancer reports concern women
+  "event_date": >-
+    date the event began as reported, in mixed and often partial formats such as 2015, 01-Jan-15
+    or 15-Feb; an event years before the received dates leaves more time for a death to be
+    reported
+  "latest_received_date": >-
+    date FDA received the latest version of the report, YYYYMMDD, later than initial_received_date
+    when follow-ups came in
+  "reactions": >-
+    MedDRA terms, listed alphabetically; after the curators' cleaning a list ending in Death,
+    or a blank, marks a coded death; stage III or IV cancer and mesothelioma lean Death; hair
+    loss, rashes, burns or infections fit Other Serious
+  "report_type": >-
+    Pre-MoCRA (report from the earlier system), Expedited (15-Day) (mandatory serious report
+    from the responsible person), Direct (voluntary report from a consumer or health professional)
+    or Non-Expedited (Periodic) (an industry report the form reserves for non-serious events)
+  "initial_received_date": >-
+    date FDA first received the report, YYYYMMDD
+  "report_version": >-
+    case version: 1 is the initial report, higher numbers are follow-ups with new medical
+    or other information, which can add a later hospitalization or death
+  "products": >-
+    the suspect (or concomitant) products by name; talc powders such as Johnson's Baby Powder
+    and Shower to Shower go with the cancer reports, others are hair, skin and makeup products
+  "legacy_report_id": >-
+    the report's number in the earlier system, such as 2021-CFS-011967 with the year received,
+    or an older plain number; often blank
+class_descriptions:
+  "Death": >-
+    the report lists death as an outcome of the event
+  "Hospitalization": >-
+    the report lists an inpatient admission or a prolonged stay, and no death
+  "Other Serious or Important Medical Event": >-
+    a serious event with neither death nor hospitalization listed: a medically important event
+    or, for cosmetics, an infection or significant disfigurement
+sources:
+  - >-
+    STRABLE preprocessing script (raw openFDA cosmetic-event.json; patient fields unpacked;
+    label Death if listed, else Hospitalization, else Other Serious or Important Medical Event,
+    other reports dropped; reaction text 'Death, ' removed and a lone Death set missing; stratified
+    subsample to 75,000 rows): https://github.com/soda-inria/strable/blob/main/scripts/script_preprocess_data/preprocess_fda_cosmetic-event.py
+  - >-
+    STRABLE list cleaning (lists joined in their stored order): https://github.com/soda-inria/strable/blob/main/src/utils_preprocess.py
+  - >-
+    openFDA cosmetic adverse events overview (responsible person must report serious adverse
+    events within 15 business days and new medical information within a year; serious adverse
+    event definition including infection and significant disfigurement; reports from 2001):
+    https://open.fda.gov/apis/cosmetic/event/
+  - >-
+    openFDA cosmetic event field definitions (report_version, legacy_report_id, report_type,
+    received dates, event_date, products and role, patient age and age_unit including Decade(s),
+    MedDRA reactions, outcome values death, hospitalization, other serious, disability, required
+    intervention, life threatening, congenital anomaly): https://open.fda.gov/fields/cosmeticevent.yaml
+  - >-
+    FDA, How to Report a Cosmetic Product Related Complaint (MoCRA enacted December 29, 2022;
+    section 605 serious reports within 15 business days; voluntary reports through MedWatch):
+    https://www.fda.gov/cosmetics/cosmetics-compliance-enforcement/how-report-cosmetic-product-related-complaint
+  - >-
+    Instructions for Form FDA 3500A (Death checked if death was an outcome; Hospitalization
+    means admission or prolonged stay, an emergency visit only if admitted; Other Serious
+    for cosmetics covers infection or significant disfigurement such as persistent rashes,
+    second or third degree burns, significant hair loss; 15-day reports for serious events;
+    Non-expedited (Periodic) for non-serious cosmetic events; follow-ups): https://www.fda.gov/media/133177/download
+  - >-
+    FDA cosmetics adverse event dashboard FAQ (voluntary reports from consumers, health care
+    providers and industry; mandatory serious reports from responsible persons; case versions,
+    1 for the initial report and higher for follow-ups; publicity influences reporting): https://fis.fda.gov/extensions/FPD-FAQ-OCAC/FPD-FAQ-OCAC.html
+  - >-
+    Jacob et al. 2018, JNCI Cancer Spectrum, cancer reports for cosmetics in CAERS 2004 to
+    2017 (ovarian cancer reports dominated, mostly with product names redacted; nonredacted
+    ones mostly talc powders; most ovarian cancer reports came after 2015 with the lawsuits
+    against Johnson and Johnson): https://pdfs.semanticscholar.org/3eff/650f747e1b7101e45201d4a9b2714547f1d9.pdf
+  - >-
+    FDA, Talc (literature since the 1960s suggests a possible association of genital talc
+    use with ovarian cancer, not conclusively demonstrated; talc and asbestos occur near each
+    other; asbestos a known carcinogen when inhaled): https://www.fda.gov/cosmetics/cosmetic-ingredients/talc
+  - >-
+    American Cancer Society, survival rates for ovarian and fallopian tube cancer (invasive
+    epithelial five-year relative survival 92 percent localized, 71 regional, 32 distant,
+    51 all stages; fallopian tube 54 all stages): https://www.cancer.org/cancer/types/ovarian-cancer/detection-diagnosis-staging/survival-rates.html
+  - >-
+    NCI SEER Cancer Stat Facts, ovarian cancer (54 percent diagnosed at distant stage; overall
+    five-year relative survival 52 percent; median age 63 at diagnosis): https://seer.cancer.gov/statfacts/html/ovary.html
+  - >-
+    Chan et al. 2006, British Journal of Cancer, SEER epithelial ovarian cancer 1988 to 2001
+    (five-year disease-specific survival 58.8 percent at 30 to 60 against 35.3 percent over
+    60; older women more often diagnosed at advanced stage; the age gap persists after adjusting
+    for stage): https://pmc.ncbi.nlm.nih.gov/articles/PMC2360593/
+  - >-
+    American Cancer Society, mesothelioma survival statistics (pleural mesothelioma five-year
+    relative survival 15 percent all stages): https://www.cancer.org/cancer/types/malignant-mesothelioma/detection-diagnosis-staging/survival-statistics.html
+  - >-
+    American Cancer Society, mesothelioma risk factors (asbestos by far the biggest risk factor,
+    for pleural and peritoneal mesothelioma): https://www.cancer.org/cancer/types/malignant-mesothelioma/causes-risks-prevention/risk-factors.html

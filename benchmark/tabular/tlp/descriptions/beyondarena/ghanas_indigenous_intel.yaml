@@ -1,0 +1,123 @@
+description: >-
+  Each row is one rainfall forecast that a trained farmer in Ghana's Pra River Basin submitted
+  between late May and July 2025 through the Smart Indigenous Weather App (KNUST), released
+  as Zindi's Ghana's Indigenous Intel Challenge. Zindi says gauges were installed on the farms
+  of 25 farmers in the Central, Eastern and Ashanti regions, who forecast rain for the next
+  12 or 24 hours from indigenous ecological indicators (clouds, sun, wind, moon, heat, trees,
+  animals) and recorded daily rainfall. The target, renamed rainfall by the BeyondArena curators
+  (who otherwise only dropped the ID), is the measured rain in four categories; the curators
+  frame the task as correcting the farmers' forecasts. No source gives the millimetre cut-offs
+  of the categories. The period lies in the main rainy season (April to July in the basin's
+  Offin catchment). Forecaster's note. First, farmer and village: forecasting skill differs
+  widely between farmers (daily hit rates of 16 to 61 percent in one study), rain can fall
+  in one village and not the next, and outcomes come from gauges on the farmers' own farms,
+  so a farmer's forecasts for the same day tend to share one. Second, the sign: Ghanaian farmers
+  read thick clouds gathering in the east, strong west-to-east wind, a halo around the sun
+  or moon, intense sunshine or heat, and fog as rain within hours to days, and heavy overnight
+  dew or a clear, starry sky as no rain; thunder and lightning mark a thunderstorm, a rain
+  shower. Clouds serve mostly to forecast medium and heavy rain, heat light rain, and fog
+  brings mostly drizzle. Most signs point to rain and single signs raise many false alarms,
+  while several agreeing signs forecast far better; stated certainty did not track accuracy
+  in a northern study. Reading a row: with no sign recorded, the farmer, village and date
+  carry the call; storm clouds, west wind or thunder point toward MEDIUMRAIN or HEAVYRAIN,
+  heat or fog alone toward SMALLRAIN at most, dew or a clear sky toward NORAIN; rain size
+  is hard to call, as farmers named the right rain type for only 6 to 17 percent of rain events.
+  Confident calls are warranted only when several signs agree (a halo, gathering clouds and
+  west wind for rain; heavy dew or clear skies for none); single signs and the choice among
+  rain sizes are close calls.
+column_descriptions:
+  "user_id": >-
+    farmer's ID (42 here, more than the 25 farms with gauges); forecasting skill differs widely
+    between farmers, and each farm's gauge records its own rain
+  "confidence": >-
+    undocumented; three levels 0.3, 0.6 and 1.0, apparently the farmer's stated certainty;
+    in a comparable Ghana study stated certainty did not track forecast accuracy
+  "predicted_intensity": >-
+    undocumented; four levels 0, 0.33, 0.66 and 1, possibly the farmer's forecast of no, small,
+    medium or heavy rain; 0 is most common; farmers rarely get the rain size right
+  "community": >-
+    farmer's village, with inconsistent spelling, capitals and trailing spaces (for example
+    'Akropong' and 'Akropong '); rain can differ between neighbouring villages
+  "district": >-
+    atiwa_west (Atiwa West, Eastern Region), assin_fosu (Assin Fosu, Central Region) or obuasi_east
+    (Obuasi East, Ashanti Region), all in the Pra River Basin
+  "prediction_time": >-
+    submission time, late May to July 2025, in the main rainy season; the forecast covers
+    the next 12 or 24 hours; runs of submissions seconds apart occur
+  "indicator": >-
+    ecological sign behind the forecast, blank for about 95 percent of rows; clouds, wind,
+    sun, heat, moon halos and fog are read as rain coming, heavy dew as no rain
+  "indicator_description": >-
+    detail of the sign, blank for about 97 percent; thick clouds gathering in the east mean
+    rain within hours to three days, intense sunshine rain within days, light fog drizzle
+  "time_observed": >-
+    when the sign was seen (DAWN to NIGHT, or ALL_DAY), blank for 99 percent; signs are time-specific,
+    such as a red halo at sunset or dew overnight
+  "forecast_length": >-
+    forecast horizon in hours, 12 or 24, as Zindi describes; no source ties it to the outcome
+class_descriptions:
+  "HEAVYRAIN": >-
+    heavy rain measured in the forecast period; threshold not published (a comparable Ghana
+    study used above 37 mm a day)
+  "MEDIUMRAIN": >-
+    medium rain measured in the forecast period; threshold not published (comparable study:
+    19 to 37 mm a day)
+  "NORAIN": >-
+    no rain measured at the gauge for the forecast period
+  "SMALLRAIN": >-
+    small or light rain measured in the forecast period; threshold not published (comparable
+    study: 0.1 to 19 mm a day, drizzle that does not soak the soil)
+sources:
+  - >-
+    Curation (target column Target renamed rainfall and described as the actual amount of
+    rain in four categories; ID dropped; task framed as correcting the farmers' forecasts):
+    https://github.com/TabArena/data-foundry/blob/main/datasets/beyond_iid/temporal/ghanas_indigenous_intel/ghanas_indigenous_intel.ipynb
+  - >-
+    Zindi competition description, data description and evaluation, read through the Zindi
+    API (Pra River Basin; Smart Indigenous Weather App; gauges at 25 farmers in Central, Eastern
+    and Ashanti; daily rainfall, forecast type no, small, medium or heavy, indicators, 12
+    and 24 hour forecasts; actual measured rainfall in the training data): https://api.zindi.africa/v1/competitions/ghana-indigenous-intel-challenge
+  - >-
+    Kaggle mirror schema (column names and types, no descriptions): https://www.kaggle.com/datasets/phantom50/ghanas-indigenous-intel-dataset/croissant/download
+  - >-
+    DIPPER Lab, Smart Indigenous Weather project page (KNUST with the Ghana Meteorological
+    Agency): https://dipperlab.knust.edu.gh/projects/d00bfaff-1812-464b-a391-7c097bf0bd59
+  - >-
+    Tech Review Africa on the app's launch in Assin Fosu (farmers' reliability varies, some
+    reaching 82 percent): https://mail.techreviewafrica.com/public/news/2349/ghanaian-farmers-gain-cutting-edge-weather-tools-with-ai4sds-smart-indigenous-app
+  - >-
+    Nyadzi, Werners, Biesbroek and Ludwig (2020), Techniques and skills of indigenous weather
+    and seasonal climate forecast in Northern Ghana, Climate and Development (rain classes
+    0.1 to 19, 19 to 37, above 37 mm a day; indicator meanings: dark or north-east clouds,
+    west-to-east wind, hot humid weather, fog as drizzle, moon ring, sun halo, cloudless sky
+    as no rain; clouds used for medium and high rain, heat for low rain; hit rates 16 to 61
+    percent by farmer; rain-type hit rates 17, 16 and 6 percent; certainty unrelated to accuracy;
+    rain differs between neighbouring villages): https://edepot.wur.nl/536296
+  - >-
+    Gbangou, van Slobbe, Ludwig, Kranjac-Berisavljevic and Paparrizos (2021), Harnessing local
+    forecasting knowledge on weather and climate in Ghana, Weather, Climate, and Society (southern
+    Ghana indicators: sea wind west to east, sun halo at sunset, intense sunshine, thick clouds
+    in the east, moon ring as rain within 1 to 7 days; heavy overnight dew as no rain next
+    day; indicators detect most rain days but with false-alarm rates of 0.24 to 0.80; halo
+    best; combining indicators raises skill): https://edepot.wur.nl/540525
+  - >-
+    Paparrizos, Attoh, Sutanto, Snoeren and Ludwig (2023), Local rainfall forecast knowledge
+    across the globe, Science of the Total Environment (72 to 86 percent of indicators signal
+    wet conditions; high-intensity sunshine as rain within one to seven days in Greater Accra):
+    https://edepot.wur.nl/635324
+  - >-
+    Gyampoh, Amisah, Idinoba and Nkem (2009), Using traditional knowledge to cope with climate
+    change in rural Ghana, Unasylva (Offin basin rainy seasons: main April to July, minor
+    September to October): https://www.fao.org/4/i0670e/i0670e14.htm
+  - >-
+    Afriyie, Bessah, Attoh, Amoah and others, Climate Information Services and Farm-Level
+    Decision-Making in the Pra River Basin of Ghana, Research Square preprint (basin extent,
+    Offin as a Pra tributary, farmers' use of ecological indicators): https://www.researchsquare.com/article/rs-5501950/v1
+  - >-
+    NOAA National Severe Storms Laboratory, Thunderstorm Basics (a thunderstorm is a rain
+    shower with thunder; all thunderstorms have lightning; sun-heated surface air rising by
+    convection forms the storm cloud; thunderstorm rainfall can cause flash flooding): https://www.nssl.noaa.gov/education/svrwx101/thunderstorms/
+  - >-
+    District regions: Atiwa West District, Eastern Region: https://en.wikipedia.org/wiki/Atiwa_West_District
+    ; Assin Fosu, Central Region: https://en.wikipedia.org/wiki/Assin_Fosu ; Obuasi East District,
+    Ashanti Region: https://en.wikipedia.org/wiki/Obuasi_East_District

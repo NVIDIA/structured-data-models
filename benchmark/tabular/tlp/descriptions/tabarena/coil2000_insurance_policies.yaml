@@ -1,0 +1,263 @@
+description: >-
+  Each row is one customer of a Dutch insurance company, from the data Sentient Machine Research
+  supplied for the CoIL Challenge 2000; the curators merged the original 5,822 training and
+  4,000 test customers (about 15 percent of rows are duplicates). The target says whether
+  the customer holds a caravan (mobile home) insurance policy. Only about 6 percent do (348
+  of 5,822 and 238 of 4,000), so No is the default. The first 43 columns describe the customer's
+  zip code area, not the person: shares coded 0 = 0%, 1 = 1 to 10%, 2 = 11 to 23%, 3 = 24
+  to 36%, 4 = 37 to 49%, 5 = 50 to 62%, 6 = 63 to 75%, 7 = 76 to 88%, 8 = 89 to 99%, 9 = 100%.
+  The rest are the customer's own policies: counts, and premium contribution levels in Dutch
+  guilders, 0 = none, 1 = f 1 to 49, 2 = f 50 to 99, 3 = f 100 to 199, 4 = f 200 to 499, 5
+  = f 500 to 999, 6 = f 1,000 to 4,999, 7 = f 5,000 to 9,999, 8 = f 10,000 to 19,999, 9 =
+  f 20,000 or more. Note from the challenge's winning entries. Caravans are towed by cars,
+  and car insurance is by far the strongest sign: customers with a car policy hold caravan
+  cover several times as often as those without one. Two car policies, or one at contribution
+  level 6 or more, leans most to Yes, the higher the premium the likelier; a single car policy
+  at level 5 falls below average. Next come purchasing power class 5 or higher, especially
+  7 or higher; a private third party (liability) policy; a boat policy, rare but strongly
+  linked; a social security policy; and a fire policy at level 3 or above, especially 4. Together
+  these mark car owners who are wealthier than average and carry more insurance. Zip code
+  demographics add little once the policies are known, and lifestyle types lean only weakly.
+  Reading a row: no car policy is a near certain No; a high car premium or two car policies,
+  with high purchasing power and other policies, raises the odds but seldom past one in five.
+  Confident calls are warranted only for No: even the winning entry's 800 best prospects held
+  just 15 percent owners.
+column_descriptions:
+  "customerSubtype": >-
+    lifestyle subtype of the zip code area (41 codes, 39 occur), weak signal: Middle class
+    families, Affluent young families, High Income, expensive child lean Yes; Young and rising,
+    Mixed rurals, Low income catholics lean No
+  "numberOfHouses": >-
+    number of houses, 1 to 10, a zip code area field
+  "avgSizeHousehold": >-
+    average household size in the zip code area, 1 to 6 persons
+  "avgAge": >-
+    average age band of the zip code area, from 20 to 30 years up to 70 to 80 years
+  "customerMainType": >-
+    lifestyle main type of the zip code area, 10 groups; Driven Growers, then Successful hedonists,
+    lean Yes; Farmers strongly No; Living well, Cruising Seniors and Retired and Religeous
+    lean No
+  "romanCatholic": >-
+    share of Roman Catholics in the zip code area, shown as a percent band label
+  "protestant": >-
+    share of Protestants in the zip code area, share code 0 to 9
+  "otherReligion": >-
+    share of other religions in the zip code area, share code 0 to 9
+  "noReligion": >-
+    share with no religion in the zip code area, share code 0 to 9
+  "married": >-
+    share of married people in the zip code area, share code 0 to 9
+  "livingTogether": >-
+    share of unmarried couples living together in the area, share code 0 to 9
+  "otherRelation": >-
+    share in other relationship types in the zip code area, share code 0 to 9
+  "singles": >-
+    share of singles in the zip code area, share code 0 to 9
+  "householdWithoutChildren": >-
+    share of households without children in the area, share code 0 to 9
+  "householdWithChildren": >-
+    share of households with children in the area, share code 0 to 9
+  "highLevelEducation": >-
+    share with high level education in the area, share code 0 to 9; follows income rather
+    than acting on its own
+  "mediumLevelEducation": >-
+    share with medium level education in the area, share code 0 to 9
+  "lowerLevelEducation": >-
+    share with lower level education in the area, share code 0 to 9; follows low income, a
+    high share leans No
+  "highStatus": >-
+    share in high status occupations in the area, share code 0 to 9
+  "entrepreneur": >-
+    share of entrepreneurs in the zip code area, share code 0 to 9
+  "farmer": >-
+    share of farmers in the zip code area, share code 0 to 9; farming areas lean No
+  "middleManagement": >-
+    share in middle management in the zip code area, share code 0 to 9
+  "skilledLabourers": >-
+    share of skilled labourers in the zip code area, share code 0 to 9
+  "unskilledLabourers": >-
+    share of unskilled labourers in the zip code area, share code 0 to 9
+  "socialClassA": >-
+    share in social class A in the zip code area, share code 0 to 9
+  "socialClassB1": >-
+    share in social class B1 in the zip code area, share code 0 to 9
+  "socialClassB2": >-
+    share in social class B2 in the zip code area, share code 0 to 9
+  "socialClassC": >-
+    share in social class C in the zip code area, share code 0 to 9
+  "socialClassD": >-
+    share in social class D in the zip code area, share code 0 to 9
+  "rentedHouse": >-
+    share of rented homes in the zip code area, share code 0 to 9
+  "homeOwners": >-
+    share of owner occupied homes in the zip code area, share code 0 to 9
+  "oneCar": >-
+    share of households with one car in the area, share code 0 to 9
+  "twoCars": >-
+    share of households with two cars in the area, share code 0 to 9
+  "noCar": >-
+    share of households without a car in the area, share code 0 to 9; a high share leans No
+  "nationalHealthService": >-
+    share insured through the National Health Service in the zip code area, share code 0 to
+    9
+  "privateHealthInsurance": >-
+    share with private health insurance in the zip code area, share code 0 to 9
+  "incomeLessThan30k": >-
+    share of household incomes below f 30,000 in the area, share code 0 to 9; a high share
+    leans No
+  "income30To45k": >-
+    share of household incomes f 30,000 to 45,000 in the area, share code 0 to 9
+  "income45To75k": >-
+    share of household incomes f 45,000 to 75,000 in the area, share code 0 to 9
+  "income75To122k": >-
+    share of household incomes f 75,000 to 122,000 in the area, share code 0 to 9
+  "incomeAbove123k": >-
+    share of household incomes above f 123,000 in the area, share code 0 to 9
+  "averageIncome": >-
+    average income level of the zip code area, 0 to 9; higher leans Yes, overlapping purchasing
+    power
+  "purchasingPowerClass": >-
+    purchasing power class of the zip code area, 1 to 8; 5 and up leans Yes, especially 7
+    and up, with a slight dip at the very top in one study; low classes lean No
+  "contributionPrivateThirdPartyInsurance": >-
+    premium band for private third party (liability) insurance, shown as a guilder label;
+    any policy leans Yes
+  "contributionThirdPartyInsuranceFirms": >-
+    premium level for third party insurance for firms, 0 = none
+  "contributionThirdPartyInsuranceAgriculture": >-
+    premium level for agricultural third party insurance, 0 = none
+  "contributionCarPolicies": >-
+    premium level for car policies, the strongest field: 0 leans No, 5 (f 500 to 999) is below
+    average, 6 (f 1,000 to 4,999) and up lean Yes, more as it rises
+  "contributionDeliveryVanPolicies": >-
+    premium level for delivery van policies, 0 = none
+  "contributionMotorcycleScooterPolicies": >-
+    premium level for motorcycle or scooter policies, 0 = none
+  "contributionLorryPolicies": >-
+    premium level for lorry policies, 0 = none
+  "contributionTrailerPolicies": >-
+    premium level for trailer policies, 0 = none
+  "contributionTractorPolicies": >-
+    premium level for tractor policies, 0 = none
+  "contributionAgriculturalMachinesPolicies": >-
+    premium level for agricultural machine policies, 0 = none
+  "contributionMopedPolicies": >-
+    premium level for moped policies, 0 = none
+  "contributionLifeInsurances": >-
+    premium level for life insurance, 0 = none
+  "contributionPrivateAccidentInsurancePolicies": >-
+    premium level for private accident insurance, 0 = none
+  "contributionFamilyAccidentsInsurancePolicies": >-
+    premium level for family accident insurance, 0 = none
+  "contributionDisabilityInsurancePolicies": >-
+    premium level for disability insurance, 0 = none
+  "contributionFirePolicies": >-
+    premium level for fire policies; 3 and above (f 100 or more), especially 4, lean Yes;
+    the relation is not monotone
+  "contributionSurfboardPolicies": >-
+    premium level for surfboard policies, 0 = none
+  "contributionBoatPolicies": >-
+    premium level for boat policies; any boat policy, though rare, leans strongly Yes
+  "contributionBicyclePolicies": >-
+    premium level for bicycle policies, 0 = none
+  "contributionPropertyInsurancePolicies": >-
+    premium level for property insurance, 0 = none
+  "contributionSocialSecurityInsurancePolicies": >-
+    premium level for social security insurance; a policy leans Yes
+  "numberOfPrivateThirdPartyInsurance": >-
+    number of private third party (liability) policies held; one or more leans Yes
+  "numberOfThirdPartyInsuranceFirms": >-
+    number of third party policies for firms held
+  "numberOfThirdPartyInsuranceAgriculture": >-
+    number of agricultural third party policies held
+  "numberOfCarPolicies": >-
+    number of car policies held; 0 leans strongly No, 2 or more leans Yes; read with the car
+    premium level
+  "numberOfDeliveryVanPolicies": >-
+    number of delivery van policies held
+  "numberOfMotorcycleScooterPolicies": >-
+    number of motorcycle or scooter policies held
+  "numberOfLorryPolicies": >-
+    number of lorry policies held by the customer
+  "numberOfTrailerPolicies": >-
+    number of trailer policies held by the customer
+  "numberOfTractorPolicies": >-
+    number of tractor policies held by the customer
+  "numberOfAgriculturalMachinesPolicies": >-
+    number of agricultural machine policies held
+  "numberOfMopedPolicies": >-
+    number of moped policies held by the customer
+  "numberOfLifeInsurances": >-
+    number of life insurance policies held
+  "numberOfPrivateAccidentInsurancePolicies": >-
+    number of private accident insurance policies held
+  "numberOfFamilyAccidentsInsurancePolicies": >-
+    number of family accident insurance policies held
+  "numberOfDisabilityInsurancePolicies": >-
+    number of disability insurance policies held
+  "numberOfFirePolicies": >-
+    number of fire policies held; a single fire policy with a higher premium leans Yes
+  "numberOfSurfboardPolicies": >-
+    number of surfboard policies held by the customer
+  "numberOfBoatPolicies": >-
+    number of boat policies held; one or more leans strongly Yes
+  "numberOfBicyclePolicies": >-
+    number of bicycle policies held by the customer
+  "numberOfPropertyInsurancePolicies": >-
+    number of property insurance policies held
+  "numberOfSocialSecurityInsurancePolicies": >-
+    number of social security insurance policies held; one or more leans Yes
+class_descriptions:
+  "No": >-
+    does not hold a caravan (mobile home) insurance policy, CARAVAN 0 in the original coding
+  "Yes": >-
+    holds a caravan (mobile home) insurance policy, CARAVAN 1 in the original coding
+sources:
+  - >-
+    TabArena curation (training and validation files merged, semantic column names, ordinal
+    codes decoded where possible, 15 percent duplicates; reference van der Putten and van
+    Someren 2000): https://www.openml.org/api/v1/json/data/46916
+  - >-
+    UCI data dictionary of the TIC 2000 benchmark (attributes 1 to 43 from zip codes, 44 to
+    85 product ownership, CARAVAN number of mobile home policies 0 to 1, code lists L0 to
+    L4 for subtypes, age, main types, percentage shares and guilder contributions): https://archive.ics.uci.edu/ml/machine-learning-databases/tic-mld/TicDataDescr.txt
+  - >-
+    UCI KDD archive page (5,822 training and 4,000 test customers; all variables starting
+    with M are zip code variables): https://archive.ics.uci.edu/ml/machine-learning-databases/tic-mld/tic.data.html
+  - >-
+    Challenge overview, van der Putten, de Ruiter and van Someren (2000) (238 owners among
+    the 4,000 test customers; the winner found 121 among his 800 selected; the winner kept
+    only purchasing power among zip code fields and built car and fire policy attributes):
+    https://liacs.leidenuniv.nl/~puttenpwhvander/library/cc2000/PUTTEN~1.pdf
+  - >-
+    Winning entry, Elkan (2000) (strongest predictor one car policy at contribution level
+    6 or two car policies; purchasing power 5 or higher, especially 7; private third party,
+    boat and social security policies; single fire policy at level 4; single car policy at
+    level 5 below average; demographic and lifestyle fields not significant independent predictors):
+    https://liacs.leidenuniv.nl/~puttenpwhvander/library/cc2000/ELKANP~1.pdf
+  - >-
+    Elkan (2001), Magical thinking in data mining: lessons from CoIL Challenge 2000, KDD (348
+    of 5,822 owners; caravans are towed by cars; 9.3 percent owners among car policy holders,
+    2.5 percent without a car policy; 14 owners among 613 customers at car level 5): https://cseweb.ucsd.edu/~elkan/kddcoil.pdf
+  - >-
+    Description task winner, Kim and Street (2000) (car contribution the largest difference,
+    roughly linear above f 1,000; no car policies extremely unlikely; purchasing power rises
+    then dips at the very top; education follows income; main types Driven Growers and Successful
+    hedonists likely, Living well, Cruising Seniors, Retired and Religious unlikely, Farmers
+    extremely unlikely; subtypes Middle class families, Affluent young families, High income
+    expensive child, High status seniors likely, Young and rising, Mixed rurals, Large family
+    farms, Young low educated, Low income catholics unlikely; rules with confidence about
+    11 to 15 percent; avoid low income and no car customers): https://liacs.leidenuniv.nl/~puttenpwhvander/library/cc2000/STREET~1.pdf
+  - >-
+    Runner up Koudijs (2000) (car contribution 6, f 1,000 to 4,999, the most decisive trait;
+    boat policy holders about 40 percent owners on few cases; main type and average income
+    combine): https://liacs.leidenuniv.nl/~puttenpwhvander/library/cc2000/KOUDIJ~1.pdf
+  - >-
+    Leckie and Ferra (2000) (owners spend more than f 1,000 on car and more than f 100 on
+    fire insurance; boat insurance raises the odds; purchasing power 5 or higher with fire
+    f 200 or more): https://liacs.leidenuniv.nl/~puttenpwhvander/library/cc2000/LECKIE~1.pdf
+  - >-
+    van der Putten and van Someren (2004), A bias-variance analysis of a real world learning
+    problem: The CoIL Challenge 2000, Machine Learning 57, 177-195 (6 percent owners; weak,
+    noisy relation; most predictive fields car contribution, number of car policies, purchasing
+    power and fire contribution, approximately monotone but not completely): https://liacs.leidenuniv.nl/~puttenpwhvander/library/2004vdPvSBiasVariance.pdf

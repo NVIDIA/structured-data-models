@@ -1,0 +1,77 @@
+description: >-
+  Each row is one product shipment from the customer database of an international e-commerce
+  company that sells electronic products, published on Kaggle in 2021 by Prachi Gopalani as
+  a customer analytics project; the company, its country and the period are not named, and
+  the file is described only as 10,999 cleaned observations. A row joins the warehouse block
+  the product left from, the transport mode and the product's weight, price, discount and
+  importance class with the customer's gender, number of prior purchases, enquiry calls about
+  the shipment and rating. The target ArrivedLate renames the source column Reached.on.Time_Y.N,
+  which despite its name is coded 1 when the product did NOT reach on time: Yes is a late
+  delivery, No an on-time one. TabArena dropped the id, shuffled rows that came ordered, and
+  flagged two anomalies: the target seems only loosely connected to the fields, with source
+  information missing and possible translation issues, and block F may merge blocks E and
+  F, since the dictionary names blocks A to E. No base rate is published. Logistics note on
+  what the sources support. Discount_offered is the one field with a published mechanism:
+  large promotions bring a surge of orders that strains delivery capacity, to the point that
+  online retailers plan delayed delivery during them, so a deep discount, far above the typical
+  values of about 4 to 10, leans Yes. The dictionary does not say when the care calls and
+  the rating happened relative to the delivery, nor whether product importance changes handling,
+  so these fields, like transport mode, weight, price, prior purchases, warehouse block and
+  gender, carry no documented direction. Reading a row: a deep discount leans late; without
+  one, no documented pointer favours either class. Confident calls are rarely warranted: even
+  a deep discount is only a lean, since the curators found the fields loosely tied to the
+  outcome.
+column_descriptions:
+  "Warehouse_block": >-
+    block of the company's warehouse the product left from: A, B, C, D or F; the dictionary
+    names A to E, and the curators suspect F merges E and F; no documented direction
+  "Mode_of_Shipment": >-
+    transport mode used for the shipment: Ship, Flight or Road; no documented direction
+  "Customer_care_calls": >-
+    number of calls made to enquire about the shipment, 2 to 7; whether they came before or
+    after the due date is undocumented; no documented direction
+  "Customer_rating": >-
+    rating recorded from the customer, 1 lowest (worst) to 5 highest (best); the dictionary
+    leaves unclear who rated whom and when; no documented direction
+  "Cost_of_the_Product": >-
+    price of the product in US dollars; no documented direction
+  "Prior_purchases": >-
+    number of purchases the customer had made before; no documented direction
+  "Product_importance": >-
+    the company's own importance class for the product: low, medium or high; the dictionary
+    does not say it changes handling; no documented direction
+  "Gender": >-
+    customer's gender, F for female or M for male; no documented direction
+  "Discount_offered": >-
+    discount offered on this product, units not stated, typically about 4 to 10 and up to
+    65; a deep discount leans late, as promotions strain delivery capacity
+  "Weight_in_gms": >-
+    weight of the product in grams, about 1 to 8 kg; no documented direction
+class_descriptions:
+  "No": >-
+    the product reached the customer on time (source Reached.on.Time_Y.N 0)
+  "Yes": >-
+    the product did not reach on time, a late delivery (source Reached.on.Time_Y.N 1)
+sources:
+  - >-
+    Data dictionary and context (international e-commerce company selling electronic products;
+    10,999 observations of 12 variables; warehouse divided into blocks A to E; modes Ship,
+    Flight, Road; care calls made to enquire about the shipment; rating 1 worst to 5 best;
+    cost in US dollars; target 1 = product NOT reached on time, 0 = reached on time; posted
+    as a customer analytics project): Kaggle description, https://www.kaggle.com/api/v1/datasets/view/prachi13/customer-analytics
+  - >-
+    Field descriptions and 'Train.csv contains cleaned 10999 observations of 12 variables':
+    Kaggle Croissant metadata, https://www.kaggle.com/datasets/prachi13/customer-analytics/croissant/download
+  - >-
+    TabArena curation (ID dropped; Reached.on.Time_Y.N renamed ArrivedLate with 1 mapped to
+    Yes and 0 to No; data came ordered and was shuffled; anomalies: target somewhat disconnected
+    from the features, missing source information, possible translation issues, block F possibly
+    merging E and F): https://github.com/TabArena/tabarena_dataset_curation/blob/main/dataset_creation_scripts/datasets/E-CommereShippingData/E-CommereShippingData.py
+    and E-CommereShippingData.yaml in the same folder; OpenML description https://www.openml.org/api/v1/json/data/46924
+  - >-
+    Same curation and anomalies restated in the BeyondArena metadata of this dataset: https://huggingface.co/datasets/TabArena/BeyondArena/blob/main/ecommerce_shipping/019d7367-8a04-7bf2-8ab2-68d1726cf31e/dataset_metadata.dataset-mold-v1.json
+  - >-
+    Large-scale promotions lead to a huge number of orders that strain logistics, and online
+    retailers adopt delayed delivery during them: Ma et al. (2022), Online Retailer's Contingent
+    Free-Shipping Decisions under Large-Scale Promotions Considering Delayed Delivery, Sustainability
+    14(17), 10773, https://doi.org/10.3390/su141710773 (abstract read at https://api.semanticscholar.org/graph/v1/paper/DOI:10.3390/su141710773?fields=title,abstract)

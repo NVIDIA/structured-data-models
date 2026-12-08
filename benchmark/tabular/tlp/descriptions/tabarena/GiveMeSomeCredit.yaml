@@ -1,0 +1,126 @@
+description: >-
+  Each row is one borrower in the training file of the Kaggle competition Give Me Some Credit,
+  hosted by Credit Fusion with Will Cukierski in late 2011, which asked entrants to predict
+  the probability that somebody will experience financial distress in the next two years.
+  The columns describe the borrower's credit file and household at a snapshot; the competition
+  names no lender, country or currency. The target, SeriousDlqin2yrs in the source, says whether
+  the person went 90 days or more past due, or worse, within the following two years, the
+  outcome generic credit scores rank; TabArena renamed it and coded 1 as Yes and 0 as No,
+  changing nothing else. About 6.7 percent of rows are Yes, so absent other evidence the call
+  leans firmly to No. Credit analyst's note, strongest fields first. Payment history matters
+  most: past lateness raises the risk, more so the more severe, frequent and recent, and serious
+  delinquency tends to persist. Any count above 0 in NumberOfTimes90DaysLate is the strongest
+  single sign of Yes, the 60 to 89 day count comes next and the 30 to 59 day count after it.
+  Values of 96 and 98 are not counts: the host says they mark missing data or a line not open.
+  Second, revolving utilization: experts advise using under 30 percent of limits, and a value
+  near or above 1 (maxed out, or over the limit as fees pile on) points toward Yes; values
+  in the thousands may be bad data. Third, age: serious delinquency falls with age after about
+  40, so under 30 leans toward Yes and over 60 toward No. Fourth, burden: lower income and
+  a higher DebtRatio lean toward Yes; debtors paying over 40 percent of income on debt fall
+  60 days behind more than twice as often as others. Open credit lines and real estate loans
+  lean only weakly; dependents have no documented direction. Reading a row: any 90 day lateness,
+  or repeated 30 to 89 day lateness with utilization near 1, is the Yes case; zero past-due
+  counts with low utilization is the No case. Confidence: Confident No calls are warranted
+  when all three past-due counts are 0 and utilization is low, above all for older borrowers.
+  Even the riskiest credit score band sees only about 40 percent go 90 days late, so a Yes
+  call is warranted only when severe or repeated lateness meets high utilization.
+column_descriptions:
+  "RevolvingUtilizationOfUnsecuredLines": >-
+    card and personal line balances over their limits (median about 0.15); under 0.3 is low
+    risk, near or above 1 (maxed out) points toward Yes; values in the thousands may be bad
+    data
+  "age": >-
+    age of the borrower in years; serious delinquency falls with age after about 40, so under
+    30 leans toward Yes and over 60 toward No; 0 is not a real age
+  "NumberOfTime30-59DaysPastDueNotWorse": >-
+    times the borrower was 30 to 59 days late, no worse, in the last two years; 0 is typical,
+    each episode leans toward Yes; 96 and 98 mark missing data or no open line
+  "DebtRatio": >-
+    monthly debt payments, alimony and living costs over monthly gross income (median about
+    0.37); higher leans toward Yes; above 1 obligations exceed income; values in the hundreds
+    or thousands are not real ratios
+  "MonthlyIncome": >-
+    monthly income, currency not stated (median about 5,400); lower income leans toward Yes;
+    missing in about a fifth of rows, with no reason given
+  "NumberOfOpenCreditLinesAndLoans": >-
+    open installment loans (such as car loans or mortgages) and credit lines (such as cards);
+    weak and mixed: default falls as more cards are held, but many accounts carrying balances
+    signal over-extension
+  "NumberOfTimes90DaysLate": >-
+    times the borrower was 90 days or more past due, no time window stated; 1 or more is the
+    strongest single sign of Yes; 96 and 98 mark missing data or no open line
+  "NumberRealEstateLoansOrLines": >-
+    mortgages and other real estate loans, including home equity lines; 0, which includes
+    renters, leans slightly toward Yes, as renters fall behind on payments more often than
+    homeowners
+  "NumberOfTime60-89DaysPastDueNotWorse": >-
+    times the borrower was 60 to 89 days late, no worse, in the last two years; any episode
+    leans toward Yes, more than a 30 to 59 day one; 96 and 98 mark missing data
+  "NumberOfDependents": >-
+    dependents in the family other than the borrower (spouse, children and others); missing
+    in about 3 percent of rows; no documented direction
+class_descriptions:
+  "No": >-
+    did not go 90 days or more past due, or worse, in the two years after the snapshot (source
+    code 0)
+  "Yes": >-
+    went 90 days or more past due, or worse, within the next two years: serious delinquency,
+    financial distress (source code 1)
+sources:
+  - >-
+    Competition overview (host Credit Fusion, 19 September to 15 December 2011; predict the
+    probability of financial distress in the next two years; historical data on 250,000 borrowers):
+    http://web.archive.org/web/20121224135557/http://www.kaggle.com/c/GiveMeSomeCredit
+  - >-
+    Kaggle data dictionary as reproduced on OpenML (SeriousDlqin2yrs: 90 days past due delinquency
+    or worse, Y/N; utilization, debt ratio and count definitions; 30 to 59 and 60 to 89 day
+    counts over the last 2 years, no window given for the 90 day count): https://www.openml.org/api/v1/json/data/45577
+  - >-
+    TabArena curation script (cs-training.csv, ID index dropped, target renamed FinancialDistressNextTwoYears,
+    1 mapped to Yes and 0 to No, rows shuffled, nothing else changed): https://github.com/TabArena/tabarena_dataset_curation/blob/main/dataset_creation_scripts/datasets/GiveMeSomeCredit/GiveMeSomeCredit.py
+  - >-
+    TabArena dataset description and curation comments: https://www.openml.org/api/v1/json/data/46929
+  - >-
+    Target class counts published by OpenML (10,026 Yes of 150,000 rows, 6.7 percent): https://www.openml.org/es/data/data/46929
+  - >-
+    Competition host Credit Fusion (Competition Admin) on past-due values of 96 and 98: values
+    over 92 are missing data or not enough data, or the line is not open: http://web.archive.org/web/20150107212554/https://www.kaggle.com/c/GiveMeSomeCredit/forums/t/867/numberoftime30-59dayspastduenotworse-96-and-98
+  - >-
+    Competition host Credit Fusion on revolving utilization far above 1: over indebtedness
+    or bad data: http://web.archive.org/web/20151017071459/https://www.kaggle.com/c/GiveMeSomeCredit/forums/t/918/why-revolvingutilizationofunsecuredlines-is-much-greater-than-1
+  - >-
+    FICO, payment history (35 percent of the score; track record of payment the strongest
+    predictor; older problems and small amounts count less than recent or large ones): https://www.myfico.com/credit-education/credit-scores/payment-history
+  - >-
+    FICO, amounts owed (high utilization means overextended and more likely to pay late; low
+    utilization can beat no use at all; many accounts with balances signal over-extension):
+    https://www.myfico.com/credit-education/credit-scores/amount-of-debt
+  - >-
+    FICO, score categories and weights (payment history 35, amounts owed 30, length of history
+    15, new credit 10, credit mix 10 percent): https://www.myfico.com/credit-education/whats-in-your-credit-score
+  - >-
+    Federal Reserve Board, Report to the Congress on Credit Scoring (2007): payment history
+    the most important, judged by frequency, severity, age and recency of delinquencies; high
+    utilization an added risk, example bands at 50 and 90 percent; performance measured over
+    18 to 24 months; people under 30 score lower and perform worse; 90 day delinquency declines
+    with age after 40; about 40 percent bad below FICO 520 versus under 1 percent at 760 or
+    more: https://www.federalreserve.gov/boarddocs/rptcongress/creditscore/creditscore.pdf
+  - >-
+    Federal Reserve Bulletin, Changes in U.S. Family Finances from 2007 to 2010, Table 17
+    and text (debtors 60 or more days late in 2010: 21.2 percent in the lowest income fifth
+    versus 2.1 percent in the top tenth; 15.7 percent at ages 35 to 44 versus 3.2 percent
+    at 75 or more; renters 16.6 versus owners 8.7 percent; 22.0 percent with payments above
+    40 percent of income versus 9.1 percent below; 40 percent a level traditionally considered
+    high): https://www.federalreserve.gov/pubs/bulletin/2012/pdf/scf12.pdf
+  - >-
+    Albanesi and Vamossy (2019), Predicting Consumer Default, NBER w26165 (credit scores target
+    90 day delinquency in the next 24 months; default is persistent; higher utilization goes
+    with higher delinquency; utilization above 1 arises when fees add to delinquent balances;
+    default falls with the number of credit cards held; worst status and time since the last
+    90 day delinquency among the most important factors): https://www.nber.org/system/files/working_papers/w26165/w26165.pdf
+  - >-
+    Bergeres, d'Astous and Dionne, credit line utilization and default (full use of a credit
+    line raises loan default probability by 46 percent versus no use): https://ideas.repec.org/p/lvl/lacicr/1119.html
+  - >-
+    CFPB (experts advise keeping credit use under 30 percent of total limits; repayment history
+    the number one factor): https://www.consumerfinance.gov/ask-cfpb/how-do-i-get-and-keep-a-good-credit-score-en-318/

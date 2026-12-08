@@ -1,0 +1,157 @@
+description: >-
+  Each row is one alert in Safety Gate (formerly RAPEX), the European Union's rapid alert
+  system for dangerous non-food products, as published on its website: a national authority
+  reports measures taken against a consumer or professional product posing a risk, with the
+  product's identification, the risk, the legal provisions it failed and the measures. Other
+  participating countries check whether the notified product is on their market; when they
+  find it and act, they send a follow-up (reaction), and since 2009 the public alert lists
+  those countries under Products were found and measures were taken also in. The curators
+  turned that dropped field into the target, One country when no other country is listed and
+  More than one country when at least one is, and kept one row per alert number. Expert's
+  note. Follow-ups concentrate heavily on motor vehicles, which draw most of all reactions
+  year after year, because vehicles are traceable through registration and a model's defect
+  is recalled wherever it is sold; alerts from Germany, home of large carmakers, receive the
+  most. Toys come a distant second; other categories get few follow-ups because their products
+  are hard to trace on the market. Follow-up is required only for serious-risk alerts, which
+  draw nearly all reactions, while lower-risk and information alerts, professional products
+  and environmental risks drew almost none. Well-identified products (brand and model known)
+  draw most reactions; products from China, often poorly identified, a smaller share. Most
+  reactions mirror voluntary recalls that manufacturers and distributors repeat across countries.
+  The 2023 to 2024 surge of cosmetics alerts, mostly products with the banned fragrance BMHCA,
+  falls outside the vehicle and toy categories that draw most follow-ups. Reading a row: a
+  serious-risk vehicle recall with brand, model, recall code or production dates leans More
+  than one country; an alert outside vehicles with unknown brand or model, Chinese or unknown
+  origin, a lower risk level or professional use leans One country. Confident calls are warranted
+  for motor vehicles and for unidentified, non-serious or professional products; serious-risk
+  toys and branded electrical goods are close calls.
+column_descriptions:
+  "Type of alert": >-
+    Serious risk, Other risk levels or Other types of alerts; only serious-risk alerts must
+    be followed up by other countries and nearly all follow-ups answer them, so the other
+    two lean strongly One country
+  "Type": >-
+    intended user, Consumer or Professional; professional products, covered since 2010, drew
+    almost no follow-ups and lean One country
+  "Alert number": >-
+    alert reference, a running number and a two digit year (0013/11 is alert 13 of 2011);
+    the newest alerts may not yet list late follow-ups
+  "Alert submitted by": >-
+    notifying country; alerts from Germany, many of them carmaker recalls, receive the most
+    follow-ups; otherwise little signal on its own
+  "Country of origin": >-
+    country where the product was made; China and Unknown go with poorer identification and
+    fewer follow-ups and lean One country
+  "Counterfeit": >-
+    whether the product is counterfeit: No, Yes or Unknown; little signal on its own
+  "Risk type": >-
+    risks signalled, such as Injuries, Fire, Chemical, Choking, Electric shock or Environment,
+    sometimes combined; Injuries and Fire dominate vehicle recalls, Environment leans One
+    country
+  "Risk legal provision": >-
+    EU legislation or standard the product failed, such as the Cosmetic Products Regulation,
+    REACH, the Toy Safety Directive or the motor vehicle approval regulation; mirrors the
+    category
+  "Product": >-
+    product type, such as Passenger car, Motorcycle, Plastic doll, Perfume or Lighting chain;
+    cars, motorcycles, vans, buses and lorries lean More than one country
+  "Name": >-
+    product or model name; Unknown leans One country, since unidentified products are hard
+    for other authorities to find
+  "Description": >-
+    free-text description of the product; a vehicle description marks the multi-country case,
+    a vague one leans One country
+  "Brand": >-
+    brand of the product; a carmaker brand (Mercedes-Benz, BMW, Toyota, Peugeot) leans More
+    than one country, Unknown leans One country
+  "Category": >-
+    Safety Gate product category; Motor vehicles leans strongly More than one country, Toys
+    is a distant second, cosmetics, clothing, jewellery and most others lean One country
+  "Type / number of model": >-
+    model or type number, sometimes with a barcode or type approval number; Unknown or blank
+    leans One country
+  "OECD Portal category": >-
+    product segment code used for the OECD recalls portal, such as 77000000 Automotive or
+    86000000 Toys / Games; Automotive leans More than one country
+  "Risk": >-
+    free-text risk description; BMHCA in a fragranced cosmetic marks the 2023 to 2025 cosmetics
+    wave, outside the categories that draw most follow-ups
+  "Compulsory measures": >-
+    measures ordered by authorities: operator type, measure category (withdrawal, recall,
+    sales ban, import rejected at the border), date and scope; blank when none; little signal
+    on its own
+  "Voluntary measures": >-
+    measures taken by economic operators, such as a manufacturer's recall or withdrawal; most
+    follow-ups mirror voluntary recalls repeated in other countries, so a manufacturer recall
+    leans More than one country
+  "Company recall page": >-
+    web address of the company's or a national recall page, filled in few rows, often carmakers;
+    a carmaker page leans More than one country
+  "URL of Case": >-
+    link to the alert's page on the Safety Gate website; no signal
+  "Barcode": >-
+    product barcode, blank in most rows; a barcode helps other authorities identify and find
+    the product
+  "Batch number": >-
+    batch or serial numbers, often Unknown or blank; little signal on its own
+  "Company recall code (**)": >-
+    the manufacturer's recall campaign code, meant for motor vehicles only; any real value
+    marks a vehicle recall and leans More than one country
+  "Production dates (**)": >-
+    production period of the recalled items, meant for motor vehicles only; a real value marks
+    a vehicle recall and leans More than one country
+  "Packaging description": >-
+    description of the packaging; little signal on its own
+class_descriptions:
+  "More than one country": >-
+    at least one other country reported finding the product on its market and taking measures,
+    so the alert lists it under Products were found and measures were taken also in
+  "One country": >-
+    no other country is listed; only the notifying country reported measures
+sources:
+  - >-
+    Raw file RASNF_window.csv; target num_countries_affected built from Products were found
+    and measures were taken also in (1 when blank, else the listed countries plus one), binarized
+    to One country versus More than one country; that field dropped; duplicates by Alert number
+    dropped (STRABLE preprocessing script): https://github.com/soda-inria/strable/blob/main/scripts/script_preprocess_data/preprocess_european-commission_rasnf.py
+  - >-
+    Data source of the STRABLE table, the Safety Gate alert search (Appendix C of the STRABLE
+    paper): https://arxiv.org/abs/2605.12292 and https://ec.europa.eu/safety-gate-alerts/screen/search
+  - >-
+    Safety Gate field labels: Type of alert values, Consumer or Professional user, Products
+    were found and measures were taken also in, compulsory and voluntary measures, OECD Portal
+    category, (**) fields apply only to motor vehicles: https://ec.europa.eu/safety-gate-alerts/public/api/translations/en
+  - >-
+    Follow-up required for serious-risk (Article 12) notifications but not for less than serious
+    or for-information ones; a follow-up notification is sent when the product is found on
+    the market; detailed product identification lets other authorities find the product (Commission
+    Implementing Decision (EU) 2019/417, RAPEX guidelines): https://www.legislation.gov.uk/eudn/2019/417/contents/adopted
+  - >-
+    Reactions 2010 to 2012: 97 to 98 percent to serious-risk notifications, motor vehicles
+    63 to 69 percent, toys second, almost no reactions to professional products and other
+    risks (RAPEX annual reports 2010, 2011, 2012): https://api.tech.ec.europa.eu/justools-content/buckets/saga/folder/statisticsAndAnualReports/filename/rapex_annual-report_2010_en.pdf
+    and https://api.tech.ec.europa.eu/justools-content/buckets/saga/folder/statisticsAndAnualReports/filename/rapex_annual-report_2011_en.pdf
+    and https://api.tech.ec.europa.eu/justools-content/buckets/saga/folder/statisticsAndAnualReports/filename/rapex_annual-report_2012_en.pdf
+  - >-
+    Reactions more frequent for well-identified products, a lower share for products from
+    China, Germany's notifications receiving the most reactions, most reactions following
+    voluntary recalls (RAPEX annual report 2015): https://api.tech.ec.europa.eu/justools-content/buckets/saga/folder/statisticsAndAnualReports/filename/rapex_annual_report_2015_en.pdf
+  - >-
+    Names of reacting countries published next to each notification since 2009; motor vehicles
+    traceable through registration and recalled wherever a model is sold; reactions mostly
+    to serious-risk notifications (RAPEX annual report 2016): https://api.tech.ec.europa.eu/justools-content/buckets/saga/folder/statisticsAndAnualReports/filename/rapex_annual_report_2016_en.pdf
+  - >-
+    Follow-ups mostly on motor vehicles, then toys, other categories harder to trace (RAPEX
+    reports 2018 and 2019): https://api.tech.ec.europa.eu/justools-content/buckets/saga/folder/statisticsAndAnualReports/filename/RAPEX.2018.Report.EN.pdf
+    and https://api.tech.ec.europa.eu/justools-content/buckets/saga/folder/statisticsAndAnualReports/filename/RAPEX.2019.report.EN.pdf
+  - >-
+    Motor vehicles 85 percent of follow-ups in 2021 and 80 percent in 2022, toys 6 percent;
+    Safety Gate a major contributor to the OECD Global Recalls Portal (Safety Gate report
+    2022): https://api.tech.ec.europa.eu/justools-content/buckets/saga/folder/statisticsAndAnualReports/filename/RAPEX_2022_report_EN.pdf
+  - >-
+    Cosmetics with the banned fragrance BMHCA the largest alert category in 2023 and 2024;
+    motor vehicles 69 percent of follow-ups in 2024; public alerts updated with the countries
+    where the product was also found (Safety Gate reports 2023 and 2024): https://api.tech.ec.europa.eu/justools-content/buckets/saga/folder/statisticsAndAnualReports/filename/Safety_Gate_2023_report_EN.pdf
+    and https://api.tech.ec.europa.eu/justools-content/buckets/saga/folder/statisticsAndAnualReports/filename/Safety_Gate_2024_report_EN.pdf
+  - >-
+    Professional products and risks other than health and safety covered since 2010 (Safety
+    Gate statistics metadata): https://api.tech.ec.europa.eu/justools-content/buckets/saga/folder/statisticsAndAnualReports/filename/Reference%20metadata%20on%20methodology%20and%20quality%20for%20Safety%20Gate%20Rapid%20Alert%20System.pdf

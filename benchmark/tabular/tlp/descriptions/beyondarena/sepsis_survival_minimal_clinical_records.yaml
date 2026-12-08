@@ -1,0 +1,74 @@
+description: >-
+  Each row is one hospital admission in Norway in 2011 or 2012 from the primary cohort that
+  Knoop and colleagues drew from the Norwegian Patient Registry: 110,204 admissions of 84,811
+  patients discharged with an ICD-10 code for a serious infection (pneumonia, influenza, erysipelas,
+  kidney, abdominal or newborn infections among others), systemic inflammatory response syndrome,
+  sepsis by a named microbe, or septic shock. Chicco and Jurman (2020) kept only age, sex
+  and the septic episode number. The target is the outcome of the stay: Alive if the patient
+  left hospital alive, Dead if the patient died in hospital (the authors call it survival
+  over the mean 9.351 day stay). Only 7.35 percent of admissions ended in death, so the call
+  leans firmly toward Alive. The curators kept the whole primary cohort, its many identical
+  rows included, not its Sepsis-3 subset or the South Korean cohort. Clinician's note. Age
+  is by far the strongest field. Sepsis is above all a disease of the elderly, who more often
+  carry chronic disease and age-related decline of immunity; case fatality rises steadily
+  with age, and age predicts death even after adjusting for other factors. In this cohort
+  the authors' histograms show deaths concentrated among the elderly, peaking among the very
+  old, almost none among younger adults, and a large group of infants and toddlers who nearly
+  all survive. In the registry's Sepsis-3 subset, hospital death rose from a small share of
+  admissions under 40 to a far larger share at 90 and over. Sex adds little: men are a slightly
+  larger share of deaths than of survivors (in the subset men died slightly more often than
+  women), and a meta-analysis finds no clear sex effect. Episode number adds least: first
+  episodes make up most of both deaths and survivals, in similar shares. Much of the risk
+  lies outside the record, above all the number of failing organs (in the subset, death rose
+  steeply from one failing organ to four or more), so the authors' best models reached a ROC
+  AUC of only about 0.70. Reading a row: risk climbs with each decade of old age, a little
+  more for men; a child or younger adult is the clear Alive case. Confident calls are warranted
+  only toward Alive for the young; even the oldest patients survive most admissions, so no
+  row supports a confident Dead call.
+column_descriptions:
+  "age_years": >-
+    age at the admission in years, 0 to 100 (0 is an infant under one year); the strongest
+    field: risk of death climbs steeply in old age and peaks among the very old, while children
+    nearly always survive
+  "episode_number": >-
+    the patient's septic episode number for this admission, 1 for the first, counted over
+    2011 to 2012 (admissions after the fifth excluded); 1 for about 77 percent; weak signal
+    on its own
+  "gender": >-
+    sex of the patient, Male or Female; men lean slightly toward death, a weak signal on its
+    own
+class_descriptions:
+  "Alive": >-
+    the patient left hospital alive after this admission (UCI code 1 in hospital_outcome_1alive_0dead)
+  "Dead": >-
+    the patient died in hospital during this admission (UCI code 0)
+sources:
+  - >-
+    Curation (primary cohort only; Sepsis-3 study cohort and South Korean cohort left out;
+    ordinal encodings of gender and target reversed to words; naturally occurring duplicates
+    kept): BeyondArena dataset_metadata curation_comments for sepsis_survival_minimal_clinical_records,
+    data from https://doi.org/10.24432/C53C8N
+  - >-
+    UCI dataset page and API record (110,204 admissions of 84,811 patients in Norway 2011
+    to 2012; target hospital_outcome_1alive_0dead with 1 Alive and 0 Dead; sex coded 0 male
+    1 female; files of the three cohorts): https://archive.ics.uci.edu/dataset/827/sepsis+survival+minimal+clinical+records
+    and https://archive.ics.uci.edu/api/dataset?id=827
+  - >-
+    Chicco and Jurman (2020), Scientific Reports 10:17156 (data from the Norwegian Patient
+    Registry and Statistics Norway; length of stay discarded; survival over the mean stay
+    of 9.351 days; 7.35 percent deaths in the primary cohort; 76.96 percent first episodes;
+    Table 4 univariate associations; Figures 1 and 2 distributions of episode number, sex
+    and age among deceased and surviving admissions; Table 5 best ROC AUC 0.701): https://www.nature.com/articles/s41598-020-73558-3
+  - >-
+    Knoop, Skrede, Langeland and Flaatten (2017), PLOS ONE 12:e0187990 (primary cohort selection
+    by ICD-10 codes in Table 1; outcome is hospital mortality from the registry; sixth and
+    later admissions excluded; sepsis a disease of the elderly with chronic disease and immunosenescence;
+    Fig 3 hospital mortality by age cohort and by number of organ dysfunctions; Table 2 mortality
+    27.6 percent of men and 25.0 percent of women in the study cohort): https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0187990
+  - >-
+    Martin, Mannino and Moss (2006), Crit Care Med 34:15-21 (case fatality increased linearly
+    with age; age an independent predictor of sepsis mortality; elderly more often have comorbid
+    conditions): https://pubmed.ncbi.nlm.nih.gov/16374151/
+  - >-
+    Antequera et al. (2021), BMJ Open, systematic review and meta-analysis (no sex difference
+    in all-cause hospital mortality of adults with sepsis, OR 1.02, very low certainty): https://pmc.ncbi.nlm.nih.gov/articles/PMC8461281/
