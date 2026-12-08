@@ -3,8 +3,34 @@
   "model": "KumoTabular-Large",
   "commit": "38aaf54dcba74654d542355782c41920d543a096",
   "gpu": "RTX PRO 6000",
-  "settings": ["16-bit", "fp8"],
+  "gpu_count": 4,
+  "settings": [
+    "16-bit",
+    "fp8"
+  ],
   "start": "2026-12-07T20:48:27Z",
   "end": "2026-12-08T02:34:48Z",
-  "datasets": 51
+  "datasets": 51,
+  "min_context_rows_8bit": 0,
+  "local_changes": [],
+  "command": {
+    "16-bit": "python -m benchmark.tabular.tabarena.main --model kumo-tabular-large --dataset <dataset>",
+    "fp8": "python -m benchmark.tabular.tabarena.main --model kumo-tabular-large --dataset <dataset> --attention-backend fp8"
+  },
+  "harness": {
+    "tabarena": "0.1.1.dev20261205235939",
+    "autogluon.tabular": "1.6.4b20261206",
+    "bencheval": "0.1.1.dev20261205235939"
+  },
+  "env": {
+    "python": "3.12.14",
+    "torch": "2.15.0+cu132",
+    "torch_cuda": "13.2",
+    "triton": "3.9.0",
+    "driver": "595.71.05",
+    "vars": {
+      "HF_HUB_OFFLINE": "1",
+      "PYTHONUNBUFFERED": "1"
+    }
+  }
 }

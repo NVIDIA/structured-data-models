@@ -1,0 +1,21 @@
+{
+  "benchmark": "int8-split-kv",
+  "commit": "827dad8b9b3b5680cc512b11189fb254f5c974b3",
+  "pr": 1514,
+  "gpu": "GB10",
+  "gpu_count": 1,
+  "min_context_rows_8bit": null,
+  "local_changes": [
+    "split mode forced via environment override"
+  ],
+  "command": null,
+  "harness": null,
+  "env": {
+    "python": "3.12.15",
+    "torch": "2.15.0+cu132",
+    "torch_cuda": null,
+    "triton": "3.9.0",
+    "driver": "580.178.04",
+    "vars": null
+  }
+}

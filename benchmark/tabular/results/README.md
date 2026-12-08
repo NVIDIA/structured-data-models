@@ -1,9 +1,11 @@
 Small benchmark result files.
 
 - One folder per run: `<benchmark>/<model>/<date>_<short sha>_<gpu>/`, e.g. `tabarena/kumotabular-large/2026-12-07_2285ec9d9_rtx-pro-6000/`. Add `-2`, `-3`, ... for another run with the same name.
-- `run.json` holds the benchmark, model, commit, GPU, settings, start/end and dataset count, plus an optional note.
+- `run.json` holds structured fields only: benchmark, model, commit, GPU, settings, start/end, dataset count, 8-bit coverage, command, harness versions and environment (`null` when unknown).
 - `leaderboard.csv`, when present, is the benchmark's own leaderboard with the SDM settings and the upstream methods.
 - `<setting>/results_per_split.csv` holds one row per dataset split with metric error and train/predict time.
   - TabArena runs use TabArena's schema, see `benchmark/tabular/tabarena/evaluate.py`.
   - BeyondArena runs use the run script's summary columns.
 - `<setting>/runs.csv` holds one row per dataset with status, wall time and peak memory.
+- TALENT runs have no `runs.csv`. `<setting>/results_per_dataset.csv` holds one row per dataset (seed-averaged loss and its std, fit and predict time, attention backend used) and `<setting>/leaderboard.csv` holds the average ranks against TALENT's published methods.
+- Kernel microbenchmarks live under `benchmark/kernels/results/<kernel>/<date>_<short sha>_<gpu>/` with a `run.json` and the raw CSV/JSON numbers, e.g. `int8-split-kv/`.

@@ -1,0 +1,19 @@
+{
+  "benchmark": "int8-split-kv",
+  "commit": "75f003e5c8c69023b9e6a294a4c7d63280f2a3b7",
+  "pr": 1514,
+  "gpu": "RTX 5090",
+  "gpu_count": 1,
+  "min_context_rows_8bit": null,
+  "local_changes": [],
+  "command": null,
+  "harness": null,
+  "env": {
+    "python": null,
+    "torch": null,
+    "torch_cuda": null,
+    "triton": null,
+    "driver": null,
+    "vars": null
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "benchmark": "int8-split-kv",
+  "commit": "414d2be5035a5ccd072a937ac872575462a77e5b",
+  "pr": 1514,
+  "gpu": "RTX PRO 6000",
+  "gpu_count": 1,
+  "min_context_rows_8bit": null,
+  "local_changes": [],
+  "command": null,
+  "harness": null,
+  "env": {
+    "python": null,
+    "torch": "2.15.0+cu132",
+    "torch_cuda": null,
+    "triton": null,
+    "driver": null,
+    "vars": null
+  }
+}

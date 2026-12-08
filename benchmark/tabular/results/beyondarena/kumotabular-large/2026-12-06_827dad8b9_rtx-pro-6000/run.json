@@ -2,10 +2,40 @@
   "benchmark": "BeyondArena",
   "model": "KumoTabular-Large",
   "commit": "827dad8b9b3b5680cc512b11189fb254f5c974b3",
+  "pr": 1514,
   "gpu": "RTX PRO 6000",
-  "settings": ["int8"],
+  "gpu_count": null,
+  "settings": [
+    "int8"
+  ],
   "start": "2026-12-06T20:18:36Z",
   "end": "2026-12-07T00:40:15Z",
   "datasets": 132,
-  "note": "PR #1514 head before merge; 104 datasets from the first run plus 28 more from the second, electric_motor_temperature_prediction ran out of memory and is not included"
+  "min_context_rows_8bit": 0,
+  "local_changes": [],
+  "excluded_datasets": [
+    {
+      "dataset": "electric_motor_temperature_prediction",
+      "reason": "oom"
+    }
+  ],
+  "command": {
+    "int8": "python -m benchmark.tabular.beyondarena.main --model kumo-tabular-large --dataset <dataset> --attention-backend sage"
+  },
+  "harness": {
+    "tabarena": "0.1.1.dev20261205130840",
+    "autogluon.tabular": "1.6.4b20261204",
+    "bencheval": "0.1.1.dev20261205130840"
+  },
+  "env": {
+    "python": "3.12.14",
+    "torch": "2.15.0+cu132",
+    "torch_cuda": "13.2",
+    "triton": "3.9.0",
+    "driver": "595.112.07",
+    "vars": {
+      "HF_HUB_OFFLINE": "1",
+      "PYTHONUNBUFFERED": "1"
+    }
+  }
 }
