@@ -1,0 +1,258 @@
+diff --git a/benchmark/tabular/synthetic/runtime_grid.py b/benchmark/tabular/synthetic/runtime_grid.py
+new file mode 100644
+index 0000000..ad21e32
+--- /dev/null
++++ b/benchmark/tabular/synthetic/runtime_grid.py
+@@ -0,0 +1,252 @@
++"""Runtime grid for TabICLv2 (built as benchmark/tabular/model.py does): fit/predict time, peak memory, 8-bit vs 16-bit agreement.
++
++One process per backend. The torch (16-bit) process saves its predicted probabilities; the 8-bit processes load them and compare.
++At 131072 context rows the GPU is cooled below 50 C (max 3 min) before each timed block; start temperature and mean SM clock are recorded.
++"""
++
++import argparse
++import gc
++import json
++import os
++import resource
++import statistics
++import subprocess
++import threading
++import time
++import zlib
++from pathlib import Path
++
++import torch
++
++import sdm
++from benchmark.tabular.fp8 import KV_CACHE_FORMATS, set_attention_backend
++
++os.environ["SDM_ENABLE_CATEGORY_CHECKS"] = "0"
++p = argparse.ArgumentParser()
++p.add_argument("--backend", choices=("torch", "fp8", "sage"), required=True)
++p.add_argument("--contexts", type=int, nargs="+", default=[1024, 8192, 131072])
++p.add_argument("--queries", type=int, nargs="+", default=[1, 128, 1024, 8192, 16384])
++p.add_argument("--columns", type=int, nargs="+", default=[10, 50, 100, 500])
++p.add_argument("--repeats", type=int, default=3)
++p.add_argument("--slow-fit-s", type=float, default=180.0, help="After a first fit slower than this, time one fit only.")
++p.add_argument("--pinned-limit-gib", type=float, default=90.0)
++p.add_argument("--sha", required=True)
++p.add_argument("--probs-dir", type=Path, required=True)
++p.add_argument("--output", type=Path, required=True)
++args = p.parse_args()
++device = torch.device("cuda")
++gpu = torch.cuda.get_device_name()
++args.probs_dir.mkdir(parents=True, exist_ok=True)
++GIB = 2**30
++NUM_ESTIMATORS = 8
++
++
++class GpuSampler:
++    """Samples SM clock (MHz) and temperature (C) twice a second from nvidia-smi."""
++
++    def __init__(self):
++        self.samples = []
++        self.proc = subprocess.Popen(
++            ["nvidia-smi", "--query-gpu=clocks.sm,temperature.gpu", "--format=csv,noheader,nounits", "-lms", "500"],
++            stdout=subprocess.PIPE, text=True,
++        )
++        threading.Thread(target=self._read, daemon=True).start()
++
++    def _read(self):
++        for line in self.proc.stdout:
++            try:
++                clk, temp = (int(v) for v in line.split(","))
++            except ValueError:
++                continue
++            self.samples.append((time.monotonic(), clk, temp))
++
++    def temp(self):
++        return self.samples[-1][2] if self.samples else None
++
++    def mean_clock(self, since):
++        v = [c for t, c, _ in self.samples if t >= since]
++        return round(statistics.mean(v), 1) if v else None
++
++
++sampler = GpuSampler()
++time.sleep(1.5)
++
++
++def cool(max_s=180.0, below=50):
++    """Waits until the GPU is below `below` C; returns (start temp, waited seconds)."""
++    t0 = time.monotonic()
++    while sampler.temp() is not None and sampler.temp() >= below and time.monotonic() - t0 < max_s:
++        time.sleep(3)
++    return sampler.temp(), round(time.monotonic() - t0, 1)
++
++
++def make(ctx: int, cols: int, queries: int):
++    g = torch.Generator(device).manual_seed(zlib.crc32(f"{ctx}-{cols}".encode()))
++    x = torch.randn(ctx + queries, cols, generator=g, device=device)
++    w = torch.randn(min(cols, 5), generator=g, device=device)
++    logit = 2 * (x[:, : w.numel()] @ w) / w.numel() ** 0.5
++    y = (torch.rand(ctx + queries, generator=g, device=device) < logit.sigmoid()).int()
++    y[:2] = torch.tensor([0, 1], device=device)  # both classes occur
++
++    def table(rows):
++        return sdm.TableTensor(columns={"numerical": [f"num_{i}" for i in range(cols)]}, numerical=rows)
++
++    xc = table(x[:ctx])
++    yc = sdm.TableTensor(
++        columns={"categorical": ["target"]},
++        categorical=sdm.CategoricalTensor(code=y[:ctx, None], categories=[torch.arange(2, device=device)]),
++    )
++    return xc, yc, x[ctx:]
++
++
++def sync_time(fn):
++    torch.cuda.synchronize()
++    t = time.perf_counter()
++    out = fn()
++    torch.cuda.synchronize()
++    return time.perf_counter() - t, out
++
++
++# Built as benchmark/tabular/model.py does (SDMTabICLv2Model._create_model, _fit, _estimator_batch_size).
++model = sdm.models.TabICLv2(task="classification", device=device)
++set_attention_backend(model, args.backend)
++kv = KV_CACHE_FORMATS.get(args.backend)
++
++
++def free_host():
++    model.clear()
++    gc.collect()
++    torch.cuda.synchronize()
++    torch._C._host_emptyCache()
++    torch.cuda.empty_cache()
++
++
++def pinned_gib():
++    return torch.cuda.host_memory_stats().get("allocated_bytes.all.current", 0) / GIB
++
++
++def fit(xc, yc, ctx, cols):
++    small = ctx <= 2000 and ctx * cols < 50_000
++    with torch.autocast("cuda", torch.float16):
++        model.fit(
++            x=xc, y=yc, recipe=model.default_recipe(), num_estimators=NUM_ESTIMATORS,
++            estimator_batch_size=NUM_ESTIMATORS if small else 1,
++            generator=torch.Generator(device).manual_seed(0), kv_cache_format=kv,
++        )
++
++
++def predict(xq):
++    with torch.inference_mode(), torch.autocast("cuda", torch.float16):
++        return model.predict(xq).numerical.float()
++
++
++def emit(row):
++    row |= {"gpu": gpu, "sha": args.sha, "model": "TabICLv2", "backend": args.backend, "problem": "binary", "dtype_cols": "numerical"}
++    print(json.dumps(row), flush=True)
++    with open(args.output, "a") as f:
++        f.write(json.dumps(row) + "\n")
++
++
++def timed_block(fn, big):
++    """Runs fn() (returns list of per-repeat results) after cooling when `big`; returns (results, thermal info)."""
++    info = {}
++    if big:
++        info["start_temp_c"], info["cool_wait_s"] = cool()
++    t0 = time.monotonic()
++    res = fn()
++    if big:
++        info["mean_clock_mhz"] = sampler.mean_clock(t0)
++    return res, info
++
++
++# Warm-up outside the measurements: load the network, compile and autotune kernels on a small table.
++xc, yc, xq = make(8192, 10, 128)
++fit(xc, yc, 8192, 10)
++predict(sdm.TableTensor(columns={"numerical": [f"num_{i}" for i in range(10)]}, numerical=xq))
++del xc, yc, xq
++free_host()
++# Pinned host bytes per context row, measured at 8192 rows for each column count (cache size is linear in rows).
++pinned_per_row = {}
++
++for cols in args.columns:
++    for ctx in args.contexts:
++        base = {"context_rows": ctx, "columns": cols}
++        big = ctx >= 131072
++        try:
++            if big:
++                est = pinned_per_row.get(cols)
++                if est is not None and est * ctx / GIB > args.pinned_limit_gib:
++                    for q in args.queries:
++                        emit(base | {"query_rows": q, "skipped": "host_ram",
++                                     "est_pinned_gib": round(est * ctx / GIB, 1)})
++                    continue
++            free_host()
++            xc, yc, xq_all = make(ctx, cols, max(args.queries))
++
++            def do_fits():
++                fits, peaks, host = [], [], []
++                for r in range(args.repeats):
++                    free_host()
++                    torch.cuda.reset_peak_memory_stats()
++                    t, _ = sync_time(lambda: fit(xc, yc, ctx, cols))
++                    fits.append(t)
++                    peaks.append(torch.cuda.max_memory_allocated() / GIB)
++                    host.append(pinned_gib())
++                    if t > args.slow_fit_s:
++                        break
++                return fits, peaks, host
++
++            (fits, peaks, host), th = timed_block(do_fits, big)
++            if ctx == 8192:
++                pinned_per_row[cols] = max(host) * GIB / ctx
++            fit_info = {
++                "fit_s": round(statistics.median(fits), 4), "fit_s_all": [round(v, 4) for v in fits],
++                "fit_peak_gib": round(max(peaks), 3), "pinned_host_gib": round(max(host), 3),
++                "maxrss_gib": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 2**20, 2),
++            } | {f"fit_{k}": v for k, v in th.items()}
++        except torch.OutOfMemoryError as e:
++            reason = str(e).split("\n")[0][:200]
++            for q in args.queries:
++                emit(base | {"query_rows": q, "error": f"fit OOM: {reason}"})
++            xc = yc = None
++            free_host()
++            continue
++        for q in args.queries:
++            xq = sdm.TableTensor(columns={"numerical": [f"num_{i}" for i in range(cols)]}, numerical=xq_all[:q])
++            row = base | {"query_rows": q} | fit_info
++            try:
++                if q <= 1024:
++                    predict(xq)  # untimed warm-up for this query size
++
++                def do_predicts():
++                    times, pk, outs = [], [], []
++                    for r in range(args.repeats):
++                        torch.cuda.reset_peak_memory_stats()
++                        t, out = sync_time(lambda: predict(xq))
++                        times.append(t)
++                        pk.append(torch.cuda.max_memory_allocated() / GIB)
++                        outs.append(out)
++                    return times, pk, outs
++
++                (times, pk, outs), th = timed_block(do_predicts, big)
++                row |= {
++                    "predict_s": round(statistics.median(times), 6), "predict_s_all": [round(v, 6) for v in times],
++                    "predict_peak_gib": round(max(pk), 3),
++                } | {f"predict_{k}": v for k, v in th.items()}
++                f = args.probs_dir / f"{ctx}_{cols}_{q}.pt"
++                if args.backend == "torch":
++                    torch.save(outs[-1].cpu(), f)
++                    row["self_max_abs_diff"] = (outs[0] - outs[-1]).abs().max().item()
++                elif f.exists():
++                    ref = torch.load(f).to(device)
++                    d = (outs[-1] - ref).abs()
++                    row |= {
++                        "max_abs_diff": d.max().item(), "mean_abs_diff": d.mean().item(),
++                        "argmax_agree": (outs[-1].argmax(-1) == ref.argmax(-1)).float().mean().item(),
++                    }
++            except torch.OutOfMemoryError as e:
++                row |= {"error": f"predict OOM: {str(e).splitlines()[0][:200]}"}
++                gc.collect(); torch.cuda.empty_cache()
++            emit(row)
++        xc = yc = xq_all = None
++        free_host()
