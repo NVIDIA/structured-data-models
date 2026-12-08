@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 import torch
@@ -53,7 +53,7 @@ class CompilationConfig:
             dimensions are dynamic; ``()`` makes all sizes static.
     """
 
-    torch_compile_kwargs: Mapping[str, Any] = field(default_factory=dict)
+    torch_compile_kwargs: Mapping[str, Any] | None = None
     dynamic_dims: tuple[str, ...] | None = None
 
 

@@ -623,7 +623,7 @@ class ICLModel(Model):
                 dynamic_dims=tuple(
                     self.supported_dynamic_dims[name] for name in names
                 ),
-                **config.torch_compile_kwargs,
+                **(config.torch_compile_kwargs or {}),
             )
         return self._compiled_models
 
