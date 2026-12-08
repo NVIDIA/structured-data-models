@@ -59,10 +59,9 @@
     "note": "benchmark/tabular/synthetic/sweep.py in local_changes.patch, one process per model, all backends per shape"
   },
   "files": {
-    "runtime_grid.csv": "one row per shape and setting; 1024 and 8192 context rows from the first sweep; 131072 context rows (fp8 and int8 only, cooldown=yes) from a run on a second card of the same model; 16-bit rows at 131072 context rows have status not_run_host_ram_cap"
+    "runtime_grid.csv": "one row per shape and setting; 1024 and 8192 context rows from the first sweep; 131072 context rows with 10, 50 and 100 columns from one run of all three settings on a second card of the same model (cooldown=yes), so speedups and probability differences are from the same process; 131072 rows with 500 columns did not run (status error for fp8 and int8, not_run for 16-bit)"
   },
-  "limits": "The 16-bit run at 131072 context rows was not run: the K/V cache of all 32 estimators is offloaded to pinned host memory, about 6.2 MiB per context row (about 790 GiB at 131072 rows in 16-bit, about 400 GiB in 8-bit), above the 700 GB host-memory cap used. A first attempt under a 300 GB cap was killed at 317 GB resident. Without a 16-bit baseline the 131072-row rows have no speedup or probability-difference columns.",
-  "oom": "131072 context rows with 500 columns ran out of GPU memory in the warm-up fit for fp8 and int8 (a single 31.25 GiB allocation in a linear layer; 78.9 GiB already in use on a 95 GiB card); status error on those rows",
+  "limits": "131072 context rows with 500 columns: fp8 and int8 ran out of GPU memory in the warm-up fit (a single 31.25 GiB allocation in a linear layer; 78.9 GiB already in use on a 95 GiB card), and 16-bit was not attempted.",
   "repeats": "the 131072-row measurements are a single repeat, not a median of 3, because the untimed warm-up took 570-750 s",
-  "host_memory": "pinned_host_gib is the peak pinned host memory of the fit (K/V cache offload) and process_rss_peak_gib the peak resident memory of the process, recorded for the 131072-row rows only; the offload is freed before every fit"
+  "host_memory": "pinned_host_gib is the peak pinned host memory of the fit (K/V cache offload of all 32 estimators) and process_rss_peak_gib the peak resident memory of the process, recorded for the 131072-row rows only; the offload is freed before every fit. At 131072 rows 16-bit needs about 770 GiB pinned (5.9 MiB per context row) and 8-bit about 385 GiB, with 16-bit predict peaking at 78 GiB GPU memory against 42 GiB in 8-bit. An earlier attempt under a 300 GB host-memory cap was killed at 317 GB resident."
 }
