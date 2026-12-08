@@ -1,0 +1,37 @@
+{
+  "benchmark": "TALENT",
+  "model": "TabFM",
+  "commit": "0359fa0a4a421964c9b2c484c953c1fedfb3a4e5",
+  "gpu": "RTX PRO 6000 Blackwell Server Edition",
+  "gpu_count": 1,
+  "settings": [
+    "16-bit",
+    "fp8",
+    "int8"
+  ],
+  "start": "2026-12-08T22:05:02Z",
+  "end": "2026-12-08T22:36:46Z",
+  "datasets": 2,
+  "excluded_datasets": [],
+  "note": "Only the two near-exact regression datasets mv and steel_industry_energy_consumption, 15 seeds each.",
+  "min_context_rows_8bit": 4096,
+  "local_changes": [],
+  "datasets_8bit": 2,
+  "command": {
+    "16-bit": "python -m benchmark.tabular.talent.main --model tabfm --dataset-path <dataset-path> --output-dir <output-dir> --dataset <dataset>",
+    "fp8": "python -m benchmark.tabular.talent.main --model tabfm --dataset-path <dataset-path> --output-dir <output-dir> --dataset <dataset> --attention-backend fp8",
+    "int8": "python -m benchmark.tabular.talent.main --model tabfm --dataset-path <dataset-path> --output-dir <output-dir> --dataset <dataset> --attention-backend sage"
+  },
+  "harness": {
+    "talent": "14869a7",
+    "talent_results_for_ranks": null
+  },
+  "env": {
+    "python": "3.12",
+    "torch": "2.15.0+cu132",
+    "torch_cuda": "13.2",
+    "triton": "3.9.0",
+    "driver": "595.71.05",
+    "vars": null
+  }
+}
