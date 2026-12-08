@@ -8,6 +8,7 @@ Small benchmark result files.
   - BeyondArena runs use the run script's summary columns.
 - `<setting>/runs.csv` holds one row per dataset with status, wall time and peak memory.
 - TALENT runs have no `runs.csv`. `<setting>/results_per_dataset.csv` holds one row per dataset (seed-averaged loss and its std, fit and predict time, attention backend used) and `<setting>/leaderboard.csv` holds the average ranks against TALENT's published methods.
+- Synthetic runs live under `synthetic/<model>/<date>_<short sha>_<gpu>/` with a `run.json` (grid definition and timing method), `runtime_grid.csv` (one row per shape and setting: fit and predict seconds, peak GPU memory, probability difference and argmax agreement against 16-bit) and optional older sweeps.
 - Kernel microbenchmarks live under `benchmark/kernels/results/<kernel>/<date>_<short sha>_<gpu>/` with a `run.json` and the raw CSV/JSON numbers, e.g. `int8-split-kv/`.
 - Runs from the Dec 4 H100 and RTX 5080 release benchmarks use the bundle summary columns for TabArena too (`task,dataset,fold,repeat,metric_error,...`). Their `leaderboard.csv` sits at run level when both settings share one file, otherwise per setting.
 - ScoringBench runs (`--lite`, 2 folds) use the harness's own per-split columns (CRPS, RMSE, R2, coverage, fit/predict time) in `results_per_split.csv`, and `runs.csv` has per-dataset status and wall time (derived from result file times); datasets that failed to load are listed under `excluded_datasets` in `run.json`.

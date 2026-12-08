@@ -1,0 +1,47 @@
+{
+  "benchmark": "synthetic-runtime-grid",
+  "model": "KumoTabular-Large",
+  "commit": "4b4b1f3d460eab73e6b5005e6229fa378716caed",
+  "gpu": "RTX 5090",
+  "gpu_count": 1,
+  "settings": [
+    "16-bit",
+    "fp8",
+    "int8"
+  ],
+  "min_context_rows_8bit": 0,
+  "local_changes": [
+    "local_changes.patch"
+  ],
+  "grid": {
+    "context_rows": [1024, 8192, 131072],
+    "query_rows": [1, 128, 1024, 8192, 16384],
+    "columns": [10, 50, 100, 500],
+    "task": "binary classification",
+    "column_types": "all numerical",
+    "data": "random normal features, noisy linear target on the first five columns"
+  },
+  "timing": {
+    "repeats": 3,
+    "statistic": "median",
+    "method": "wall-clock around fit and predict with CUDA synchronization, after a warm-up fit and predict on a small table; one fit per (context rows, columns) is shared by all query sizes; predict under fp16 autocast and inference mode",
+    "peak_memory": "peak allocated GPU memory over the repeats"
+  },
+  "comparison": "max and mean absolute difference of predicted probabilities and argmax agreement against the 16-bit predictions on the same shape",
+  "files": {
+    "runtime_grid.csv": "one row per shape and setting; status is ok or oom_fit; the 131072-row 500-column shape ran out of memory in fit for all settings",
+    "sweep_20col.csv": "earlier sweep over context and test rows (mostly 20 columns, three shapes with 100 columns), 4 repeats with the first discarded, fit and predict seconds per setting and speedup over 16-bit"
+  },
+  "command": {
+    "16-bit": "python runtime_grid.py --backend torch",
+    "fp8": "python runtime_grid.py --backend fp8",
+    "int8": "python runtime_grid.py --backend sage"
+  },
+  "env": {
+    "python": "3.12.16",
+    "torch": "2.15.0+cu132",
+    "torch_cuda": "13.2",
+    "triton": "3.9.0",
+    "driver": "595.112.07"
+  }
+}
