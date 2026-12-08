@@ -7,6 +7,7 @@
 # ruff: noqa: D101, D102
 
 import math
+from collections.abc import Mapping
 from typing import Any, TypeAlias, cast
 
 import torch
@@ -30,7 +31,7 @@ class ICLBlock(torch.nn.Module):
         num_heads: int,
         norm_bias: bool,
         temperature: float = 1.0,
-        attention_backend: str | AttentionBackend = "torch",
+        attention_backend: Mapping[str, str | AttentionBackend] | None = None,
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:
@@ -53,10 +54,12 @@ class ICLBlock(torch.nn.Module):
                 num_heads=num_heads,
                 norm_bias=norm_bias,
                 qassmax=True,
-                attention_backend=attention_backend,
+                attention_backend="torch"
+                if attention_backend is None
+                else attention_backend[f"icl.{i}"],
                 **factory_kwargs,
             )
-            for _ in range(num_layers)
+            for i in range(num_layers)
         )
 
         self.norm = LayerNorm(channels, bias=norm_bias, **factory_kwargs)
@@ -128,7 +131,7 @@ class ICLBlock(torch.nn.Module):
                 return_key_value=cache is not None and cache.is_recording,
                 kv_cache_format=None
                 if cache is None
-                else cache.kv_cache_format.get("icl"),
+                else cache.kv_cache_format.get(f"icl.{i}"),
                 # `x` is still the caller's tensor at i == 0; don't mutate.
                 out=None
                 if torch.is_grad_enabled() or i == 0

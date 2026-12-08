@@ -208,12 +208,14 @@ class KumoRelational(ICLModel):
 
         self.models: ModuleDict[TaskLike, torch.nn.Module] = ModuleDict()
         for task in self.tasks:
-            self.models[task] = _KumoRelational(
+            model = _KumoRelational(
                 num_classes=10 if task == Task.classification else 0,
                 num_quantiles=999 if task == Task.regression else 0,
                 norm_bias=task == Task.classification,
                 device="meta" if pretrained else device,
             )
+            self.models[task] = model
+            self.num_attention_layers = model.num_attention_layers
 
         if pretrained:
             self._load_from_pretrained(device=device)
@@ -335,6 +337,7 @@ class _KumoRelational(torch.nn.Module):
         factory_kwargs: dict[str, Any] = {"device": device, "dtype": dtype}
 
         self.max_train_size = max_train_size
+        self.num_attention_layers = {"icl": num_icl_layers}
 
         self.row_embedding = RowEmbedding(
             num_classes=num_classes,

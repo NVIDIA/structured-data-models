@@ -5,6 +5,7 @@ import abc
 import copy
 from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
 from functools import partial
+from types import MappingProxyType
 from typing import Any, ClassVar, cast
 
 import torch
@@ -29,7 +30,7 @@ from sdm.models.base.compile import (
     _call_compiled_model,
     compile_model,
 )
-from sdm.nn.attention_backend import _per_group
+from sdm.nn.attention_backend import _per_layer
 from sdm.processing.execution import (
     MemberContext,
     MemberQuery,
@@ -79,6 +80,12 @@ class ICLModel(Model):
         "rows": -2,
         "columns": -1,
     }
+
+    #: The number of layers in each group of :attr:`attention_groups` that keys
+    #: ``"<group>.<index>"`` set individually. It is set per instance, as it
+    #: can depend on the model size, *e.g.*, ``{"icl": 24}`` for
+    #: ``KumoTabular(size="large")``.
+    num_attention_layers: Mapping[str, int] = MappingProxyType({})
 
     # The model of each task, which compiled predictions run compiled.
     models: "torch.nn.ModuleDict[TaskLike, torch.nn.Module]"
@@ -298,7 +305,7 @@ class ICLModel(Model):
         estimator_batch_size: int | None = 1,
         callbacks: Sequence[Callback] | None = None,
         generator: torch.Generator | None = None,
-        kv_cache_format: str | Mapping[str, str] | None = None,
+        kv_cache_format: str | Mapping[str, str | None] | None = None,
         **kwargs: Any,
     ) -> None:
         r"""Fit and cache in-context examples.
@@ -331,14 +338,17 @@ class ICLModel(Model):
             callbacks: Callbacks applied in sequence to this model call.
             generator: Pseudorandom number generator used for sampling during
                 pre-processing and model execution.
-            kv_cache_format: The format name for keys and values cached
-                for :meth:`predict`, or ``None`` to keep them as computed.
-                To list the supported formats, call
-                ``KVCacheFormat.list_registry()``. Pass a mapping keyed by
-                :attr:`attention_groups` to set per-group formats. Omitted
-                groups keep keys and values as computed. Unknown groups
-                raise a :class:`ValueError`. Models without attention groups
-                accept ``None`` only.
+            kv_cache_format: The format name for keys and values that all
+                attention layers cache for :meth:`predict`, or ``None`` to
+                keep them as computed. To list the supported formats, call
+                ``KVCacheFormat.list_registry()``. A mapping
+                sets it per group of :attr:`attention_groups`, or per layer
+                ``"<group>.<index>"`` of the groups in
+                :attr:`num_attention_layers`; a layer key overrides its group,
+                groups left out keep them as computed, and unknown keys raise
+                a :class:`ValueError`. To run a layer in 16-bit, also give it
+                a 16-bit attention backend under the same key. Models without
+                attention groups accept ``None`` only.
             kwargs: Additional keyword arguments passed to the model.
         """
         if context_only_columns and not self.supports_context_only_columns:
@@ -353,14 +363,15 @@ class ICLModel(Model):
             )
 
         callbacks = () if callbacks is None else callbacks
-        names: dict[str, str | None] = _per_group(
+        names: dict[str, str | None] = _per_layer(
             value=kv_cache_format,
             groups=self.attention_groups,
+            layers=self.num_attention_layers,
             default=None,
         )
         kv_cache_formats = {
-            group: KVCacheFormat.from_registry(name)
-            for group, name in names.items()
+            key: KVCacheFormat.from_registry(name)
+            for key, name in names.items()
         }
 
         self.clear()

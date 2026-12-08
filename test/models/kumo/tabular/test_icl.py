@@ -94,6 +94,7 @@ def test_icl_block(
 def test_icl_block_fp8_query_scales(train_size: list[int] | None) -> None:
     backend = TorchAttentionBackend()
     backend.use_query_scale = True
+    layers = [f"icl.{i}" for i in range(3)]
     blocks = [
         ICLBlock(
             num_classes=3,
@@ -102,7 +103,7 @@ def test_icl_block_fp8_query_scales(train_size: list[int] | None) -> None:
             num_layers=num_layers,
             num_heads=2,
             num_key_value_heads_for_query=1,
-            attention_backend=backend,
+            attention_backend=dict.fromkeys(layers, backend),
         )
         for num_layers in (2, 3)
     ]
@@ -111,7 +112,10 @@ def test_icl_block_fp8_query_scales(train_size: list[int] | None) -> None:
     blocks[1].load_state_dict(blocks[0].state_dict(), strict=False)
     x = torch.randn(2, 8, 8)
     y = torch.randint(3, (2, 8))
-    caches = [Cache(kv_cache_format={"icl": Float8PerHead()}) for _ in blocks]
+    caches = [
+        Cache(kv_cache_format=dict.fromkeys(layers, Float8PerHead()))
+        for _ in blocks
+    ]
     with torch.no_grad():
         for block, cache in zip(blocks, caches, strict=True):
             block(
@@ -149,9 +153,9 @@ def test_icl_block_fp8_attention_backend_query_scales(
         channels=8,
         num_layers=1,
         num_heads=2,
-        attention_backend=attention_backend,
+        attention_backend={"icl.0": attention_backend},
     )
-    cache = Cache(kv_cache_format={"icl": Float8PerHead()})
+    cache = Cache(kv_cache_format={"icl.0": Float8PerHead()})
     with torch.no_grad():
         block(x=torch.randn(2, 3, 8), y=torch.randint(3, (2, 3)), cache=cache)
 
@@ -171,7 +175,7 @@ def test_icl_block_int8_key_fp8_value_cache_layout() -> None:
         num_heads=2,
         num_key_value_heads_for_query=1,
     )
-    cache = Cache(kv_cache_format={"icl": Int8KeyFloat8Value()})
+    cache = Cache(kv_cache_format={"icl.0": Int8KeyFloat8Value()})
     with torch.no_grad():
         block(
             x=torch.randn(2, 70, 8), y=torch.randint(3, (2, 70)), cache=cache

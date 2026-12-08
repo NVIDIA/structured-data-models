@@ -34,7 +34,7 @@ from sdm.models.tabfm.ckpt import remap_ckpt
 from sdm.models.tabfm.icl import ICLBlock
 from sdm.models.tabfm.recipe import default_recipe
 from sdm.models.tabfm.row_embedding import RowEmbedding
-from sdm.nn.attention_backend import AttentionBackend, _per_group
+from sdm.nn.attention_backend import AttentionBackend, _per_layer
 
 
 class TabFM(ICLModel):
@@ -74,9 +74,14 @@ class TabFM(ICLModel):
         attention_backend: The name of the attention backend of all
             attention layers. To list available attention backends, call
             ``AttentionBackend.list_registry()``. A mapping sets it per layer
-            group, ``"icl"`` (in-context learning) or ``"row_embedding"``;
-            groups left out use ``"torch"``, and unknown groups raise a
-            :class:`ValueError`. A call that the backend can't run raises a
+            group, ``"icl"`` (in-context learning) or ``"row_embedding"``,
+            or per in-context layer ``"icl.<index>"``, see
+            :attr:`~sdm.models.ICLModel.num_attention_layers`; a layer key
+            overrides its group, groups left out use ``"torch"``, and unknown
+            keys raise a :class:`ValueError`. Set the same keys in
+            ``kv_cache_format`` of :meth:`~sdm.models.ICLModel.fit`, as a
+            layer attends over the keys and values in the format stored
+            there. A call that the backend can't run raises a
             :class:`RuntimeError`.
         device: The device.
         compilation_config: The settings to compile the model of each task
@@ -127,11 +132,13 @@ class TabFM(ICLModel):
 
         self.models: ModuleDict[TaskLike, torch.nn.Module] = ModuleDict()
         for task in self.tasks:
-            self.models[task] = _TabFM(
+            model = _TabFM(
                 num_classes=10 if task == Task.classification else 0,
                 attention_backend=attention_backend,
                 device="meta" if pretrained else device,
             )
+            self.models[task] = model
+            self.num_attention_layers = model.num_attention_layers
 
         if pretrained:
             self._load_from_pretrained(accept_license, device=device)
@@ -272,9 +279,11 @@ class _TabFM(torch.nn.Module):
     ) -> None:
         super().__init__()
         factory_kwargs: dict[str, Any] = {"device": device, "dtype": dtype}
-        backend: dict[str, str | AttentionBackend] = _per_group(
+        self.num_attention_layers = {"icl": num_icl_layers}
+        backend: dict[str, str | AttentionBackend] = _per_layer(
             value=attention_backend,
             groups=TabFM.attention_groups,
+            layers=self.num_attention_layers,
             default="torch",
         )
 
@@ -298,7 +307,7 @@ class _TabFM(torch.nn.Module):
             channels=num_readout_tokens * channels,
             num_layers=num_icl_layers,
             num_heads=num_icl_heads,
-            attention_backend=backend["icl"],
+            attention_backend=backend,
             **factory_kwargs,
         )
 

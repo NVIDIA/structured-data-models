@@ -3,6 +3,7 @@
 
 # ruff: noqa: D101, D102
 
+from collections.abc import Mapping
 from typing import Any, cast
 
 import torch
@@ -24,7 +25,7 @@ class ICLBlock(torch.nn.Module):
         num_layers: int,
         num_heads: int,
         num_key_value_heads_for_query: int | None = None,
-        attention_backend: str | AttentionBackend = "torch",
+        attention_backend: Mapping[str, str | AttentionBackend] | None = None,
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:
@@ -47,10 +48,12 @@ class ICLBlock(torch.nn.Module):
                     num_heads=num_heads,
                     **factory_kwargs,
                 ),
-                attention_backend=attention_backend,
+                attention_backend="torch"
+                if attention_backend is None
+                else attention_backend[f"icl.{i}"],
                 **factory_kwargs,
             )
-            for _ in range(num_layers)
+            for i in range(num_layers)
         )
 
         self.norm = RMSNorm(channels, **factory_kwargs)
@@ -107,7 +110,7 @@ class ICLBlock(torch.nn.Module):
                     return_key_value=cache is not None and cache.is_recording,
                     kv_cache_format=None
                     if cache is None
-                    else cache.kv_cache_format.get("icl"),
+                    else cache.kv_cache_format.get(f"icl.{i}"),
                     out=None
                     if torch.is_grad_enabled() or train_size is not None
                     else x[..., R_train:, :]

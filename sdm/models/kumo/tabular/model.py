@@ -19,7 +19,7 @@ from sdm.models._huggingface import download_checkpoint
 from sdm.models.kumo.tabular.icl import ICLBlock
 from sdm.models.kumo.tabular.recipe import default_recipe
 from sdm.models.kumo.tabular.row_embedding import RowEmbedding
-from sdm.nn.attention_backend import AttentionBackend, _per_group
+from sdm.nn.attention_backend import AttentionBackend, _per_layer
 
 MODEL_KWARGS: dict[str, dict[str, Any]] = {
     "small": {
@@ -103,9 +103,14 @@ class KumoTabular(ICLModel):
         attention_backend: The name of the attention backend of all
             attention layers. To list available attention backends, call
             ``AttentionBackend.list_registry()``. A mapping sets it per layer
-            group, ``"icl"`` (in-context learning) or ``"row_embedding"``;
-            groups left out use ``"torch"``, and unknown groups raise a
-            :class:`ValueError`. A call that the backend can't run raises a
+            group, ``"icl"`` (in-context learning) or ``"row_embedding"``,
+            or per in-context layer ``"icl.<index>"``, see
+            :attr:`~sdm.models.ICLModel.num_attention_layers`; a layer key
+            overrides its group, groups left out use ``"torch"``, and unknown
+            keys raise a :class:`ValueError`. Set the same keys in
+            ``kv_cache_format`` of :meth:`~sdm.models.ICLModel.fit`, as a
+            layer attends over the keys and values in the format stored
+            there. A call that the backend can't run raises a
             :class:`RuntimeError`.
         device: The device for model parameters. If ``None``, uses PyTorch's
             default device.
@@ -167,13 +172,15 @@ class KumoTabular(ICLModel):
 
         self.models: ModuleDict[TaskLike, torch.nn.Module] = ModuleDict()
         for task in self.tasks:
-            self.models[task] = _KumoTabular(
+            model = _KumoTabular(
                 num_classes=10 if task == Task.classification else 0,
                 num_quantiles=999 if task == Task.regression else 0,
                 attention_backend=attention_backend,
                 device="meta" if pretrained else device,
                 **MODEL_KWARGS[size],
             )
+            self.models[task] = model
+            self.num_attention_layers = model.num_attention_layers
 
         if pretrained:
             self._load_from_pretrained(size, device=device)
@@ -323,9 +330,11 @@ class _KumoTabular(torch.nn.Module):
     ) -> None:
         super().__init__()
         factory_kwargs: dict[str, Any] = {"device": device, "dtype": dtype}
-        backend: dict[str, str | AttentionBackend] = _per_group(
+        self.num_attention_layers = {"icl": num_icl_layers}
+        backend: dict[str, str | AttentionBackend] = _per_layer(
             value=attention_backend,
             groups=KumoTabular.attention_groups,
+            layers=self.num_attention_layers,
             default="torch",
         )
 
@@ -356,7 +365,7 @@ class _KumoTabular(torch.nn.Module):
             num_layers=num_icl_layers,
             num_heads=num_icl_heads,
             num_key_value_heads_for_query=num_icl_key_value_heads_for_query,
-            attention_backend=backend["icl"],
+            attention_backend=backend,
             **factory_kwargs,
         )
 

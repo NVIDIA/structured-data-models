@@ -472,17 +472,31 @@ class SageAttentionBackend(AttentionBackend):
         return out.transpose(1, 2)
 
 
-def _per_group(
+def _per_layer(
     value: V | Mapping[str, V],
     groups: tuple[str, ...],
+    layers: Mapping[str, int],
     default: V,
 ) -> dict[str, V]:
-    if not isinstance(value, Mapping):
-        return dict.fromkeys(groups, value)
-    unknown = set(value).difference(groups)
+    values = (
+        cast(Mapping[str, V], value)
+        if isinstance(value, Mapping)
+        else dict.fromkeys(groups, cast(V, value))
+    )
+    out = {group: values.get(group, default) for group in groups}
+    out.update(
+        (f"{group}.{i}", values.get(f"{group}.{i}", out[group]))
+        for group, num_layers in layers.items()
+        for i in range(num_layers)
+    )
+    unknown = set(values).difference(out)
     if unknown:
+        valid = [repr(group) for group in groups] + [
+            f"'{group}.0' to '{group}.{num_layers - 1}'"
+            for group, num_layers in layers.items()
+        ]
         raise ValueError(
-            f"Unknown attention layer groups {sorted(unknown)}. Valid groups "
-            f"are {list(groups)}."
+            f"Unknown attention layer groups or layers {sorted(unknown)}. "
+            f"Valid keys are {', '.join(valid)}."
         )
-    return {group: cast(V, value.get(group, default)) for group in groups}
+    return out

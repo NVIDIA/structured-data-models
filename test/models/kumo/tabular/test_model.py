@@ -20,6 +20,7 @@ from sdm import (
     Stype,
     TableTensor,
 )
+from sdm.cache import QuantizedTensor
 from sdm.models import Callback, CompilationConfig, KumoTabular
 from sdm.nn.attention_backend import AttentionBackend, TorchAttentionBackend
 from sdm.testing import onlyCUDA, onlyMPS
@@ -419,6 +420,65 @@ def test_attention_backend_unknown_group() -> None:
             pretrained=False,
             attention_backend={"icll": "torch"},
         )
+
+
+@AttentionBackend.register("quantized_only")
+class QuantizedOnly(TorchAttentionBackend):
+    # Like the 8-bit backends, it attends over quantized keys and values only.
+    def supports(self, query: Tensor, key: Any, value: Any, **_: Any) -> bool:
+        return isinstance(key, QuantizedTensor) and isinstance(
+            value, QuantizedTensor
+        )
+
+    def forward(
+        self, query: Tensor, key: Any, value: Any, **kwargs: Any
+    ) -> Tensor:
+        return super().forward(
+            query=query,
+            key=key.dequantize(query.dtype),
+            value=value.dequantize(query.dtype),
+            **kwargs,
+        )
+
+
+def test_attention_backend_per_layer() -> None:
+    x_context, x_query = _features(Stype.numerical)
+    kv_cache_format = {"icl": "fp8_per_head", "icl.0": None}
+    model = KumoTabular(
+        task="regression",
+        size="small",
+        pretrained=False,
+        attention_backend={"icl": "quantized_only"},
+    )
+    # The first layer keeps its keys and values unquantized, which its
+    # backend can't attend over.
+    with pytest.raises(RuntimeError, match="does not support"):
+        model.fit(
+            x=x_context,
+            y=_reg_target(),
+            recipe=_recipe(),
+            kv_cache_format=kv_cache_format,
+        )
+
+    expected_model = _build("regression", "small")
+    model = KumoTabular(
+        task="regression",
+        size="small",
+        pretrained=False,
+        attention_backend={"icl": "quantized_only", "icl.0": "torch"},
+    )
+    model.load_state_dict(expected_model.state_dict())
+    for fitted_model in (model, expected_model):
+        fitted_model.fit(
+            x=x_context,
+            y=_reg_target(),
+            recipe=_recipe(),
+            kv_cache_format=kv_cache_format,
+        )
+    torch.testing.assert_close(
+        actual=model.predict(x_query).numerical,
+        expected=expected_model.predict(x_query).numerical,
+    )
 
 
 def test_missing_values_pass_through_fit_predict(

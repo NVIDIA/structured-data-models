@@ -389,7 +389,7 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
 
     @property
     def kv_cache_format(self) -> Mapping[str, KVCacheFormat]:
-        r"""The storage format of key/value projections by layer group."""
+        r"""The storage format of key/value projections by group or layer."""
         return self._kv_cache_format
 
     def size(self) -> int:

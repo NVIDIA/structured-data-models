@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, ClassVar, cast
 
@@ -16,7 +17,7 @@ from sdm import (
     TableTensor,
 )
 from sdm.cache import Cache
-from sdm.models import Callback, ICLModel
+from sdm.models import Callback, ICLModel, KumoTabular
 from sdm.processing import InvertibleMixin, Processor
 
 
@@ -817,3 +818,29 @@ def test_estimator_batching_groups_by_layout_not_names(
         estimator_batch_size=None,
     )
     torch.testing.assert_close(model.predict(x).numerical, expected.numerical)
+
+
+@pytest.mark.parametrize(
+    ("model_cls", "kwargs", "num_layers"),
+    [
+        (KumoTabular, {"size": "small"}, 12),
+    ],
+)
+def test_attention_layer_keys(
+    model_cls: Callable[..., ICLModel],
+    kwargs: dict[str, Any],
+    num_layers: int,
+) -> None:
+    kwargs = {"pretrained": False, "device": "meta", **kwargs}
+    model = model_cls(**kwargs)
+    assert model.num_attention_layers == {"icl": num_layers}
+    with pytest.raises(ValueError, match="Unknown attention layer"):
+        model.fit(
+            x=torch.randn(5, 6),
+            y=torch.randn(5, 1),
+            kv_cache_format={f"icl.{num_layers}": None},
+        )
+    model_cls(attention_backend={f"icl.{num_layers - 1}": "torch"}, **kwargs)
+    for key in (f"icl.{num_layers}", "row_embedding.0"):
+        with pytest.raises(ValueError, match="Unknown attention layer"):
+            model_cls(attention_backend={key: "torch"}, **kwargs)

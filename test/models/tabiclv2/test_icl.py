@@ -309,6 +309,7 @@ def test_icl_block_hierarchical_cache(
 def test_icl_block_fp8_query_scales() -> None:
     backend = TorchAttentionBackend()
     backend.use_query_scale = True
+    layers = [f"icl.{i}" for i in range(3)]
     blocks = [
         ICLBlock(
             num_classes=3,
@@ -317,7 +318,7 @@ def test_icl_block_fp8_query_scales() -> None:
             num_layers=num_layers,
             num_heads=2,
             norm_bias=True,
-            attention_backend=backend,
+            attention_backend=dict.fromkeys(layers, backend),
         )
         for num_layers in (2, 3)
     ]
@@ -326,7 +327,10 @@ def test_icl_block_fp8_query_scales() -> None:
     blocks[1].load_state_dict(blocks[0].state_dict(), strict=False)
     x = torch.randn(2, 3, 8)
     y = torch.randint(3, (2, 3))
-    caches = [Cache(kv_cache_format={"icl": Float8PerHead()}) for _ in blocks]
+    caches = [
+        Cache(kv_cache_format=dict.fromkeys(layers, Float8PerHead()))
+        for _ in blocks
+    ]
     with torch.no_grad():
         for block, cache in zip(blocks, caches, strict=True):
             block(x.clone(), y, cache=cache)
