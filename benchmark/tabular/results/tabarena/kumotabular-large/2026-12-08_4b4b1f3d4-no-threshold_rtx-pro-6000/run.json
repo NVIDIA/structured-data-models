@@ -1,0 +1,42 @@
+{
+  "benchmark": "TabArena",
+  "model": "KumoTabular-Large",
+  "commit": "4b4b1f3d460eab73e6b5005e6229fa378716caed",
+  "gpu": "RTX PRO 6000",
+  "gpu_count": 3,
+  "settings": [
+    "fp8",
+    "fp8_dynamic",
+    "int8"
+  ],
+  "start": "2026-12-08T07:10:35Z",
+  "end": "2026-12-08T15:32:05Z",
+  "datasets": 51,
+  "min_context_rows_8bit": 0,
+  "baseline": "2026-12-07_38aaf54dc_rtx-pro-6000",
+  "local_changes": [
+    "benchmark/tabular/fp8.py",
+    "benchmark/tabular/tabarena/main.py"
+  ],
+  "command": {
+    "fp8": "python -m benchmark.tabular.tabarena.main --model kumo-tabular-large --dataset <dataset> --attention-backend fp8",
+    "fp8_dynamic": "python -m benchmark.tabular.tabarena.main --model kumo-tabular-large --dataset <dataset> --attention-backend fp8_dynamic",
+    "int8": "python -m benchmark.tabular.tabarena.main --model kumo-tabular-large --dataset <dataset> --attention-backend sage"
+  },
+  "harness": {
+    "tabarena": "0.1.1.dev20261207001138",
+    "autogluon.tabular": "1.6.4b20261206",
+    "bencheval": "0.1.1.dev20261207001138"
+  },
+  "env": {
+    "python": "3.12.14",
+    "torch": "2.15.0+cu132",
+    "torch_cuda": "13.2",
+    "triton": "3.9.0",
+    "driver": "595.71.05",
+    "vars": {
+      "HF_HUB_OFFLINE": "1",
+      "PYTHONUNBUFFERED": "1"
+    }
+  }
+}
