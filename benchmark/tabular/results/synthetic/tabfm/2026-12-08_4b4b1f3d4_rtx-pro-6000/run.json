@@ -1,0 +1,68 @@
+{
+  "model": "TabFM",
+  "settings": [
+    "16-bit",
+    "fp8",
+    "int8"
+  ],
+  "num_estimators": 32,
+  "autocast": "bfloat16",
+  "benchmark": "synthetic-runtime-grid",
+  "commit": "4b4b1f3d460eab73e6b5005e6229fa378716caed",
+  "gpu": "RTX PRO 6000 Blackwell Server Edition",
+  "gpu_count": 1,
+  "gpu_note": "all runs used a single card at a time; shapes of one model may come from two different physical cards of this model, listed per file in files",
+  "min_context_rows_8bit": 0,
+  "local_changes": [
+    "local_changes.patch"
+  ],
+  "grid": {
+    "context_rows": [
+      1024,
+      8192,
+      131072
+    ],
+    "query_rows": [
+      1,
+      128,
+      1024,
+      8192,
+      16384
+    ],
+    "columns": [
+      10,
+      50,
+      100,
+      500
+    ],
+    "task": "binary classification",
+    "column_types": "all numerical",
+    "data": "random normal features, learnable binary target: noisy function of the first ten columns"
+  },
+  "timing": {
+    "repeats": 3,
+    "statistic": "median",
+    "method": "wall-clock around fit and predict with CUDA synchronization after an untimed full-shape warm-up fit and predict; one fit per (context rows, columns) per repeat is shared by all query sizes, so fit seconds repeat across query rows; fit under autocast, predict under autocast and inference mode; one repeat only when the warm-up took longer than 240 s",
+    "peak_memory": "peak allocated GPU memory over the repeats, with only the network of the measured setting resident on the GPU",
+    "cooldown": "for 131072 context rows (rows with cooldown=yes), before each timed fit or predict wait until the GPU is below 50 C (at most 180 s); start temperature, mean SM clock and throttle bits are recorded per measurement. Sustained 131072-row shapes stay power-capped (SM clock about 2000-2400 MHz of 2430), so cooling equalizes the starting thermal state but does not remove power capping"
+  },
+  "comparison": "max and mean absolute difference of predicted probabilities and argmax agreement against the 16-bit predictions on the same shape (accuracy is against the true labels)",
+  "env": {
+    "python": "3.12.14",
+    "torch": "2.15.0+cu132",
+    "torch_cuda": "13.2",
+    "triton": "3.9.0",
+    "driver": "595.71.05",
+    "install": "uv sync --frozen at the commit"
+  },
+  "command": {
+    "note": "benchmark/tabular/synthetic/sweep.py in local_changes.patch, one process per model, all backends per shape"
+  },
+  "files": {
+    "runtime_grid.csv": "one row per shape and setting; 1024 and 8192 context rows from the first sweep; 131072 context rows (fp8 and int8 only, cooldown=yes) from a run on a second card of the same model; 16-bit rows at 131072 context rows have status not_run_host_ram_cap"
+  },
+  "limits": "The 16-bit run at 131072 context rows was not run: the K/V cache of all 32 estimators is offloaded to pinned host memory, about 6.2 MiB per context row (about 790 GiB at 131072 rows in 16-bit, about 400 GiB in 8-bit), above the 700 GB host-memory cap used. A first attempt under a 300 GB cap was killed at 317 GB resident. Without a 16-bit baseline the 131072-row rows have no speedup or probability-difference columns.",
+  "oom": "131072 context rows with 500 columns ran out of GPU memory in the warm-up fit for fp8 and int8 (a single 31.25 GiB allocation in a linear layer; 78.9 GiB already in use on a 95 GiB card); status error on those rows",
+  "repeats": "the 131072-row measurements are a single repeat, not a median of 3, because the untimed warm-up took 570-750 s",
+  "host_memory": "pinned_host_gib is the peak pinned host memory of the fit (K/V cache offload) and process_rss_peak_gib the peak resident memory of the process, recorded for the 131072-row rows only; the offload is freed before every fit"
+}
