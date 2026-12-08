@@ -502,9 +502,6 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
         pinned = set(
             cast(tuple[int, ...], state.pop("_pinned_tensor_indices", ()))
         )
-        # Older caches stored the format under the dtype name.
-        legacy_format = state.pop("_kv_cache_dtype", {})
-        state.setdefault("_kv_cache_format", legacy_format)
         # Caches saved before they recorded dimensions have none.
         self.__dict__.update({"_dims": {}} | state)
         if not pinned or not torch.cuda.is_available():

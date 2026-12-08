@@ -330,10 +330,6 @@ class ICLModel(Model):
                 accept ``None`` only.
             kwargs: Additional keyword arguments passed to the model.
         """
-        if "kv_cache_dtype" in kwargs:
-            raise TypeError(
-                "`kv_cache_dtype` was renamed to `kv_cache_format`"
-            )
         if context_only_columns and not self.supports_context_only_columns:
             raise ValueError(
                 f"{self.__class__.__name__!r} does not support context-only "

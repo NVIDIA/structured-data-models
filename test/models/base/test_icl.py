@@ -298,14 +298,6 @@ def _fit_draws(
     return list(_GeneratorRecordingProcessor.draws)
 
 
-def test_fit_rejects_old_kv_cache_keyword() -> None:
-    model = _RecordingModel()
-    with pytest.raises(TypeError, match="kv_cache_format"):
-        model.fit(
-            torch.ones(2, 1), torch.ones(2, 1), kv_cache_dtype="fp8_per_head"
-        )
-
-
 @pytest.mark.parametrize("cached", [False, True])
 def test_model_recipe_fitting_honors_generator(cached: bool) -> None:
     first = _fit_draws(seed=0, cached=cached)
