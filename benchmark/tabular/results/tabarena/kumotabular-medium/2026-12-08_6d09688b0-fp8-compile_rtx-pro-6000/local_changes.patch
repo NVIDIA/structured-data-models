@@ -1,0 +1,458 @@
+--- a/benchmark/tabular/model.py
++++ b/benchmark/tabular/model.py
+@@ -39,6 +39,7 @@
+ )
+ from benchmark.tabular.fp8 import (
+     KV_CACHE_FORMATS,
++    MIN_CONTEXT_ROWS,
+     set_attention_backend,
+     use_8bit_attention,
+ )
+@@ -300,10 +301,18 @@
+                 self._num_estimators,
+                 *x_query.size(),
+             )
+-        # The network is shared, so another fit may have switched it.
+         params = self._get_model_params()
++        compile = self._kv_cache and params["compile"]
++        # Compiled graphs belong to the model object, so the one compiled
++        # model of the process predicts from this fit.
++        model = (
++            _compiled_model(type(self), self._task, self._device)
++            if compile
++            else self.model
++        )
++        # The network is shared, so another fit may have switched it.
+         if params["attention_backend"] != "torch":
+-            set_attention_backend(self.model, self._backend)
++            set_attention_backend(model, self._backend)
+ 
+         with (
+             torch.inference_mode(),
+@@ -313,10 +322,7 @@
+                 enabled=x_query.is_cuda,
+             ),
+         ):
+-            if self._kv_cache and params["compile"]:
+-                # Compiled graphs belong to the model object, so the one
+-                # compiled model of the process predicts from this fit.
+-                model = _compiled_model(type(self), self._task, self._device)
++            if compile:
+                 model._cache = self.model._cache
+                 try:
+                     out = model.predict(x_query)
+@@ -440,15 +446,24 @@
+ #   tables and one at a time (`estimator_batch_size=1`) otherwise, see
+ #   `_estimator_batch_size`. One at a time, the tensors have one dimension
+ #   less, which compiles separately.
++# - With an 8-bit attention backend, tables large enough to use it predict
++#   from a quantized cache, which compiles separately. They run one estimator
++#   at a time, and classification with more than 10 classes runs its subtasks
++#   as a batch, with the dimension that a batch of estimators has.
+ # The numbers of rows and columns may change without compiling again. Only a
+ # table of a single column would compile separately, and every dataset of
+ # TabArena and BeyondArena has at least three columns.
+-_WARMUP_FITS: tuple[tuple[str, dict[str, Any]], ...] = (
+-    (BINARY, {}),
+-    (BINARY, {"estimator_batch_size": 1}),
+-    (REGRESSION, {}),
+-    (REGRESSION, {"estimator_batch_size": 1}),
++_WARMUP_FITS: tuple[tuple[str, dict[str, Any], int], ...] = (
++    (BINARY, {}, 96),
++    (BINARY, {"estimator_batch_size": 1}, 96),
++    (REGRESSION, {}, 96),
++    (REGRESSION, {"estimator_batch_size": 1}, 96),
+ )
++_WARMUP_FITS_8BIT: tuple[tuple[str, dict[str, Any], int], ...] = (
++    (BINARY, {}, MIN_CONTEXT_ROWS),
++    (BINARY, {"estimator_batch_size": 2}, MIN_CONTEXT_ROWS),
++    (REGRESSION, {}, MIN_CONTEXT_ROWS),
++)
+ # The model classes whose warm-up compiled their predictions.
+ _warmed_up: set[type[SDMModel]] = set()
+ 
+@@ -470,11 +485,15 @@
+         torch.compiler.set_stance("default"),
+         torch._dynamo.config.patch(fail_on_recompile_limit_hit=True),
+     ):
+-        for problem_type, params in _WARMUP_FITS:
++        fits = _WARMUP_FITS
++        if hyperparameters.get("attention_backend", "torch") != "torch":
++            fits += _WARMUP_FITS_8BIT
++        for problem_type, params, n_rows in fits:
+             # Compiled kernels run in blocks sized for the rows that they were
+             # compiled with, so predict as many as a large table has.
+             X, y, X_query = make_synthetic_frames(
+                 problem_type,
++                n_rows=n_rows,
+                 n_rows_predict=4096,
+             )
+             model = model_cls(
+--- a/benchmark/tabular/tabarena/main.py
++++ b/benchmark/tabular/tabarena/main.py
+@@ -102,11 +102,8 @@
+         "inference for now; pass a model without '-ft' or drop "
+         f"--attention-backend {args.attention_backend}."
+     )
+-if args.compile and (is_finetuning or args.attention_backend != "torch"):
+-    raise ValueError(
+-        "--compile is only supported for inference with the 'torch' "
+-        "attention backend for now."
+-    )
++if args.compile and is_finetuning:
++    raise ValueError("--compile is only supported for inference for now.")
+ config.update(finetune_overrides)
+ 
+ if finetune_overrides:
+--- a/sdm/nn/attention_backend.py
++++ b/sdm/nn/attention_backend.py
+@@ -268,8 +268,92 @@
+     if torch.is_autocast_enabled(device):
+         return torch.get_autocast_dtype(device)
+     return query.dtype
++
++
++def _fp8_attention(
++    query: Tensor,  # [B, Q, Hq, C]
++    query_scale: Tensor | None,  # [B, 1, Hq, 1]
++    key: Tensor,  # [B, KV, Hkv, C]
++    key_scale: Tensor,  # [B, 1, Hkv, 1]
++    value: Tensor,  # [B, KV, Hkv, C]
++    value_scale: Tensor,  # [B, 1, Hkv, 1]
++    scale: float | None,
++    dtype: torch.dtype,
++) -> Tensor:  # [B, Hq, Q, C]
++    assert _attn_fwd__qk_e4m3__pv_e4m3__scale_head is not None
++    fp8_query = Float8Tensor.quantize(
++        tensor=query,
++        dim=(-3, -1),
++        scale=query_scale,
++    )
+ 
++    # Launch settings measured to avoid register spills:
++    channels, context = query.size(-1), key.size(-3)
++    wide = channels == 256 or (channels == 128 and context >= 32768)
++    blackwell_64 = channels == 64 and torch.cuda.get_device_capability(
++        query.device
++    ) in {(12, 0), (12, 1)}
+ 
++    v = value.permute(0, 2, 3, 1)  # [B, Hkv, C, KV]
++    if context % 16:
++        # Zero-pad V rows to a multiple of 16 for aligned loads.
++        padded = v.new_empty(*v.shape[:-1], context + 16 - context % 16)
++        padded[..., context:].zero_()
++        padded[..., :context].copy_(v)
++        v = padded
++
++    return _attn_fwd__qk_e4m3__pv_e4m3__scale_head(
++        q=fp8_query.qdata.transpose(1, 2).contiguous(),  # [B, Hq, Q, C]
++        k=key.transpose(1, 2).contiguous(),  # [B, Hkv, KV, C]
++        v=v.contiguous(),  # [B, Hkv, C, KV']
++        qs=fp8_query.scale.transpose(1, 2).contiguous(),  # [B, Hq, 1, 1]
++        ks=key_scale.transpose(1, 2).contiguous(),  # [B, Hkv, 1, 1]
++        vs=value_scale.transpose(1, 2).contiguous(),  # [B, Hkv, 1, 1]
++        dtype=dtype,
++        query_tile=64 if channels == 256 else 128,
++        scale=scale,
++        context_tile=64 if wide or blackwell_64 or context < 32768 else 128,
++        warps=8 if wide else 4,
++        stages=4 if blackwell_64 else 2,
++        accumulation_chunk=0 if blackwell_64 else 16,
++        scale_weights_in_exp=blackwell_64,
++        fuse_score_scale=blackwell_64,
++    )
++
++
++@torch.library.custom_op("sdm::fp8_attention", mutates_args=())
++def _fp8_attention_operator(
++    query: Tensor,
++    query_scale: Tensor | None,
++    key: Tensor,
++    key_scale: Tensor,
++    value: Tensor,
++    value_scale: Tensor,
++    scale: float | None,
++    dtype: torch.dtype,
++) -> Tensor:
++    """Run `_fp8_attention` as one operator that `torch.compile` does not
++    trace, so that compiled code calls the kernel as is.
++    """  # noqa: D205
++    return _fp8_attention(
++        query, query_scale, key, key_scale, value, value_scale, scale, dtype
++    )
++
++
++@_fp8_attention_operator.register_fake
++def _fp8_attention_operator_fake(
++    query: Tensor,
++    query_scale: Tensor | None,
++    key: Tensor,
++    key_scale: Tensor,
++    value: Tensor,
++    value_scale: Tensor,
++    scale: float | None,
++    dtype: torch.dtype,
++) -> Tensor:
++    return query.new_empty(query.transpose(1, 2).size(), dtype=dtype)
++
++
+ @AttentionBackend.register("fp8")
+ class FP8AttentionBackend(AttentionBackend):
+     r"""Attention backend with FP8 (E4M3) matrix multiplications.
+@@ -278,8 +362,8 @@
+     queries with one scale per batch element and head, taken from
+     ``query_scale`` or computed per call. It runs on GPUs with compute
+     capability 8.9, 9.0, 12.0 or 12.1 and 32, 64, 128 or 256 channels per
+-    head, and declines masks, padding, causal attention, dropout, gradients,
+-    and ``torch.compile``.
++    head, and declines masks, padding, causal attention, dropout and
++    gradients.
+ 
+     Args:
+         use_query_scale: Whether to use supplied query scales when available.
+@@ -306,7 +390,6 @@
+     ) -> bool:
+         return (
+             _attn_fwd__qk_e4m3__pv_e4m3__scale_head is not None
+-            and not torch.compiler.is_compiling()
+             and isinstance(key, Float8Tensor)
+             and isinstance(value, Float8Tensor)
+             and _supports_quantized(
+@@ -337,47 +420,22 @@
+         scale: float | None,
+         query_scale: Tensor | None,
+     ) -> Tensor:  # [B, Q, Hq, C]
+-        assert _attn_fwd__qk_e4m3__pv_e4m3__scale_head is not None
+         key, value = cast(Float8Tensor, key), cast(Float8Tensor, value)
+-        fp8_query = Float8Tensor.quantize(
+-            tensor=query,
+-            dim=(-3, -1),
+-            scale=query_scale if self.use_query_scale else None,
++        # The operator keeps the kernel out of what `torch.compile` traces.
++        kernel = (
++            _fp8_attention_operator
++            if torch.compiler.is_compiling()
++            else _fp8_attention
+         )
+-
+-        # Launch settings measured to avoid register spills:
+-        channels, context = query.size(-1), key.size(-3)
+-        wide = channels == 256 or (channels == 128 and context >= 32768)
+-        blackwell_64 = channels == 64 and torch.cuda.get_device_capability(
+-            query.device
+-        ) in {(12, 0), (12, 1)}
+-
+-        v = value.qdata.permute(0, 2, 3, 1)  # [B, Hkv, C, KV]
+-        if context % 16:
+-            # Zero-pad V rows to a multiple of 16 for aligned loads.
+-            padded = v.new_empty(*v.shape[:-1], context + 16 - context % 16)
+-            padded[..., context:].zero_()
+-            padded[..., :context].copy_(v)
+-            v = padded
+-
+-        out = _attn_fwd__qk_e4m3__pv_e4m3__scale_head(
+-            q=fp8_query.qdata.transpose(1, 2).contiguous(),  # [B, Hq, Q, C]
+-            k=key.qdata.transpose(1, 2).contiguous(),  # [B, Hkv, KV, C]
+-            v=v.contiguous(),  # [B, Hkv, C, KV']
+-            qs=fp8_query.scale.transpose(1, 2).contiguous(),  # [B, Hq, 1, 1]
+-            ks=key.scale.transpose(1, 2).contiguous(),  # [B, Hkv, 1, 1]
+-            vs=value.scale.transpose(1, 2).contiguous(),  # [B, Hkv, 1, 1]
+-            dtype=_output_dtype(query),
+-            query_tile=64 if channels == 256 else 128,
+-            scale=scale,
+-            context_tile=64
+-            if wide or blackwell_64 or context < 32768
+-            else 128,
+-            warps=8 if wide else 4,
+-            stages=4 if blackwell_64 else 2,
+-            accumulation_chunk=0 if blackwell_64 else 16,
+-            scale_weights_in_exp=blackwell_64,
+-            fuse_score_scale=blackwell_64,
++        out = kernel(
++            query,
++            query_scale if self.use_query_scale else None,
++            key.qdata,
++            key.scale,
++            value.qdata,
++            value.scale,
++            scale,
++            _output_dtype(query),
+         )  # [B, Hq, Q, C]
+         return out.transpose(1, 2)
+ 
+@@ -390,6 +448,60 @@
+         super().__init__(use_query_scale=False)
+ 
+ 
++def _sage_attention(
++    q: Tensor,  # [B, Hq, Q, C]
++    k: Tensor,  # [B, Hkv, KV, C]
++    v: Tensor,  # [B, Hkv, C, KV]
++    ks: Tensor,  # [B, Hkv, KV / 64]
++    vs: Tensor,  # [B, Hkv, C]
++    dtype: torch.dtype,
++    scale: float | None,
++    context_tile: int,
++) -> Tensor:  # [B, Hq, Q, C]
++    assert _attn_fwd__qk_i8__pv_e4m3__scale_block is not None
++    return _attn_fwd__qk_i8__pv_e4m3__scale_block(
++        q=q,
++        k=k,
++        v=v,
++        ks=ks,
++        vs=vs,
++        dtype=dtype,
++        scale=scale,
++        context_tile=context_tile,
++    )
++
++
++@torch.library.custom_op("sdm::sage_attention", mutates_args=())
++def _sage_attention_operator(
++    q: Tensor,
++    k: Tensor,
++    v: Tensor,
++    ks: Tensor,
++    vs: Tensor,
++    dtype: torch.dtype,
++    scale: float | None,
++    context_tile: int,
++) -> Tensor:
++    """Run `_sage_attention` as one operator that `torch.compile` does not
++    trace, so that compiled code calls the kernel as is.
++    """  # noqa: D205
++    return _sage_attention(q, k, v, ks, vs, dtype, scale, context_tile)
++
++
++@_sage_attention_operator.register_fake
++def _sage_attention_operator_fake(
++    q: Tensor,
++    k: Tensor,
++    v: Tensor,
++    ks: Tensor,
++    vs: Tensor,
++    dtype: torch.dtype,
++    scale: float | None,
++    context_tile: int,
++) -> Tensor:
++    return q.new_empty(q.size(), dtype=dtype)
++
++
+ @AttentionBackend.register("sage")
+ class SageAttentionBackend(AttentionBackend):
+     r"""Attention backend with INT8 QK^T and FP8 (E4M3) PV from the
+@@ -399,8 +511,7 @@
+     It reads keys and values quantized with ``Int8KeyFloat8Value`` and
+     quantizes each query row with its own scale. It runs on GPUs with compute
+     capability 8.9, 9.0, 12.0 or 12.1 and 32, 64 or 128 channels per head,
+-    and declines masks, padding, causal attention, dropout, gradients, and
+-    ``torch.compile``.
++    and declines masks, padding, causal attention, dropout and gradients.
+     """  # noqa: D205
+ 
+     def supports(  # noqa: D102
+@@ -417,7 +528,6 @@
+     ) -> bool:
+         return (
+             _attn_fwd__qk_i8__pv_e4m3__scale_block is not None
+-            and not torch.compiler.is_compiling()
+             and isinstance(key, Int8Tensor)
+             and isinstance(value, Float8Tensor)
+             and _supports_quantized(
+@@ -456,17 +566,22 @@
+         scale: float | None,
+         query_scale: Tensor | None,
+     ) -> Tensor:  # [B, Q, Hq, C]
+-        assert _attn_fwd__qk_i8__pv_e4m3__scale_block is not None
+         key, value = cast(Int8Tensor, key), cast(Float8Tensor, value)
+-        out = _attn_fwd__qk_i8__pv_e4m3__scale_block(
+-            q=query.transpose(1, 2),  # [B, Hq, Q, C]
+-            k=key.qdata.transpose(1, 2),  # [B, Hkv, KV, C]
+-            v=value.qdata.permute(0, 2, 3, 1),  # [B, Hkv, C, KV]
+-            ks=key.scale[..., 0].transpose(1, 2),  # [B, Hkv, KV / 64]
+-            vs=value.scale[:, 0],  # [B, Hkv, C]
+-            dtype=_output_dtype(query),
+-            scale=scale,
+-            context_tile=key.block_size,
++        # The operator keeps the kernel out of what `torch.compile` traces.
++        kernel = (
++            _sage_attention_operator
++            if torch.compiler.is_compiling()
++            else _sage_attention
++        )
++        out = kernel(
++            query.transpose(1, 2),  # [B, Hq, Q, C]
++            key.qdata.transpose(1, 2),  # [B, Hkv, KV, C]
++            value.qdata.permute(0, 2, 3, 1),  # [B, Hkv, C, KV]
++            key.scale[..., 0].transpose(1, 2),  # [B, Hkv, KV / 64]
++            value.scale[:, 0],  # [B, Hkv, C]
++            _output_dtype(query),
++            scale,
++            key.block_size,
+         )  # [B, Hq, Q, C]
+         return out.transpose(1, 2)
+ 
+--- a/test/nn/test_attention_backend.py
++++ b/test/nn/test_attention_backend.py
+@@ -192,13 +192,6 @@
+         value=quantized_value,
+         **options,
+     )
+-    supports = torch.compile(backend.supports, fullgraph=True)
+-    assert not supports(
+-        query=query,
+-        key=quantized_key,
+-        value=quantized_value,
+-        **options,
+-    )
+     assert backend.supports(
+         query=query,
+         key=quantized_key,
+@@ -221,7 +214,16 @@
+             query_scale=None,
+             **options,
+         )
++        # Compiled code calls the same kernel as one operator:
++        compiled = torch.compile(backend.forward, fullgraph=True)(
++            query=query,
++            key=quantized_key,
++            value=quantized_value,
++            query_scale=None,
++            **options,
++        )
+ 
++    assert torch.equal(compiled, out)
+     assert out.dtype == expected.dtype
+     # Relative errors per batch element and head:
+     error = (out.float() - expected.float()).square().mean(dim=(1, 3)).sqrt()
+@@ -296,13 +298,6 @@
+         ),
+         **options,
+     )
+-    supports = torch.compile(backend.supports, fullgraph=True)
+-    assert not supports(
+-        query=query,
+-        key=quantized_key,
+-        value=quantized_value,
+-        **options,
+-    )
+     assert backend.supports(query, quantized_key, quantized_value, **options)
+     assert not backend.use_query_scale
+ 
+@@ -326,7 +321,16 @@
+                 query_scale=None,
+                 **options,
+             )
++            # Compiled code calls the same kernel as one operator:
++            compiled = torch.compile(backend.forward, fullgraph=True)(
++                query=query,
++                key=quantized_key,
++                value=quantized_value,
++                query_scale=None,
++                **options,
++            )
+ 
++        assert torch.equal(compiled, out)
+         assert out.dtype == expected.dtype
+         # Relative errors per batch element and head:
+         error = (
