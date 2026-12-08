@@ -1,0 +1,12 @@
+{
+  "benchmark": "TabArena",
+  "model": "TabFM",
+  "commit": "6d09688b0b011bbaa8d26ce2f8b983f54fc2770c",
+  "gpu": "RTX PRO 6000",
+  "settings": [
+    "eager",
+    "compiled"
+  ],
+  "datasets": 51,
+  "note": "PR #1520 (draft, head 6d09688b0): benchmark.tabular.tabarena.main --batch_size 5000, eager vs --compile (untimed synthetic warm-up, then fail_on_recompile). One RTX PRO 6000 instance per shard, both modes of a dataset on the same instance: fm-0..3 with 62 GB host RAM, datasets that ran out of host memory there (exit 137) retried on fm-4..6 with 249 GB. Datasets missing from results_per_split.csv ran out of memory on both; see runs.csv. torch 2.15.0."
+}
