@@ -394,6 +394,14 @@ def _attn_fwd_split__qk_i8__pv_e4m3__scale_block_kernel(
     )
 
 
+def _zero_unit_strides(x: Tensor) -> Tensor:
+    # A size-1 dimension can have any stride, such as the context length
+    # after a reshape, which keeps Triton from vectorizing loads. Zero it.
+    return x.as_strided(
+        x.size(), [0 if n == 1 else s for n, s in zip(x.size(), x.stride())]
+    )
+
+
 @functools.cache
 def _num_sms(device: torch.device) -> int:
     return torch.cuda.get_device_properties(device).multi_processor_count
@@ -448,6 +456,7 @@ def attn_fwd__qk_i8__pv_e4m3__scale_block(
         padded = v.new_zeros(*v.size()[:-1], context - context % -context_tile)
         padded[..., :context] = v
         v = padded
+    q, v = _zero_unit_strides(q), _zero_unit_strides(v)
     k, ks, vs = k.contiguous(), ks.contiguous(), vs.contiguous()
     n = k.size(-2)
     wide = d == 256

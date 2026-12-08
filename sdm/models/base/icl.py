@@ -447,7 +447,11 @@ class ICLModel(Model):
                 try:  # Copy to pinned CPU memory:
                     batch_cache = batch_cache._apply_tensor(
                         lambda tensor: torch.ops.aten._to_copy.default(
-                            tensor,
+                            # Copies of padded views go through pageable
+                            # memory, so make them dense on the GPU first:
+                            tensor
+                            if tensor.is_contiguous()
+                            else tensor.clone(),
                             device="cpu",
                             pin_memory=True,
                             non_blocking=True,  # Required for `pin_memory`.
