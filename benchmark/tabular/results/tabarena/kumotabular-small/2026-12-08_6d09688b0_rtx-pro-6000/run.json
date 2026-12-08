@@ -1,0 +1,12 @@
+{
+  "benchmark": "TabArena",
+  "model": "KumoTabular-Small",
+  "commit": "6d09688b0b011bbaa8d26ce2f8b983f54fc2770c",
+  "gpu": "RTX PRO 6000",
+  "settings": [
+    "eager",
+    "compiled"
+  ],
+  "datasets": 51,
+  "note": "PR #1520 (draft, head 6d09688b0): benchmark.tabular.tabarena.main --batch_size 5000, eager vs --compile (untimed synthetic warm-up, then fail_on_recompile). One EC2 g7e.2xlarge spot instance per shard, both modes of a dataset on the same instance; torch 2.15.0."
+}
