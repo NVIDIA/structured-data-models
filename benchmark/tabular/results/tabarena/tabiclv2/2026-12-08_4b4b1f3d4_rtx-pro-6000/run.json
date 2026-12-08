@@ -3,7 +3,7 @@
   "model": "TabICLv2",
   "commit": "4b4b1f3d460eab73e6b5005e6229fa378716caed",
   "gpu": "RTX PRO 6000",
-  "gpu_count": 4,
+  "gpu_count": null,
   "settings": [
     "16-bit",
     "fp8",
