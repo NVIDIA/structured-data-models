@@ -30,6 +30,11 @@ from benchmark.tabular.finetune import (
     FINETUNE_VAL_FRAC,
     full_finetune,
 )
+from benchmark.tabular.fp8 import (
+    KV_CACHE_FORMATS,
+    set_attention_backend,
+    use_8bit_attention,
+)
 
 
 @dataclass(frozen=True)
@@ -93,6 +98,7 @@ class SDMQuantileWrapper(ProbabilisticWrapper, abc.ABC):
         device: torch.device | str | None = None,
         seed: int = 42,
         batch_size: int | None = None,
+        attention_backend: Literal["torch", "fp8", "sage"] = "torch",
         finetune: bool = False,
         finetune_epochs: int = FINETUNE_EPOCHS,
         finetune_iters_per_epoch: int = FINETUNE_ITERS_PER_EPOCH,
@@ -107,6 +113,7 @@ class SDMQuantileWrapper(ProbabilisticWrapper, abc.ABC):
         self.device = torch.device(device)
         self.seed = seed
         self.batch_size = batch_size
+        self.attention_backend = attention_backend
         self.finetune = finetune
         self.finetune_epochs = finetune_epochs
         self.finetune_iters_per_epoch = finetune_iters_per_epoch
@@ -134,6 +141,12 @@ class SDMQuantileWrapper(ProbabilisticWrapper, abc.ABC):
 
         generator = torch.Generator(device=self.device).manual_seed(self.seed)
 
+        self._backend = "torch"
+        if self.attention_backend != "torch":
+            if use_8bit_attention(len(X)):
+                self._backend = self.attention_backend
+            set_attention_backend(self.model, self._backend)
+
         if self.finetune:
             full_finetune(
                 self.model,
@@ -160,6 +173,7 @@ class SDMQuantileWrapper(ProbabilisticWrapper, abc.ABC):
                 y=y_context,
                 num_estimators=self.config.num_estimators,
                 generator=generator,
+                kv_cache_format=KV_CACHE_FORMATS.get(self._backend),
             )
 
         return self

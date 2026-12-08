@@ -68,6 +68,14 @@ def _parser() -> argparse.ArgumentParser:
         type=float,
     )
     parser.add_argument(
+        "--attention-backend",
+        "--attention_backend",
+        choices=("torch", "fp8", "sage"),
+        default="torch",
+        help="'fp8' runs FP8 attention and 'sage' SageAttention2++-style "
+        "INT8 attention on datasets large enough to benefit.",
+    )
+    parser.add_argument(
         "--output-dir",
         "--output_dir",
         type=Path,
@@ -120,6 +128,12 @@ def main() -> None:
     }
     if finetune_kwargs and not args.finetune:
         parser.error("--finetune-* options require --finetune")
+    if args.attention_backend != "torch" and args.finetune:
+        raise ValueError(
+            f"--attention-backend {args.attention_backend} is only supported "
+            "for inference for now; drop --finetune or --attention-backend "
+            f"{args.attention_backend}."
+        )
     _add_source_path(args.scoringbench_path)
 
     config_module = importlib.import_module("scoringbench.univariate.config")
@@ -159,10 +173,13 @@ def main() -> None:
         wrapper,
         seed=seed,
         batch_size=args.batch_size,
+        attention_backend=args.attention_backend,
         finetune=args.finetune,
         **finetune_kwargs,
     )
     method_name = model_config.method + ("_finetuned" if args.finetune else "")
+    if args.attention_backend != "torch":
+        method_name += f"-{args.attention_backend.upper()}"
     if finetune_kwargs:
         # The runner caches by model_name+fold alone, so different configs
         # need different names or a rerun reuses the first run's result.
