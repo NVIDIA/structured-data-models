@@ -5,21 +5,23 @@
   "gpu": "RTX PRO 6000 Blackwell Server Edition",
   "gpu_count": 1,
   "settings": [
-    "16-bit"
+    "16-bit",
+    "fp8",
+    "int8"
   ],
   "start": "2026-12-08T12:44:58Z",
-  "end": "2026-12-08T14:11:54Z",
+  "end": "2026-12-08T17:29:43Z",
   "datasets": 300,
-  "excluded_datasets": [
-    "walking-activity"
-  ],
+  "excluded_datasets": [],
   "min_context_rows_8bit": 0,
   "local_changes": [
     "MIN_CONTEXT_ROWS = 0 in benchmark/tabular/fp8.py (local_changes.patch)"
   ],
   "datasets_8bit": 300,
   "command": {
-    "16-bit": "python -m benchmark.tabular.talent.main --model tabiclv2 --dataset-path <dataset-path> --output-dir <output-dir> --dataset <dataset>"
+    "16-bit": "python -m benchmark.tabular.talent.main --model tabiclv2 --dataset-path <dataset-path> --output-dir <output-dir> --dataset <dataset>",
+    "fp8": "python -m benchmark.tabular.talent.main --model tabiclv2 --dataset-path <dataset-path> --output-dir <output-dir> --dataset <dataset> --attention-backend fp8",
+    "int8": "python -m benchmark.tabular.talent.main --model tabiclv2 --dataset-path <dataset-path> --output-dir <output-dir> --dataset <dataset> --attention-backend sage"
   },
   "harness": {
     "talent": "14869a7",
