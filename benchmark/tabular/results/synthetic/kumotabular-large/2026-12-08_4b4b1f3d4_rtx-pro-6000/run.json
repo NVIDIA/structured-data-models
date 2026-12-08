@@ -1,0 +1,68 @@
+{
+  "model": "KumoTabular-Large",
+  "settings": [
+    "16-bit",
+    "fp8",
+    "fp8_dynamic",
+    "int8"
+  ],
+  "num_estimators": 16,
+  "autocast": "float16",
+  "benchmark": "synthetic-runtime-grid",
+  "commit": "4b4b1f3d460eab73e6b5005e6229fa378716caed",
+  "gpu": "RTX PRO 6000 Blackwell Server Edition",
+  "gpu_count": 1,
+  "gpu_note": "all runs used a single card at a time; shapes of one model may come from two different physical cards of this model, listed per file in files",
+  "min_context_rows_8bit": 0,
+  "local_changes": [
+    "local_changes.patch"
+  ],
+  "grid": {
+    "context_rows": [
+      1024,
+      8192,
+      131072
+    ],
+    "query_rows": [
+      1,
+      128,
+      1024,
+      8192,
+      16384
+    ],
+    "columns": [
+      10,
+      50,
+      100,
+      500
+    ],
+    "task": "binary classification",
+    "column_types": "all numerical",
+    "data": "random normal features, learnable binary target: noisy function of the first ten columns"
+  },
+  "timing": {
+    "repeats": 3,
+    "statistic": "median",
+    "method": "wall-clock around fit and predict with CUDA synchronization after an untimed full-shape warm-up fit and predict; one fit per (context rows, columns) per repeat is shared by all query sizes, so fit seconds repeat across query rows; fit under autocast, predict under autocast and inference mode; one repeat only when the warm-up took longer than 240 s",
+    "peak_memory": "peak allocated GPU memory over the repeats, with only the network of the measured setting resident on the GPU",
+    "cooldown": "for 131072 context rows (rows with cooldown=yes), before each timed fit or predict wait until the GPU is below 50 C (at most 180 s); start temperature, mean SM clock and throttle bits are recorded per measurement. Sustained 131072-row shapes stay power-capped (SM clock about 2000-2400 MHz of 2430), so cooling equalizes the starting thermal state but does not remove power capping"
+  },
+  "comparison": "max and mean absolute difference of predicted probabilities and argmax agreement against the 16-bit predictions on the same shape (accuracy is against the true labels)",
+  "env": {
+    "python": "3.12.14",
+    "torch": "2.15.0+cu132",
+    "torch_cuda": "13.2",
+    "triton": "3.9.0",
+    "driver": "595.71.05",
+    "install": "uv sync --frozen at the commit"
+  },
+  "command": {
+    "note": "benchmark/tabular/synthetic/sweep.py in local_changes.patch, one process per model, all backends per shape"
+  },
+  "files": {
+    "runtime_grid.csv": "one row per shape and setting; 1024 and 8192 context rows from the first sweep, 131072 context rows from the cooldown rerun on a second card of the same model; status ok everywhere",
+    "runtime_grid_hot.csv": "the same grid with the 131072-row shapes measured without cooldown (first sweep), for comparing thermal state; ratios agree within about 0.05"
+  },
+  "settings_note": "fp8_dynamic is the fp8 kernel with the query scale computed per call instead of reusing the fit-time scale; same K/V cache format as fp8",
+  "cross_check": "24 shapes at 1024 and 8192 context rows were re-measured on the second card; speedups agree within about 0.05 (up to 0.14 on tiny shapes)"
+}
