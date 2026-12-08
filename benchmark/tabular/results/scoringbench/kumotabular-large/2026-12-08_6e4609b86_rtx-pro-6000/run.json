@@ -1,0 +1,54 @@
+{
+  "benchmark": "ScoringBench",
+  "model": "KumoTabular-Large",
+  "commit": "6e4609b8651ad5cfa4cc04f21d27b6909793d3bf",
+  "pr": 1530,
+  "branch": "aki/scoringbench-8bit",
+  "gpu": "RTX PRO 6000",
+  "gpu_count": 1,
+  "settings": [
+    "16-bit",
+    "fp8",
+    "int8"
+  ],
+  "start": "2026-12-08T06:29:03Z",
+  "end": "2026-12-08T09:03:52Z",
+  "datasets": 87,
+  "min_context_rows_8bit": 0,
+  "local_changes": [
+    "local_changes.patch"
+  ],
+  "excluded_datasets": {
+    "reason": "arff_load_error",
+    "datasets": [
+      "Mercedes_Benz_Greener_Manufacturing",
+      "Moneyball",
+      "OnlineNewsPopularity",
+      "SGEMM_GPU_kernel_performance",
+      "analcatdata_supreme",
+      "black_friday",
+      "boston",
+      "chscase_foot",
+      "particulate-matter-ukair-2017",
+      "sensory",
+      "visualizing_soil",
+      "yprop_4_1"
+    ]
+  },
+  "command": {
+    "16-bit": "python -m benchmark.tabular.scoringbench.main --scoringbench-path <ScoringBench> --model kumo-tabular-large --lite --attention-backend torch --output-dir <out>",
+    "fp8": "python -m benchmark.tabular.scoringbench.main --scoringbench-path <ScoringBench> --model kumo-tabular-large --lite --attention-backend fp8 --output-dir <out>",
+    "int8": "python -m benchmark.tabular.scoringbench.main --scoringbench-path <ScoringBench> --model kumo-tabular-large --lite --attention-backend sage --output-dir <out>"
+  },
+  "harness": {
+    "ScoringBench": "d75bf88"
+  },
+  "env": {
+    "python": null,
+    "torch": "2.15.0+cu132",
+    "torch_cuda": "13.2",
+    "triton": "3.9.0",
+    "driver": null,
+    "vars": null
+  }
+}

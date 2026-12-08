@@ -1,0 +1,65 @@
+diff --git a/benchmark/tabular/scoringbench/README.md b/benchmark/tabular/scoringbench/README.md
+index 208f02dab..7e285893a 100644
+--- a/benchmark/tabular/scoringbench/README.md
++++ b/benchmark/tabular/scoringbench/README.md
+@@ -46,7 +46,7 @@ pip install -r ScoringBench/requirements.txt
+ Pass `--dataset cpu_act` to run one dataset, `--dataset-index 0` to select by validated index, or `--lite` to use two folds.
+ Results are written under `benchmark/tabular/scoringbench_out/univariate/raw/` and completed folds are reused automatically.
+ 
+-Pass `--attention-backend fp8` for FP8 attention or `--attention-backend sage` for SageAttention2++-style INT8 attention on datasets large enough to benefit.
++Pass `--attention-backend fp8` for FP8 attention or `--attention-backend sage` for SageAttention2++-style INT8 attention on every dataset.
+ Results of these runs are named with an `-FP8` or `-SAGE` suffix.
+ 
+ ## Fine-tuning
+diff --git a/benchmark/tabular/scoringbench/main.py b/benchmark/tabular/scoringbench/main.py
+index b2c77e888..17bb7461c 100644
+--- a/benchmark/tabular/scoringbench/main.py
++++ b/benchmark/tabular/scoringbench/main.py
+@@ -73,7 +73,7 @@ def _parser() -> argparse.ArgumentParser:
+         choices=("torch", "fp8", "sage"),
+         default="torch",
+         help="'fp8' runs FP8 attention and 'sage' SageAttention2++-style "
+-        "INT8 attention on datasets large enough to benefit.",
++        "INT8 attention on every dataset.",
+     )
+     parser.add_argument(
+         "--output-dir",
+diff --git a/benchmark/tabular/scoringbench/models.py b/benchmark/tabular/scoringbench/models.py
+index 11f4938c0..0324ec094 100644
+--- a/benchmark/tabular/scoringbench/models.py
++++ b/benchmark/tabular/scoringbench/models.py
+@@ -30,11 +30,7 @@ from benchmark.tabular.finetune import (
+     FINETUNE_VAL_FRAC,
+     full_finetune,
+ )
+-from benchmark.tabular.fp8 import (
+-    KV_CACHE_FORMATS,
+-    set_attention_backend,
+-    use_8bit_attention,
+-)
++from benchmark.tabular.fp8 import KV_CACHE_FORMATS, set_attention_backend
+ 
+ 
+ @dataclass(frozen=True)
+@@ -141,11 +137,7 @@ class SDMQuantileWrapper(ProbabilisticWrapper, abc.ABC):
+ 
+         generator = torch.Generator(device=self.device).manual_seed(self.seed)
+ 
+-        self._backend = "torch"
+-        if self.attention_backend != "torch":
+-            if use_8bit_attention(len(X)):
+-                self._backend = self.attention_backend
+-            set_attention_backend(self.model, self._backend)
++        set_attention_backend(self.model, self.attention_backend)
+ 
+         if self.finetune:
+             full_finetune(
+@@ -173,7 +165,7 @@ class SDMQuantileWrapper(ProbabilisticWrapper, abc.ABC):
+                 y=y_context,
+                 num_estimators=self.config.num_estimators,
+                 generator=generator,
+-                kv_cache_format=KV_CACHE_FORMATS.get(self._backend),
++                kv_cache_format=KV_CACHE_FORMATS.get(self.attention_backend),
+             )
+ 
+         return self
