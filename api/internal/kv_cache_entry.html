@@ -2,7 +2,7 @@
 <html lang="en" data-accent-color="green" data-content_root="../../">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0"><title>KVCacheDType - Structured Data Models</title><link rel="shortcut icon" href="../../_static/nvidia.svg"/><link rel="index" title="Index" href="../../genindex.html" /><link rel="search" title="Search" href="../../search.html" /><script>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"><title>KVCacheFormat - Structured Data Models</title><link rel="shortcut icon" href="../../_static/nvidia.svg"/><link rel="index" title="Index" href="../../genindex.html" /><link rel="search" title="Search" href="../../search.html" /><script>
     function setColorMode(t){let e=document.documentElement;e.setAttribute("data-color-mode",t);let a=window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches,s=t;"auto"===t&&(s=a?"dark":"light"),"light"===s?(e.classList.remove("dark"),e.classList.add("light")):(e.classList.remove("light"),e.classList.add("dark"))}
     setColorMode(localStorage._theme||"auto");
   </script><link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=e1a1ceaf" />
@@ -20,7 +20,7 @@
 }
 </style>
     
-  <meta property="og:type" content="website"/><meta property="og:title" content="KVCacheDType"/>
+  <meta property="og:type" content="website"/><meta property="og:title" content="KVCacheFormat"/>
     <meta name="twitter:card" content="summary"/>
   </head>
 <body><div class="sy-head">
@@ -311,12 +311,12 @@ data-aria-dark="Switch to auto color mode">
       <i class="i-lucide close"></i>
     </button>
     <div class="sy-scrollbar sy-rside-inner px-6 xl:top-16 xl:sticky xl:pl-0 pt-6 pb-4"><div class="localtoc"><h3>On this page</h3><ul>
-<li><a class="reference internal" href="#">KVCacheDType</a><ul>
-<li><a class="reference internal" href="#sdm.cache.KVCacheDType"><code class="docutils literal notranslate"><span class="pre">KVCacheDType</span></code></a><ul>
-<li><a class="reference internal" href="#sdm.cache.KVCacheDType.register"><code class="docutils literal notranslate"><span class="pre">KVCacheDType.register()</span></code></a></li>
-<li><a class="reference internal" href="#sdm.cache.KVCacheDType.from_registry"><code class="docutils literal notranslate"><span class="pre">KVCacheDType.from_registry()</span></code></a></li>
-<li><a class="reference internal" href="#sdm.cache.KVCacheDType.list_registry"><code class="docutils literal notranslate"><span class="pre">KVCacheDType.list_registry()</span></code></a></li>
-<li><a class="reference internal" href="#sdm.cache.KVCacheDType.quantize"><code class="docutils literal notranslate"><span class="pre">KVCacheDType.quantize()</span></code></a></li>
+<li><a class="reference internal" href="#">KVCacheFormat</a><ul>
+<li><a class="reference internal" href="#sdm.cache.KVCacheFormat"><code class="docutils literal notranslate"><span class="pre">KVCacheFormat</span></code></a><ul>
+<li><a class="reference internal" href="#sdm.cache.KVCacheFormat.register"><code class="docutils literal notranslate"><span class="pre">KVCacheFormat.register()</span></code></a></li>
+<li><a class="reference internal" href="#sdm.cache.KVCacheFormat.from_registry"><code class="docutils literal notranslate"><span class="pre">KVCacheFormat.from_registry()</span></code></a></li>
+<li><a class="reference internal" href="#sdm.cache.KVCacheFormat.list_registry"><code class="docutils literal notranslate"><span class="pre">KVCacheFormat.list_registry()</span></code></a></li>
+<li><a class="reference internal" href="#sdm.cache.KVCacheFormat.quantize"><code class="docutils literal notranslate"><span class="pre">KVCacheFormat.quantize()</span></code></a></li>
 </ul>
 </li>
 </ul>
@@ -342,7 +342,7 @@ data-aria-dark="Switch to auto color mode">
         <span>/</span>
         <meta itemprop="position" content="1" />
       </li><li itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">
-        <strong itemprop="name">KVCacheDType</strong>
+        <strong itemprop="name">KVCacheFormat</strong>
         <meta itemprop="position" content="2" />
       </li></ol>
     <div class="xl:hidden ml-1">
@@ -355,21 +355,21 @@ data-aria-dark="Switch to auto color mode">
 </div><div class="flex flex-col break-words justify-between">
       <div class="relative min-w-0 max-w-6xl px-6 pb-6 pt-8 xl:px-12">
   <article class="yue" role="main">
-          <section id="kvcachedtype">
-<h1>KVCacheDType<a class="headerlink" href="#kvcachedtype" title="Link to this heading">#</a></h1>
+          <section id="kvcacheformat">
+<h1>KVCacheFormat<a class="headerlink" href="#kvcacheformat" title="Link to this heading">#</a></h1>
 <dl class="py class">
-<dt class="sig sig-object py" id="sdm.cache.KVCacheDType">
-<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">sdm.cache.</span></span><span class="sig-name descname"><span class="pre">KVCacheDType</span></span><a class="headerlink" href="#sdm.cache.KVCacheDType" title="Link to this definition">#</a></dt>
-<dd><p>Base class for the storage dtype of cached key/value projections.</p>
-<p><a class="reference internal" href="#sdm.cache.KVCacheDType.quantize" title="sdm.cache.KVCacheDType.quantize"><code class="xref py py-meth docutils literal notranslate"><span class="pre">quantize()</span></code></a> returns entries in the memory layout that attention
-reads, contiguous unless the storage dtype needs otherwise.</p>
+<dt class="sig sig-object py" id="sdm.cache.KVCacheFormat">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">sdm.cache.</span></span><span class="sig-name descname"><span class="pre">KVCacheFormat</span></span><a class="headerlink" href="#sdm.cache.KVCacheFormat" title="Link to this definition">#</a></dt>
+<dd><p>Base class for the storage format of cached key/value projections.</p>
+<p><a class="reference internal" href="#sdm.cache.KVCacheFormat.quantize" title="sdm.cache.KVCacheFormat.quantize"><code class="xref py py-meth docutils literal notranslate"><span class="pre">quantize()</span></code></a> returns entries in the memory layout that attention
+reads, contiguous unless the format requires a different layout.</p>
 <dl class="py method">
-<dt class="sig sig-object py" id="sdm.cache.KVCacheDType.register">
-<span class="property"><span class="k"><span class="pre">static</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">register</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">name</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><span class="pre">str</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><span class="pre">None</span></a></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><a class="reference external" href="https://docs.python.org/3/library/collections.abc.html#collections.abc.Callable" title="(in Python v3.15)"><span class="pre">Callable</span></a><span class="p"><span class="pre">[</span></span><span class="p"><span class="pre">[</span></span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#type" title="(in Python v3.15)"><span class="pre">type</span></a><span class="p"><span class="pre">[</span></span><span class="pre">T</span><span class="p"><span class="pre">]</span></span><span class="p"><span class="pre">]</span></span><span class="p"><span class="pre">,</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#type" title="(in Python v3.15)"><span class="pre">type</span></a><span class="p"><span class="pre">[</span></span><span class="pre">T</span><span class="p"><span class="pre">]</span></span><span class="p"><span class="pre">]</span></span></span></span><a class="headerlink" href="#sdm.cache.KVCacheDType.register" title="Link to this definition">#</a></dt>
-<dd><p>Registers a subclass under <code class="docutils literal notranslate"><span class="pre">name</span></code> for <a class="reference internal" href="#sdm.cache.KVCacheDType.from_registry" title="sdm.cache.KVCacheDType.from_registry"><code class="xref py py-meth docutils literal notranslate"><span class="pre">from_registry()</span></code></a>.</p>
+<dt class="sig sig-object py" id="sdm.cache.KVCacheFormat.register">
+<span class="property"><span class="k"><span class="pre">static</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">register</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">name</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><span class="pre">str</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><span class="pre">None</span></a></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><a class="reference external" href="https://docs.python.org/3/library/collections.abc.html#collections.abc.Callable" title="(in Python v3.15)"><span class="pre">Callable</span></a><span class="p"><span class="pre">[</span></span><span class="p"><span class="pre">[</span></span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#type" title="(in Python v3.15)"><span class="pre">type</span></a><span class="p"><span class="pre">[</span></span><span class="pre">T</span><span class="p"><span class="pre">]</span></span><span class="p"><span class="pre">]</span></span><span class="p"><span class="pre">,</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#type" title="(in Python v3.15)"><span class="pre">type</span></a><span class="p"><span class="pre">[</span></span><span class="pre">T</span><span class="p"><span class="pre">]</span></span><span class="p"><span class="pre">]</span></span></span></span><a class="headerlink" href="#sdm.cache.KVCacheFormat.register" title="Link to this definition">#</a></dt>
+<dd><p>Registers a subclass under <code class="docutils literal notranslate"><span class="pre">name</span></code> for <a class="reference internal" href="#sdm.cache.KVCacheFormat.from_registry" title="sdm.cache.KVCacheFormat.from_registry"><code class="xref py py-meth docutils literal notranslate"><span class="pre">from_registry()</span></code></a>.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><p><strong>name</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a><em> | </em><em>None</em>) – The name of the storage dtype, or <code class="docutils literal notranslate"><span class="pre">None</span></code> for the default.</p>
+<dd class="field-odd"><p><strong>name</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a><em> | </em><em>None</em>) – The name of the storage format, or <code class="docutils literal notranslate"><span class="pre">None</span></code> for the default.</p>
 </dd>
 <dt class="field-even">Return type<span class="colon">:</span></dt>
 <dd class="field-even"><p><a class="reference external" href="https://docs.python.org/3/library/collections.abc.html#collections.abc.Callable" title="(in Python v3.15)"><em>Callable</em></a>[[<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#type" title="(in Python v3.15)">type</a>[<em>T</em>]], <a class="reference external" href="https://docs.python.org/3/builtins/functions.html#type" title="(in Python v3.15)">type</a>[<em>T</em>]]</p>
@@ -378,23 +378,23 @@ reads, contiguous unless the storage dtype needs otherwise.</p>
 </dd></dl>
 
 <dl class="py method">
-<dt class="sig sig-object py" id="sdm.cache.KVCacheDType.from_registry">
-<span class="property"><span class="k"><span class="pre">static</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">from_registry</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">name</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><span class="pre">str</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><span class="pre">None</span></a></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><a class="reference internal" href="#sdm.cache.KVCacheDType" title="sdm.cache.KVCacheDType"><span class="pre">KVCacheDType</span></a></span></span><a class="headerlink" href="#sdm.cache.KVCacheDType.from_registry" title="Link to this definition">#</a></dt>
-<dd><p>Returns the storage dtype registered under <code class="docutils literal notranslate"><span class="pre">name</span></code>.</p>
+<dt class="sig sig-object py" id="sdm.cache.KVCacheFormat.from_registry">
+<span class="property"><span class="k"><span class="pre">static</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">from_registry</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">name</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><span class="pre">str</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><span class="pre">None</span></a></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><a class="reference internal" href="#sdm.cache.KVCacheFormat" title="sdm.cache.KVCacheFormat"><span class="pre">KVCacheFormat</span></a></span></span><a class="headerlink" href="#sdm.cache.KVCacheFormat.from_registry" title="Link to this definition">#</a></dt>
+<dd><p>Returns the storage format registered under <code class="docutils literal notranslate"><span class="pre">name</span></code>.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><p><strong>name</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a><em> | </em><em>None</em>) – The name of the storage dtype, or <code class="docutils literal notranslate"><span class="pre">None</span></code> for the default.</p>
+<dd class="field-odd"><p><strong>name</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a><em> | </em><em>None</em>) – The name of the storage format, or <code class="docutils literal notranslate"><span class="pre">None</span></code> for the default.</p>
 </dd>
 <dt class="field-even">Return type<span class="colon">:</span></dt>
-<dd class="field-even"><p><a class="reference internal" href="#sdm.cache.KVCacheDType" title="sdm.cache.KVCacheDType"><em>KVCacheDType</em></a></p>
+<dd class="field-even"><p><a class="reference internal" href="#sdm.cache.KVCacheFormat" title="sdm.cache.KVCacheFormat"><em>KVCacheFormat</em></a></p>
 </dd>
 </dl>
 </dd></dl>
 
 <dl class="py method">
-<dt class="sig sig-object py" id="sdm.cache.KVCacheDType.list_registry">
-<span class="property"><span class="k"><span class="pre">static</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">list_registry</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#list" title="(in Python v3.15)"><span class="pre">list</span></a><span class="p"><span class="pre">[</span></span><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><span class="pre">str</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><span class="pre">None</span></a><span class="p"><span class="pre">]</span></span></span></span><a class="headerlink" href="#sdm.cache.KVCacheDType.list_registry" title="Link to this definition">#</a></dt>
-<dd><p>Returns the names of the registered storage dtypes.</p>
+<dt class="sig sig-object py" id="sdm.cache.KVCacheFormat.list_registry">
+<span class="property"><span class="k"><span class="pre">static</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">list_registry</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#list" title="(in Python v3.15)"><span class="pre">list</span></a><span class="p"><span class="pre">[</span></span><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><span class="pre">str</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><span class="pre">None</span></a><span class="p"><span class="pre">]</span></span></span></span><a class="headerlink" href="#sdm.cache.KVCacheFormat.list_registry" title="Link to this definition">#</a></dt>
+<dd><p>Returns the names of the registered storage formats.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
 <dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#list" title="(in Python v3.15)">list</a>[<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)">str</a> | None]</p>
@@ -403,9 +403,9 @@ reads, contiguous unless the storage dtype needs otherwise.</p>
 </dd></dl>
 
 <dl class="py method">
-<dt class="sig sig-object py" id="sdm.cache.KVCacheDType.quantize">
-<span class="property"><span class="k"><span class="pre">abstractmethod</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">quantize</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">entry</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference internal" href="#sdm.cache.KVCacheEntry" title="sdm.cache.KVCacheEntry"><span class="pre">KVCacheEntry</span></a></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><a class="reference internal" href="#sdm.cache.KVCacheEntry" title="sdm.cache.KVCacheEntry"><span class="pre">KVCacheEntry</span></a></span></span><a class="headerlink" href="#sdm.cache.KVCacheDType.quantize" title="Link to this definition">#</a></dt>
-<dd><p>Returns <code class="docutils literal notranslate"><span class="pre">entry</span></code> in this storage dtype.</p>
+<dt class="sig sig-object py" id="sdm.cache.KVCacheFormat.quantize">
+<span class="property"><span class="k"><span class="pre">abstractmethod</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">quantize</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">entry</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference internal" href="#sdm.cache.KVCacheEntry" title="sdm.cache.KVCacheEntry"><span class="pre">KVCacheEntry</span></a></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><a class="reference internal" href="#sdm.cache.KVCacheEntry" title="sdm.cache.KVCacheEntry"><span class="pre">KVCacheEntry</span></a></span></span><a class="headerlink" href="#sdm.cache.KVCacheFormat.quantize" title="Link to this definition">#</a></dt>
+<dd><p>Returns <code class="docutils literal notranslate"><span class="pre">entry</span></code> in this storage format.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><p><strong>entry</strong> (<a class="reference internal" href="#sdm.cache.KVCacheEntry" title="sdm.cache.KVCacheEntry"><em>KVCacheEntry</em></a>) – Key and value projections as computed by attention.</p>
@@ -450,7 +450,7 @@ queries they were recorded with.</p></li>
   </main>
 </div>
 
-      <script src="../../_static/documentation_options.js?v=e9ca8e9a"></script>
+      <script src="../../_static/documentation_options.js?v=6c484047"></script>
       <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
       <script src="../../_static/clipboard.min.js?v=a7894cd8"></script>
