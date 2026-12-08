@@ -172,18 +172,18 @@ def test_num_estimators(
 
 
 @pytest.mark.parametrize(
-    ("kv_cache_dtype", "row_embedding"),
+    ("kv_cache_format", "row_embedding"),
     [({"icl": "fp8_per_head"}, False), ("fp8_per_head", True)],
 )
-def test_fit_kv_cache_dtype(
-    kv_cache_dtype: str | dict[str, str],
+def test_fit_kv_cache_format(
+    kv_cache_format: str | dict[str, str],
     row_embedding: bool,
 ) -> None:
     model = TabICLv2(pretrained=False)
     model.fit(
         x=torch.randn(5, 6),
         y=torch.randn(5, 1),
-        kv_cache_dtype=kv_cache_dtype,
+        kv_cache_format=kv_cache_format,
     )
 
     assert model._cache is not None
