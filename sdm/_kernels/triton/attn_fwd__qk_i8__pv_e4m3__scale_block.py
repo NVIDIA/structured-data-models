@@ -450,8 +450,6 @@ def attn_fwd__qk_i8__pv_e4m3__scale_block(
         v = padded
     k, ks, vs = k.contiguous(), ks.contiguous(), vs.contiguous()
     n = k.size(-2)
-    # Programs take at most 32 query rows of 256 channels to avoid register
-    # spills:
     wide = d == 256
     # Few query blocks split the context into chunks. The break-even number of
     # blocks per SM grows with the context length.
