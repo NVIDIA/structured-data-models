@@ -64,3 +64,12 @@ repos:
         args: [--fix, --force-spdx, --spdx-license-identifier=Apache-2.0]
         files: '(^|/)Makefile$|[.](css|py|pyi|sh)$'
         exclude: '^(third_party|vendor)/'
+
+  - repo: local
+    hooks:
+      - id: no-comments
+        name: No code comments
+        entry: python .github/scripts/check_no_comments.py
+        language: python
+        types: [python]
+        files: '^sdm/(prior/(root_samplers|matrix_samplers)|processing/(output|datetime)|tensor/io)/'

@@ -76,6 +76,7 @@ In particular, you the agent MUST obey these rules while interacting on GitHub:
 # Python/PyTorch Coding Style
 
 - Keep Python code typed at function and method boundaries.
+- Do not write code comments in paths covered by the `no-comments` pre-commit hook, except license headers, tool directives (`noqa`, `ruff: noqa`, `type: ignore`, `ty: ignore`, `pragma`, `fmt`), and issue/RFC links. Make the code self-explanatory instead.
 - Keep argument validation minimal. Prefer type annotations and clear downstream failures over defensive checks.
 - Do not validate `Literal` (or equivalent closed string sets) at construction; type checkers catch invalid values. When dispatching on a `Literal`, use `assert` / `raise` only in the unreachable `else` branch for exhaustiveness.
 - Add an explicit runtime check only when a bad value could otherwise be silently accepted with wrong semantics (e.g. a count mismatch that remaps members incorrectly). Do not add positivity, finiteness, range, or shape checks that fail on first use anyway.
