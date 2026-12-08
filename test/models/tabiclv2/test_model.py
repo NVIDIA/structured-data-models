@@ -10,7 +10,7 @@ from torch._dynamo.testing import CompileCounter
 
 from sdm import Recipe, TableTensor
 from sdm.cache import Cache, KVCacheEntry, QuantizedTensor
-from sdm.models import TabICLv2
+from sdm.models import CompilationConfig, TabICLv2
 from sdm.models.tabiclv2.model import _TabICLv2
 from sdm.models.tabiclv2.row_embedding import RowEmbedding
 from sdm.nn import Attention
@@ -371,7 +371,9 @@ def test_compile_predict(
     model = TabICLv2(
         task=task,
         pretrained=False,
-        compile={"backend": counter, "fullgraph": True},
+        compilation_config=CompilationConfig(
+            torch_compile_kwargs={"backend": counter, "fullgraph": True}
+        ),
     )
     for parameter in model.parameters():
         if not parameter.any():

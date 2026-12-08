@@ -18,7 +18,7 @@ from sdm import (
     TableTensor,
 )
 from sdm.cache import Cache
-from sdm.models import KumoRelational
+from sdm.models import CompilationConfig, KumoRelational
 from sdm.models.kumo.relational.graph import HomogeneousGraph
 from sdm.models.kumo.relational.invariant_gnn import InvariantGNN
 from sdm.models.kumo.relational.model import (
@@ -386,7 +386,9 @@ def test_compile_predict(
     model = KumoRelational(
         task=task,
         pretrained=False,
-        compile={"backend": counter, "fullgraph": True},
+        compilation_config=CompilationConfig(
+            torch_compile_kwargs={"backend": counter, "fullgraph": True}
+        ),
     )
     for parameter in model.parameters():
         if not parameter.any():

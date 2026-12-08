@@ -11,7 +11,13 @@ __lazy_modules__ = {
     "sdm.models.timesfm3",
 }
 
-from sdm.models.base import Callback, Model, ICLModel, ECOC
+from sdm.models.base import (
+    Callback,
+    Model,
+    ICLModel,
+    CompilationConfig,
+    ECOC,
+)
 from sdm.models.tabiclv2 import TabICLv2
 from sdm.models.tabfm import TabFM
 from sdm.models.kumo import (
@@ -28,6 +34,7 @@ __all__ = [
     "Callback",
     "Model",
     "ICLModel",
+    "CompilationConfig",
     "ECOC",
     "TabICLv2",
     "TabFM",

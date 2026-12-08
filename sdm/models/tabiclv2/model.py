@@ -17,7 +17,7 @@ from torch.nn import ModuleDict
 
 from sdm import Recipe, RelatedTables, Stype, TableTensor, Task, TaskLike
 from sdm.cache import Cache
-from sdm.models import ICLModel
+from sdm.models import CompilationConfig, ICLModel
 from sdm.models._huggingface import download_checkpoint
 from sdm.models.tabiclv2.ckpt import remap_ckpt
 from sdm.models.tabiclv2.icl import ICLBlock
@@ -123,10 +123,9 @@ class TabICLv2(ICLModel):
             :class:`ValueError`. A call that the backend can't run raises a
             :class:`RuntimeError`.
         device: The device.
-        compile: Whether to compile the model of each task with
-            :func:`torch.compile`, or the settings to compile it with, see
-            :class:`~sdm.models.ICLModel`. Experimental: only
-            :meth:`~sdm.models.ICLModel.predict` runs compiled for now.
+        compilation_config: The settings to compile the model of each task
+            with. If ``None``, nothing is compiled. Experimental, see
+            :class:`~sdm.models.CompilationConfig`.
             Hierarchical classification of more than 10 classes runs
             uncompiled.
     """
@@ -172,9 +171,9 @@ class TabICLv2(ICLModel):
         pretrained: bool = True,
         attention_backend: str | Mapping[str, str] = "torch",
         device: torch.device | str | None = None,
-        compile: bool | Mapping[str, Any] = False,
+        compilation_config: CompilationConfig | None = None,
     ) -> None:
-        super().__init__(task=task, compile=compile)
+        super().__init__(task=task, compilation_config=compilation_config)
 
         self.models: ModuleDict[TaskLike, torch.nn.Module] = ModuleDict()
         for task in self.tasks:
