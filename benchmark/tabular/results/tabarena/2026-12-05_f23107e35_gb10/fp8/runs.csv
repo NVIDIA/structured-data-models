@@ -1,0 +1,52 @@
+dataset,status,reason,start,end,exit,attempts,splits_ok,wall_s,peak_gpu_allocated_gib,peak_gpu_reserved_gib,peak_cgroup_memory_gib,fp8_fits_used
+airfoil_self_noise,ok,spliced from the aki/sage2-fixes 16-bit arm (bitwise-main 16-bit code): the size rule does not pick fp8 for this dataset,,,,1,30/30,,,,,
+Amazon_employee_access,ok,,2026-12-05T01:01:15Z,2026-12-05T01:06:01Z,0,1,9/9,286,5.66,6.62,1.91,9/10
+anneal,ok,spliced from the aki/sage2-fixes 16-bit arm (bitwise-main 16-bit code): the size rule does not pick fp8 for this dataset,,,,1,30/30,,,,,
+Another-Dataset-on-used-Fiat-500,ok,spliced from the aki/sage2-fixes 16-bit arm (bitwise-main 16-bit code): the size rule does not pick fp8 for this dataset,,,,1,30/30,,,,,
+APSFailure,ok,spliced from the aki/sage2-fixes 16-bit arm (bitwise-main 16-bit code): the size rule does not pick fp8 for this dataset,,,,1,9/9,,,,,
+bank-marketing,ok,,2026-12-05T01:06:03Z,2026-12-05T01:12:46Z,0,1,9/9,403,6.71,7.32,1.92,9/10
+Bank_Customer_Churn,ok,spliced from the aki/sage2-fixes 16-bit arm (bitwise-main 16-bit code): the size rule does not pick fp8 for this dataset,,,,1,9/9,,,,,
+Bioresponse,ok,spliced from the aki/sage2-fixes 16-bit arm (bitwise-main 16-bit code): the size rule does not pick fp8 for this dataset,,,,1,9/9,,,,,
+blood-transfusion-service-center,ok,spliced from the aki/sage2-fixes 16-bit arm (bitwise-main 16-bit code): the size rule does not pick fp8 for this dataset,,,,1,30/30,,,,,
+churn,ok,spliced from the aki/sage2-fixes 16-bit arm (bitwise-main 16-bit code): the size rule does not pick fp8 for this dataset,,,,1,9/9,,,,,
+coil2000_insurance_policies,ok,spliced from the aki/sage2-fixes 16-bit arm (bitwise-main 16-bit code): the size rule does not pick fp8 for this dataset,,,,1,9/9,,,,,
+concrete_compressive_strength,ok,spliced from the aki/sage2-fixes 16-bit arm (bitwise-main 16-bit code): the size rule does not pick fp8 for this dataset,,,,1,30/30,,,,,
+credit-g,ok,spliced from the aki/sage2-fixes 16-bit arm (bitwise-main 16-bit code): the size rule does not pick fp8 for this dataset,,,,1,30/30,,,,,
+credit_card_clients_default,ok,,2026-12-05T00:56:18Z,2026-12-05T01:01:14Z,0,1,9/9,296,6.22,7.16,1.94,9/10
+customer_satisfaction_in_airline,ok,,2026-12-05T02:07:13Z,2026-12-05T02:41:29Z,0,1,9/9,2056,17.82,21.17,2.0,9/10
+diabetes,ok,spliced from the aki/sage2-fixes 16-bit arm (bitwise-main 16-bit code): the size rule does not pick fp8 for this dataset,,,,1,30/30,,,,,
+Diabetes130US,ok,,2026-12-05T01:33:26Z,2026-12-05T01:52:48Z,0,1,9/9,1162,15.06,18.78,1.96,9/10
+diamonds,ok,,2026-12-05T01:25:31Z,2026-12-05T01:33:24Z,0,1,9/9,473,10.77,14.77,1.92,9/10
+E-CommereShippingData,ok,spliced from the aki/sage2-fixes 16-bit arm (bitwise-main 16-bit code): the size rule does not pick fp8 for this dataset,,,,1,9/9,,,,,
+Fitness_Club,ok,spliced from the aki/sage2-fixes 16-bit arm (bitwise-main 16-bit code): the size rule does not pick fp8 for this dataset,,,,1,30/30,,,,,
+Food_Delivery_Time,ok,,2026-12-05T01:12:47Z,2026-12-05T01:19:10Z,0,1,9/9,383,9.25,13.02,1.91,9/10
+GiveMeSomeCredit,ok,,2026-12-05T02:41:30Z,2026-12-05T03:19:46Z,0,1,9/9,2296,17.4,19.0,1.99,9/10
+hazelnut-spread-contaminant-detection,ok,spliced from the aki/sage2-fixes 16-bit arm (bitwise-main 16-bit code): the size rule does not pick fp8 for this dataset,,,,1,30/30,,,,,
+healthcare_insurance_expenses,ok,spliced from the aki/sage2-fixes 16-bit arm (bitwise-main 16-bit code): the size rule does not pick fp8 for this dataset,,,,1,30/30,,,,,
+heloc,ok,spliced from the aki/sage2-fixes 16-bit arm (bitwise-main 16-bit code): the size rule does not pick fp8 for this dataset,,,,1,9/9,,,,,
+hiva_agnostic,ok,spliced from the aki/sage2-fixes 16-bit arm (bitwise-main 16-bit code): the size rule does not pick fp8 for this dataset,,,,1,9/9,,,,,
+houses,ok,,2026-12-05T00:46:53Z,2026-12-05T00:49:08Z,0,1,9/9,135,4.72,6.4,1.89,9/10
+HR_Analytics_Job_Change_of_Data_Scientists,ok,,2026-12-05T00:44:29Z,2026-12-05T00:46:52Z,0,1,9/9,143,3.63,3.93,1.9,9/10
+in_vehicle_coupon_recommendation,ok,,2026-12-05T00:40:47Z,2026-12-05T00:42:42Z,0,1,9/9,115,3.65,3.97,1.9,9/10
+Is-this-a-good-customer,ok,spliced from the aki/sage2-fixes 16-bit arm (bitwise-main 16-bit code): the size rule does not pick fp8 for this dataset,,,,1,30/30,,,,,
+kddcup09_appetency,ok,spliced from the aki/sage2-fixes 16-bit arm (bitwise-main 16-bit code): the size rule does not pick fp8 for this dataset,,,,1,9/9,,,,,
+Marketing_Campaign,ok,spliced from the aki/sage2-fixes 16-bit arm (bitwise-main 16-bit code): the size rule does not pick fp8 for this dataset,,,,1,30/30,,,,,
+maternal_health_risk,ok,spliced from the aki/sage2-fixes 16-bit arm (bitwise-main 16-bit code): the size rule does not pick fp8 for this dataset,,,,1,30/30,,,,,
+miami_housing,ok,,2026-12-05T00:42:44Z,2026-12-05T00:44:27Z,0,1,9/9,103,3.68,5.41,1.91,9/10
+MIC,ok,spliced from the aki/sage2-fixes 16-bit arm (bitwise-main 16-bit code): the size rule does not pick fp8 for this dataset,,,,1,30/30,,,,,
+NATICUSdroid,ok,spliced from the aki/sage2-fixes 16-bit arm (bitwise-main 16-bit code): the size rule does not pick fp8 for this dataset,,,,1,9/9,,,,,
+online_shoppers_intention,ok,,2026-12-05T00:39:10Z,2026-12-05T00:40:46Z,0,1,9/9,96,3.1,3.35,1.93,9/10
+physiochemical_protein,ok,,2026-12-05T01:19:11Z,2026-12-05T01:25:29Z,0,1,9/9,378,9.29,12.83,1.92,9/10
+polish_companies_bankruptcy,ok,spliced from the aki/sage2-fixes 16-bit arm (bitwise-main 16-bit code): the size rule does not pick fp8 for this dataset,,,,1,9/9,,,,,
+qsar-biodeg,ok,spliced from the aki/sage2-fixes 16-bit arm (bitwise-main 16-bit code): the size rule does not pick fp8 for this dataset,,,,1,30/30,,,,,
+QSAR-TID-11,ok,spliced from the aki/sage2-fixes 16-bit arm (bitwise-main 16-bit code): the size rule does not pick fp8 for this dataset,,,,1,9/9,,,,,
+QSAR_fish_toxicity,ok,spliced from the aki/sage2-fixes 16-bit arm (bitwise-main 16-bit code): the size rule does not pick fp8 for this dataset,,,,1,30/30,,,,,
+SDSS17,ok,,2026-12-05T01:52:50Z,2026-12-05T02:07:11Z,0,1,9/9,861,10.56,11.57,1.96,9/10
+seismic-bumps,ok,spliced from the aki/sage2-fixes 16-bit arm (bitwise-main 16-bit code): the size rule does not pick fp8 for this dataset,,,,1,9/9,,,,,
+splice,ok,spliced from the aki/sage2-fixes 16-bit arm (bitwise-main 16-bit code): the size rule does not pick fp8 for this dataset,,,,1,9/9,,,,,
+students_dropout_and_academic_success,ok,spliced from the aki/sage2-fixes 16-bit arm (bitwise-main 16-bit code): the size rule does not pick fp8 for this dataset,,,,1,9/9,,,,,
+superconductivity,ok,,2026-12-05T00:49:10Z,2026-12-05T00:56:16Z,0,1,9/9,426,10.58,14.05,2.0,9/10
+taiwanese_bankruptcy_prediction,ok,spliced from the aki/sage2-fixes 16-bit arm (bitwise-main 16-bit code): the size rule does not pick fp8 for this dataset,,,,1,9/9,,,,,
+website_phishing,ok,spliced from the aki/sage2-fixes 16-bit arm (bitwise-main 16-bit code): the size rule does not pick fp8 for this dataset,,,,1,30/30,,,,,
+wine_quality,ok,spliced from the aki/sage2-fixes 16-bit arm (bitwise-main 16-bit code): the size rule does not pick fp8 for this dataset,,,,1,9/9,,,,,
+jm1,ok,spliced from the aki/sage2-fixes 16-bit arm (bitwise-main 16-bit code): the size rule does not pick fp8 for this dataset,,,,1,9/9,,,,,

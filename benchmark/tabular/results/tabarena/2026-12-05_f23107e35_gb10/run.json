@@ -1,0 +1,11 @@
+{
+  "benchmark": "TabArena",
+  "model": "KumoTabular-Large",
+  "commit": "f23107e3583d94e800bceb78fc6bdc79c26f627c",
+  "gpu": "GB10",
+  "settings": ["fp8"],
+  "start": "2026-12-05T00:39:10Z",
+  "end": "2026-12-05T03:19:46Z",
+  "datasets": 51,
+  "note": "release-candidate branch; FP8 ran on the 16 datasets where the size rule applies, the other 35 are copied from the 16-bit arm of the next run"
+}

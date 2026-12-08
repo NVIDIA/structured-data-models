@@ -1,0 +1,10 @@
+{
+  "benchmark": "TabArena",
+  "model": "KumoTabular-Large",
+  "commit": "d863a2f4c3bd387bc6dfc36a23e5a347d9f8e2ef",
+  "gpu": "RTX PRO 6000",
+  "settings": ["16-bit", "fp8"],
+  "start": "2026-12-05T08:20:22Z",
+  "end": "2026-12-05T11:07:05Z",
+  "datasets": 51
+}

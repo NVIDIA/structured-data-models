@@ -1,0 +1,11 @@
+{
+  "benchmark": "TabArena",
+  "model": "KumoTabular-Large",
+  "commit": "20d7ef446d78679bb47f6a901ee99f9deb4698a2",
+  "gpu": "RTX PRO 6000",
+  "settings": ["16-bit", "int8", "int8-merge-base"],
+  "start": "2026-12-06T02:49:17Z",
+  "end": "2026-12-06T06:05:51Z",
+  "datasets": 51,
+  "note": "16-bit and int8-merge-base ran at the merge base d863a2f4c; int8 is PR #1514 head (split-KV for small query counts)"
+}

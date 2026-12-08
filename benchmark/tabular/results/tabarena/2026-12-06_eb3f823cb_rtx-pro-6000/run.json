@@ -1,0 +1,11 @@
+{
+  "benchmark": "TabArena",
+  "model": "KumoTabular-Large",
+  "commit": "eb3f823cb4f74ae2298c0257a7dfdbc6a31209d4",
+  "gpu": "RTX PRO 6000",
+  "settings": ["16-bit", "fp8", "int8"],
+  "start": "2026-12-06T05:15:07Z",
+  "end": "2026-12-06T14:34:07Z",
+  "datasets": 51,
+  "note": "PR #1516: 8-bit attention on every fit (no size threshold)"
+}

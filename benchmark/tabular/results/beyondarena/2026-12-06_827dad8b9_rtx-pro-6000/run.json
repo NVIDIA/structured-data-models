@@ -1,0 +1,11 @@
+{
+  "benchmark": "BeyondArena",
+  "model": "KumoTabular-Large",
+  "commit": "827dad8b9b3b5680cc512b11189fb254f5c974b3",
+  "gpu": "RTX PRO 6000",
+  "settings": ["int8"],
+  "start": "2026-12-06T20:18:36Z",
+  "end": "2026-12-07T00:40:15Z",
+  "datasets": 132,
+  "note": "PR #1514 head before merge; 104 datasets from the first run plus 28 more from the second, electric_motor_temperature_prediction ran out of memory and is not included"
+}
