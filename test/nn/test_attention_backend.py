@@ -231,7 +231,8 @@ def test_fp8_attention_backend(channels: int, context: int) -> None:
 
 @onlyCUDA
 @pytest.mark.parametrize(
-    ("channels", "context"), [(32, 513), (64, 8193), (64, 512), (128, 40)]
+    ("channels", "context"),
+    [(32, 513), (64, 8193), (64, 512), (128, 40), (256, 513)],
 )
 def test_sage_attention_backend(channels: int, context: int) -> None:
     pytest.importorskip("triton")

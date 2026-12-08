@@ -399,9 +399,9 @@ class SageAttentionBackend(AttentionBackend):
 
     It reads keys and values quantized with ``Int8KeyFloat8Value`` and
     quantizes each query row with its own scale. It runs on GPUs with compute
-    capability 8.9, 9.0, 12.0 or 12.1 and 32, 64 or 128 channels per head,
-    and declines masks, padding, causal attention, dropout, gradients, and
-    ``torch.compile``.
+    capability 8.9, 9.0, 12.0 or 12.1 and 32, 64, 128 or 256 channels per
+    head, and declines masks, padding, causal attention, dropout, gradients,
+    and ``torch.compile``.
     """  # noqa: D205
 
     def supports(  # noqa: D102
@@ -441,7 +441,7 @@ class SageAttentionBackend(AttentionBackend):
             and value.scale.size()
             == (*value.size()[:-3], 1, *value.size()[-2:])
             and value.qdata.stride(-3) == 1
-            and query.size(-1) in {32, 64, 128}
+            and query.size(-1) in {32, 64, 128, 256}
         )
 
     def forward(  # noqa: D102
