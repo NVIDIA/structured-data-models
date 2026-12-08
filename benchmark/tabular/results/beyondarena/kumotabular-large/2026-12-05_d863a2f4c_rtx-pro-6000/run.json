@@ -1,0 +1,130 @@
+{
+  "benchmark": "BeyondArena",
+  "model": "KumoTabular-Large",
+  "commit": "d863a2f4c3bd387bc6dfc36a23e5a347d9f8e2ef",
+  "gpu": "RTX PRO 6000",
+  "gpu_count": 1,
+  "settings": [
+    "16-bit",
+    "fp8",
+    "int8"
+  ],
+  "start": "2026-12-05T17:22:55Z",
+  "end": "2026-12-08T12:38:44Z",
+  "datasets": 142,
+  "min_context_rows_8bit": 8192,
+  "local_changes": [],
+  "excluded_datasets": [
+    {
+      "dataset": "amex_non_iid_1m",
+      "reason": "cuda_oom",
+      "settings": [
+        "16-bit",
+        "fp8",
+        "int8"
+      ]
+    },
+    {
+      "dataset": "climate_model_weather_forecasting_1m",
+      "reason": "cuda_oom",
+      "settings": [
+        "16-bit",
+        "fp8",
+        "int8"
+      ]
+    },
+    {
+      "dataset": "cooking_time_1m",
+      "reason": "cuda_oom",
+      "settings": [
+        "16-bit",
+        "fp8",
+        "int8"
+      ]
+    },
+    {
+      "dataset": "delivery_eta_1m",
+      "reason": "cuda_oom",
+      "settings": [
+        "16-bit",
+        "fp8",
+        "int8"
+      ]
+    },
+    {
+      "dataset": "electric_motor_temperature_prediction",
+      "reason": "cuda_oom",
+      "settings": [
+        "16-bit",
+        "fp8",
+        "int8"
+      ]
+    },
+    {
+      "dataset": "home_credit_default_stability_1m",
+      "reason": "cuda_oom",
+      "settings": [
+        "16-bit",
+        "fp8",
+        "int8"
+      ]
+    },
+    {
+      "dataset": "ieee_fraud_detection",
+      "reason": "cuda_oom",
+      "settings": [
+        "16-bit",
+        "fp8",
+        "int8"
+      ]
+    },
+    {
+      "dataset": "lending_club_1m",
+      "reason": "cuda_oom",
+      "settings": [
+        "16-bit",
+        "fp8",
+        "int8"
+      ]
+    },
+    {
+      "dataset": "maps_router_eta_1m",
+      "reason": "cuda_oom",
+      "settings": [
+        "16-bit",
+        "fp8",
+        "int8"
+      ]
+    },
+    {
+      "dataset": "mercari_price_suggestion_1m",
+      "reason": "cuda_oom",
+      "settings": [
+        "16-bit",
+        "fp8",
+        "int8"
+      ]
+    }
+  ],
+  "command": {
+    "16-bit": "python -m benchmark.tabular.beyondarena.main --model kumo-tabular-large --dataset <dataset>",
+    "fp8": "python -m benchmark.tabular.beyondarena.main --model kumo-tabular-large --dataset <dataset> --attention-backend fp8",
+    "int8": "python -m benchmark.tabular.beyondarena.main --model kumo-tabular-large --dataset <dataset> --attention-backend sage"
+  },
+  "harness": {
+    "tabarena": "0.1.1.dev20261203085235",
+    "autogluon.tabular": "1.6.4b20261204",
+    "bencheval": "0.1.1.dev20261203085235"
+  },
+  "env": {
+    "python": "3.12.14",
+    "torch": "2.15.0+cu132",
+    "torch_cuda": "13.2",
+    "triton": "3.9.0",
+    "driver": "595.71.05",
+    "vars": {
+      "HF_HUB_OFFLINE": "1",
+      "PYTHONUNBUFFERED": "1"
+    }
+  }
+}
