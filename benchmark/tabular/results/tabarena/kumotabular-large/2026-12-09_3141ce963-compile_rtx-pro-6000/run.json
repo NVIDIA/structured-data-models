@@ -55,5 +55,21 @@
     "customer_satisfaction_in_airline",
     "diamonds",
     "kddcup09_appetency"
-  ]
+  ],
+  "timing_rerun_needed": {
+    "reason": "thermal on the original GPU",
+    "datasets": [
+      "APSFailure",
+      "Diabetes130US",
+      "GiveMeSomeCredit",
+      "SDSS17",
+      "customer_satisfaction_in_airline",
+      "diamonds",
+      "kddcup09_appetency"
+    ],
+    "arms": [
+      "fp8_compiled",
+      "int8_compiled"
+    ]
+  }
 }
