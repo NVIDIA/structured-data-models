@@ -1,0 +1,82 @@
+{
+  "benchmark": "synthetic-runtime-grid",
+  "model": "KumoTabular-Large",
+  "commit": "3141ce963b26751f3ecad6a008089e963f624c35",
+  "pr": null,
+  "branch": "main",
+  "gpu": "NVIDIA GB10",
+  "gpu_count": 1,
+  "settings": [
+    "16-bit compiled",
+    "fp8 compiled",
+    "int8 compiled"
+  ],
+  "num_estimators": 16,
+  "autocast": "float16",
+  "min_context_rows_8bit": 0,
+  "start": "2026-12-09T07:12:33Z",
+  "end": "2026-12-09T15:35:52Z",
+  "datasets": null,
+  "excluded_datasets": [],
+  "harness": "earlier sweep.py plus --compile: model built with CompilationConfig(), 64-bit indices enabled, untimed full fit and predict for every query size per (context rows, columns, backend) under the default stance, timed calls under torch.compiler.set_stance('fail_on_recompile'); only predict is compiled in SDM, fit runs eagerly",
+  "local_changes": [
+    "local_changes.patch"
+  ],
+  "grid": {
+    "context_rows": [
+      1024,
+      8192,
+      131072
+    ],
+    "query_rows": [
+      1,
+      128,
+      1024,
+      8192,
+      16384
+    ],
+    "columns": [
+      10,
+      50,
+      100,
+      500
+    ],
+    "task": "binary classification",
+    "column_types": "all numerical",
+    "data": "random normal features, random balanced binary target"
+  },
+  "timing": {
+    "repeats": 3,
+    "statistic": "median",
+    "method": "wall-clock around fit and predict with CUDA synchronization after an untimed warm-up fit and predict per column count; one fit per (context rows, columns) per repeat is shared by all query sizes, so fit seconds repeat across query rows; fit under autocast, predict under autocast and inference mode; one repeat only when the first fit took longer than 120 s (the 131072-row shapes; fit_repeats gives the count per row); compiled predict; 131072-row shapes wait for the GPU to be below 50 C before each timed call and take one repeat (warm-up over 240 s)",
+    "peak_memory": "peak allocated GPU memory over the repeats"
+  },
+  "comparison": "max and mean absolute difference of predicted class probabilities and argmax agreement against the 16-bit predictions on the same shape",
+  "env": {
+    "python": "3.12.15",
+    "torch": "2.15.0+cu132",
+    "torch_cuda": "13.2",
+    "triton": "3.9.0",
+    "driver": "580.178.04",
+    "install": "uv pip install at the commit"
+  },
+  "command": {
+    "note": "one process, arms in order 16-bit (--backends torch), fp8, int8 (sage); benchmark/tabular/synthetic/sweep.py is added by local_changes.patch",
+    "command": "python -m benchmark.tabular.synthetic.sweep --model kumo --compile --sha 3141ce963b26751f3ecad6a008089e963f624c35 --backends torch fp8 sage --cooldown-min-context 131072 --output <output>.jsonl"
+  },
+  "files": {
+    "runtime_grid.csv": "one row per shape and setting; status ok everywhere. Compiled arms: 16-bit, fp8, int8. Probability differences are against the 16-bit compiled predictions on the same shape",
+    "local_changes.patch": "adds benchmark/tabular/synthetic/{__init__,sweep}.py"
+  },
+  "compile": true,
+  "eager_reference": "2026-12-08_4b4b1f3d4_gb10",
+  "eager_reference_note": "16-bit, fp8 and int8 eager on the same GPU, commit 4b4b1f3d4 (not rerun here); eager fit and compiled fit differ only by noise because only predict is compiled",
+  "failed_shapes": [],
+  "throttling": {
+    "thermal": "no thermal slowdown in the 2 s log (max 82 C); the harness polling saw the software thermal-slowdown bit once, briefly, during the fp8 131072-row 500-column fit (max 81 C, mean SM clock 2413 MHz, equal to the other arms); not rerun",
+    "power_cap": "software power cap (0x4) active in about 22 percent of busy samples from about 01:08 local on 2026-12-09 (long 131072-row fits), mean SM clock 2183 MHz during those samples vs 2424 MHz otherwise; applies to all three arms alike; not rerun",
+    "max_temp_c": 82,
+    "min_active_sm_clock_mhz": 2047,
+    "log": "nvidia-smi every 2 s during the whole run"
+  }
+}
