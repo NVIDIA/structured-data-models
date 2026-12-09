@@ -5,13 +5,14 @@
 
 from __future__ import annotations
 
-from typing import overload
+from typing import cast, overload
 
 import torch
 from torch import Tensor
 
 from sdm import RelatedTables, TableTensor
 from sdm.models import Callback, ICLModel
+from sdm.processing.execution import RecipeExecution
 
 
 class SaliencyExplainer:
@@ -101,30 +102,39 @@ class SaliencyExplainer:
                 with ``R`` rows and ``D`` columns.
             related_tables: Optional related context in case the model
                 :attr:`~sdm.models.ICLModel.supports_related_tables`.
-            output: The name of the model output column to explain.
+            output: The name of the predicted column to explain, before the
+                inverse target transformation.
 
         Returns:
             The gradients of shape ``[..., R, D]``.
         """
-        callback = TrackInputGradients()
-        if related_tables is None:
-            x_query = model.preprocess(x, callbacks=[callback])
-            out = model.predict_preprocessed(x_query)
-        else:
-            x_query, related_query_tables = model.preprocess(
-                x,
-                related_tables,
-                callbacks=[callback],
+        if model._cache is None:
+            raise RuntimeError(
+                f"{model.__class__.__name__!r} not yet fitted. Make sure to "
+                f"call '{model.__class__.__name__}.fit()' before."
             )
-            out = model.predict_preprocessed(x_query, related_query_tables)
-        if len(callback.inputs) != 1:
+        recipe_execution = cast(
+            RecipeExecution,
+            model._cache["recipe_execution"],
+        )
+        if recipe_execution.num_members != 1:
             raise RuntimeError(
                 f"{self.__class__.__name__!r} requires exactly one estimator"
             )
 
+        # Related tables are transformed by their own fitted processors:
+        query = recipe_execution.transform(x, related_tables)[0]
+        callback = TrackInputGradients()
+        out = model.predict(
+            x=query.x,
+            related_tables=query.related_tables,
+            callbacks=[callback],
+            processed=True,
+        )
+
         x, related_tables = callback.inputs[0]
         x_grad, *related_tables_grad = torch.autograd.grad(
-            outputs=out[0][output].numerical.sum(),
+            outputs=out[output].numerical.sum(),
             inputs=[x.numerical]
             + (
                 [table.numerical for table in related_tables.tables.values()]
