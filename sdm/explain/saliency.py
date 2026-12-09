@@ -11,7 +11,7 @@ import torch
 from torch import Tensor
 
 from sdm import RelatedTables, TableTensor
-from sdm.models import Callback, ICLModel
+from sdm.models import ICLModel
 from sdm.processing.execution import RecipeExecution
 
 
@@ -120,15 +120,22 @@ class SaliencyExplainer:
             query = recipe_execution.transform(x, related_tables)[0]
             x, related_tables = query.x, query.related_tables
 
-        callback = TrackInputGradients()
+        x = x.replace_blocks(numerical=x.numerical.detach().requires_grad_())
+        if related_tables is not None:
+            related_tables = related_tables.replace_tables(
+                {
+                    name: table.replace_blocks(
+                        numerical=table.numerical.detach().requires_grad_()
+                    )
+                    for name, table in related_tables.tables.items()
+                }
+            )
         out = model.predict(
             x=x,
             related_tables=related_tables,
-            callbacks=[callback],
             preprocessed=True,
         )
 
-        x, related_tables = callback.inputs[0]
         x_grad, *related_tables_grad = torch.autograd.grad(
             outputs=out[output].numerical.sum(),
             inputs=[x.numerical]
@@ -174,33 +181,3 @@ class SaliencyExplainer:
 
     def __repr__(self) -> str:
         return f"{self.__class__.__name__}(signed={self.signed})"
-
-
-class TrackInputGradients(Callback):  # noqa: D101
-    requires_grad = True
-
-    def __init__(self) -> None:
-        self.inputs: list[
-            tuple[TableTensor, RelatedTables[TableTensor] | None]
-        ] = []
-
-    def on_query_preprocessing_end(  # noqa: D102
-        self,
-        model: torch.nn.Module,
-        x: TableTensor,
-        related_tables: RelatedTables[TableTensor] | None,
-    ) -> tuple[TableTensor, RelatedTables[TableTensor] | None]:
-        x = x.replace_blocks(
-            numerical=x.numerical.detach().requires_grad_(True)
-        )
-        if related_tables is not None:
-            related_tables = related_tables.replace_tables(
-                {
-                    name: table.replace_blocks(
-                        numerical=table.numerical.detach().requires_grad_(True)
-                    )
-                    for name, table in related_tables.tables.items()
-                }
-            )
-        self.inputs.append((x, related_tables))
-        return x, related_tables
