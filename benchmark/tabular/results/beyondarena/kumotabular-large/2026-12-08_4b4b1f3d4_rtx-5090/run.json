@@ -1,0 +1,170 @@
+{
+  "benchmark": "BeyondArena",
+  "model": "KumoTabular-Large",
+  "commit": "4b4b1f3d460eab73e6b5005e6229fa378716caed",
+  "gpu": "RTX 5090",
+  "gpu_count": 1,
+  "settings": [
+    "16-bit",
+    "fp8",
+    "int8"
+  ],
+  "start": "2026-12-08T18:07:14Z",
+  "end": "2026-12-09T04:56:43Z",
+  "datasets": 142,
+  "min_context_rows_8bit": 0,
+  "local_changes": [
+    "local_changes.patch"
+  ],
+  "command": {
+    "16-bit": "python -m benchmark.tabular.beyondarena.main --model kumo-tabular-large --dataset <dataset> --max_context_size 200000",
+    "fp8": "python -m benchmark.tabular.beyondarena.main --model kumo-tabular-large --dataset <dataset> --max_context_size 200000 --attention-backend fp8",
+    "int8": "python -m benchmark.tabular.beyondarena.main --model kumo-tabular-large --dataset <dataset> --max_context_size 200000 --attention-backend sage"
+  },
+  "harness": {
+    "tabarena": "0.1.1.dev20261207120436",
+    "autogluon.tabular": "1.6.4b20261207",
+    "bencheval": "0.1.1.dev20261207120436"
+  },
+  "env": {
+    "python": "3.12.16",
+    "torch": "2.15.0+cu132",
+    "torch_cuda": "13.2",
+    "triton": "3.9.0",
+    "driver": "595.112.07",
+    "vars": {
+      "HF_HUB_OFFLINE": "1",
+      "PYTHONUNBUFFERED": "1"
+    }
+  },
+  "max_context_size": 200000,
+  "context_capped_datasets": [
+    {
+      "dataset": "amex_non_iid_1m",
+      "train_rows": 1000350
+    },
+    {
+      "dataset": "consumer_complaints_1m",
+      "train_rows": 1000000
+    },
+    {
+      "dataset": "delivery_eta_1m",
+      "train_rows": 1000000
+    },
+    {
+      "dataset": "climate_model_weather_forecasting_1m",
+      "train_rows": 1000000
+    },
+    {
+      "dataset": "cooking_time_1m",
+      "train_rows": 1000000
+    },
+    {
+      "dataset": "home_credit_default_stability_1m",
+      "train_rows": 1000000
+    },
+    {
+      "dataset": "mercari_price_suggestion_1m",
+      "train_rows": 1000000
+    },
+    {
+      "dataset": "maps_router_eta_1m",
+      "train_rows": 1000000
+    },
+    {
+      "dataset": "sepsis_prediction_1m",
+      "train_rows": 970175
+    },
+    {
+      "dataset": "electric_motor_temperature_prediction",
+      "train_rows": 968996
+    },
+    {
+      "dataset": "lending_club_1m",
+      "train_rows": 814751
+    },
+    {
+      "dataset": "rossmann_store_sales",
+      "train_rows": 802996
+    },
+    {
+      "dataset": "covertype",
+      "train_rows": 482741
+    },
+    {
+      "dataset": "ieee_fraud_detection",
+      "train_rows": 417559
+    },
+    {
+      "dataset": "porto_seguro",
+      "train_rows": 396804
+    },
+    {
+      "dataset": "home_credit_default_risk",
+      "train_rows": 205005
+    }
+  ],
+  "context_cap_reference": "matches the official KumoTabular BeyondArena submission: autogluon/tabarena kumo_tabular model.py default_max_context_size = 200_000, random per-member subsample",
+  "excluded_datasets": [
+    {
+      "dataset": "home_credit_default_risk",
+      "reason": "gpu_oom"
+    },
+    {
+      "dataset": "homesite_quote_conversion",
+      "reason": "gpu_oom"
+    },
+    {
+      "dataset": "mercari_price_suggestion_1m",
+      "reason": "gpu_oom"
+    },
+    {
+      "dataset": "pva_revenue_prediction_kddcup98",
+      "reason": "gpu_oom"
+    },
+    {
+      "dataset": "santander_customer_transaction_predictio",
+      "reason": "gpu_oom"
+    },
+    {
+      "dataset": "climate_model_weather_forecasting_1m",
+      "reason": "gpu_oom"
+    },
+    {
+      "dataset": "cooking_time_1m",
+      "reason": "gpu_oom"
+    },
+    {
+      "dataset": "delivery_eta_1m",
+      "reason": "gpu_oom"
+    },
+    {
+      "dataset": "home_credit_default_stability_1m",
+      "reason": "gpu_oom"
+    },
+    {
+      "dataset": "maps_router_eta_1m",
+      "reason": "gpu_oom"
+    },
+    {
+      "dataset": "ieee_fraud_detection",
+      "reason": "gpu_oom"
+    },
+    {
+      "dataset": "lending_club_1m",
+      "reason": "gpu_oom"
+    },
+    {
+      "dataset": "sf_permit_time",
+      "reason": "gpu_oom"
+    },
+    {
+      "dataset": "amex_non_iid_1m",
+      "reason": "gpu_oom"
+    },
+    {
+      "dataset": "electric_motor_temperature_prediction",
+      "reason": "gpu_oom"
+    }
+  ]
+}
