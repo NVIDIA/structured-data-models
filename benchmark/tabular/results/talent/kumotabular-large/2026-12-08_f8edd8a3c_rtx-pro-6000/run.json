@@ -1,0 +1,50 @@
+{
+  "benchmark": "TALENT",
+  "model": "KumoTabular-Large",
+  "commit": "f8edd8a3c2c2f469058973da7d881d3bd87a370a",
+  "gpu": "RTX PRO 6000 Blackwell Server Edition",
+  "gpu_count": 1,
+  "settings": [
+    "fp8",
+    "int8"
+  ],
+  "start": "2026-12-08T05:58:11Z",
+  "end": "2026-12-08T21:06:53Z",
+  "datasets": 300,
+  "excluded_datasets": [],
+  "min_context_rows_8bit": 0,
+  "local_changes": [
+    "MIN_CONTEXT_ROWS = 0 in benchmark/tabular/fp8.py (local_changes.patch)"
+  ],
+  "datasets_8bit": 300,
+  "baseline": "talent/kumotabular-large/2026-12-04_1bc7f3dd3_h100",
+  "timing_contaminated_setting": "int8",
+  "timing_contaminated_datasets": [
+    "topo_2_1",
+    "yprop_4_1",
+    "Indian_pines",
+    "delta_elevators",
+    "combined_cycle_power_plant",
+    "FICO-HELOC-cleaned",
+    "GesturePhaseSegmentationProcessed",
+    "JapaneseVowels",
+    "BLE_RSSI_dataset_for_Indoor_localization",
+    "Bank_Customer_Churn_Dataset"
+  ],
+  "command": {
+    "fp8": "python -m benchmark.tabular.talent.main --model kumo-tabular-large --dataset-path <dataset-path> --output-dir <output-dir> --dataset <dataset> --attention-backend fp8",
+    "int8": "python -m benchmark.tabular.talent.main --model kumo-tabular-large --dataset-path <dataset-path> --output-dir <output-dir> --dataset <dataset> --attention-backend sage"
+  },
+  "harness": {
+    "talent": "14869a7",
+    "talent_results_for_ranks": "08301d6"
+  },
+  "env": {
+    "python": "3.12",
+    "torch": "2.15.0+cu132",
+    "torch_cuda": "13.2",
+    "triton": "3.9.0",
+    "driver": "595.71.05",
+    "vars": null
+  }
+}
