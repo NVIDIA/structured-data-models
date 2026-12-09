@@ -1,0 +1,13 @@
+diff --git a/benchmark/tabular/fp8.py b/benchmark/tabular/fp8.py
+index 08335f42e..adc14ff0c 100644
+--- a/benchmark/tabular/fp8.py
++++ b/benchmark/tabular/fp8.py
+@@ -7,7 +7,7 @@ import sdm
+ from sdm.nn import SDPA
+ from sdm.nn.attention_backend import AttentionBackend
+ 
+-MIN_CONTEXT_ROWS = 4096
++MIN_CONTEXT_ROWS = 0
+ 
+ # The key/value cache format that each 8-bit attention backend reads.
+ KV_CACHE_FORMATS = {
