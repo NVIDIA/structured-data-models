@@ -18,7 +18,8 @@ from sdm import (
     TableTensor,
 )
 from sdm.models import Callback, KumoTabular
-from sdm.testing import onlyMPS
+from sdm.nn.attention_backend import FP8AttentionBackend
+from sdm.testing import onlyCUDA, onlyMPS
 
 
 def _build(
@@ -312,6 +313,42 @@ def test_fit_predict(
     )
 
 
+@onlyCUDA
+def test_fit_predict_fp8_attention_backend() -> None:
+    pytest.importorskip("triton")
+    capability = torch.cuda.get_device_capability()
+    if capability not in {(8, 9), (9, 0), (12, 0), (12, 1)}:
+        pytest.skip("FP8AttentionBackend does not support this GPU")
+    model = _build("regression", "small").cuda()
+    x = torch.randn(300, 6, device="cuda")
+    y = x.sum(dim=-1, keepdim=True)
+
+    model.fit(
+        x=x[:200],
+        y=y[:200],
+        recipe=_recipe(),
+        kv_cache_dtype="fp8_per_head",
+    )
+    expected = model.predict(x[200:])
+    for layer in model.models["regression"].icl_block.layers:
+        layer.attn.sdpa.backend = FP8AttentionBackend()
+    model.fit(
+        x=x[:200],
+        y=y[:200],
+        recipe=_recipe(),
+        kv_cache_dtype="fp8_per_head",
+    )
+    actual = model.predict(x[200:])
+
+    assert not actual.numerical.equal(expected.numerical)
+    torch.testing.assert_close(
+        actual=actual.numerical,
+        expected=expected.numerical,
+        atol=0.1,
+        rtol=0.02,
+    )
+
+
 def test_missing_values_pass_through_fit_predict(
     size: Literal["small", "medium", "large"],
 ) -> None:
@@ -537,6 +574,32 @@ def test_compile_predict_category_counts() -> None:
             generator=torch.Generator().manual_seed(0),
         )
         query = table(8)
+        torch.testing.assert_close(
+            actual=predict(query).numerical,
+            expected=model.predict(query).numerical,
+            atol=1e-4,
+            rtol=1e-4,
+        )
+    assert counter.frame_count == 1
+
+
+@onlyCUDA
+@pytest.mark.usefixtures("compilation")
+def test_compile_predict_offloaded_fp8_cache() -> None:
+    model = _build("regression", "small").cuda()
+    x = torch.randn(48, 4, device="cuda")
+    # On discrete GPUs, fits of more than one estimator offload the cache to
+    # the CPU, and compiled predictions copy it back.
+    model.fit(
+        x=x[:40],
+        y=torch.randn(40, 1, device="cuda"),
+        num_estimators=2,
+        kv_cache_dtype="fp8_per_head",
+    )
+
+    counter = CompileCounter()
+    predict = model._compile_predict(backend=counter, fullgraph=True)
+    for query in (x[40:], x[41:44]):
         torch.testing.assert_close(
             actual=predict(query).numerical,
             expected=model.predict(query).numerical,

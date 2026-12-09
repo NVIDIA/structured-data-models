@@ -155,6 +155,44 @@ def test_periodic_attention_matches_cached_query_slice(
         assert cached.isfinite().all()
 
 
+def test_launch_over_grid_limit() -> None:
+    # 8,193 batch elements x 8 heads exceed the 65,535 programs CUDA allows
+    # along the batch-head grid axis, so the last 2 run in a second launch.
+    with torch.inference_mode():
+        q = torch.randn(8193, 8, 1, 64, device="cuda", dtype=torch.float16)
+        k = torch.randn(8193, 8, 16, 64, device="cuda", dtype=torch.float16)
+        q8, qs = quantize(q)
+        k8, ks = quantize(k)
+        v8, vs = quantize(torch.randn_like(k))
+        v8 = v8.transpose(-1, -2).contiguous()
+        out = attn_fwd__qk_e4m3__pv_e4m3__scale_head(
+            q=q8,
+            k=k8,
+            v=v8,
+            qs=qs,
+            ks=ks,
+            vs=vs,
+            dtype=q.dtype,
+            query_tile=128,
+        )
+        # The last 3 cover both launches and the boundary between them.
+        torch.testing.assert_close(
+            actual=out[-3:],
+            expected=attn_fwd__qk_e4m3__pv_e4m3__scale_head(
+                q=q8[-3:],
+                k=k8[-3:],
+                v=v8[-3:],
+                qs=qs[-3:],
+                ks=ks[-3:],
+                vs=vs[-3:],
+                dtype=q.dtype,
+                query_tile=128,
+            ),
+            rtol=0,
+            atol=0,
+        )
+
+
 @pytest.mark.parametrize(("query_heads", "kv_heads"), [(3, 2), (1, 2), (2, 0)])
 def test_invalid_attention_launch(query_heads: int, kv_heads: int) -> None:
     q = torch.empty(
