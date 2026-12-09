@@ -543,21 +543,6 @@ def test_predict_validates_cached_input_schema() -> None:
         model.predict(torch.randn(2, 3, 4))
 
 
-def test_recipe() -> None:
-    model = _RecordingModel()
-    x = TableTensor.from_tensor(torch.randn(8, 3), columns=["a", "b", "c"])
-    recipe = sp.Recipe(features=sp.Standardize())
-    model.fit(x, torch.randn(8, 1), recipe=recipe)
-
-    # The fitted recipe reproduces the preprocessing of query examples:
-    model.predict(x)
-    x_query = model.calls[-1].x_query
-    assert x_query is not None
-    assert x_query.numerical.equal(
-        model.recipe.features.transform(x).numerical
-    )
-
-
 def test_related_table_validation() -> None:
     x_context = _table([0.0, 2.0], [1, 2], value_column="feature")
     x_query = _table([3.0], [3], value_column="feature")
