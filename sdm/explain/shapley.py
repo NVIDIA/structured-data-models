@@ -74,7 +74,7 @@ class ShapleyExplainer:
 
         # Feature attributions for the first query row:
         dict(zip(out[0].feature_names, out[0].get_n_order_values(1)))
-        # {"signal": -1.7216, "noise": -0.0402}
+        # {"signal": -0.3934, "noise": -0.0133}
         out[0].plot_waterfall(out[0].feature_names)
 
     Args:
@@ -167,12 +167,7 @@ class ShapleyExplainer:
                 columns={Stype.numerical: x.columns[Stype.numerical]},
                 numerical=torch.from_numpy(values).to(x.device),
             )
-            processor = recipe_execution.recipe.features
-            try:
-                recipe_execution.recipe.features = None
-                out = model.predict(table)
-            finally:
-                recipe_execution.recipe.features = processor
+            out = model.predict(table, preprocessed=True)
             return out[output].numerical.squeeze(-1).cpu().numpy()
 
         explainer = TabularExplainer(

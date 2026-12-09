@@ -16,8 +16,7 @@ from sdm.processing.execution import RecipeExecution
 
 
 class SaliencyExplainer:
-    r"""Compute gradients of the model output with respect to preprocessed
-    feature cells from the
+    r"""Compute gradients with respect to preprocessed feature cells from the
     `"Deep Inside Convolutional Networks: Visualising Image Classification
     Models and Saliency Maps" <https://arxiv.org/abs/1312.6034>`_ paper.
 
@@ -102,8 +101,7 @@ class SaliencyExplainer:
                 with ``R`` rows and ``D`` columns.
             related_tables: Optional related context in case the model
                 :attr:`~sdm.models.ICLModel.supports_related_tables`.
-            output: The name of the predicted column to explain, before the
-                inverse target transformation.
+            output: The name of the predicted column to explain.
 
         Returns:
             The gradients of shape ``[..., R, D]``.
@@ -129,7 +127,7 @@ class SaliencyExplainer:
             x=query.x,
             related_tables=query.related_tables,
             callbacks=[callback],
-            processed=True,
+            preprocessed=True,
         )
 
         x, related_tables = callback.inputs[0]
