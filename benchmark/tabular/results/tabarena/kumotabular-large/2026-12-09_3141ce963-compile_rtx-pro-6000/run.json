@@ -1,0 +1,59 @@
+{
+  "benchmark": "TabArena",
+  "model": "KumoTabular-Large",
+  "commit": "3141ce963b26751f3ecad6a008089e963f624c35",
+  "gpu": "RTX PRO 6000",
+  "gpu_count": 1,
+  "settings": [
+    "fp8_compiled",
+    "int8_compiled"
+  ],
+  "start": "2026-12-09T06:38:48Z",
+  "end": "2026-12-09T12:28:43Z",
+  "datasets": 51,
+  "min_context_rows_8bit": 4096,
+  "datasets_8bit": 26,
+  "compile": true,
+  "baseline": "2026-12-07_38aaf54dc_rtx-pro-6000",
+  "local_changes": [],
+  "command": {
+    "fp8_compiled": "python -m benchmark.tabular.tabarena.main --model kumo-tabular-large --dataset <dataset> --attention-backend fp8 --compile",
+    "int8_compiled": "python -m benchmark.tabular.tabarena.main --model kumo-tabular-large --dataset <dataset> --attention-backend sage --compile"
+  },
+  "harness": {
+    "tabarena": "0.1.1.dev20261207120436",
+    "autogluon.tabular": "1.6.4b20261207",
+    "bencheval": "0.1.1.dev20261207120436"
+  },
+  "env": {
+    "python": "3.12.14",
+    "torch": "2.15.0+cu132",
+    "torch_cuda": "13.2",
+    "triton": "3.9.0",
+    "driver": "595.71.05",
+    "vars": {
+      "HF_HUB_OFFLINE": "1",
+      "PYTHONUNBUFFERED": "1"
+    }
+  },
+  "timing_rerun_datasets": {
+    "thermal": [
+      "APSFailure",
+      "Diabetes130US",
+      "GiveMeSomeCredit",
+      "SDSS17",
+      "customer_satisfaction_in_airline",
+      "diamonds",
+      "kddcup09_appetency"
+    ]
+  },
+  "datasets_with_thermal_slowdown_after_rerun": [
+    "APSFailure",
+    "Diabetes130US",
+    "GiveMeSomeCredit",
+    "SDSS17",
+    "customer_satisfaction_in_airline",
+    "diamonds",
+    "kddcup09_appetency"
+  ]
+}
