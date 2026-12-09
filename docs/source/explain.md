@@ -165,18 +165,19 @@ Larger values indicate greater local sensitivity.
 
 Beyond the methods above, [`captum`](https://captum.ai/) offers, *e.g.*, path attributions such as `IntegratedGradients` and `GradientShap`, perturbation methods such as `FeatureAblation`, and smoothed gradients via `NoiseTunnel`.
 Its attribution methods take a forward function that maps a feature tensor to one output per row.
-Depending on the method, this function can either call {py:meth}`~sdm.models.ICLModel.predict` directly on raw inputs, or {py:meth}`~sdm.models.ICLModel.predict_preprocessed` on features from {py:meth}`~sdm.models.ICLModel.preprocess` before {py:meth}`~sdm.models.ICLModel.postprocess`, *e.g.*, when preprocessing is not differentiable:
+Depending on the method, this function can either call {py:meth}`~sdm.models.ICLModel.predict` directly on raw inputs, or on features transformed by {py:attr}`~sdm.models.ICLModel.recipe` with `processed=True`, *e.g.*, when preprocessing is not differentiable.
+The latter skips the inverse target transformation as well and requires a single estimator:
 
 ```python
 from captum.attr import IntegratedGradients
 
 model.fit(x_context, y_context, num_estimators=1)
-x = model.preprocess(x_query)[0]
+x = model.recipe.features.transform(x_query)
 
 def forward(values):  # [R, D] -> [R]
     table = sdm.TableTensor.from_tensor(values, columns=x.numerical_columns)
-    out = model.predict_preprocessed(table)
-    return out[0]["True"].numerical.squeeze(-1)  # Logit of class "True".
+    out = model.predict(table, processed=True)
+    return out["True"].numerical.squeeze(-1)  # Class "True".
 
 attributions = IntegratedGradients(forward).attribute(x.numerical, baselines=0.0)
 ```

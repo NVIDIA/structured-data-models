@@ -37,8 +37,8 @@ y_pred = model.predict(x_query)[output]
 
 # Captum explains the model output w.r.t. preprocessed features, whose
 # columns are shuffled by the recipe:
-x_pre = model.preprocess(x_query)[0]
-background = model.preprocess(x_context)[0].numerical
+x_pre = model.recipe.features.transform(x_query)
+background = model.recipe.features.transform(x_context).numerical
 baseline = background.mean(dim=0, keepdim=True)
 
 
@@ -47,8 +47,8 @@ def forward(values: torch.Tensor) -> torch.Tensor:  # [R, D] -> [R]
         tensor=values,
         columns=x_pre.numerical_columns,
     )
-    out = model.predict_preprocessed(table)
-    return out[0][output].numerical.squeeze(-1)
+    out = model.predict(table, processed=True)
+    return out[output].numerical.squeeze(-1)
 
 
 # Integrated Gradients (Captum):
