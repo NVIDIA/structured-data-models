@@ -1,9 +1,9 @@
 :orphan:
 
-KVCacheDType
-============
+KVCacheFormat
+=============
 
-.. autoclass:: sdm.cache.KVCacheDType
+.. autoclass:: sdm.cache.KVCacheFormat
     :members:
 
 KVCacheEntry

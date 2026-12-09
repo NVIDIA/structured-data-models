@@ -19,6 +19,7 @@ from sdm.nn import (
     RMSNorm,
     RotaryEmbedding,
 )
+from sdm.nn.attention_backend import AttentionBackend
 
 
 class RowEmbedding(torch.nn.Module):
@@ -32,6 +33,7 @@ class RowEmbedding(torch.nn.Module):
         num_frequencies: int,
         num_inducing_points: int,
         num_readout_tokens: int,
+        attention_backend: str | AttentionBackend = "torch",
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:
@@ -77,12 +79,14 @@ class RowEmbedding(torch.nn.Module):
                         num_heads=num_heads,
                         **factory_kwargs,
                     ),
+                    attention_backend=attention_backend,
                     **factory_kwargs,
                 ),
                 output_block=KumoTabularTransformerBlock(
                     channels=channels,
                     num_heads=num_heads,
                     query_scaling=None,
+                    attention_backend=attention_backend,
                     **factory_kwargs,
                 ),
                 **factory_kwargs,
@@ -100,6 +104,7 @@ class RowEmbedding(torch.nn.Module):
                     **factory_kwargs,
                 ),
                 rope=rope,
+                attention_backend=attention_backend,
                 **factory_kwargs,
             )
             for _ in range(num_layers)
@@ -193,13 +198,18 @@ class RowEmbedding(torch.nn.Module):
                 if train_size is None
                 else train_size.unsqueeze(-1),
                 return_key_value=cache is not None and cache.is_recording,
-                kv_cache_dtype=None if cache is None else cache.kv_cache_dtype,
+                kv_cache_format=None
+                if cache is None
+                else cache.kv_cache_format.get("row_embedding"),
                 batch_size_limit="auto",
                 out=None if buffer is None else x,
             )
 
             if cache is not None and cache.is_recording:
-                x, cache[key] = result
+                x, entry = result
+                # The estimators (-3) and the columns (-1) of the table in
+                # keys and values of shape `[E, C, I, H, D]`.
+                cache._record(key, entry, dims={-3: -5, -1: -4})
             else:
                 x = result
             del result

@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Sequence
 from typing import Literal, cast
 
 import torch
@@ -168,6 +168,7 @@ class AlignCategories(EnsembleProcessor):
         codes = table.categorical.code
         if codes.dim() == 2:
             codes = codes.unsqueeze(0)
+        assert codes.dim() == 3 or codes.size(-1) == 0
         aligned_codes = torch.full_like(codes, -1) if align_codes else None
 
         # Accumulate ragged vocabularies in batch-major order: [batch][column].
@@ -224,6 +225,7 @@ class AlignCategories(EnsembleProcessor):
         *,
         generator: torch.Generator | None = None,
     ) -> None:
+        assert table.dim() == 2
         fitted_categories, _ = self._fit_columns(
             table,
             align_codes=False,
@@ -238,6 +240,7 @@ class AlignCategories(EnsembleProcessor):
         *,
         generator: torch.Generator | None = None,
     ) -> TableTensor:
+        assert table.dim() == 2
         fitted_categories, aligned_tables = self._fit_and_align(table)
         self._categories = BufferList(
             BufferList(categories) for categories in fitted_categories
@@ -245,19 +248,11 @@ class AlignCategories(EnsembleProcessor):
         return aligned_tables[0]
 
     def _transform(self, table: TableTensor) -> TableTensor:
+        assert table.dim() == 2
         return self._align_to_categories(
             table,
             cast(Sequence[Sequence[Tensor]], self._categories),
         )[0]
-
-    def _dynamic_dims(
-        self,
-    ) -> Iterator[tuple[Tensor, Mapping[int | None, int]]]:
-        # The fitted data (`None`) sets the number of categories, the only
-        # dimension (0) of each list.
-        for categories in self._categories:
-            for category in categories:
-                yield category, {None: 0}
 
     @staticmethod
     def _member_table_ids(

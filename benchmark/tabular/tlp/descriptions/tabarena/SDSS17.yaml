@@ -1,0 +1,124 @@
+description: >-
+  Each row is one optical spectrum from Data Release 17 of the Sloan Digital Sky Survey (SDSS),
+  from fedesoriano's Kaggle set of 100,000 spectra; TabArena kept one row per photometric
+  object ID (78,053 rows) and dropped the ID, run, field and date columns. ObjectType is the
+  class assigned by the SDSS spectroscopic pipeline, which fits galaxy, quasar and star templates
+  over trial redshifts and keeps the class and redshift of the best fit. Of all DR17 spectra
+  with one of these classes, about 59 percent are galaxies, 21 percent stars and 20 percent
+  quasars, so with no other evidence the call leans to GALAXY. Astronomer's note. Redshift
+  nearly decides the class, because each template is fit only over its own range: stars within
+  plus or minus 0.004 (1,200 km/s), galaxies from -0.01 to 1.00, quasars from 0.0033 to 7.
+  A redshift above 1.0 is therefore QSO; one within 0.004 of zero leans strongly to STAR,
+  since SDSS galaxy samples lie at low but clearly nonzero redshift (main sample) and at 0.15
+  to 1.0 (BOSS, eBOSS); one below -0.004 can only be GALAXY. Between 0.004 and 1.0 the choice
+  is GALAXY or QSO and colors decide (smaller magnitudes are brighter): quasars have flat
+  power-law colors, blue in u - g and g - r up to z 2.2, while galaxy starlight is redder,
+  above all in u - r, and beyond z 0.4 the 4000 A break moves into r, so g - r and r - i redden
+  and u fades. Quasar colors redden with redshift: u - g reddens from about z 2.4 and strongly
+  by z 3, u turns faint beyond z 3, and g - r turns red beyond z 3.6. Stars follow a narrow
+  locus from F stars, blue in g - i, to late M stars, very red in g - i. Commonly confused:
+  quasars at z 2.5 to 3.0 share the colors of F and A stars, many STAR spectra are F stars
+  targeted as quasar candidates for those shared colors, and low signal galaxy spectra can
+  get a spurious QSO fit. Reading a row: the redshift window first, then the colors.
+column_descriptions:
+  "alpha": >-
+    Right ascension in degrees (J2000 epoch), 0 to 360; sky position, little signal on its
+    own.
+  "delta": >-
+    Declination in degrees (J2000 epoch), about -19 to 83; sky position, little signal on
+    its own.
+  "u": >-
+    Ultraviolet u magnitude, about 355 nm (smaller is brighter); -9999 means not measured.
+    Quasars below z 2.2 are blue in u - g; galaxies are redder in u - r.
+  "g": >-
+    Green g magnitude, about 469 nm (smaller is brighter); -9999 means not measured. Quasars
+    are blue in g - r below z 2.2 and turn red beyond z 3.6.
+  "r": >-
+    Red r magnitude, about 617 nm (smaller is brighter); beyond z 0.4 the galaxy 4000 A break
+    falls in r, so galaxies turn red in g - r.
+  "i": >-
+    Near-infrared i magnitude, about 748 nm (smaller is brighter); r - i reddens for galaxies
+    beyond z 0.4; stars run in g - i from blue (F) to very red (late M).
+  "z": >-
+    Infrared z magnitude, about 893 nm, the shallowest band (95 percent complete to 20.5);
+    smaller is brighter; -9999 means not measured.
+  "cam_col": >-
+    Imaging camera column, 1 to 6: the scanline of the imaging run that holds the object;
+    bookkeeping, little signal on its own.
+  "redshift": >-
+    Spectroscopic redshift fitted together with the class: stars only within plus or minus
+    0.004, galaxies -0.01 to 1.00, quasars 0.0033 to 7. Above 1.0 means QSO, near 0 STAR;
+    the strongest field.
+  "plate": >-
+    Spectroscopic plug-plate number: 266 to 2974 SDSS Legacy and SEGUE-1, 3000 to 3509 SEGUE-2
+    (a stellar survey, leans STAR), 3510 and up BOSS-spectrograph plates (BOSS, eBOSS).
+  "fiber_ID": >-
+    Fiber number on the plate, 1 to 640 on SDSS-I/II plates and 1 to 1000 on BOSS plates;
+    bookkeeping, little signal on its own.
+class_descriptions:
+  "GALAXY": >-
+    galaxy: best fit by the galaxy templates, redshift -0.01 to 1.00
+  "QSO": >-
+    quasar (quasi-stellar object): best fit by the quasar templates, redshift 0.0033 to 7
+  "STAR": >-
+    star, including white dwarfs and cataclysmic variables: best fit by the stellar templates,
+    radial velocity within plus or minus 1,200 km/s
+sources:
+  - >-
+    Column definitions, 100,000 DR17 observations, class column (star, galaxy, quasar): https://www.kaggle.com/api/v1/datasets/view/fedesoriano/stellar-classification-dataset-sdss17
+  - >-
+    TabArena curation (target renamed, duplicates dropped on obj_ID, ID-like columns dropped),
+    78,053 rows: https://www.openml.org/api/v1/json/data/46955
+  - >-
+    TabArena curation script, dropped obj_ID, spec_obj_ID, run_ID, rerun_ID, field_ID, MJD:
+    https://github.com/TabArena/tabarena_dataset_curation/blob/main/dataset_creation_scripts/datasets/SDSS17/SDSS17.py
+  - >-
+    Pipeline classification into STAR, GALAXY, QSO by best template fit; galaxy redshifts
+    tried from -0.01 to 1.00, stars within -1200 to +1200 km/s; ZWARNING: https://www.sdss4.org/dr17/algorithms/redshifts/
+  - >-
+    Bolton et al. 2012, BOSS classification and redshifts: quasar fits z 0.0033 to 7.0; CMASS
+    targets 95.4 percent galaxies, rest mostly M stars; about half of quasar targets are quasars,
+    most others F stars in quasar color space; spurious QSO fits of galaxy spectra; stellar
+    templates include white dwarfs and CVs: https://arxiv.org/abs/1207.7326
+  - >-
+    idlspec2d source, default fit ranges zrange_gal [-0.01, 1.0], zrange_qso [0.0033, 7.00],
+    zrange_star [-0.004, 0.004]: https://github.com/sdss/idlspec2d/blob/master/pro/rm/spreduce1d_empca.pro
+  - >-
+    DR17 counts of useful optical spectra (2,863,635 galaxies, 960,678 quasars, 1,021,843
+    stars), band wavelengths and depth: https://www.sdss4.org/dr17/scope/
+  - >-
+    Plates and fibers: plate ranges 266 to 2974 Legacy and SEGUE-1, 3000 to 3509 SEGUE-2,
+    3510 and up BOSS; fibers 1 to 640 SDSS, 1 to 1000 BOSS: https://www.sdss4.org/dr17/spectro/spectro_basics/
+  - >-
+    SDSS asinh magnitudes and zero-flux magnitudes: https://www.sdss4.org/dr17/algorithms/magnitudes/
+  - >-
+    u, g, r, i, z columns of PhotoObjAll are shorthand aliases for modelMag: https://skyserver.sdss.org/dr8/en/help/browser/description.asp?n=PhotoObjAll&t=U
+  - >-
+    A quantity that has not been calculated is set to -9999: https://skyserver.sdss.org/dr7/en/help/docs/sql_help.asp
+  - >-
+    Glossary: camcol is one of 6 camera columns of an imaging run; SEGUE-2 is spectroscopy
+    of 250,000 stars; BOSS a survey of galaxies and quasars: https://www.sdss4.org/dr17/help/glossary/
+  - >-
+    Richards et al. 2001, median quasar colors by redshift (Table 3) and power-law colors:
+    https://arxiv.org/abs/astro-ph/0012449
+  - >-
+    Richards et al. 2002, stellar locus vs quasars; quasars well separated from stars below
+    z 2.2 and above z 3, indistinguishable from F and A stars at z 2.5 to 3.0: https://arxiv.org/abs/astro-ph/0202251
+  - >-
+    Strateva et al. 2001, galaxy colors bimodal with separator u - r = 2.22, blue and red
+    peaks about 1.5 and 2.9: https://arxiv.org/abs/astro-ph/0107201
+  - >-
+    Strauss et al. 2002, main galaxy sample r <= 17.77, median redshift 0.104: https://arxiv.org/abs/astro-ph/0206225
+  - >-
+    Dawson et al. 2013, BOSS LOWZ 0.15 < z < 0.43, CMASS 0.43 < z < 0.7, 4000 A break moves
+    from g to r at z 0.4, quasars 2.15 < z < 3.5, F standard stars: https://arxiv.org/abs/1208.0022
+  - >-
+    Dawson et al. 2016, eBOSS LRGs 0.6 < z < 1.0, ELGs 0.6 < z < 1.1, quasars 0.8 < z < 2.2
+    and z > 2.1: https://arxiv.org/abs/1508.04473
+  - >-
+    Covey et al. 2007, stellar locus and g - i by spectral type (F5 0.29, M6 3.84): https://arxiv.org/abs/0707.4473
+  - >-
+    Yanny et al. 2009, SEGUE spectra of 240,000 Milky Way stars, g 14 to 20: https://arxiv.org/abs/0902.1781
+  - >-
+    Abdurro'uf et al. 2022, DR17 contents (optical spectra from SDSS-I/II, SEGUE, BOSS, eBOSS):
+    https://arxiv.org/abs/2112.02026

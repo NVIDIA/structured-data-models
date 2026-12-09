@@ -16,6 +16,7 @@ from torch.nn import Embedding, LayerNorm, ModuleList, Parameter
 from sdm.cache import Cache, KVCacheEntry
 from sdm.models.tabiclv2.block import TabICLv2TransformerBlock
 from sdm.nn import InducedTransformerBlock, RotaryEmbedding
+from sdm.nn.attention_backend import AttentionBackend
 from sdm.nn.linear import Linear
 
 
@@ -30,6 +31,7 @@ class RowEmbedding(torch.nn.Module):
         num_inducing_points: int,
         num_readout_tokens: int,
         norm_bias: bool,
+        attention_backend: str | AttentionBackend = "torch",
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:
@@ -55,6 +57,7 @@ class RowEmbedding(torch.nn.Module):
                     num_heads=num_heads,
                     norm_bias=norm_bias,
                     qassmax=True,
+                    attention_backend=attention_backend,
                     **factory_kwargs,
                 ),
                 output_block=TabICLv2TransformerBlock(
@@ -62,6 +65,7 @@ class RowEmbedding(torch.nn.Module):
                     num_heads=num_heads,
                     norm_bias=norm_bias,
                     qassmax=False,
+                    attention_backend=attention_backend,
                     **factory_kwargs,
                 ),
                 **factory_kwargs,
@@ -87,6 +91,7 @@ class RowEmbedding(torch.nn.Module):
                 norm_bias=norm_bias,
                 qassmax=False,
                 rope=rope,
+                attention_backend=attention_backend,
                 **factory_kwargs,
             )
             for _ in range(num_layers)
@@ -181,14 +186,19 @@ class RowEmbedding(torch.nn.Module):
                 query=x,  # [..., C, R, D]
                 key_value=key_value,  # [..., C, R_train, D]
                 return_key_value=cache is not None and cache.is_recording,
-                kv_cache_dtype=None if cache is None else cache.kv_cache_dtype,
+                kv_cache_format=None
+                if cache is None
+                else cache.kv_cache_format.get("row_embedding"),
                 batch_size_limit="auto",
                 out=None if torch.is_grad_enabled() else x,
             )  # [..., C, R, D]
             del key_value
 
             if cache is not None and cache.is_recording:
-                x, cache[key] = result
+                x, entry = result
+                # The estimators (-3) and the columns (-1) of the table in
+                # keys and values of shape `[E, C, I, H, D]`.
+                cache._record(key, entry, dims={-3: -5, -1: -4})
             else:
                 x = result
             del result

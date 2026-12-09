@@ -1,0 +1,139 @@
+description: >-
+  Each row is one application for a home equity line of credit (HELOC), a credit line secured
+  by the equity in a US homeowner's house, for USD 5,000 to 150,000; FICO released these anonymized
+  credit bureau attributes, taken at application, for its 2018 Explainable Machine Learning
+  Challenge. RiskPerformance is Bad when the borrower was 90 or more days past due at least
+  once in the 24 months after the line opened and Good otherwise; the two classes are roughly
+  balanced. TabArena kept the file as released and only shuffled the rows. Three special codes
+  stand for missing information in any column: -9 no bureau record or no investigation (a
+  row of -9s carries no evidence either way), -8 no usable or valid trades or inquiries, -7
+  condition not met, such as no delinquency or no inquiry to measure. Bureau analyst's note,
+  with directions from FICO's own monotonicity constraints and weights from its score categories.
+  ExternalRiskEstimate consolidates other risk markers, so it is likely the best single summary:
+  higher leans Good. Payment history is the strongest family (35 percent of a FICO Score):
+  more trades ever 60 or 90 days delinquent, a worst delinquency code showing a derogatory
+  comment or 30 to 120 days late, and a recent delinquency lean Bad; PercentTradesNeverDelq
+  near 100, MaxDelq2PublicRecLast12M of 7, MaxDelqEver of 8 and MSinceMostRecentDelq of -7
+  lean Good, and old problems count less than recent ones. Amounts owed come next (30 percent):
+  revolving utilization (NetFractionRevolvingBurden) near or above 100 and several high-utilization
+  cards lean Bad because they signal overextension, while top FICO scorers use about 7 percent
+  of their limits; a high installment burden also leans Bad. Length of history (15 percent):
+  older oldest and average accounts and more satisfactory trades lean Good. New credit (10
+  percent): several inquiries or new accounts in the last 6 to 12 months lean Bad, more so
+  for short histories. Total trades, installment share and accounts carrying balances have
+  no fixed direction. Reading a row: a high ExternalRiskEstimate with clean payment codes
+  and low utilization reads Good; a low estimate with past 60 or 90 day delinquencies and
+  maxed-out cards reads Bad. Confidence: confident calls are warranted when the risk estimate,
+  payment history and utilization agree; mid-range estimates with mixed signals, and rows
+  of -9, are close calls.
+column_descriptions:
+  "ExternalRiskEstimate": >-
+    consolidated bureau risk score built from other risk markers; higher leans Good, likely
+    the best single summary; -9 means no bureau record
+  "MSinceOldestTradeOpen": >-
+    months since the oldest credit account opened, the length of credit history; longer leans
+    Good
+  "MSinceMostRecentTradeOpen": >-
+    months since the newest credit account opened; longer leans Good, a very recent opening
+    leans Bad
+  "AverageMInFile": >-
+    average age in months of the accounts on file; older leans Good (scorers above 800 average
+    about 11 years)
+  "NumSatisfactoryTrades": >-
+    number of credit accounts paid as agreed; more leans Good
+  "NumTrades60Ever2DerogPubRec": >-
+    number of accounts ever 60 or more days delinquent, counting derogatory public records;
+    more leans Bad
+  "NumTrades90Ever2DerogPubRec": >-
+    number of accounts ever 90 or more days delinquent, counting derogatory public records;
+    more leans Bad
+  "PercentTradesNeverDelq": >-
+    percent of accounts never delinquent; higher leans Good, 100 is the clean case
+  "MSinceMostRecentDelq": >-
+    months since the most recent delinquency; longer leans Good as old problems count less;
+    -7 means no delinquency on record, the clean case
+  "MaxDelq2PublicRecLast12M": >-
+    worst delinquency or public record in the last 12 months: 0 derogatory comment, 1 120+
+    days, 2 90, 3 60, 4 30 days late, 5 or 6 unknown, 7 never delinquent, 8 or 9 other; risk
+    falls from 0 to 7
+  "MaxDelqEver": >-
+    worst delinquency ever: 2 derogatory comment, 3 120+ days, 4 90, 5 60, 6 30 days late,
+    7 unknown, 8 current and never delinquent, 9 other; risk falls from 2 to 8
+  "NumTotalTrades": >-
+    total number of credit accounts on file; no fixed direction
+  "NumTradesOpeninLast12M": >-
+    number of accounts opened in the last 12 months; more leans Bad, above all with a short
+    history
+  "PercentInstallTrades": >-
+    percent of accounts that are installment loans with fixed payments, such as auto loans;
+    no fixed direction
+  "MSinceMostRecentInqexcl7days": >-
+    months since the latest credit inquiry, ignoring the last 7 days; longer leans Good, 0
+    (an inquiry within a month) leans Bad; -7 means none on record, the clean case
+  "NumInqLast6M": >-
+    number of credit inquiries by lenders in the last 6 months; more leans Bad
+  "NumInqLast6Mexcl7days": >-
+    inquiries in the last 6 months excluding the last 7 days, which removes rate shopping
+    for this loan; more leans Bad
+  "NetFractionRevolvingBurden": >-
+    revolving balance as a percent of credit limit (utilization); higher leans Bad, near or
+    above 100 is maxed out; top FICO scorers use about 7 percent
+  "NetFractionInstallBurden": >-
+    installment balance as a percent of the original loan amounts; higher leans Bad, paid-down
+    loans are a good sign; -8 means no usable installment loan
+  "NumRevolvingTradesWBalance": >-
+    number of revolving accounts (cards, credit lines) carrying a balance; no fixed direction,
+    though many balances can signal overextension
+  "NumInstallTradesWBalance": >-
+    number of installment loans carrying a balance; no fixed direction
+  "NumBank2NatlTradesWHighUtilization": >-
+    number of bank or national card accounts with high utilization; more leans Bad
+  "PercentTradesWBalance": >-
+    percent of accounts carrying a balance; no fixed direction
+class_descriptions:
+  "Bad": >-
+    90 or more days past due at least once in the 24 months after the credit line opened
+  "Good": >-
+    never 90 days past due in that period, paid as negotiated
+sources:
+  - >-
+    Variable descriptions, monotonicity constraints with respect to the probability of Bad
+    (decreasing for ExternalRiskEstimate, history lengths, satisfactory trades, never delinquent
+    share, months since delinquency and inquiry; increasing for 60+ and 90+ trade counts,
+    trades opened in 12 months, inquiries, revolving and installment burden, high-utilization
+    trades; none for total trades, installment share and balances; MaxDelq codes 0 to 7 and
+    2 to 8 decreasing), MaxDelq code tables, special values -9, -8, -7, RiskPerformance as
+    a paid-as-negotiated flag: FICO HELOC data dictionary heloc_data_dictionary-2.xlsx, distributed
+    with the challenge data (https://community.fico.com/s/explainable-machine-learning-challenge),
+    copy at https://github.com/LutzPatrick/SparseTreeBasedInit/blob/main/datasets/HELOC/heloc_data_dictionary-2.xlsx
+  - >-
+    FICO's dataset description (anonymized HELOC applications by real homeowners, credit lines
+    of USD 5,000 to 150,000, Bad = 90 days past due or worse at least once over 24 months
+    from opening, Good = never more than 90 days overdue), reproduced in the AIX360 HELOC
+    tutorial: https://github.com/Trusted-AI/AIX360/blob/master/examples/tutorials/HELOC.ipynb
+  - >-
+    Classes balanced: Chen, Lin, Rudin, Shaposhnik, Wang and Wang (2018), An Interpretable
+    Model with Globally Consistent Explanations for Credit Risk, https://users.cs.duke.edu/~cynthia/docs/ChenEtAlFICO2018.pdf
+  - >-
+    FICO Score categories and weights (payment history 35, amounts owed 30, length of credit
+    history 15, new credit 10, credit mix 10 percent): https://www.myfico.com/credit-education/whats-in-your-credit-score
+  - >-
+    Payment history the strongest predictor; how late, how many and how recent delinquencies
+    are; older problems count less: https://www.myfico.com/credit-education/credit-scores/payment-history
+  - >-
+    High revolving utilization signals overextension and more late payments; installment balance
+    against the original amount, paying down is a good sign; many accounts with balances can
+    signal overextension: https://www.myfico.com/credit-education/credit-scores/amount-of-debt
+  - >-
+    Longer credit history is positive: https://www.myfico.com/credit-education/credit-scores/length-of-credit-history
+  - >-
+    Several new accounts in a short time are riskier, especially with a short history; inquiries
+    and time since the newest account: https://www.myfico.com/credit-education/credit-scores/new-credit
+  - >-
+    Consumers scoring 800 or more use about 7 percent of their available credit and average
+    11 years of account history, those near 650 have typically maxed out: https://www.myfico.com/credit-education/blog/5-secrets-high-credit-scores
+  - >-
+    TabArena curation (FICO file heloc_dataset_v1 used as is, rows shuffled, features time-invariant):
+    https://github.com/TabArena/dataset_curation/blob/main/dataset_creation_scripts/datasets/heloc/heloc.py
+    and https://www.openml.org/api/v1/json/data/46932 ; Kaggle mirror without description:
+    https://www.kaggle.com/datasets/averkiyoliabev/home-equity-line-of-creditheloc

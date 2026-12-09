@@ -1,0 +1,819 @@
+{
+  "nws_ABQ_SV_2025_0307": {
+    "edits": [
+      {
+        "find": "Mainly rural areas of South Central Socorro County.",
+        "replace": "Mainly rural areas of South Central [county]."
+      }
+    ],
+    "kept": [
+      "Socorro, moving southeast"
+    ]
+  },
+  "nws_ABR_SV_2025_0066": {
+    "edits": [
+      {
+        "find": "southeastern Grant County.",
+        "replace": "southeastern [county]."
+      }
+    ],
+    "kept": []
+  },
+  "nws_ABR_SV_2025_0156": {
+    "edits": [
+      {
+        "find": "east central Traverse County.",
+        "replace": "east central [county]."
+      }
+    ],
+    "kept": []
+  },
+  "nws_ABR_SV_2025_0203": {
+    "edits": [
+      {
+        "find": "STORM FOR SOUTHEAST CODINGTON AND NORTHEAST \nHAMLIN COUNTIES.",
+        "replace": "STORM FOR SOUTHEAST [county] AND NORTHEAST \n[county]."
+      }
+    ],
+    "kept": []
+  },
+  "nws_AKQ_SV_2025_0220": {
+    "edits": [
+      {
+        "find": "power outages across Amelia County.",
+        "replace": "power outages across [county]."
+      }
+    ],
+    "kept": [
+      "wind, Amelia Courthouse, VA: Powerlines",
+      "Tuggle, Prince Edward Station, Angola"
+    ]
+  },
+  "nws_AMA_SV_2025_0361": {
+    "edits": [],
+    "kept": [
+      "Beaver, Forgan, Mocane"
+    ]
+  },
+  "nws_BGM_SV_2025_0088": {
+    "edits": [
+      {
+        "find": "through out Tompkins County.",
+        "replace": "through out [county]."
+      }
+    ],
+    "kept": []
+  },
+  "nws_BMX_SV_2025_0196": {
+    "edits": [
+      {
+        "find": "Fayette County Public Lake",
+        "replace": "[county] Public Lake"
+      }
+    ],
+    "kept": [
+      "Fayette, Millport, Kennedy",
+      "Lubbub, and Lake Tuscaloosa"
+    ]
+  },
+  "nws_BMX_SV_2025_0255": {
+    "edits": [],
+    "kept": [
+      "Strawberry, Blount Springs, and"
+    ]
+  },
+  "nws_BOU_SV_2025_0204": {
+    "edits": [],
+    "kept": [
+      "northwest of Fort Morgan, moving"
+    ]
+  },
+  "nws_BYZ_SV_2025_0190": {
+    "edits": [
+      {
+        "find": "Northeastern Golden Valley, Northwestern \n  Musselshell and East Central Wheatland Counties.",
+        "replace": "Northeastern [county], Northwestern \n  [county] and East Central [county]."
+      }
+    ],
+    "kept": []
+  },
+  "nws_BYZ_SV_2025_0206": {
+    "edits": [
+      {
+        "find": "previous warnings for Yellowstone county.",
+        "replace": "previous warnings for [county]."
+      }
+    ],
+    "kept": []
+  },
+  "nws_BYZ_SV_2025_0250": {
+    "edits": [],
+    "kept": [
+      "Busby, Bighorn, Pompeys Pillar"
+    ]
+  },
+  "nws_CAE_SV_2025_0068": {
+    "edits": [
+      {
+        "find": "Saluda County Airport",
+        "replace": "[county] Airport"
+      },
+      {
+        "find": "McCormick County dispatch",
+        "replace": "[county] dispatch"
+      }
+    ],
+    "kept": [
+      "Newberry, Batesburg-Leesville",
+      "VC Summer Nuclear Station, Saluda,",
+      "Newberry College, Chapin"
+    ]
+  },
+  "nws_CTP_SV_2025_0087": {
+    "edits": [],
+    "kept": [
+      "4 W Huntingdon, PA: Trees"
+    ]
+  },
+  "nws_CTP_SV_2025_0123": {
+    "edits": [],
+    "kept": [
+      "Selinsgrove, Northumberland,"
+    ]
+  },
+  "nws_CTP_SV_2025_0171": {
+    "edits": [],
+    "kept": [
+      "Lancaster, Columbia, Millersville"
+    ]
+  },
+  "nws_CYS_SV_2025_0286": {
+    "edits": [
+      {
+        "find": "Southern Hills Estates, Scotts Bluff County Fairground,",
+        "replace": "Southern Hills Estates, [county] Fairground,"
+      }
+    ],
+    "kept": []
+  },
+  "nws_DDC_SV_2025_0216": {
+    "edits": [
+      {
+        "find": "STORM FOR Ford county.",
+        "replace": "STORM FOR [county]."
+      }
+    ],
+    "kept": []
+  },
+  "nws_DMX_SV_2025_0148": {
+    "edits": [
+      {
+        "find": "additional reports in Holt County (EAX)",
+        "replace": "additional reports in [county] (EAX)"
+      }
+    ],
+    "kept": [
+      "Polk City, and Saylorville"
+    ]
+  },
+  "nws_DMX_SV_2025_0164": {
+    "edits": [],
+    "kept": [
+      "Colfax, Monroe, Pleasantville"
+    ]
+  },
+  "nws_DTX_SV_2025_0070": {
+    "edits": [],
+    "kept": [
+      "Boston, Wayne, Willow"
+    ]
+  },
+  "nws_DTX_SV_2025_0083": {
+    "edits": [],
+    "kept": [
+      "Macomb Township around 610 PM EDT"
+    ]
+  },
+  "nws_DVN_SV_2025_0057": {
+    "edits": [
+      {
+        "find": "Littleton, Buchanan\n  County Fairgrounds",
+        "replace": "Littleton, [county]\n  Fairgrounds"
+      }
+    ],
+    "kept": []
+  },
+  "nws_DVN_SV_2025_0109": {
+    "edits": [
+      {
+        "find": "Mt Hamill, Lee\n  County Fairgrounds",
+        "replace": "Mt Hamill, [county]\n  Fairgrounds"
+      }
+    ],
+    "kept": []
+  },
+  "nws_DVN_SV_2025_0116": {
+    "edits": [],
+    "kept": [
+      "Mount Pleasant, Washington, Sigourney"
+    ]
+  },
+  "nws_FGF_SV_2025_0093": {
+    "edits": [],
+    "kept": [
+      "National Weather Service Grand Forks ND",
+      "National Weather Service in Grand Forks has issued"
+    ]
+  },
+  "nws_FSD_SV_2025_0044": {
+    "edits": [],
+    "kept": [
+      "National Weather Service Sioux Falls SD",
+      "National Weather Service in Sioux Falls has issued",
+      "7 miles northwest of Sioux Center",
+      "Sioux Center, Rock Valley, and Hull"
+    ]
+  },
+  "nws_FSD_SV_2025_0071": {
+    "edits": [
+      {
+        "find": "eastern Woodbury and southwestern Ida Counties",
+        "replace": "eastern [county] and southwestern [county]"
+      }
+    ],
+    "kept": [
+      "southwest of Ida Grove, moving"
+    ]
+  },
+  "nws_FSD_SV_2025_0221": {
+    "edits": [
+      {
+        "find": "Woodbury County EM reported",
+        "replace": "[county] EM reported"
+      },
+      {
+        "find": "the Sioux County Regional Airport",
+        "replace": "the [county] Regional Airport"
+      }
+    ],
+    "kept": [
+      "from near Cherokee to near Quimby",
+      "Cherokee, Aurelia, Correctionville",
+      "Battle Creek, Ida Grove, Lakeside",
+      "northeast of Ida Grove recorded"
+    ]
+  },
+  "nws_FWD_SV_2025_0462": {
+    "edits": [
+      {
+        "find": "southeastern Montague, northern Wise, northwestern Denton and\n  southwestern Cooke Counties",
+        "replace": "southeastern [county], northern [county], northwestern [county] and\n  southwestern [county]"
+      }
+    ],
+    "kept": [
+      "Leo, Hood, and Forestburg"
+    ]
+  },
+  "nws_GGW_SV_2025_0032": {
+    "edits": [],
+    "kept": [
+      "Richey, Forest Park, Stipek"
+    ]
+  },
+  "nws_GJT_SV_2025_0043": {
+    "edits": [
+      {
+        "find": "north central Grand County.",
+        "replace": "north central [county]."
+      }
+    ],
+    "kept": [
+      "Weather Service Grand Junction CO",
+      "Service in Grand Junction has issued"
+    ]
+  },
+  "nws_GJT_TO_2025_0002": {
+    "edits": [
+      {
+        "find": "western Montezuma and east central San Juan Counties",
+        "replace": "western [county] and east central [county]"
+      }
+    ],
+    "kept": []
+  },
+  "nws_GLD_SV_2025_0337": {
+    "edits": [
+      {
+        "find": "southeastern Yuma and northeastern Kit Carson Counties.",
+        "replace": "southeastern [county] and northeastern [county]."
+      }
+    ],
+    "kept": []
+  },
+  "nws_GRB_SV_2025_0039": {
+    "edits": [],
+    "kept": [
+      "14 miles northeast of Shawano, moving",
+      "Breed, Oconto Falls, Advance"
+    ]
+  },
+  "nws_GRB_SV_2025_0098": {
+    "edits": [],
+    "kept": [
+      "Lake Winnebago to near North Fond Du Lac",
+      "Northern Lake Winnebago, and",
+      "and Central Lake Winnebago"
+    ]
+  },
+  "nws_HGX_SV_2025_0134": {
+    "edits": [],
+    "kept": [
+      "National Weather Service Houston/Galveston TX"
+    ]
+  },
+  "nws_HGX_SV_2025_0146": {
+    "edits": [
+      {
+        "find": "winds in Waller county",
+        "replace": "winds in [county]"
+      }
+    ],
+    "kept": [
+      "Service Houston/Galveston TX",
+      "Santa Fe, Seabrook, Liberty,"
+    ]
+  },
+  "nws_ICT_SV_2025_0233": {
+    "edits": [],
+    "kept": [
+      "Mcpherson, Lyons, Lindsborg",
+      "Mcpherson Airport, Silica"
+    ]
+  },
+  "nws_ICT_SV_2025_0294": {
+    "edits": [
+      {
+        "find": "central and southern McPherson \n  County.",
+        "replace": "central and southern [county]."
+      }
+    ],
+    "kept": [
+      "located near McPherson,",
+      "Mcpherson, Lindsborg, Moundridge",
+      "Mcpherson Airport.",
+      "hail 2.75 in, Mcpherson, KS"
+    ]
+  },
+  "nws_ILN_SV_2025_0201": {
+    "edits": [],
+    "kept": [
+      "Georgesville, Madison Lake, and Darbydale",
+      "MAX WIND GUST...60 MPH\n\nClark\n\nLocal storm reports",
+      "New Madison, OH: tree down"
+    ]
+  },
+  "nws_ILX_SV_2025_0150": {
+    "edits": [],
+    "kept": [
+      "Champaign, Savoy, Mahomet"
+    ]
+  },
+  "nws_JAN_SV_2025_0417": {
+    "edits": [
+      {
+        "find": "across southern Lawrence county.",
+        "replace": "across southern [county]."
+      }
+    ],
+    "kept": []
+  },
+  "nws_JAN_SV_2025_0456": {
+    "edits": [],
+    "kept": [
+      "1 WNW Benton, MS: A tree"
+    ]
+  },
+  "nws_LOT_SV_2025_0089": {
+    "edits": [],
+    "kept": [
+      "Severe thunderstorms will be near"
+    ]
+  },
+  "nws_LSX_TO_2025_0086": {
+    "edits": [],
+    "kept": [
+      "located over St. Charles, moving northeast",
+      "St. Charles, St. Peters, Florissant"
+    ]
+  },
+  "nws_LUB_SV_2025_0233": {
+    "edits": [
+      {
+        "find": "near the Lea-Roosevelt county lines at",
+        "replace": "near the [county]-[county] lines at"
+      }
+    ],
+    "kept": []
+  },
+  "nws_LUB_SV_2025_0324": {
+    "edits": [],
+    "kept": [
+      "National Weather Service Lubbock TX",
+      "National Weather Service in Lubbock Texas has issued",
+      "Lubbock, Abernathy, Idalou",
+      "Ransom Canyon, Lubbock\n  International Airport",
+      "Texas Tech University, Downtown Lubbock,",
+      "Lubbock South Plains Mall",
+      "Buffalo Springs, and Lubbock\n  Science Spectrum"
+    ]
+  },
+  "nws_LUB_SV_2025_0336": {
+    "edits": [],
+    "kept": [
+      "Childress, Spur, Paducah"
+    ]
+  },
+  "nws_LWX_SV_2025_0134": {
+    "edits": [
+      {
+        "find": "National Weather Service Baltimore MD/Washington DC",
+        "replace": "National Weather Service [county] MD/Washington DC"
+      }
+    ],
+    "kept": []
+  },
+  "nws_LWX_SV_2025_0144": {
+    "edits": [
+      {
+        "find": "National Weather Service Baltimore MD/Washington DC",
+        "replace": "National Weather Service [county] MD/Washington DC"
+      },
+      {
+        "find": "Baltimore, Columbia, Bowie",
+        "replace": "[county], Columbia, Bowie"
+      },
+      {
+        "find": "Academy, Baltimore-Washington Airport, Fort",
+        "replace": "Academy, [county]-Washington Airport, Fort"
+      }
+    ],
+    "kept": []
+  },
+  "nws_LWX_SV_2025_0154": {
+    "edits": [
+      {
+        "find": "1 SSW Berkeley, WV",
+        "replace": "1 SSW [county], WV"
+      },
+      {
+        "find": "at Page County High School",
+        "replace": "at [county] High School"
+      }
+    ],
+    "kept": [
+      "Baltimore MD/Washington DC"
+    ]
+  },
+  "nws_LWX_SV_2025_0198": {
+    "edits": [
+      {
+        "find": "National Weather Service Baltimore MD/Washington DC",
+        "replace": "National Weather Service [county] MD/Washington DC"
+      },
+      {
+        "find": "2 NNE Berkeley, WV:",
+        "replace": "2 NNE [county], WV:"
+      }
+    ],
+    "kept": [
+      "[county] MD/Washington DC",
+      "Aquasco, Calvert Beach, Benedict"
+    ]
+  },
+  "nws_LWX_SV_2025_0233": {
+    "edits": [],
+    "kept": [
+      "National Weather Service Baltimore MD/Washington DC"
+    ]
+  },
+  "nws_LWX_SV_2025_0255": {
+    "edits": [],
+    "kept": [
+      "Crossing, Shenandoah Caverns, Forestville"
+    ]
+  },
+  "nws_MAF_SV_2025_0316": {
+    "edits": [
+      {
+        "find": "McCamey, Upton County Airport, King Mountain",
+        "replace": "McCamey, [county] Airport, King Mountain"
+      }
+    ],
+    "kept": []
+  },
+  "nws_MAF_SV_2025_0379": {
+    "edits": [
+      {
+        "find": "2WNW Tarzan/Martin County.",
+        "replace": "2WNW Tarzan/[county]."
+      },
+      {
+        "find": "96 WELCH Dawson County.",
+        "replace": "96 WELCH [county]."
+      }
+    ],
+    "kept": []
+  },
+  "nws_MAF_SV_2025_0393": {
+    "edits": [
+      {
+        "find": "Halfway, Lea\n  County Regional Airport",
+        "replace": "Halfway, [county] Regional Airport"
+      }
+    ],
+    "kept": []
+  },
+  "nws_MEG_SV_2025_0373": {
+    "edits": [
+      {
+        "find": "across northern Haywood County.",
+        "replace": "across northern [county]."
+      }
+    ],
+    "kept": []
+  },
+  "nws_MEG_SV_2025_0412": {
+    "edits": [],
+    "kept": [
+      "Big Sandy,\n  and Henry."
+    ]
+  },
+  "nws_MKX_SV_2025_0127": {
+    "edits": [
+      {
+        "find": "The Dodge County Fair",
+        "replace": "The [county] Fair"
+      }
+    ],
+    "kept": [
+      "Fond Du Lac, Beaver Dam",
+      "North Fond Du Lac, Columbus",
+      "Rio, Green\n  Lake, and Brandon"
+    ]
+  },
+  "nws_MKX_TO_2025_0022": {
+    "edits": [],
+    "kept": [
+      "12 miles southwest of Sauk City,",
+      "Prairie Du Sac, Sauk City, Mazomanie"
+    ]
+  },
+  "nws_MLB_SV_2025_0102": {
+    "edits": [
+      {
+        "find": "located near Saint Lucie\n  Airport",
+        "replace": "located near [county]\n  Airport"
+      }
+    ],
+    "kept": [
+      "Port Saint Lucie, Walton, Fort Pierce"
+    ]
+  },
+  "nws_MRX_SV_2025_0164": {
+    "edits": [
+      {
+        "find": "Hawkins county dispatch",
+        "replace": "[county] dispatch"
+      },
+      {
+        "find": "A Laurel County deputy",
+        "replace": "A [county] deputy"
+      }
+    ],
+    "kept": [
+      "Morristown, Jefferson City, Bean Station"
+    ]
+  },
+  "nws_OAX_SV_2025_0214": {
+    "edits": [],
+    "kept": [
+      "3 miles south of Shelby, moving east"
+    ]
+  },
+  "nws_OHX_SV_2025_0254": {
+    "edits": [
+      {
+        "find": "west end of Clay County.",
+        "replace": "west end of [county]."
+      },
+      {
+        "find": "locations across Jackson County.",
+        "replace": "locations across [county]."
+      }
+    ],
+    "kept": [
+      "Allardt, Pickett State Park, and"
+    ]
+  },
+  "nws_OHX_TO_2025_0083": {
+    "edits": [
+      {
+        "find": "northeastern Lewis, west central Maury and southeastern Hickman\n  Counties, including",
+        "replace": "northeastern [county], west central [county] and southeastern [county], including"
+      },
+      {
+        "find": "trees across Robertson County mainly",
+        "replace": "trees across [county] mainly"
+      }
+    ],
+    "kept": []
+  },
+  "nws_OUN_SV_2025_0568": {
+    "edits": [],
+    "kept": [
+      "near Oklahoma City, moving south",
+      "Oklahoma City, Edmond, Midwest City"
+    ]
+  },
+  "nws_OUN_SV_2025_0930": {
+    "edits": [],
+    "kept": [
+      "Woodward, Mooreland, Sharon"
+    ]
+  },
+  "nws_PBZ_SV_2025_0146": {
+    "edits": [],
+    "kept": [
+      "Clarion, Marienville, Tionesta",
+      "Cook Forest State Park"
+    ]
+  },
+  "nws_PHI_SV_2025_0145": {
+    "edits": [],
+    "kept": [
+      "Hamburg, Sussex, Branchville"
+    ]
+  },
+  "nws_PHI_SV_2025_0219": {
+    "edits": [],
+    "kept": [
+      "Somerville, Somerset, Old Bridge",
+      "North Brunswick, Middlesex, Princeton"
+    ]
+  },
+  "nws_PHI_SV_2025_0228": {
+    "edits": [
+      {
+        "find": "in southern Dauphin County...",
+        "replace": "in southern [county]..."
+      },
+      {
+        "find": "Philadelphia, Trenton, Camden",
+        "replace": "[county], Trenton, Camden"
+      }
+    ],
+    "kept": [
+      "Camden, West Chester, Bensalem",
+      "Norristown, Chester, Phoenixville"
+    ]
+  },
+  "nws_PIH_SV_2025_0034": {
+    "edits": [],
+    "kept": [
+      "Bear Lake Idaho Portion, Grace",
+      "Franklin, Downey, Georgetown",
+      "tree damage and power outages are likely",
+      "at the Idaho Power mesonet site",
+      "Several hundred without power due to",
+      "The Idaho Transportation Department has closed",
+      "Multiple trees and power lines down"
+    ]
+  },
+  "nws_PSR_SV_2025_0062": {
+    "edits": [
+      {
+        "find": "west central La Paz and northwestern Yuma Counties",
+        "replace": "west central [county] and northwestern [county]"
+      }
+    ],
+    "kept": []
+  },
+  "nws_PUB_SV_2025_0239": {
+    "edits": [],
+    "kept": [
+      "National Weather Service Pueblo CO",
+      "National Weather Service in Pueblo has issued",
+      "39 miles west of Pueblo, moving east"
+    ]
+  },
+  "nws_RAH_SV_2025_0173": {
+    "edits": [
+      {
+        "find": "western Hoke Co along NC211",
+        "replace": "western [county] along NC211"
+      },
+      {
+        "find": "Lancaster dispatch reported",
+        "replace": "[county] dispatch reported"
+      }
+    ],
+    "kept": []
+  },
+  "nws_RNK_SV_2025_0190": {
+    "edits": [],
+    "kept": [
+      "intersection of Franklin Street and Sawmill Road"
+    ]
+  },
+  "nws_SHV_SV_2025_0436": {
+    "edits": [],
+    "kept": [
+      "to near Bossier City, moving northeast",
+      "Shreveport, Bossier City, Vivian"
+    ]
+  },
+  "nws_SHV_SV_2025_0459": {
+    "edits": [
+      {
+        "find": "Union parish dispatch",
+        "replace": "[county] dispatch"
+      },
+      {
+        "find": "Lincoln Parish Dispatch",
+        "replace": "[county] Dispatch"
+      },
+      {
+        "find": "Shelby County Dispatch",
+        "replace": "[county] Dispatch"
+      }
+    ],
+    "kept": [
+      "Natchitoches, Winnfield, Clarence"
+    ]
+  },
+  "nws_SHV_TO_2025_0094": {
+    "edits": [
+      {
+        "find": "began in Gregg County along",
+        "replace": "began in [county] along"
+      },
+      {
+        "find": "into Kilgore and Rusk County.",
+        "replace": "into Kilgore and [county]."
+      },
+      {
+        "find": "the Gregg/Rusk County line",
+        "replace": "the [county]/[county] line"
+      }
+    ],
+    "kept": [
+      "Nacogdoches, moving east",
+      "1 NE Nacogdoches, TX",
+      "section of Nacogdoches."
+    ]
+  },
+  "nws_TAE_SV_2025_0138": {
+    "edits": [],
+    "kept": [
+      "Doak Campbell Stadium, Wakulla,",
+      "Lake Bradford, Wakulla Springs, Florence"
+    ]
+  },
+  "nws_TAE_SV_2025_0147": {
+    "edits": [],
+    "kept": [
+      "Hanover, Seminole State Park, Reynoldsville"
+    ]
+  },
+  "nws_TAE_SV_2025_0219": {
+    "edits": [
+      {
+        "find": "Dale county reported a few trees",
+        "replace": "[county] reported a few trees"
+      }
+    ],
+    "kept": []
+  },
+  "nws_TFX_SV_2025_0025": {
+    "edits": [
+      {
+        "find": "south central Broadwater and northern Gallatin Counties.",
+        "replace": "south central [county] and northern [county]."
+      }
+    ],
+    "kept": []
+  },
+  "nws_TFX_SV_2025_0145": {
+    "edits": [],
+    "kept": [
+      "Cascade to 14 miles northeast",
+      "Great Falls, Cascade, Fairfield"
+    ]
+  },
+  "nws_TSA_SV_2025_0405": {
+    "edits": [],
+    "kept": [
+      "Ottawa...\n  Bluejacket"
+    ]
+  }
+}

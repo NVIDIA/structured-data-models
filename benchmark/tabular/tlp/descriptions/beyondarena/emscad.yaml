@@ -1,0 +1,78 @@
+description: >-
+  Each row is one job advertisement from EMSCAD, the Employment Scam Aegean Dataset of Vidros
+  and colleagues (2017): ads published between 2012 and 2014 on a real recruitment platform
+  and labelled by the platform's staff, some of them scams posted by fraudsters to collect
+  personal data or money. The target says whether the ad was fraudulent (1) or not (0). About
+  one ad in twenty is fraudulent, so with no other evidence the call leans firmly toward not
+  fraudulent. Moderator's note on how scam ads separate in these records, in the order the
+  EMSCAD study found the signals to matter. First, the employer's footprint: no company logo
+  (has_company_logo 0) and an empty company profile are the strongest signs of a scam, since
+  fraudsters rarely build out a company page, while a logo with a substantial company profile
+  points firmly toward legitimate. Second, effort on screening: no screening questions (has_questions
+  0) points toward a scam. Third, missing structure: blank employment type, experience, education,
+  industry and function lean toward a scam, filled ones toward legitimate. Fourth, the content:
+  a telecommuting job, an entry level administrative, data entry or customer service role,
+  and a generic text that promises easy money or asks for payment or personal details point
+  toward a scam, while detailed requirements point toward legitimate. Location, department,
+  salary and benefits add little beside these. Reading a row: no logo and no company profile,
+  with no screening questions, is the scam case; a logo, a full company profile and filled
+  job fields is the legitimate case. Scams are rare even among ads that look thin, so a confident
+  call toward fraudulent is warranted only when the employer's footprint is missing and the
+  content agrees.
+column_descriptions:
+  "title": >-
+    job title, free text; generic titles such as data entry or administrative assistant lean
+    toward a scam
+  "location": >-
+    job location as country, region and city; little signal on its own
+  "department": >-
+    corporate department, often blank; little signal on its own
+  "salary_range": >-
+    salary range as typed by the poster; little signal on its own
+  "company_profile": >-
+    description of the company, free text; blank or very short points toward a scam, a substantial
+    profile toward legitimate
+  "description": >-
+    the job description, free text; generic text, promises of easy money, or requests for
+    payment or personal details point toward a scam
+  "requirements": >-
+    requirements for the job, free text; detailed requirements lean toward legitimate
+  "benefits": >-
+    benefits offered, free text; little signal on its own
+  "telecommuting": >-
+    1 for a remote job, else 0; 1 leans toward a scam
+  "has_company_logo": >-
+    1 if the ad shows a company logo, else 0; 0 is the strongest single sign of a scam, 1
+    points toward legitimate
+  "has_questions": >-
+    1 if the ad has screening questions, else 0; 0 leans toward a scam
+  "employment_type": >-
+    Full-time, Part-time, Contract, Temporary or Other; blank leans toward a scam
+  "required_experience": >-
+    required experience level, from Internship to Executive; blank or entry level leans toward
+    a scam
+  "required_education": >-
+    required education level; blank leans toward a scam
+  "industry": >-
+    industry of the employer; blank leans toward a scam
+  "function": >-
+    job function; administrative and customer service lean toward a scam
+  "salary_range_max": >-
+    maximum salary parsed from the salary range, kept only above 50,000; little signal on
+    its own
+class_descriptions:
+  "0": >-
+    not fraudulent
+  "1": >-
+    fraudulent
+sources:
+  - >-
+    https://www.kaggle.com/api/v1/datasets/view/shivamb/real-or-fake-fake-jobposting-prediction
+  - >-
+    https://www.kaggle.com/datasets/shivamb/real-or-fake-fake-jobposting-prediction/croissant/download
+  - >-
+    https://api.semanticscholar.org/graph/v1/paper/DOI:10.3390/fi9010006?fields=title,abstract,year,authors,venue
+  - >-
+    Vidros, Kolias, Kambourakis and Akoglu (2017). Automatic Detection of Online Recruitment
+    Frauds: Characteristics, Methods, and a Public Dataset. Future Internet 9(1), 6: 17,880
+    ads, 866 fraudulent; company profile and company logo rank highest among attributes. https://www.researchgate.net/publication/314225032

@@ -39,14 +39,14 @@ def make_table() -> EnsembleTable:
         id=ColumnarTensor((torch.arange(10, 14),)),
     )
     table_b = TableTensor(
-        numerical=numerical + 2,
+        numerical=numerical.flip(0) * -3 + 5,
         categorical=CategoricalTensor(
             code=torch.tensor([[-1], [1], [0], [-1]], dtype=torch.int32),
             categories=categories,
         ),
         datetime=table_a.datetime + 60_000_000,
         text=StringTensor.from_list(
-            [["alpha"], ["beta gamma"], ["unseen"], [""]],
+            [["alpha beta"], ["gamma"], ["gamma"], ["beta gamma alpha"]],
         ),
         id=ColumnarTensor((torch.arange(20, 24),)),
     )
@@ -96,6 +96,7 @@ def _make_reduction_table() -> EnsembleTable:
 class ProcessorCase:
     processor: sp.Processor
     make_table: Callable[[], EnsembleTable] = make_table
+    random_per_batch_element: bool = False
 
 
 def _make_processor_pair(
@@ -132,11 +133,11 @@ PROCESSOR_CASES = (
     ProcessorCase(sp.RankGaussian()),
     ProcessorCase(sp.RobustScale()),
     ProcessorCase(sp.MinMaxScale()),
-    ProcessorCase(sp.FlipSign()),
+    ProcessorCase(sp.FlipSign(), random_per_batch_element=True),
     ProcessorCase(sp.Asinh()),
     ProcessorCase(sp.DropConstantColumns()),
     ProcessorCase(sp.PCA(2)),
-    ProcessorCase(sp.RandomProjection(2)),
+    ProcessorCase(sp.RandomProjection(2), random_per_batch_element=True),
     ProcessorCase(sp.AlignCategories(), _make_align_categories_table),
     ProcessorCase(sp.ShuffleCategories()),
     ProcessorCase(sp.ImputeMode()),
@@ -188,6 +189,37 @@ INVERTIBLE_PROCESSOR_CASES = tuple(
     if isinstance(case.processor, sp.InvertibleMixin)
     and not isinstance(case.processor, (sp.Clip, sp.ImputeConstant))
 )
+# Processors that reject tables with batch dimensions.
+UNBATCHED_PROCESSORS = (
+    sp.AlignCategories,
+    sp.DropHighCardinalityColumns,
+)
+
+
+@pytest.mark.parametrize(
+    "processor_type",
+    UNBATCHED_PROCESSORS,
+    ids=lambda processor_type: processor_type.__name__,
+)
+def test_unbatched_processors_skip_batched_groups_without_their_columns(
+    processor_type: type[sp.Processor],
+) -> None:
+    categorical = TableTensor.from_tensor(
+        torch.tensor([[0], [1], [1]], dtype=torch.int64)
+    )
+    numerical = TableTensor.from_tensor(torch.randn(2, 3, 2))
+    table = EnsembleTable.from_tables((categorical, numerical), (0, 1))
+    processor = next(
+        case.processor
+        for case in PROCESSOR_CASES
+        if type(case.processor) is processor_type
+    )
+
+    output = sp.EnsembleProcessor.as_processor(
+        deepcopy(processor)
+    ).fit_transform_ensemble(table)
+
+    assert output[1].equal(numerical)
 
 
 def test_all_public_processors_have_contract_cases() -> None:
@@ -382,3 +414,95 @@ def test_processor_state_moves_to_cuda(case: ProcessorCase) -> None:
             equal_nan=True,
         )
         assert actual_table.categorical.cpu().equal(expected_table.categorical)
+
+
+@pytest.mark.parametrize("num_tables", [1, 2])
+@pytest.mark.parametrize(
+    "case",
+    PROCESSOR_CASES,
+    ids=lambda case: type(case.processor).__name__,
+)
+def test_batch_elements_match_unbatched_tables(
+    case: ProcessorCase,
+    num_tables: int,
+) -> None:
+    table = case.make_table()
+    elements = (table[0], table[1])
+    groups = tuple(
+        cast(TableTensor, torch.stack(order))
+        for order in (elements, elements[::-1])
+    )[:num_tables]
+    member_table_ids = tuple(range(num_tables))
+    batched = EnsembleTable.from_tables(groups, member_table_ids)
+
+    processor = sp.EnsembleProcessor.as_processor(deepcopy(case.processor))
+    if isinstance(case.processor, UNBATCHED_PROCESSORS):
+        with pytest.raises(AssertionError):
+            processor.fit_ensemble(batched)
+        return
+
+    actual = processor.fit_transform_ensemble(
+        batched,
+        generator=torch.Generator().manual_seed(0),
+    )
+    for index in range(len(elements)):
+        unbatched = EnsembleTable.from_tables(
+            tuple(cast(TableTensor, group[index]) for group in groups),
+            member_table_ids,
+        )
+        expected = sp.EnsembleProcessor.as_processor(
+            deepcopy(case.processor)
+        ).fit_transform_ensemble(
+            unbatched,
+            generator=torch.Generator().manual_seed(0),
+        )
+        for member_id in range(len(expected)):
+            actual_table = actual[member_id][index]
+            expected_table = expected[member_id]
+            assert actual_table.columns == expected_table.columns
+            if case.random_per_batch_element:
+                continue
+            torch.testing.assert_close(
+                actual_table.numerical,
+                expected_table.numerical,
+                equal_nan=True,
+            )
+            assert actual_table.categorical.equal(expected_table.categorical)
+
+
+@pytest.mark.parametrize(
+    "case",
+    PROCESSOR_CASES,
+    ids=lambda case: type(case.processor).__name__,
+)
+def test_batch_elements_match_unbatched_tables_without_ensemble(
+    case: ProcessorCase,
+) -> None:
+    if isinstance(case.processor, sp.AverageEstimators):
+        pytest.skip("Reduces over a leading ensemble dimension.")
+    table = case.make_table()
+    elements = (table[0], table[1])
+    batched = cast(TableTensor, torch.stack(elements))
+    if isinstance(case.processor, UNBATCHED_PROCESSORS):
+        with pytest.raises(AssertionError):
+            deepcopy(case.processor).fit_transform(batched)
+        return
+    actual = deepcopy(case.processor).fit_transform(
+        batched,
+        generator=torch.Generator().manual_seed(0),
+    )
+    for index, element in enumerate(elements):
+        expected = deepcopy(case.processor).fit_transform(
+            element,
+            generator=torch.Generator().manual_seed(0),
+        )
+        actual_table = actual[index]
+        assert actual_table.columns == expected.columns
+        if case.random_per_batch_element:
+            continue
+        torch.testing.assert_close(
+            actual_table.numerical,
+            expected.numerical,
+            equal_nan=True,
+        )
+        assert actual_table.categorical.equal(expected.categorical)
