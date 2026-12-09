@@ -544,23 +544,21 @@ def test_predict_validates_cached_input_schema() -> None:
         model.predict(torch.randn(2, 3, 4))
 
 
-def test_predict_runs_prediction_stages() -> None:
+def test_predict_processed() -> None:
     model = _RecordingModel()
-    model.fit(
-        torch.randn(8, 3),
-        torch.randn(8, 1),
-        recipe=sp.Recipe(target=sp.Standardize()),
-        num_estimators=2,
-    )
-    x = torch.randn(4, 3)
+    x = TableTensor.from_tensor(torch.randn(8, 3), columns=["a", "b", "c"])
+    y = torch.randn(8, 1)
+    recipe = sp.Recipe(features=sp.Standardize(), target=sp.Standardize())
+    model.fit(x, y, recipe=recipe)
 
-    x_query = model.preprocess(x)
-    out = model.predict_preprocessed(x_query)
+    # Skips both feature and inverse target transformations:
+    x_processed = model.recipe.features.transform(x)
+    out = model.predict(x_processed, processed=True)
+    assert out.numerical[0].equal(x_processed.numerical)
 
-    assert len(x_query) == len(out) == 2
-    assert model.postprocess(out).numerical.equal(model.predict(x).numerical)
-    with pytest.raises(ValueError, match="one preprocessed query table"):
-        model.predict_preprocessed(x_query[0])
+    model.fit(x, y, recipe=recipe, num_estimators=2)
+    with pytest.raises(ValueError, match="single estimator"):
+        model.predict(x, processed=True)
 
 
 @pytest.mark.usefixtures("compilation")
