@@ -43,6 +43,5 @@ __all__ = [
     "KumoForecast",
     "KumoAnomaly",
     "Chronos2",
-    "Chronos3",
     "TimesFM3",
 ]
