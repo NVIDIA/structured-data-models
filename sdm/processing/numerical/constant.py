@@ -18,9 +18,11 @@ class DropConstantColumns(EnsembleProcessor):
 
     Only numerical columns are supported. Convert other stypes before
     this step, for example with :class:`~sdm.processing.ToNumerical`.
-    Fitting expects data with shape ``[N, C]``, where ``N`` is the number of
-    rows and ``C`` is the number of numerical columns. The learned selection
-    can transform later tables with shape ``[..., C]``.
+    Fitting expects data with shape ``[..., N, C]``, where ``N`` is the number
+    of rows and ``C`` is the number of numerical columns. Batch elements share
+    one column schema: a column is removed only if it is non-informative in
+    every batch element. The learned selection can transform later tables with
+    shape ``[..., C]``.
 
     Args:
         threshold: Columns with at most this many unique values are removed.
@@ -53,23 +55,26 @@ class DropConstantColumns(EnsembleProcessor):
         self._kept_indices = cast(tuple[tuple[int, ...], ...], state)
 
     def _keep_mask(self, data: torch.Tensor) -> torch.Tensor:
-        # [N, C] or [..., N, C] -> [C] or [..., C].
+        # [G, ..., N, C] -> [G, C]: batch elements share one column schema.
         # Preserve the schema when too few rows can exceed the threshold.
         if data.size(-2) <= self.threshold:
             return data.new_ones(
-                (*data.shape[:-2], data.size(-1)),
+                (data.size(0), data.size(-1)),
                 dtype=torch.bool,
             )
         if self.threshold == 1:
             # Any mismatch with the first row proves a second unique value.
             different = (data != data[..., :1, :]).any(dim=-2)
-            return different & ~data.isnan().all(dim=-2)
+            mask = different & ~data.isnan().all(dim=-2)
+        else:
+            values = data.sort(dim=-2).values
+            left, right = values[..., :-1, :], values[..., 1:, :]
+            changed = (right != left) & ~(right.isnan() & left.isnan())
+            mask = changed.sum(dim=-2) >= self.threshold
 
-        # A sorted column with k unique values has k - 1 transitions.
-        values = data.sort(dim=-2).values
-        left, right = values[..., :-1, :], values[..., 1:, :]
-        changed = (right != left) & ~(right.isnan() & left.isnan())
-        return changed.sum(dim=-2) >= self.threshold
+        if mask.ndim > 2:
+            return mask.flatten(1, -2).any(dim=1)
+        return mask
 
     @staticmethod
     def _select_columns(
@@ -99,7 +104,7 @@ class DropConstantColumns(EnsembleProcessor):
         *,
         generator: torch.Generator | None = None,
     ) -> None:
-        keep = self._keep_mask(table.numerical).tolist()
+        keep = self._keep_mask(table.numerical.unsqueeze(0))[0].tolist()
         self._kept_indices = (
             tuple(index for index, kept in enumerate(keep) if kept),
         )

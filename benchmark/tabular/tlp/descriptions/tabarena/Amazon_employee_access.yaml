@@ -1,0 +1,90 @@
+description: >-
+  Each row is one request by an Amazon employee for access to one computer resource, such
+  as an application or a web portal, from Amazon's real access records of 2010 and 2011, released
+  for the 2013 Kaggle Amazon.com Employee Access Challenge. The curators kept only the Kaggle
+  training file, in which each row is likely a different employee. A row gives the requested
+  resource, the requester's manager and the requester's role at the time of the decision at
+  several levels: two role rollups, department, title, role family, extended family description
+  and role code. Every field is an anonymized ID: only whether two records share a value means
+  anything, never the size or closeness of the numbers. The target says whether the request
+  was approved (Yes, Kaggle ACTION 1) or denied (No). Approval is the norm: 30,872 of 32,769
+  requests (94.2 percent) were approved and 1,897 denied, so without other evidence the call
+  is Yes. Access administrator's note. Access is meant to follow the role: the competition's
+  premise is that employees in the same role need the same or similar resources, and a knowledgeable
+  supervisor grants missing access by hand as employees run into it. So a request for a resource
+  commonly granted in the requester's role, title or department, or to others under the same
+  manager, leans to Yes. The signal sits in combinations, the resource together with the manager
+  or the role, far more than in any single field: in the CatBoost study, combining pairs of
+  these fields cut the prediction loss on this dataset by about 11 percent, the largest such
+  gain among eight benchmarks. Role fields alone separate poorly, since requests with nearly
+  identical role values can get opposite decisions. The curators flag sub-groups of records
+  tied to managers and resources, so decisions likely repeat for the same resource within
+  a manager's team. Reading a row: Yes is the default; lean to No mainly when the same resource
+  has been denied to employees with the same manager or role. Confidence: denials are hard
+  to foresee; in the CatBoost study the best model still misclassified about 4.4 percent of
+  requests, against 5.8 percent for always answering Yes. Confident calls are warranted for
+  Yes when the resource fits the role or the manager's team; a No is seldom a confident call.
+column_descriptions:
+  "RESOURCE": >-
+    anonymized ID of the requested resource, such as an application or portal; thousands of
+    distinct IDs; carries most of the signal when read together with the manager and the role
+  "MGR_ID": >-
+    employee ID of the requester's manager, one manager at a time; decisions likely repeat
+    for the same resource within a manager's team
+  "ROLE_ROLLUP_1": >-
+    ID of the broadest company role grouping, for example US Engineering; little signal on
+    its own
+  "ROLE_ROLLUP_2": >-
+    ID of the second company role grouping, for example US Retail; little signal on its own
+  "ROLE_DEPTNAME": >-
+    ID of the role's department, for example Retail; little signal on its own
+  "ROLE_TITLE": >-
+    ID of the business title, for example Senior Engineering Retail Manager; employees with
+    the same title are expected to need similar resources
+  "ROLE_FAMILY_DESC": >-
+    ID of the extended role family description, for example Retail Manager, Software Engineering;
+    much finer grained than ROLE_FAMILY; little signal on its own
+  "ROLE_FAMILY": >-
+    ID of the role family, for example Retail Manager; a broad grouping; little signal on
+    its own
+  "ROLE_CODE": >-
+    ID of the role code, unique to each role (for example Manager); with 341 distinct values
+    like ROLE_TITLE, it appears to match the title one to one
+class_descriptions:
+  "No": >-
+    the access request was denied (Kaggle ACTION 0)
+  "Yes": >-
+    the access request was approved (Kaggle ACTION 1)
+sources:
+  - >-
+    Kaggle data page (real historical data from 2010 and 2011; employees manually allowed
+    or denied access; ACTION 1 approved, 0 not; each row has the resource and the employee's
+    role at the time of approval; column descriptions and examples): https://web.archive.org/web/2013/http://www.kaggle.com/c/amazon-employee-access-challenge/data
+  - >-
+    Kaggle competition overview (employees in the same role assumed to access the same or
+    similar resources; a knowledgeable supervisor grants access manually; model takes role
+    information and a resource code; hosted with IEEE MLSP 2013): https://web.archive.org/web/2013/http://www.kaggle.com/c/amazon-employee-access-challenge
+  - >-
+    TabArena dataset description and curation comments (Kaggle training data only; sub-groups
+    related to managers and resources; each sample likely a unique employee): https://www.openml.org/api/v1/json/data/46905
+  - >-
+    TabArena curation script (ACTION renamed ResourceApproved, 1 mapped to Yes and 0 to No):
+    https://github.com/TabArena/tabarena_dataset_curation/blob/main/dataset_creation_scripts/datasets/Amazon_employee_access/Amazon_employee_access.py
+  - >-
+    OpenML class sizes of the curated table (majority 30,872, minority 1,897, of 32,769):
+    https://www.openml.org/api/v1/json/data/qualities/46905
+  - >-
+    Karimi et al., An Automatic Attribute Based Access Control Policy Extraction from Access
+    Logs, Table 3 and Section 5 (each Kaggle record is an employee's request to a resource
+    and whether it was authorized; about 30K permitted and 1,897 denied): https://arxiv.org/pdf/2003.07270
+  - >-
+    Nobi et al., Toward Deep Learning Based Access Control, Section 4 (about 93 percent of
+    Kaggle tuples grant access; tuples with very similar attribute values have entirely different
+    accesses): https://arxiv.org/pdf/2203.15124
+  - >-
+    Prokhorenkova et al., CatBoost: unbiased boosting with categorical features (Figure 3:
+    combining pairs of categorical features cuts logloss about 11 percent on Amazon, the largest
+    gain among its benchmarks; best zero-one loss 0.044 on Amazon): https://arxiv.org/pdf/1706.09516
+  - >-
+    NIST role based access control (each user is assigned roles and each role privileges permitted
+    to users in that role; roles follow job functions): https://csrc.nist.gov/projects/role-based-access-control

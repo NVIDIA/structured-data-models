@@ -6,7 +6,6 @@ from typing import Any, ClassVar, cast
 
 import pytest
 import torch
-from torch._dynamo.testing import CompileCounter
 
 import sdm.processing as sp
 from sdm import (
@@ -555,21 +554,6 @@ def test_predict_preprocessed() -> None:
     x_preprocessed = model.recipe.features.transform(x)
     out = model.predict(x_preprocessed, preprocessed=True)
     assert out.numerical[0].equal(x_preprocessed.numerical)
-
-
-@pytest.mark.usefixtures("compilation")
-def test_compile_predict() -> None:
-    model = _RecordingModel()
-    model.fit(torch.randn(4, 3), torch.randn(4, 1))
-    x = torch.randn(2, 3)
-
-    counter = CompileCounter()
-    predict = model._compile_predict(backend=counter)
-    torch.testing.assert_close(
-        predict(x).numerical,
-        model.predict(x).numerical,
-    )
-    assert counter.frame_count == 1
 
 
 def test_related_table_validation() -> None:

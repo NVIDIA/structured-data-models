@@ -12,7 +12,7 @@ Run the commands below from the repository root:
 pip install .
 
 git clone https://github.com/jonaslandsgesell/ScoringBench.git
-git -C ScoringBench checkout cc0f4bbcafb1df80797324c00956950bf1ac1d66
+git -C ScoringBench checkout d75bf88cf5eea37f93a064334c8046e3191a1b01
 git -C ScoringBench submodule update --init
 pip install -r ScoringBench/requirements.txt
 ```
@@ -45,6 +45,9 @@ pip install -r ScoringBench/requirements.txt
 
 Pass `--dataset cpu_act` to run one dataset, `--dataset-index 0` to select by validated index, or `--lite` to use two folds.
 Results are written under `benchmark/tabular/scoringbench_out/univariate/raw/` and completed folds are reused automatically.
+
+Pass `--compile` to run predictions compiled with `torch.compile`, after an untimed warm-up compiles them on synthetic data.
+Results are stored under the method name with a `_compiled` suffix.
 
 ## Fine-tuning
 

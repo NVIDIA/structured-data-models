@@ -1,9 +1,13 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+import copy
+from typing import Literal
+
 import pandas as pd
 import pytest
 import torch
+from torch._dynamo.testing import CompileCounter
 
 from sdm import (
     CategoricalTensor,
@@ -14,7 +18,7 @@ from sdm import (
     TableTensor,
 )
 from sdm.cache import Cache
-from sdm.models import KumoRelational
+from sdm.models import CompilationConfig, KumoRelational
 from sdm.models.kumo.relational.graph import HomogeneousGraph
 from sdm.models.kumo.relational.invariant_gnn import InvariantGNN
 from sdm.models.kumo.relational.model import (
@@ -339,3 +343,82 @@ def test_many_classes_forward_and_cache(
         cache=cache.freeze(),
     )
     torch.testing.assert_close(predicted, expected)
+
+
+def _related_tables(
+    prefix: str, rows: tuple[int, ...], columns: int
+) -> RelatedTables[TableTensor]:
+    # A chain of tables, each linking to random rows of the one before.
+    tables = {}
+    for i, size in enumerate(rows):
+        df = pd.DataFrame(torch.randn(size, columns).numpy())
+        df = df.add_prefix(prefix).assign(id=range(size))
+        if i > 0:
+            df["parent_id"] = torch.randint(rows[i - 1], (size,)).numpy()
+        tables[f"{prefix}{i}"] = TableTensor.from_pandas(
+            df,
+            stypes={c: "id" if c.endswith("id") else "numerical" for c in df},
+        )
+    return RelatedTables(
+        tables=tables,
+        relationships=[
+            {
+                "left_table": f"{prefix}{i}",
+                "left_column": "parent_id",
+                "right_table": f"{prefix}{i - 1}",
+                "right_column": "id",
+            }
+            for i in range(1, len(rows))
+        ],
+        task_links=[
+            {"task_column": "id", "table": f"{prefix}0", "table_column": "id"}
+        ],
+    )
+
+
+@pytest.mark.usefixtures("compilation")
+@pytest.mark.parametrize("task", ["classification", "regression"])
+def test_compile_predict(
+    task: Literal["classification", "regression"],
+) -> None:
+    torch.manual_seed(0)
+    counter = CompileCounter()
+    model = KumoRelational(
+        task=task,
+        pretrained=False,
+        compilation_config=CompilationConfig(
+            torch_compile_kwargs={"backend": counter, "fullgraph": True}
+        ),
+    )
+    for parameter in model.parameters():
+        if not parameter.any():
+            torch.nn.init.normal_(parameter, std=0.02)
+
+    # Fits on other schemas, rows, columns and hops share the 3 compiled
+    # steps; more than 10 classes run uncompiled.
+    fits = (
+        # (prefix, rows of the tables, columns, hops, query rows, classes)
+        ("a", (40, 120, 15), 2, 2, 2, 3),
+        ("b", (55, 160), 3, 1, 11, 3),
+        ("c", (36, 80), 2, 3, 1, 12),
+    )
+    for prefix, rows, columns, hops, query, classes in fits:
+        related_tables = _related_tables(prefix, rows, columns)
+        x = TableTensor.from_columns({"id": range(rows[0])}, {"id": "id"})
+        y = TableTensor.from_tensor(
+            torch.arange(rows[0]).remainder(classes).unsqueeze(-1)
+            if task == "classification"
+            else torch.randn(rows[0], 1)
+        )
+        context = rows[0] - query
+        model.fit(x[:context], y[:context], related_tables, num_hops=hops)
+        # Copies predict uncompiled.
+        reference = copy.deepcopy(model)
+        torch.testing.assert_close(
+            actual=model.predict(x[context:], related_tables).numerical,
+            expected=reference.predict(x[context:], related_tables).numerical,
+            atol=1e-4,
+            rtol=1e-4,
+        )
+        assert reference._compiled_models is None
+    assert counter.frame_count == 3

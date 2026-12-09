@@ -43,6 +43,11 @@ class Model(torch.nn.Module, abc.ABC):
 
     # Helpers #################################################################
 
+    def _transfer_stream(self, device: torch.device) -> torch.cuda.Stream:
+        if device not in self._transfer_streams:
+            self._transfer_streams[device] = torch.cuda.Stream(device)
+        return self._transfer_streams[device]
+
     def _prefetch(
         self,
         items: Sequence[T],
@@ -51,9 +56,7 @@ class Model(torch.nn.Module, abc.ABC):
 
         stream: torch.cuda.Stream | None = None
         if device.type == "cuda":
-            if device not in self._transfer_streams:
-                self._transfer_streams[device] = torch.cuda.Stream(device)
-            stream = self._transfer_streams[device]
+            stream = self._transfer_stream(device)
 
         return _Prefetcher(items, device, stream)
 

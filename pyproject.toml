@@ -54,6 +54,7 @@ dependencies = [
     "pyarrow",
     "huggingface_hub",
     "safetensors",
+    "jinja2",
     "typing_extensions",
 ]
 
@@ -74,6 +75,8 @@ test-cpu = [
     "pytest-cov",
     "pandas",
     "pyg-lib; sys_platform == 'linux'",
+    "transformers>=5.15",
+    "accelerate",
     "sentence-transformers>=5.4",
     "shapiq>=1.8; python_version >= '3.12'",
 ]
@@ -104,7 +107,7 @@ fallback_version = "0.1.0.dev0"
 [tool.uv]
 managed = true
 package = true
-find-links = ["https://data.pyg.org/whl/torch-2.14.0+cpu.html"]
+find-links = ["https://data.pyg.org/whl/torch-2.15.0+cpu.html"]
 exclude-newer = "1 day"
 
 [tool.pytest.ini_options]
@@ -210,7 +213,7 @@ known-first-party = ["benchmark", "sdm"]
 convention = "google"
 
 [tool.ruff.lint.flake8-builtins]
-ignorelist = ["id"]
+ignorelist = ["compile", "id"]
 
 [tool.ruff.lint.flake8-tidy-imports]
 ban-relative-imports = "all"

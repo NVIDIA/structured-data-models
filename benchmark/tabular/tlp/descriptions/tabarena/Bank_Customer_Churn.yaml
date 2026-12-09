@@ -1,0 +1,86 @@
+description: >-
+  Each row is one retail customer of a bank serving France, Germany and Spain, called ABC
+  Multistate bank in Gaurav Topre's 2022 Kaggle release; TabArena found no original source,
+  dropped the customer ID and recoded the target. It appears to be a renamed copy of the 'Churn
+  Modelling' teaching data, whose 2019 Kaggle copy credits SuperDataScience's deep learning
+  course and describes the target as whether the customer left the bank, closing the account,
+  or stayed. A row holds the customer's profile and accounts at a snapshot: Yes means the
+  customer left the bank during some later period, No that the customer stayed. The documentation
+  gives no period, currency or base rate, no definition of an active member, and no analysis
+  of which fields matter. Banker's note, from studies of real retail banks, since this table
+  has none of its own. Activity comes first: in two large banks, customers who transacted
+  less often or less recently were likelier to close their accounts, and transaction frequency
+  predicted closure better than balances did; so a customer the bank does not count as an
+  active member leans to Yes, an active one to No. Relationship breadth comes second: the
+  same studies found customers holding more of the bank's products less likely to leave, each
+  extra product raising the cost of switching, which bears on products_number (1 to 4 here).
+  Balances weighed less than activity and product holding. The sources give no direction for
+  age, gender, country, tenure, credit score or card holding. Reading a row: an inactive member
+  with a single product is the clearest leaving profile; an active member holding two products
+  is the clearest staying profile; other combinations are mixed. Confident calls are warranted
+  only when activity and product holding agree; the rest are close calls.
+column_descriptions:
+  "credit_score": >-
+    the customer's credit score, 350 to 850 here; on such scales a higher score means a lower
+    predicted risk of not repaying
+  "country": >-
+    country of the customer: France, Germany or Spain
+  "gender": >-
+    the customer's gender: Male or Female
+  "age": >-
+    the customer's age in years, 18 to 92
+  "tenure": >-
+    number of years the customer has been with the bank, 0 to 10
+  "balance": >-
+    account balance at the snapshot (currency undocumented), 0 for a large share of customers;
+    in a real-bank study balances predicted closure less well than activity
+  "products_number": >-
+    number of the bank's products the customer holds, 1 to 4; real-bank studies find more
+    products go with staying, cross-selling raising the cost of leaving
+  "credit_card": >-
+    1 if the customer has a credit card with the bank, 0 if not
+  "active_member": >-
+    1 if the bank counts the customer as an active member, 0 if not (criterion undocumented);
+    inactive leans to Yes, as falling activity precedes account closure in real-bank studies
+  "estimated_salary": >-
+    the bank's estimate of the customer's salary (currency undocumented), spread almost evenly
+    between about 0 and 200,000
+class_descriptions:
+  "No": >-
+    the customer stayed with the bank (source churn 0)
+  "Yes": >-
+    the customer left the bank during the period after the snapshot (source churn 1)
+sources:
+  - >-
+    Provider page: ABC Multistate bank, field list, churn used as the target, 1 if the client
+    has left the bank during some period or 0 if not: https://www.kaggle.com/datasets/gauravtopre/bank-customer-churn-dataset
+    (read via https://www.kaggle.com/api/v1/datasets/view/gauravtopre/bank-customer-churn-dataset)
+  - >-
+    TabArena curation on OpenML (target values renamed, ID column dropped, Kaggle 2022 reference,
+    dataset year 2020): https://www.openml.org/api/v1/json/data/46911
+  - >-
+    TabArena curation script and notes: churn 1 mapped to Yes and 0 to No, customer_id dropped;
+    the Kaggle page is not the original source and a 2020 copy was found that does not seem
+    original either: https://github.com/TabArena/tabarena_dataset_curation/blob/main/dataset_creation_scripts/datasets/Bank_Customer_Churn/Bank_Customer_Churn.py
+    and Bank_Customer_Churn.yaml in the same folder
+  - >-
+    Earlier Kaggle copy 'Churn Modelling' (2019, file Churn_Modelling.csv) crediting SuperDataScience's
+    deep learning course; target is whether the customer left the bank (closed the account)
+    or continues to be a customer: https://www.kaggle.com/datasets/shrutimechlearn/churn-modelling
+    (read via https://www.kaggle.com/api/v1/datasets/view/shrutimechlearn/churn-modelling);
+    SuperDataScience lists Churn Modelling among its course datasets: https://www.superdatascience.com/training
+  - >-
+    de Lima Lemos, Silva and Tabak (2022), Propension to customer churn in a financial institution:
+    a machine learning approach, Neural Computing and Applications 34:11751: 500,000 clients
+    of a large Brazilian bank; the fewer current-account transactions, the likelier the account
+    is closed; more products, salary paid into the bank and automatic debits go with staying;
+    frequency of use, credit and product holding predict better than balances: https://pmc.ncbi.nlm.nih.gov/articles/PMC8898559/
+  - >-
+    Brito et al. (2024), A framework to improve churn prediction performance in retail banking,
+    Financial Innovation 10:17: over 3 million customers of a Brazilian bank; recency of credit
+    purchases, mobile channel use and investments are the top predictors, defection rising
+    as recency grows; the more distinct products, the less likely to churn: https://doi.org/10.1186/s40854-023-00558-3
+    (read via https://lume.ufrgs.br/bitstream/10183/274953/1/001195377.pdf)
+  - >-
+    Credit score definition (prediction of repaying on time, most scores 300 to 850, higher
+    makes credit easier to get): https://www.consumerfinance.gov/ask-cfpb/what-is-a-credit-score-en-315/

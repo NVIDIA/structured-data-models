@@ -3,6 +3,7 @@
 
 # ruff: noqa: D102
 
+from collections.abc import Callable
 from typing import Any, cast
 
 import torch
@@ -75,6 +76,7 @@ class InvariantGNN(torch.nn.Module):
         num_hops: int,
         cache: Cache | None = None,
         generator: torch.Generator | None = None,
+        hop: Callable[..., Tensor] | None = None,
     ) -> Tensor:
 
         if num_hops == 0:
@@ -96,27 +98,35 @@ class InvariantGNN(torch.nn.Module):
         else:
             edge_type_emb = cast(Tensor, cache["edge_type_emb"])
 
-        for i in range(num_hops):
-            stats = segment_multi_reduce(
-                src=self.src_lin(x),
-                index=graph.row,
-                edge_attr=edge_type_emb,
-                offsets=graph.colptr,
-                edge_type=graph.edge_type,
-            )
-            x = torch.addmm(
-                self.skip_lin(x),
-                stats.flatten(1),
-                self.aggregation_lin.weight.T,
-            )
-            # Release before allocating the next hop's statistics.
-            del stats
+        # `hop` replaces the method of the same name, e.g., by a compiled one
+        # that serves any number of hops.
+        hop = self.hop if hop is None else hop
+        for _ in range(num_hops):
+            x = hop(x, graph.row, graph.colptr, graph.edge_type, edge_type_emb)
 
-            if i == num_hops - 1:
-                start = graph.start_node_offsets[readout_table]
-                end = graph.end_node_offsets[readout_table]
-                x = x[start:end][readout_index]
-
-            x = F.gelu(self.norm(x))
-
+        x = x[graph.node_slice(readout_table)][readout_index]
         return self.out_norm(self.out_lin(x))
+
+    def hop(
+        self,
+        x: Tensor,  # [N, C]
+        row: Tensor,  # [E]
+        colptr: Tensor,  # [N + 1]
+        edge_type: Tensor,  # [E]
+        edge_type_emb: Tensor,  # [T, C]
+    ) -> Tensor:  # [N, C]
+        stats = segment_multi_reduce(
+            src=self.src_lin(x),
+            index=row,
+            edge_attr=edge_type_emb,
+            offsets=colptr,
+            edge_type=edge_type,
+        )
+        x = torch.addmm(
+            self.skip_lin(x),
+            stats.flatten(1),
+            self.aggregation_lin.weight.T,
+        )
+        # Release before allocating the next hop's statistics.
+        del stats
+        return F.gelu(self.norm(x))

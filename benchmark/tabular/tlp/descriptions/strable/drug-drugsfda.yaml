@@ -1,0 +1,62 @@
+description: >-
+  Each row is one drug application in Drugs@FDA, the US Food and Drug Administration's register
+  of approved drugs, as served by openFDA: an NDA (a new drug, usually the brand), an ANDA
+  (a generic copy of an approved drug) or a BLA (a biologic), with its sponsor, its products
+  and its history of regulatory submissions. The target says whether the application's product
+  is currently marketed as a prescription drug (Prescription) or is no longer marketed (Discontinued).
+  Both outcomes are common, so the call rests on the row. Regulatory analyst's note on how
+  marketed and discontinued applications separate in the register, in the order the fields
+  matter. First, how recent the activity is: the submissions field lists each submission with
+  its approval date (submission_status_date, written YYYYMMDD); a supplement approved within
+  the last several years shows a sponsor still maintaining the product and points toward Prescription,
+  while a history that ends decades ago points toward Discontinued. Second, the application's
+  age, read from its number: lower numbers are older applications, which are often discontinued,
+  while numbers from 200000 up date from about 2010 on and are mostly still marketed. Third,
+  a long history with many supplements marks a product that stayed on the market, while an
+  original approval with few or no supplements leans toward Discontinued. Fourth, a reference
+  listed drug (reference_drug Yes), the version generics are compared against, leans toward
+  Prescription. Sponsor, strength, brand name and dosage form add little beside these, though
+  dosage forms that fell out of use, such as elixirs, lean toward Discontinued. Reading a
+  row: a recent supplement on a recent application is the Prescription case; an old, low numbered
+  application whose last submission is decades old is the Discontinued case. Confident calls
+  are warranted when the submission dates and the application number agree.
+column_descriptions:
+  "submissions": >-
+    the application's submissions, each with its type (ORIG original, SUPPL supplement), number,
+    status (AP approved) and status date as YYYYMMDD; a recent date points toward Prescription,
+    a history ending decades ago toward Discontinued, and many supplements toward Prescription
+  "application_number": >-
+    NDA (new drug), ANDA (generic) or BLA (biologic) followed by a six digit number; low numbers
+    are old applications and lean toward Discontinued, numbers from 200000 up are recent and
+    lean toward Prescription
+  "sponsor_name": >-
+    the company holding the application; little signal on its own
+  "reference_drug": >-
+    Yes if the product is a reference listed drug, the version generics are compared against,
+    No if not, TBD if undecided; Yes leans toward Prescription
+  "strengths": >-
+    strength of the product, such as 100MG; little signal on its own
+  "brand_name": >-
+    the product's brand or generic name; little signal on its own
+  "dosage_form": >-
+    dosage form, such as TABLET or INJECTABLE; forms that fell out of use, such as elixirs,
+    lean toward Discontinued
+class_descriptions:
+  "Prescription": >-
+    currently marketed as a prescription drug
+  "Discontinued": >-
+    no longer marketed
+sources:
+  - >-
+    https://open.fda.gov/apis/drug/drugsfda/
+  - >-
+    https://www.fda.gov/drugs/drug-approvals-and-databases/drugsfda-glossary-terms
+  - >-
+    https://huggingface.co/datasets/inria-soda/STRABLE-benchmark
+  - >-
+    openFDA drugsfda field definitions (application_number, sponsor_name, submissions, marketing_status
+    values Prescription, Discontinued, None (Tentative Approval), Over-the-counter, reference_drug):
+    https://open.fda.gov/fields/drugsfda.yaml
+  - >-
+    Application number eras, from known approvals: Pradaxa NDA 022512 (2010), Xarelto NDA
+    202439 (2011), Eliquis NDA 202155 (2012)

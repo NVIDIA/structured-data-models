@@ -1,0 +1,160 @@
+description: >-
+  Each row is one decision in the US Food and Drug Administration's premarket approval (PMA)
+  database for class III medical devices, as served by openFDA from 1976 on: an original PMA
+  or one of its later supplements, with the applicant and address, the device's generic and
+  trade names, product code, review panel, receipt and decision dates, docket number and Federal
+  Register notice date. The curators kept two decision codes and dropped the supplement type,
+  reason, number and approval order statement as leakage. APPR is an approval order for an
+  original PMA or a supplement (panel-track, 180-day, real-time, special or site change).
+  OK30 is an accepted 30-day notice: since the FDA Modernization Act of 1997, a change to
+  manufacturing procedures or methods is notified and may take effect 30 days after FDA receives
+  it unless FDA finds the notice inadequate and converts it to a 135-day supplement. Notices
+  became the commonest PMA submission: most supplements to PMAs approved 2008 to 2019 were
+  30-day notices or 135-day supplements. Regulatory analyst's note, strongest first. Review
+  time, decision_date minus date_received: a notice is settled within about 30 days of receipt,
+  while originals, panel-track and 180-day supplements carry 180 FDA-day review goals and
+  real-time supplements 90, and usually take months; so a decision within a month points to
+  OK30 and one many months later to APPR. Real-time supplements and 30-day PMA supplements,
+  a separate approval track, can also close within weeks, so a short gap is strong but not
+  certain. Receipt before 1998 predates notices, so APPR. A filled fed_reg_notice_date, a
+  docket number or expedited review Y marks an approval FDA announced or prioritized and leans
+  to APPR. Device family: notices with their 135-day conversions were the large majority of
+  supplements for cardiovascular, clinical chemistry, microbiology and gastroenterology-urology
+  devices, a smaller share for orthopedic (where many notices were converted), neurology and
+  ENT devices, and nearly none for radiology. Addresses and the openfda annotation add little.
+  Reading a row: a post-1998 cardiac implant or diagnostic test decided within a month of
+  receipt is the OK30 case; a row decided many months after receipt, received before 1998,
+  or carrying a notice date is the APPR case. Confident calls are warranted for APPR when
+  receipt predates 1998, a notice date is filled or review took well over 90 days, and for
+  OK30 when a post-1998 decision came within about 30 days of receipt.
+column_descriptions:
+  "pma_number": >-
+    FDA's PMA number, P and six digits, shared by an original application and all its supplements;
+    the first two digits appear to follow the year the original was received; little signal
+    on its own
+  "applicant": >-
+    the company holding the PMA; makers of pacemakers and defibrillators such as Medtronic,
+    Boston Scientific or Biotronik file many manufacturing notices
+  "street_1": >-
+    applicant's street address; little signal on its own
+  "street_2": >-
+    second address line, often blank; little signal on its own
+  "city": >-
+    applicant's city; little signal on its own
+  "state": >-
+    applicant's two letter US state, blank for some applicants; little signal on its own
+  "zip": >-
+    applicant's zip code; little signal on its own
+  "zip_ext": >-
+    four digit zip code extension, often blank; little signal on its own
+  "generic_name": >-
+    common name of the device given in the submission, such as intraocular lens or coronary
+    drug-eluting stent; cardiac implants and diagnostic tests lean to OK30, radiology devices
+    to APPR
+  "trade_name": >-
+    proprietary name of the device or its model family; little signal on its own
+  "product_code": >-
+    FDA's three letter device category code; cardiac rhythm codes such as LWS, LWP, NVZ, NIK
+    and DXY are pacemaker and defibrillator lines where many supplements were accepted notices
+  "advisory_committee": >-
+    two letter review panel: CV cardiovascular, CH clinical chemistry, MI microbiology, GU
+    gastroenterology-urology, OP ophthalmic, SU surgery, OR orthopedic, NE neurology, RA radiology;
+    CV, CH, MI, GU lean to OK30, RA to APPR
+  "advisory_committee_description": >-
+    full name of the review panel, such as Cardiovascular or Ophthalmic; read like advisory_committee
+  "expedited_review_flag": >-
+    Y if FDA granted expedited (priority) review, set when an application is filed, N otherwise;
+    Y points to APPR
+  "date_received": >-
+    date FDA's Document Control Center received the submission, YYYY-MM-DD; before 1998 means
+    APPR, since 30-day notices began with the FDA Modernization Act of 1997; read with decision_date
+  "decision_date": >-
+    date of FDA's decision, YYYY-MM-DD; within about 30 days of date_received points to OK30,
+    many months later to APPR
+  "docket_number": >-
+    public docket of an approval's safety and effectiveness summary, written YYM-NNNN, as
+    for original PMAs and panel-track supplements; blank, N or n when none; a filled docket
+    leans to APPR
+  "openfda": >-
+    openFDA annotation from the product code: device name, medical specialty, device class,
+    regulation number, establishment registration and FEI numbers; little signal on its own
+  "fed_reg_notice_date": >-
+    date of the Federal Register notice of an approval, mostly blank; individual approvals
+    were noticed until 1998, later in periodic lists of originals and panel-track supplements;
+    filled points strongly to APPR
+class_descriptions:
+  "APPR": >-
+    approval order for an original PMA or a PMA supplement (panel-track, 180-day, real-time,
+    special or manufacturing site change)
+  "OK30": >-
+    an accepted 30-day notice: a change to manufacturing procedures or methods that may take
+    effect 30 days after FDA receives it
+sources:
+  - >-
+    STRABLE preprocessing script (openFDA device PMA file; target decision_code kept to APPR
+    and OK30; supplement_type, supplement_reason, supplement_number and ao_statement dropped
+    as leakage): https://github.com/soda-inria/strable/blob/main/scripts/script_preprocess_data/preprocess_fda_device-pma.py
+  - >-
+    openFDA PMA field definitions (decision codes APPR approval, LE30 30 day notice acceptance
+    decided in 30 days or less, GT30; supplement types; advisory committee codes; expedited_review_flag;
+    docket_number; pma_number letters): https://open.fda.gov/fields/devicepma.yaml
+  - >-
+    openFDA PMA endpoint overview (originals and supplements, 1976 on): https://open.fda.gov/apis/device/pma/
+  - >-
+    FDA file description of the releasable PMA file (supplement types including 30-day notification
+    and 135 review track, docket number, date of Federal Register notice, decision code):
+    https://www.fda.gov/medical-devices/medical-device-databases/file-description-cdrh-releasable-approved-pmas
+  - >-
+    FDA PMA Approvals page (section 515(d)(6) added by FDAMA 1997 creates 30-day notices and
+    135-day supplements; individual Federal Register publication of approvals discontinued
+    January 30, 1998): https://www.fda.gov/medical-devices/device-approvals-and-clearances/pma-approvals
+  - >-
+    FDA PMA Supplements and Amendments (supplement types, 30-day notice versus 30-day supplement,
+    135-day conversion): https://www.fda.gov/medical-devices/premarket-approval-pma/pma-supplements-and-amendments
+  - >-
+    30-Day Notices, 135-Day PMA Supplements and 75-Day HDE Supplements guidance, 2019 (distribution
+    30 days after receipt unless FDA finds the notice inadequate; example changes for pulse
+    generators, defibrillator assemblies, intraocular lens suppliers): https://www.fda.gov/media/72663/download
+  - >-
+    21 CFR 814.39 (special supplements, 30-day PMA supplements under (e), 30-day notices and
+    135-day supplements under (f)): https://www.ecfr.gov/current/title-21/chapter-I/subchapter-H/part-814/subpart-B/section-814.39
+  - >-
+    21 CFR 814.44 (180-day review of a PMA; public notice of approval on the Internet): https://www.ecfr.gov/current/title-21/chapter-I/subchapter-H/part-814/subpart-C/section-814.44
+  - >-
+    FDA PMA Review Process (expedited review status communicated at filing; quarterly Federal
+    Register list of approvals): https://www.fda.gov/medical-devices/premarket-approval-pma/pma-review-process
+  - >-
+    Real-Time PMA Supplements guidance (minor changes, meeting usually within 30 days, decision
+    letter after it): https://www.fda.gov/media/73126/download
+  - >-
+    FDA and Industry Actions on PMAs: Effect on FDA Review Clock and Goals, MDUFA V decision
+    goals (180 FDA days for originals, panel-track and 180-day supplements, 320 with a panel,
+    90 for real-time supplements): https://www.fda.gov/media/73504/download
+  - >-
+    Federal Register notice of June 24, 2010 listing approved originals and panel-track supplements
+    with docket numbers (FDA-2009-M-0317 and others): https://www.federalregister.gov/documents/2010/06/24/2010-15259/medical-devices-availability-of-safety-and-effectiveness-summaries-for-premarket-approval
+  - >-
+    FDA PMA database records showing a docket number and notice date on an original (P070022,
+    received 2007) and a panel-track supplement (P060008/S011), and none on a 30-day notice
+    decided 23 days after receipt (P010003/S037): https://www.accessdata.fda.gov/scripts/cdrh/cfdocs/cfpma/pma.cfm?id=P070022
+    , https://www.accessdata.fda.gov/scripts/cdrh/cfdocs/cfpma/pma.cfm?id=P060008S011 , https://www.accessdata.fda.gov/scripts/cdrh/cfdocs/cfpma/pma.cfm?id=P010003S037
+  - >-
+    Pacemaker, defibrillator and CRT PMAs 1979 to 2012 (product codes DSZ, DTB, DXY, LWP,
+    LWS, NIK, NVZ and others): 2754 of 5829 supplements (47 percent) were 30-day notices,
+    13 percent of them converted to 135-day review; the 30-day notice dates from 1997; one
+    database entry per affected PMA: Rome, Kramer, Kesselheim, JAMA 2014, https://pmc.ncbi.nlm.nih.gov/articles/PMC4142419/
+  - >-
+    Supplements to 373 PMAs approved 2008 to 2019: 67.3 percent 30-day notices or 135-day
+    supplements, 16.7 percent 180-day, 11.5 percent real-time, 3.3 percent special, 1.2 percent
+    panel-track; shares by specialty (cardiovascular 4180 of 5828, clinical chemistry 525
+    of 734, microbiology 744 of 1030, gastroenterology-urology 332 of 494, orthopedics 184
+    of 382, neurology 242 of 467, ENT 66 of 130, radiology 2 of 45): Dubin et al., JAMA Network
+    Open 2023, https://pmc.ncbi.nlm.nih.gov/articles/PMC10099049/
+  - >-
+    Orthopedic PMAs: since 1997, 30-day notices and 135-day reviews were 37 percent of supplements,
+    and 47 percent of approved notices were converted to 135-day review: Samuel, Rathi, Grauer,
+    Ross, Clinical Orthopaedics and Related Research 2016, https://pmc.ncbi.nlm.nih.gov/articles/PMC4773325/
+  - >-
+    FY 2009 to 2011 average yearly cover sheets: 38 original PMAs, 12 panel-track, 127 180-day
+    and 180 real-time supplements, 749 30-day notices: Federal Register 77 FR 33470, June
+    6, 2012, https://www.govinfo.gov/content/pkg/FR-2012-06-06/pdf/2012-13627.pdf

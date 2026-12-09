@@ -1,0 +1,145 @@
+description: >-
+  Each row is one driving scenario answered by one Amazon Mechanical Turk worker in a survey
+  by Wang, Rudin and colleagues with Ford Motor Company researchers (preprint 2015, JMLR 2017).
+  Workers rated 95 percent or above first gave demographics and how often they visit bars,
+  coffee houses, take-away places and restaurants, then saw 20 scenarios: a map with their
+  location, destination and a venue with driving times, the weather, temperature in Fahrenheit,
+  time, passenger, and a 20 percent discount coupon expiring in 2 hours or 1 day. 652 of 752
+  surveys passed attention checks, giving 12,684 rows. Yes means the respondent would drive
+  there right away or later before the coupon expires; No means 'no, I do not want the coupon'.
+  TabArena only renamed the target, turned time into 24-hour numbers, fixed the 'passanger'
+  spelling and dropped a constant 5-minute distance flag, so every venue is at least 5 minutes
+  away. Marketer's note: the respondent's own habit for the coupon's venue type is the strongest
+  signal; in the authors' rule sets, visiting that kind of place at least once a month appears
+  in every rule that predicts acceptance. So first read the habit column matching the coupon
+  (Bar, CoffeeHouse, CarryAway, RestaurantLessThan20, Restaurant20To50): 1~3, 4~8 or gt8 leans
+  Yes, never or less1 leans No. Context then shifts the call. Kids in the car lean No; friends
+  lean Yes for bar goers over 25, and bar goers under 30 lean Yes. For coffee houses, no urgent
+  destination, a destination other than home, 10 in the morning and a one-day expiry lean
+  Yes. A venue in the same direction as the destination raises acceptance, most of all in
+  snow, when drivers avoid detours. Studies of mobile coupons find nearer venues raise redemption
+  and sunny days beat rainy ones, so long drives and rain lean No. Gender, education, occupation,
+  income and car add little beside these. Reading a row: a regular visitor of the coupon's
+  venue type, without kids, with the venue on the way or no urgent destination, leans Yes;
+  someone who never goes to such places leans No. Confident calls are warranted when the matching
+  habit is clear (never, or 4 or more a month), above all for Bar and Coffee House coupons,
+  which the authors predicted best; Carry out and Restaurant(20-50) coupons were hardest,
+  so those rows are close calls.
+column_descriptions:
+  "destination": >-
+    where the driver is heading in the scenario: No Urgent Place, Home or Work; for coffee
+    house coupons No Urgent Place (without kids) leans Yes and Home leans No
+  "passenger": >-
+    who rides along: Alone, Friend(s), Partner or Kid(s), and only parents saw Kid(s) scenarios;
+    Kid(s) leans No, Friend(s) leans Yes for bar goers over 25
+  "weather": >-
+    Sunny, Rainy or Snowy; mobile coupons work better on sunny than rainy days, so Rainy leans
+    No; in snow a venue off the route leans No, as drivers avoid detours
+  "temperature": >-
+    outside temperature in degrees Fahrenheit: 30, 55 or 80; 30 leans slightly No (a coffee
+    house rule asks for a warmer day)
+  "time": >-
+    hour of the scenario in 24-hour form: 7, 10, 14, 18 or 22 (7AM to 10PM); 10 leans Yes
+    for coffee house coupons
+  "coupon": >-
+    venue type of the 20 percent discount: Restaurant(<20) or Restaurant(20-50) dollars per
+    person, Carry out & Take away, Coffee House, or Bar; read it against the matching visit
+    habit column
+  "expiration": >-
+    time until the coupon expires: 2h (two hours) or 1d (one day); 1d leans Yes, notably for
+    coffee houses, since the coupon can still be used later
+  "gender": >-
+    respondent's gender: Female or Male; little signal on its own
+  "age": >-
+    respondent's age bracket: below21, 21 (21 to 25), 26 (26 to 30), 31, 36, 41, 46, 50plus;
+    bar goers under 30 lean Yes for bar coupons
+  "maritalStatus": >-
+    Single, Married partner, Unmarried partner, Divorced or Widowed; little signal on its
+    own
+  "has_children": >-
+    1 if the respondent has children, else 0; only they saw Kid(s) scenarios; little signal
+    on its own
+  "education": >-
+    highest education, from Some High School to Graduate degree (Masters or Doctorate); little
+    signal on its own
+  "occupation": >-
+    one of 25 occupation labels, including Student, Retired and Unemployed; little signal
+    on its own
+  "income": >-
+    annual income in nine bands, from Less than $12500 to $100000 or More; little signal on
+    its own
+  "car": >-
+    free-text answer about the respondent's car, such as Mazda5, crossover or do not drive;
+    'nan' (no answer) is the most common value; little signal
+  "Bar": >-
+    monthly bar visits asked in the survey: never, less1 (under once), 1~3, 4~8, gt8 (over
+    8), nan (no answer); strongest field for Bar coupons: 1~3 or more leans Yes, never leans
+    firmly No
+  "CoffeeHouse": >-
+    times a month at a coffee house, coded as for Bar; for Coffee House coupons the strongest
+    field: 1~3 or more leans Yes, never leans firmly No
+  "CarryAway": >-
+    times a month getting take-away food, coded as for Bar; the matching habit for Carry out
+    & Take away coupons: more often leans Yes, never leans No
+  "RestaurantLessThan20": >-
+    times a month at a restaurant costing under $20 a person, coded as for Bar; the matching
+    habit for Restaurant(<20) coupons: more often leans Yes, never leans No
+  "Restaurant20To50": >-
+    times a month at a restaurant costing $20 to $50 a person, coded as for Bar; the matching
+    habit for Restaurant(20-50) coupons: more often leans Yes, never leans No
+  "toCoupon_GEQ15min": >-
+    1 if the drive to the venue is over 15 minutes, else 0 (every venue is at least 5 minutes
+    away); farther venues lean No, as nearer offers are redeemed more
+  "toCoupon_GEQ25min": >-
+    1 if the drive to the venue is over 25 minutes (then toCoupon_GEQ15min is also 1); leans
+    No
+  "direction_same": >-
+    1 if the venue lies in the same direction as the destination, else 0; leans Yes, most
+    of all in snow or when heading home or to work
+  "direction_opp": >-
+    1 if the venue lies in the opposite direction from the destination; the complement of
+    direction_same (UCI repeats that column's wording); leans No
+class_descriptions:
+  "No": >-
+    the respondent answered 'No, I do not want the coupon' (original Y = 0)
+  "Yes": >-
+    the respondent would drive there right away or later before the coupon expires (original
+    Y = 1)
+sources:
+  - >-
+    Survey design (Turkers rated 95 percent or above, 652 of 752 surveys, 12,684 rows, 20
+    scenarios each, demographics and visit habits first), target coding (right away or later
+    before expiry = 1, no = 0), five coupon types with price bands, all coupons 20 percent
+    off, temperatures 30, 55 and 80 F, kids scenarios only for parents, BRS rule sets for
+    bar and coffee house coupons (venue habit of at least once a month in every rule; kids
+    excluded; age under 30, friends with age over 25; coffee rules with no urgent place, destination
+    not home, one-day expiry, 10 AM, temperature not 30 F), AUC by coupon type: Wang, Rudin,
+    Doshi-Velez, Liu, Klampfl and MacNeille (2017), A Bayesian Framework for Learning Rule
+    Sets for Interpretable Classification, JMLR 18(70), section 6.2, Figure 11, Appendix B:
+    https://jmlr.org/papers/volume18/16-003/16-003.pdf
+  - >-
+    Attention-check questions used to reject surveys; the same rule sets; AUC per coupon type
+    for more methods (bar and coffee house highest, takeaway and expensive restaurant lowest):
+    Wang et al. (2015) arXiv preprint, section 7.1 and Table 2: https://arxiv.org/pdf/1504.07614v1
+  - >-
+    Direction of the venue (same versus opposite) as a binary treatment; same direction raises
+    acceptance, by an estimated 0.40 in snowy weather when heading to a definite destination
+    or without friends, since drivers are reluctant to detour: Wang and Rudin, Causal Rule
+    Sets for Identifying Subgroups with Enhanced Treatment Effect, Tables 1 and 2: https://arxiv.org/pdf/1710.05426v3
+  - >-
+    Variable values and wording (habit questions, distance flags over 15 and 25 minutes, direction_same
+    and direction_opp wording, Y = whether the coupon is accepted): UCI In-Vehicle Coupon
+    Recommendation page and API: https://archive.ics.uci.edu/dataset/603/in+vehicle+coupon+recommendation
+    and https://archive.ics.uci.edu/api/dataset?id=603
+  - >-
+    TabArena curation comments: https://www.openml.org/api/v1/json/data/46937
+  - >-
+    TabArena curation code (Y renamed AcceptCoupon with 0 = No and 1 = Yes, time to 24-hour
+    hours, constant toCoupon_GEQ5min dropped, passanger renamed passenger, rows shuffled,
+    no rows removed): https://github.com/TabArena/tabarena_dataset_curation/blob/main/dataset_creation_scripts/datasets/in_vehicle_coupon_recommendation/in_vehicle_coupon_recommendation.py
+  - >-
+    Mobile coupon literature: spatial proximity to a store raises redemption (Danaher et al.
+    2015, Molitor et al. 2020), mobile ads received on sunny days work better than on rainy
+    days (Li et al. 2017): Bernritter, Ketelaar and Sotgiu (2021), Behaviorally targeted location-based
+    mobile marketing, Journal of the Academy of Marketing Science 49, 677-702, introduction
+    and Table 1: https://doi.org/10.1007/s11747-021-00784-0 (open copy https://repository.ubn.ru.nl/bitstream/handle/2066/234237/234237.pdf)

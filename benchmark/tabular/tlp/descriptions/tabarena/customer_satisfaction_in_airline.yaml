@@ -1,0 +1,55 @@
+description: >-
+  Each row is one passenger's answers to an airline satisfaction survey, Invistico Airline
+  in the source's subtitle, published on Kaggle in 2023 for 129,880 passengers with no further
+  documentation of the survey. The service items are rated from 1 (poor) to 5 (excellent),
+  and 0 most likely marks an item not rated. The target says whether the passenger reported
+  being satisfied or dissatisfied with the airline overall.
+column_descriptions:
+  "CustomerType": >-
+    Loyal Customer or disloyal Customer
+  "Age": >-
+    passenger age in years
+  "TypeofTravel": >-
+    Business travel or Personal Travel
+  "Class": >-
+    cabin class: Business, Eco or Eco Plus
+  "FlightDistance": >-
+    flight distance, likely in miles
+  "Seatcomfort": >-
+    rating of seat comfort, 1 poor to 5 excellent, 0 likely not rated
+  "DepartureArrivaltimeconvenient": >-
+    rating of how convenient the departure and arrival times were, 1 poor to 5 excellent,
+    0 likely not rated
+  "Foodanddrink": >-
+    rating of food and drink, 1 poor to 5 excellent, 0 likely not rated
+  "Gatelocation": >-
+    rating of the gate location, 1 poor to 5 excellent, 0 likely not rated
+  "Inflightwifiservice": >-
+    rating of the inflight wifi, 1 poor to 5 excellent, 0 likely not rated
+  "Inflightentertainment": >-
+    rating of inflight entertainment, 1 poor to 5 excellent, 0 likely not rated
+  "Onlinesupport": >-
+    rating of online support, 1 poor to 5 excellent, 0 likely not rated
+  "EaseofOnlinebooking": >-
+    rating of ease of online booking, 1 poor to 5 excellent, 0 likely not rated
+  "Onboardservice": >-
+    rating of onboard service, 1 poor to 5 excellent, 0 likely not rated
+  "Legroomservice": >-
+    rating of legroom, 1 poor to 5 excellent, 0 likely not rated
+  "Baggagehandling": >-
+    rating of baggage handling, 1 poor to 5 excellent, 0 likely not rated
+  "Checkinservice": >-
+    rating of check in, 1 poor to 5 excellent, 0 likely not rated
+  "Cleanliness": >-
+    rating of cleanliness, 1 poor to 5 excellent, 0 likely not rated
+  "Onlineboarding": >-
+    rating of online boarding, 1 poor to 5 excellent, 0 likely not rated
+  "DepartureDelayinMinutes": >-
+    departure delay in minutes
+  "ArrivalDelayinMinutes": >-
+    arrival delay in minutes
+sources:
+  - >-
+    https://www.kaggle.com/api/v1/datasets/view/yakhyojon/customer-satisfaction-in-airline
+  - >-
+    https://www.kaggle.com/datasets/yakhyojon/customer-satisfaction-in-airline/croissant/download
