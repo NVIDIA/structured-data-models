@@ -6,6 +6,7 @@
 import abc
 import argparse
 import copy
+import functools
 import math
 from dataclasses import dataclass, replace
 from typing import Any, ClassVar, Literal, cast
@@ -21,10 +22,13 @@ from autogluon.core.models.abstract.shared_weights import (
 from autogluon.tabular.models.abstract.abstract_torch_model import (
     AbstractTorchModel,
 )
-from tabarena.models.warmup import warmup_torch
+from tabarena.models._weights import rng_guard
+from tabarena.models.warmup import strip_ag_args, warmup_torch
+from tabarena.utils.synthetic_data import make_synthetic_frames
 
 import sdm
 import sdm.processing as sp
+from benchmark.tabular.compile import use_64bit_indices
 from benchmark.tabular.finetune import (
     FINETUNE_CONTEXT_FRAC,
     FINETUNE_ITERS_PER_EPOCH,
@@ -36,6 +40,7 @@ from benchmark.tabular.finetune import (
 )
 from benchmark.tabular.fp8 import (
     KV_CACHE_FORMATS,
+    MIN_CONTEXT_ROWS,
     set_attention_backend,
     use_8bit_attention,
 )
@@ -90,8 +95,22 @@ class SDMModel(AbstractTorchModel, abc.ABC):
     def _create_model(
         task: Task,
         device: torch.device,
+        compile: bool = False,
     ) -> sdm.models.ICLModel:
         pass
+
+    @classmethod
+    def warmup(
+        cls,
+        *,
+        problem_type: str | None = None,
+        num_cpus: int | None = None,
+        num_gpus: float | None = None,
+        hyperparameters: dict[str, Any] | None = None,
+        **kwargs: Any,
+    ) -> None:
+        if hyperparameters is not None and hyperparameters.get("compile"):
+            _warmup_compile(cls, hyperparameters, num_cpus, num_gpus)
 
     def _set_default_params(self) -> None:
         self._set_default_param_value(
@@ -103,6 +122,7 @@ class SDMModel(AbstractTorchModel, abc.ABC):
         self._set_default_param_value("kv_cache", True)
         self._set_default_param_value("attention_backend", "torch")
         self._set_default_param_value("estimator_batch_size", "auto")
+        self._set_default_param_value("compile", False)
         self._set_default_param_value("finetune", False)
         self._set_default_param_value("finetune_epochs", None)
         self._set_default_param_value(
@@ -139,12 +159,7 @@ class SDMModel(AbstractTorchModel, abc.ABC):
         self._device = torch.device(
             self._resolve_fit_device(num_gpus=num_gpus)
         )
-        task: Task = (
-            "regression"
-            if self.problem_type == REGRESSION
-            else "classification"
-        )
-        self.model = self._create_model(task=task, device=self._device)
+        self.model = self._create_model(task=self._task, device=self._device)
         self._backend = "torch"
         backend = params["attention_backend"]
         if backend != "torch":
@@ -194,7 +209,7 @@ class SDMModel(AbstractTorchModel, abc.ABC):
                 self.model,
                 x_context,
                 y_context,
-                task=task,
+                task=self._task,
                 max_epochs=finetune_epochs,
                 iters_per_epoch=params["finetune_iters_per_epoch"],
                 train_size=params["finetune_train_size"],
@@ -282,9 +297,16 @@ class SDMModel(AbstractTorchModel, abc.ABC):
                 self._num_estimators,
                 *x_query.size(),
             )
+        params = self._get_model_params()
+        compile = self._kv_cache and params["compile"]
+        model = (
+            _compiled_model(type(self), self._task, self._device)
+            if compile
+            else self.model
+        )
         # The network is shared, so another fit may have switched it.
-        if self._get_model_params()["attention_backend"] != "torch":
-            set_attention_backend(self.model, self._backend)
+        if params["attention_backend"] != "torch":
+            set_attention_backend(model, self._backend)
 
         with (
             torch.inference_mode(),
@@ -294,7 +316,14 @@ class SDMModel(AbstractTorchModel, abc.ABC):
                 enabled=x_query.is_cuda,
             ),
         ):
-            if self._kv_cache:
+            if compile:
+                model._cache = self.model._cache
+                try:
+                    out = model.predict(x_query)
+                finally:
+                    # Release the cache of this fit.
+                    model.clear()
+            elif self._kv_cache:
                 out = self.model.predict(x_query)
             else:
                 generator = torch.Generator(self._device).set_state(
@@ -322,6 +351,14 @@ class SDMModel(AbstractTorchModel, abc.ABC):
             out.numerical.float().cpu().numpy()
         )
         return self._convert_proba_to_unified_form(probabilities)
+
+    @property
+    def _task(self) -> Task:
+        return (
+            "regression"
+            if self.problem_type == REGRESSION
+            else "classification"
+        )
 
     def _estimator_batch_size(self, x: torch.Tensor) -> int | None:
         params = self._get_model_params()
@@ -356,6 +393,71 @@ class SDMModel(AbstractTorchModel, abc.ABC):
         return {"can_refit_full": True}
 
 
+@functools.cache
+def _compiled_model(
+    model_cls: type[SDMModel],
+    task: Task,
+    device: torch.device,
+) -> sdm.models.ICLModel:
+    return model_cls._create_model(task=task, device=device, compile=True)
+
+
+# Synthetic warm-up fits, `(problem type, hyperparameters, rows)`, one per
+# compiled graph: classification and regression, each with the estimators in
+# one batch and one at a time.
+_WARMUP_FITS: tuple[tuple[str, dict[str, Any], int], ...] = (
+    (BINARY, {}, 96),
+    (BINARY, {"estimator_batch_size": 1}, 96),
+    (REGRESSION, {}, 96),
+    (REGRESSION, {"estimator_batch_size": 1}, 96),
+)
+# An 8-bit attention backend compiles large tables separately.
+_WARMUP_FITS_8BIT: tuple[tuple[str, dict[str, Any], int], ...] = (
+    (BINARY, {}, MIN_CONTEXT_ROWS),
+    (REGRESSION, {}, MIN_CONTEXT_ROWS),
+)
+_warmed_up: set[type[SDMModel]] = set()
+
+
+def _warmup_compile(
+    model_cls: type[SDMModel],
+    hyperparameters: dict[str, Any],
+    num_cpus: int | None,
+    num_gpus: float | None,
+) -> None:
+    """Compiles what ``model_cls`` predicts with, on synthetic data only."""
+    if model_cls in _warmed_up:
+        return
+    hyperparameters = strip_ag_args(hyperparameters)
+    if num_gpus is None:
+        num_gpus = int(torch.cuda.is_available())
+    use_64bit_indices()
+    with (
+        rng_guard(),
+        torch.compiler.set_stance("default"),
+        torch._dynamo.config.patch(fail_on_recompile_limit_hit=True),
+    ):
+        fits = _WARMUP_FITS
+        if hyperparameters.get("attention_backend", "torch") != "torch":
+            fits += _WARMUP_FITS_8BIT
+        for problem_type, params, n_rows in fits:
+            # Compiled kernels are tuned for the rows that they compile with.
+            X, y, X_query = make_synthetic_frames(
+                problem_type,
+                n_rows=n_rows,
+                n_rows_predict=4096,
+            )
+            model = model_cls(
+                path="",
+                name="warmup",
+                problem_type=problem_type,
+                hyperparameters=hyperparameters | params,
+            )
+            model.fit(X=X, y=y, num_cpus=num_cpus or 1, num_gpus=num_gpus)
+            model.predict_proba(X_query)
+    _warmed_up.add(model_cls)
+
+
 class SDMTabICLv2Model(SDMModel):
     ag_key = "SDM-TABICLV2"
     ag_name = "SDMTabICLv2"
@@ -366,8 +468,15 @@ class SDMTabICLv2Model(SDMModel):
     def _create_model(
         task: Task,
         device: torch.device,
+        compile: bool = False,
     ) -> sdm.models.TabICLv2:
-        return sdm.models.TabICLv2(task=task, device=device)
+        return sdm.models.TabICLv2(
+            task=task,
+            device=device,
+            compilation_config=sdm.models.CompilationConfig()
+            if compile
+            else None,
+        )
 
 
 def _load_kumo_network(
@@ -408,18 +517,28 @@ class SDMKumoTabularModel(SDMModel):
         **kwargs: Any,
     ) -> None:
         warmup_torch(cuda=None if num_gpus is None else num_gpus > 0)
+        super().warmup(
+            problem_type=problem_type,
+            num_cpus=num_cpus,
+            num_gpus=num_gpus,
+            hyperparameters=hyperparameters,
+        )
 
     @classmethod
     def _create_model(
         cls,
         task: Task,
         device: torch.device,
+        compile: bool = False,
     ) -> sdm.models.KumoTabular:
         model = sdm.models.KumoTabular(
             task=task,
             size=cls.size,
             pretrained=False,
             device="meta",
+            compilation_config=sdm.models.CompilationConfig()
+            if compile
+            else None,
         )
         model.models[task] = _load_kumo_network(
             task=task,
@@ -518,11 +637,15 @@ class SDMTabFMModel(SDMModel):
     def _create_model(
         task: Task,
         device: torch.device,
+        compile: bool = False,
     ) -> sdm.models.TabFM:
         return sdm.models.TabFM(
             task=task,
             accept_license=True,
             device=device,
+            compilation_config=sdm.models.CompilationConfig()
+            if compile
+            else None,
         )
 
 
