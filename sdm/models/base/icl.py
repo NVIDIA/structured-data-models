@@ -436,9 +436,9 @@ class ICLModel(Model):
                 transformed by ``recipe.features``, *e.g.*, via
                 ``model.recipe.features.transform(x)``, with one table per
                 estimator as :class:`~sdm.EnsembleTable` for multiple
-                estimators. If set, the inverse target transformation is
-                skipped as well, such that the prediction stays in the
-                transformed target space.
+                estimators. If set, regression predictions are not inverted
+                through ``recipe.target`` and stay in the transformed target
+                space.
 
         Returns:
             The processed prediction after applying ``recipe.output`` to the
