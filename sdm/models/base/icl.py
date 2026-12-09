@@ -29,7 +29,6 @@ from sdm.processing.execution import (
     MemberContext,
     MemberQuery,
     RecipeExecution,
-    _to_ensemble_table,
 )
 from sdm.relational.task import RelatedTablesSchema
 from sdm.tensor.table import TableSchema
@@ -420,7 +419,7 @@ class ICLModel(Model):
         related_tables: RelatedTables | None = None,
         *,
         callbacks: Sequence[Callback] | None = None,
-        processed: bool = False,
+        preprocessed: bool = False,
     ) -> TableTensor:  # Recipe-defined output shape.
         r"""Predict unseen query examples.
 
@@ -433,12 +432,13 @@ class ICLModel(Model):
                 ``[..., R, D]`` with ``R`` rows and ``D`` columns.
             related_tables: Related context for query examples.
             callbacks: Callbacks applied in sequence to this model call.
-            processed: Whether ``x`` and ``related_tables`` are already
+            preprocessed: Whether ``x`` and ``related_tables`` are already
                 transformed by ``recipe.features``, *e.g.*, via
-                ``model.recipe.features.transform(x)``. If set, the inverse
-                target transformation is skipped as well, such that the
-                prediction stays in the transformed target space. Requires a
-                single estimator.
+                ``model.recipe.features.transform(x)``, with one table per
+                estimator as :class:`~sdm.EnsembleTable` for multiple
+                estimators. If set, regression predictions are not inverted
+                through ``recipe.target`` and stay in the transformed target
+                space.
 
         Returns:
             The processed prediction after applying ``recipe.output`` to the
@@ -491,12 +491,6 @@ class ICLModel(Model):
             RecipeExecution,
             self._cache["recipe_execution"],
         )
-        if processed and recipe_execution.num_members != 1:
-            raise ValueError(
-                f"'processed=True' requires a single estimator (got "
-                f"{recipe_execution.num_members})"
-            )
-
         with self._prefetch(
             items=[
                 cast(Cache, self._cache[i])
@@ -504,13 +498,16 @@ class ICLModel(Model):
             ],
             device=x.device,
         ) as caches:
-            if processed:
-                queries = (
-                    MemberQuery(
-                        x=_to_ensemble_table(x, num_estimators=1)[0],
-                        related_tables=related_tables,
-                    ),
+            if preprocessed:
+                tables = (
+                    [x[i] for i in range(len(x))]
+                    if isinstance(x, EnsembleTable)
+                    else [cast(TableTensor, x)]
                 )
+                queries = [
+                    MemberQuery(x=table, related_tables=related_tables)
+                    for table in tables
+                ]
             else:
                 with (
                     torch.amp.autocast(x.device.type, enabled=False),
@@ -562,7 +559,7 @@ class ICLModel(Model):
                 )
 
         # Regression: invert target before stacking estimator outputs.
-        if not processed and cast(Cache, self._cache[0])["classes"] is None:
+        if not preprocessed and cast(Cache, self._cache[0])["classes"] is None:
             with (
                 torch.amp.autocast(x.device.type, enabled=False),
                 inference_mode("grad" if requires_grad else "inference"),
