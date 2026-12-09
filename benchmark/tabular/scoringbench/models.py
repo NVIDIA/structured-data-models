@@ -8,7 +8,7 @@ from __future__ import annotations
 import abc
 from collections.abc import Callable
 from dataclasses import dataclass
-from functools import partial
+from functools import cache, partial
 from typing import ClassVar, Literal
 
 import numpy as np
@@ -21,6 +21,7 @@ from scoringbench.univariate.wrappers import (
 )
 
 import sdm
+from benchmark.tabular.compile import use_64bit_indices
 from benchmark.tabular.finetune import (
     FINETUNE_CONTEXT_FRAC,
     FINETUNE_EPOCHS,
@@ -36,20 +37,33 @@ from benchmark.tabular.finetune import (
 class ModelConfig:
     name: str
     method: str
-    factory: Callable[[torch.device], sdm.models.ICLModel]
+    factory: Callable[..., sdm.models.ICLModel]
     autocast_dtype: torch.dtype
     num_estimators: int
 
 
-def _create_tabiclv2(device: torch.device) -> sdm.models.TabICLv2:
-    return sdm.models.TabICLv2(task="regression", device=device)
+def _create_tabiclv2(
+    device: torch.device,
+    compile: bool = False,
+) -> sdm.models.TabICLv2:
+    return sdm.models.TabICLv2(
+        task="regression",
+        device=device,
+        compilation_config=sdm.models.CompilationConfig() if compile else None,
+    )
 
 
 def _create_kumo_tabular(
     device: torch.device,
     size: Literal["small", "medium", "large"],
+    compile: bool = False,
 ) -> sdm.models.KumoTabular:
-    return sdm.models.KumoTabular(task="regression", size=size, device=device)
+    return sdm.models.KumoTabular(
+        task="regression",
+        size=size,
+        device=device,
+        compilation_config=sdm.models.CompilationConfig() if compile else None,
+    )
 
 
 MODEL_CONFIGS = {
@@ -84,6 +98,14 @@ MODEL_CONFIGS = {
 }
 
 
+@cache
+def _compiled_model(
+    config: ModelConfig,
+    device: torch.device,
+) -> sdm.models.ICLModel:
+    return config.factory(device, compile=True)
+
+
 class SDMQuantileWrapper(ProbabilisticWrapper, abc.ABC):
     config: ClassVar[ModelConfig]
 
@@ -93,6 +115,7 @@ class SDMQuantileWrapper(ProbabilisticWrapper, abc.ABC):
         device: torch.device | str | None = None,
         seed: int = 42,
         batch_size: int | None = None,
+        compile: bool = False,
         finetune: bool = False,
         finetune_epochs: int = FINETUNE_EPOCHS,
         finetune_iters_per_epoch: int = FINETUNE_ITERS_PER_EPOCH,
@@ -114,7 +137,13 @@ class SDMQuantileWrapper(ProbabilisticWrapper, abc.ABC):
         self.finetune_train_size = finetune_train_size
         self.finetune_context_frac = finetune_context_frac
         self.finetune_val_frac = finetune_val_frac
-        self.model = self.config.factory(self.device)
+        if compile:
+            # Free the cache of the previous fit, outside of the timer.
+            self.model = _compiled_model(self.config, self.device)
+            self.model.clear()
+            torch.cuda.empty_cache()
+        else:
+            self.model = self.config.factory(self.device)
 
     def fit(self, X: pd.DataFrame, y: pd.Series) -> SDMQuantileWrapper:
         self._set_train_range(y)
@@ -189,6 +218,19 @@ class SDMQuantileWrapper(ProbabilisticWrapper, abc.ABC):
 
     def predict(self, X: pd.DataFrame) -> np.ndarray:
         return self.predict_distribution(X).mean
+
+
+def warmup(factory: Callable[[], SDMQuantileWrapper]) -> None:
+    """Compile predictions on synthetic data; compiling raises afterwards."""
+    use_64bit_indices()
+    # Compiled kernels are tuned for the rows that they compile with.
+    columns, fit_rows, predict_rows = 6, 96, 4096
+    rng = np.random.default_rng(0)
+    rows = fit_rows + predict_rows
+    X = pd.DataFrame(rng.standard_normal((rows, columns))).add_prefix("x")
+    y = pd.Series(rng.standard_normal(fit_rows), name="y")
+    factory().fit(X.iloc[:fit_rows], y).predict_distribution(X.iloc[fit_rows:])
+    torch.compiler.set_stance("fail_on_recompile")
 
 
 class SDMTabICLv2Wrapper(SDMQuantileWrapper):

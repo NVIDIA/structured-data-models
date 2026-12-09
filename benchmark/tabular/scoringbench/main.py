@@ -41,6 +41,11 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--n-repeats-cv", "--n_repeats_cv", type=int)
     parser.add_argument("--batch-size", "--batch_size", type=int)
     parser.add_argument(
+        "--compile",
+        action="store_true",
+        help="Enable torch.compile. A warm-up step compiles the graphs first.",
+    )
+    parser.add_argument(
         "--finetune",
         action="store_true",
         help="Full fine-tune the model on each dataset's training split.",
@@ -120,6 +125,8 @@ def main() -> None:
     }
     if finetune_kwargs and not args.finetune:
         parser.error("--finetune-* options require --finetune")
+    if args.compile and args.finetune:
+        parser.error("--compile is only supported for inference for now")
     _add_source_path(args.scoringbench_path)
 
     config_module = importlib.import_module("scoringbench.univariate.config")
@@ -159,10 +166,14 @@ def main() -> None:
         wrapper,
         seed=seed,
         batch_size=args.batch_size,
+        compile=args.compile,
         finetune=args.finetune,
         **finetune_kwargs,
     )
     method_name = model_config.method + ("_finetuned" if args.finetune else "")
+    if args.compile:
+        method_name += "_compiled"
+        models_module.warmup(factory)
     if finetune_kwargs:
         # The runner caches by model_name+fold alone, so different configs
         # need different names or a rerun reuses the first run's result.
@@ -179,6 +190,9 @@ def main() -> None:
         seed=seed,
         sample_size=sample_size,
     )
+    # ScoringBench records a fold that failed to compile again as an error.
+    if args.compile and "error" in results and results["error"].notna().any():
+        raise SystemExit("ScoringBench failed on folds, see the log")
     failed = {dataset["name"] for dataset in datasets}.difference(
         results.get("dataset", ())
     )
