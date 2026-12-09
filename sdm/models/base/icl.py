@@ -497,11 +497,8 @@ class ICLModel(Model):
             callbacks: Callbacks applied in sequence to this model call.
             preprocessed: Whether ``x`` and ``related_tables`` are already
                 transformed by ``recipe.features``, *e.g.*, via
-                ``model.recipe.features.transform(x)``, with one table per
-                estimator as :class:`~sdm.EnsembleTable` for multiple
-                estimators. If set, regression predictions are not inverted
-                through ``recipe.target`` and stay in the transformed target
-                space.
+                ``model.recipe.features.transform(x)``. If set, regression
+                predictions stay in the transformed target space.
 
         Returns:
             The processed prediction after applying ``recipe.output`` to the
