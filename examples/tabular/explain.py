@@ -47,7 +47,7 @@ def forward(values: torch.Tensor) -> torch.Tensor:  # [R, D] -> [R]
         tensor=values,
         columns=x_pre.numerical_columns,
     )
-    out = model.predict(table, processed=True)
+    out = model.predict(table, preprocessed=True)
     return out[output].numerical.squeeze(-1)
 
 
