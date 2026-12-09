@@ -555,6 +555,13 @@ def test_predict_preprocessed() -> None:
     out = model.predict(x_preprocessed, preprocessed=True)
     assert out.numerical[0].equal(x_preprocessed.numerical)
 
+    with pytest.raises(ValueError, match="does not support related tables"):
+        model.predict(
+            x_preprocessed,
+            _related_tables(query=True),
+            preprocessed=True,
+        )
+
 
 def test_related_table_validation() -> None:
     x_context = _table([0.0, 2.0], [1, 2], value_column="feature")
