@@ -170,6 +170,33 @@ class Recipe:
         self.output = self.output + processor
         return self
 
+    def remove_from_features(self, processor_type: type[Processor]) -> Self:
+        """Remove all instances of a processor type from the feature pipeline.
+
+        Args:
+            processor_type: The type of processors to remove.
+        """
+        self.features = _remove_type(self.features, processor_type)
+        return self
+
+    def remove_from_target(self, processor_type: type[Processor]) -> Self:
+        """Remove all instances of a processor type from the target pipeline.
+
+        Args:
+            processor_type: The type of processors to remove.
+        """
+        self.target = _remove_type(self.target, processor_type)
+        return self
+
+    def remove_from_output(self, processor_type: type[Processor]) -> Self:
+        """Remove all instances of a processor type from the output pipeline.
+
+        Args:
+            processor_type: The type of processors to remove.
+        """
+        self.output = _remove_type(self.output, processor_type)
+        return self
+
     def __repr__(self) -> str:
         return (
             f"{self.__class__.__name__}(\n"
@@ -194,3 +221,16 @@ def _iter_modules(
     yield module
     for _, child in Module.named_children(module):
         yield from _iter_modules(child, seen)
+
+
+def _remove_type(
+    processor: EnsembleProcessor, processor_type: type[Processor]
+) -> EnsembleProcessor:
+    if isinstance(processor, processor_type):
+        return EnsembleProcessor.as_processor(sp.Identity())
+    for module in list(_iter_modules(processor)):
+        for name, child in Module.named_children(module):
+            if isinstance(child, processor_type):
+                identity = EnsembleProcessor.as_processor(sp.Identity())
+                setattr(module, name, identity)
+    return processor

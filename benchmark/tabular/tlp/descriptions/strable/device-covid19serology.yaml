@@ -1,0 +1,64 @@
+description: >-
+  Each row is one serum or plasma sample from a validation panel, tested with one commercial
+  SARS-CoV-2 antibody test in the independent evaluation run in 2020 by the US Food and Drug
+  Administration with the National Cancer Institute's Frederick National Laboratory, the CDC
+  and other agencies, as published on openFDA. Each panel holds 110 samples: 30 antibody positive
+  samples with a wide range of antibody levels and 80 negative samples collected before the
+  pandemic. The target says whether the sample truly carries SARS-CoV-2 antibodies (Positive)
+  or not (Negative), as established by the reference laboratories. About three samples in
+  eleven are positive, so with no other evidence the call leans toward Negative. Laboratory
+  note on reading a row. The tested device's own readouts are the evidence: pan_result reports
+  total (pan immunoglobulin) antibodies and iga_result reports IgA antibodies, where the device
+  measures them. A Positive readout points toward Positive and a Negative one toward Negative,
+  since total antibody tests found most or all of the positive samples in the evaluation and
+  most tests kept specificity high; a Borderline or Equivocal readout is uncertain; NA means
+  the device does not report that antibody and gives no evidence. The device's IgG and IgM
+  readouts are not in this table. Manufacturer, device, lot, panel, evaluation identifier,
+  sample number and test date identify the run, not the sample's antibodies, and add little.
+  A control line that did not pass makes the readout unreliable. Reading a row: a Positive
+  pan or IgA readout is the Positive case; a Negative readout is the Negative case; with both
+  readouts NA the call rests on the panel's base rate.
+column_descriptions:
+  "lot_number": >-
+    the manufacturer's lot of the tested devices; little signal on its own
+  "manufacturer": >-
+    maker of the tested device; little signal on its own
+  "panel": >-
+    which validation panel of 110 samples was tested, Panel 1 to Panel 4; little signal on
+    its own
+  "date_performed": >-
+    date the test was run, in 2020, written M/D/YYYY; little signal on its own
+  "evaluation_id": >-
+    identifier of the evaluation, one per tested device; little signal on its own
+  "sample_no": >-
+    the order in which the sample was tested in its panel; little signal on its own
+  "control": >-
+    result of the device's control line, Pass or NA; a control that did not pass makes the
+    readout unreliable
+  "iga_result": >-
+    the device's IgA antibody readout: Positive, Negative, Borderline, or NA when the device
+    does not measure IgA; Positive points toward Positive, Negative toward Negative
+  "pan_result": >-
+    the device's total antibody (pan immunoglobulin) readout: Positive, Negative, Borderline,
+    Equivocal, or NA when the device does not report it; Positive points toward Positive,
+    Negative toward Negative
+  "device": >-
+    trade name of the tested device; little signal on its own
+class_descriptions:
+  "Positive": >-
+    the sample truly carries SARS-CoV-2 antibodies
+  "Negative": >-
+    the sample carries no SARS-CoV-2 antibodies
+sources:
+  - >-
+    STRABLE preprocessing script (openFDA device covid19serology results; titers, agreement,
+    truth columns, group, days_from_symptom and the IgG and IgM results dropped as leakage):
+    https://github.com/soda-inria/strable/blob/main/scripts/script_preprocess_data/preprocess_fda_device-covid19serology.py
+  - >-
+    openFDA field definitions (antibody_truth, pan_result, igm_result, igg_result, control,
+    sample_no, panel, lot_number): https://open.fda.gov/fields/devicecovid19serology.yaml
+  - >-
+    Panels of 110 samples, 30 positive and 80 pre-pandemic negative; sensitivity 73 to 100
+    percent for total antibody assays, specificity 58 to 100 percent across 91 evaluations:
+    A Trans-Governmental Collaboration to Independently Evaluate SARS-CoV-2 Serology Assays,
+    Microbiology Spectrum 2022, https://journals.asm.org/doi/full/10.1128/spectrum.01564-21

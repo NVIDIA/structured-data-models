@@ -923,6 +923,11 @@ def _index_select(
     return _apply(inp, lambda x: aten.index_select.default(x, dim, index))
 
 
+@NullableTensor.implements(aten.gather.default)
+def _gather(inp: NullableTensor, dim: int, index: Tensor) -> NullableTensor:
+    return _apply(inp, lambda x: x.gather(dim, index))
+
+
 @NullableTensor.implements(aten.take.default)
 def _take(inp: NullableTensor, index: Tensor) -> NullableTensor:
     return _apply(inp, lambda x: aten.take.default(x, index))

@@ -5,7 +5,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from functools import partial
 from typing import Any, ClassVar, cast
 
 import torch
@@ -21,12 +22,15 @@ from sdm import (
     Task,
     TaskLike,
 )
+from sdm._memory import split_size
 from sdm.cache import Cache
-from sdm.models import ICLModel
+from sdm.models import CompilationConfig, ICLModel
 from sdm.models._huggingface import download_checkpoint
+from sdm.models.base.compile import _call_compiled_model, compile_model
 from sdm.models.kumo.relational.invariant_gnn import InvariantGNN
 from sdm.models.kumo.relational.recipe import default_recipe
 from sdm.models.kumo.relational.task import TaskGraph
+from sdm.models.tabiclv2.block import TabICLv2TransformerBlock
 from sdm.models.tabiclv2.icl import ICLBlock
 from sdm.models.tabiclv2.row_embedding import RowEmbedding
 from sdm.processing import Recipe, Standardize
@@ -141,6 +145,14 @@ class KumoRelational(ICLModel):
             model are initialized.
         pretrained: Whether to load the pretrained checkpoint.
         device: The device.
+        compilation_config: The settings to compile the tensor steps of the
+            model of each task with. If ``None``, nothing is compiled.
+            Experimental, see :class:`~sdm.models.CompilationConfig`. The row
+            embedding, a hop of the graph neural network and the in-context
+            learning block are compiled; they see neither the tables nor the
+            number of hops, so later fits on other schemas reuse them.
+            ``dynamic_dims`` refers to the rows and columns of each table.
+            Hierarchical classification runs uncompiled.
 
     Additional Forward Parameters:
         num_hops (int | None): The number of relational
@@ -157,6 +169,7 @@ class KumoRelational(ICLModel):
     supports_multi_target: ClassVar[bool] = False
     supports_context_only_columns: ClassVar[bool] = False
     supports_related_tables: ClassVar[bool] = True
+    attention_groups: ClassVar[tuple[str, ...]] = ("icl", "row_embedding")
 
     paper: ClassVar[str] = "https://arxiv.org/abs/2604.12596"
     source: ClassVar[str] = (
@@ -189,8 +202,9 @@ class KumoRelational(ICLModel):
         task: TaskLike | Iterable[TaskLike] | None = None,
         pretrained: bool = True,
         device: torch.device | str | None = None,
+        compilation_config: CompilationConfig | None = None,
     ) -> None:
-        super().__init__(task=task)
+        super().__init__(task=task, compilation_config=compilation_config)
 
         self.models: ModuleDict[TaskLike, torch.nn.Module] = ModuleDict()
         for task in self.tasks:
@@ -226,6 +240,10 @@ class KumoRelational(ICLModel):
                 config_filename="config.json",
             )
             ckpt = torch.load(path, map_location=device, weights_only=True)
+            ckpt = {
+                key.replace(".sdpa.query_scaling.", ".query_scaling."): value
+                for key, value in ckpt.items()
+            }
             model.load_state_dict(ckpt, assign=True)
 
         return self
@@ -250,7 +268,8 @@ class KumoRelational(ICLModel):
             classes = cast(Tensor | None, cache["classes"])
 
         task = Task.classification if classes is not None else Task.regression
-        out = self.models[task](
+        models = self._models_to_run(cache)
+        out = models[task](
             x_context=x_context,
             y_context=y_context,
             x_query=x_query,
@@ -274,10 +293,24 @@ class KumoRelational(ICLModel):
             numerical=out[..., : len(classes)],
         )
 
-    @classmethod
-    def default_recipe(cls) -> Recipe:
+    def default_recipe(self) -> Recipe:
         r""":meta private:"""  # noqa: D415
         return default_recipe()
+
+    def _compile_models(
+        self,
+        dynamic_dims: tuple[int, ...] = (-2, -1),
+        **kwargs: Any,
+    ) -> dict[TaskLike, Callable[..., Tensor]]:
+        return {
+            task: partial(
+                model,
+                compiled=_compile_steps(
+                    cast(_KumoRelational, model), dynamic_dims, **kwargs
+                ),
+            )
+            for task, model in self.models.items()
+        }
 
 
 class _KumoRelational(torch.nn.Module):
@@ -340,6 +373,7 @@ class _KumoRelational(torch.nn.Module):
         cache: Cache | None = None,
         generator: torch.Generator | None = None,
         num_hops: int | None = None,
+        compiled: Mapping[str, Callable[..., Tensor]] | None = None,
     ) -> Tensor:  # [..., R_query, *]
 
         num_classes: int | None = None  # Extract `y` as tensor:
@@ -357,6 +391,11 @@ class _KumoRelational(torch.nn.Module):
                 dtype=torch.float32 if num_classes is None else torch.int64,
                 device=next(self.parameters()).device,
             )
+        if (
+            num_classes is not None
+            and num_classes > self.icl_block.num_classes
+        ):
+            compiled = None  # Hierarchical classification runs uncompiled.
 
         context: TaskGraph | None = None
         if x_context is not None:
@@ -471,6 +510,7 @@ class _KumoRelational(torch.nn.Module):
                 cache_key=f"table_{name}",
                 cache=cache,
                 generator=generator,
+                compiled=compiled,
             )
 
         if context is None:  # Release empty views:
@@ -509,6 +549,7 @@ class _KumoRelational(torch.nn.Module):
                 readout_index=query.readout_index,
                 num_hops=query.num_hops,
                 cache=gnn_cache.freeze() if cache is None else cache,
+                hop=None if compiled is None else compiled["hop"],
             )
 
         # Reason across Tables ################################################
@@ -521,6 +562,8 @@ class _KumoRelational(torch.nn.Module):
             assert x_query is not None
             x = torch.cat([x_context, x_query], dim=-2)
             del x_context, x_query
+        if compiled is not None:
+            return compiled["icl_block"](x=x, y=y, cache=cache)
         return self.icl_block(
             x=x,
             y=y,
@@ -538,12 +581,13 @@ class _KumoRelational(torch.nn.Module):
         cache_key: str,
         cache: Cache | None,
         generator: torch.Generator | None,
+        compiled: Mapping[str, Callable[..., Tensor]] | None,
     ) -> tuple[Tensor, Tensor]:
         # Embed context and query rows jointly per table. Targets are injected
         # by distributing them to related tables via task-row assignment:
         _cache: Cache | None = None
         if cache is not None and cache.is_recording:
-            _cache = Cache()
+            _cache = Cache(kv_cache_format=cache.kv_cache_format)
         elif cache is not None:
             _cache = cast(Cache, cache[cache_key])
 
@@ -565,15 +609,18 @@ class _KumoRelational(torch.nn.Module):
             assert x_query is not None
             x = x_query
 
-        x = self.row_embedding(
-            x=x,
-            y=y,
-            train_mask=train_mask,
-            max_keys=self.max_train_size,
-            num_classes=num_classes,
-            cache=_cache,
-            generator=generator,
-        )
+        if compiled is not None:
+            x = compiled["row_embedding"](x=x, y=y, cache=_cache)
+        else:
+            x = self.row_embedding(
+                x=x,
+                y=y,
+                train_mask=train_mask,
+                max_keys=self.max_train_size,
+                num_classes=num_classes,
+                cache=_cache,
+                generator=generator,
+            )
 
         if cache is not None and cache.is_recording:
             cache[cache_key] = cast(Cache, _cache)
@@ -639,3 +686,64 @@ class _KumoRelational(torch.nn.Module):
             rel_time[na_mask] = 0.0
 
         return rel_time
+
+
+def _compile_steps(
+    model: _KumoRelational,
+    dynamic_dims: tuple[int, ...],
+    **kwargs: Any,
+) -> dict[str, Callable[..., Tensor]]:
+    # Predictions from a fitted cache need neither a train mask, a limit of
+    # keys, a generator nor the number of classes.
+    row_embedding = compile_model(model.row_embedding, **kwargs)
+    hop = compile_model(model.gnn.hop, **kwargs)
+
+    def call_row_embedding(
+        x: Tensor,  # [R, C]
+        y: Tensor,  # [0]
+        cache: Cache,
+    ) -> Tensor:  # [R, K * D]
+        # Rows of the query are independent of each other: chunks of rows,
+        # whose size compiled code cannot choose, bound the memory.
+        layer = cast(
+            TabICLv2TransformerBlock, model.row_embedding.row_layers[0]
+        )
+        item_bytes = layer.peak_bytes_per_example(
+            element_size=torch.get_autocast_dtype(x.device.type).itemsize
+            if torch.is_autocast_enabled(x.device.type)
+            else x.element_size(),
+            query_length=model.row_embedding.readout_token.size(-2)
+            + x.size(-1),
+        )
+        outs = [
+            _call_compiled_model(
+                model.row_embedding,
+                row_embedding,
+                dynamic_dims,
+                chunk,
+                y,
+                cache,
+            )
+            for chunk in x.split(split_size(x.size(-2), item_bytes, x.device))
+        ]
+        return outs[0] if len(outs) == 1 else torch.cat(outs, dim=-2)
+
+    def call_hop(*args: Tensor) -> Tensor:
+        # The nodes, edges and edge types, first in each input, follow the
+        # rows of the tables.
+        if -2 in dynamic_dims:
+            for tensor in args:
+                torch._dynamo.maybe_mark_dynamic(tensor, 0)
+        return hop(*args)
+
+    return {
+        "row_embedding": call_row_embedding,
+        "hop": call_hop,
+        # The columns of the tables do not reach the embeddings, `[R, D]`.
+        "icl_block": partial(
+            _call_compiled_model,
+            model.icl_block,
+            compile_model(model.icl_block, **kwargs),
+            tuple(dim for dim in dynamic_dims if dim != -1),
+        ),
+    }

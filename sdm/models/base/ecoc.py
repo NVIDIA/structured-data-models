@@ -17,6 +17,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import math
+from collections.abc import Callable
 from typing import Any, cast
 
 import torch
@@ -44,7 +45,7 @@ class ECOC(torch.nn.Module):
 
     def forward(
         self,
-        model: torch.nn.Module,
+        model: Callable[..., Tensor],
         x: Tensor,
         y: Tensor,
         *,
@@ -107,7 +108,9 @@ class ECOC(torch.nn.Module):
             )
         if cache is not None and not cache.is_replaying:
             cache["ecoc_codebook"] = codebook
-            kwargs["cache"] = cache["ecoc_model"] = Cache()
+            kwargs["cache"] = cache["ecoc_model"] = Cache(
+                kv_cache_format=cache.kv_cache_format
+            )
 
         T = codebook.size(-2)
         if codebook.dim() == 2:

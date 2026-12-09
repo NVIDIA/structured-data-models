@@ -156,13 +156,18 @@ class RankGaussian(Processor):
             _split_tensor(output, size, dim=-2),
             strict=True,
         ):
+            missing = rows.isnan()
+            if rows.requires_grad:
+                # Zero missing values so that their gradients are zero, not
+                # NaN.
+                rows = rows.masked_fill(missing, 0.0)
             quantiles = _batched_interp(
                 rows.flatten(end_dim=-2).to(values.dtype).contiguous(),
                 values,
                 probabilities,
             )
             normal = _ndtri(quantiles).reshape(rows.shape)
-            out.copy_(normal.masked_fill_(rows.isnan(), torch.nan).mT)
+            out.copy_(normal.mT).masked_fill_(missing.mT, torch.nan)
         return table.replace_blocks(numerical=output)
 
     def __repr__(self, *, indent: int = 0) -> str:

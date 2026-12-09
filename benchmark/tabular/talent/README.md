@@ -8,7 +8,7 @@ Run the commands below from the repository root:
 
 ```bash
 pip install . \
-  "TALENT @ git+https://github.com/LAMDA-Tabular/TALENT.git@08301d6"
+  "TALENT @ git+https://github.com/LAMDA-Tabular/TALENT.git@14869a7"
 ```
 
 Download and extract the datasets from the [official TALENT dataset page](https://huggingface.co/datasets/LAMDA-Tabular/TALENT).
@@ -47,6 +47,9 @@ python -m benchmark.tabular.talent.main \
   --dataset-path /path/to/talent/data \
   --dataset Bank_Customer_Churn_Dataset
 ```
+
+Pass `--compile` to run predictions compiled with `torch.compile`, after an untimed warm-up compiles them on synthetic data.
+Results are saved as `<model>-compile`.
 
 ## Fine-tuning
 

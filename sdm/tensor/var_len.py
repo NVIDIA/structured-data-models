@@ -538,23 +538,6 @@ class VarLenTensor(Tensor):
         r"""Whether this tensor has a validity mask."""
         return self._valid is not None
 
-    def _mark_dynamic(self, dim: int) -> None:
-        r"""Mark a dimension as dynamic for :func:`torch.compile`.
-
-        Args:
-            dim: The non-negative dimension.
-        """
-        for tensor in (self, self._layout):
-            torch._dynamo.mark_dynamic(tensor, dim)
-        for storage in (self._offset, self._valid):
-            if storage is not None:
-                torch._dynamo.mark_dynamic(storage, 0)
-        # Unbacked, as strings with zero or one characters in total would
-        # otherwise compile another graph. The constructor checks the bound.
-        torch._dynamo.decorators.mark_unbacked(
-            self._data, 0, max=torch.iinfo(self._offset.dtype).max
-        )
-
     # Decorators ##############################################################
 
     @classmethod
@@ -1354,6 +1337,11 @@ def _index_select(
     return _materialize(inp, lambda x: x.index_select(dim, index))
 
 
+@VarLenTensor.implements(aten.gather.default)
+def _gather(inp: VarLenTensor, dim: int, index: Tensor) -> VarLenTensor:
+    return _materialize(inp, lambda x: x.gather(dim, index))
+
+
 @VarLenTensor.implements(aten.take.default)
 def _take(inp: VarLenTensor, index: Tensor) -> VarLenTensor:
     return _materialize(inp, lambda x: x.take(index))
@@ -1429,7 +1417,7 @@ def _cat(tensors: Sequence[Tensor], dim: int = 0) -> VarLenTensor:
     data = torch.cat(data_list, dim=0)
 
     if math.prod(tensors[0].size()[:dim]) == 1:  # Contiguous path:
-        offset[-1] = storage_offset
+        offset[-1].fill_(storage_offset)  # Assigning would synchronize.
         return tensor_cls(data=data, offset=offset, valid=valid, size=size)
 
     end = torch.cat(end_views, dim=dim)

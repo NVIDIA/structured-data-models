@@ -30,7 +30,7 @@ from sdm import Task
 from sdm._kernels.flash_attention import load_flash_attention
 from sdm.models.kumo.tabular.block import KumoTabularTransformerBlock
 from sdm.models.kumo.tabular.model import MODEL_KWARGS, _KumoTabular
-from sdm.nn import SDPA, LogScale
+from sdm.nn import LogScale
 
 
 class OneHotLinear(torch.nn.Linear):
@@ -148,8 +148,8 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument(
         "--attention-backend",
-        choices=("sdpa", "fa3"),
-        default="sdpa",
+        choices=("torch", "fa3"),
+        default="torch",
         help="Use FlashAttention-3 with FP16/BF16",
     )
     parser.add_argument(
@@ -223,6 +223,7 @@ def main() -> None:
         model = _KumoTabular(
             num_classes=10 if args.task == Task.classification else 0,
             num_quantiles=999,
+            attention_backend=args.attention_backend,
             device=device,
             **MODEL_KWARGS[args.size],
         ).train()
@@ -243,7 +244,11 @@ def main() -> None:
                 weights_only=True,
             )
         if args.resume is not None or args.init_checkpoint is not None:
-            model.load_state_dict(checkpoint["model"])
+            state_dict = {
+                key.replace(".sdpa.query_scaling.", ".query_scaling."): value
+                for key, value in checkpoint["model"].items()
+            }
+            model.load_state_dict(state_dict)
         if args.attention_backend == "fa3":
             if (
                 device.type != "cuda"
@@ -254,9 +259,6 @@ def main() -> None:
                     "--attention-backend fa3 requires Hopper FP16/BF16"
                 )
             load_flash_attention()
-        for module in model.modules():
-            if isinstance(module, SDPA):
-                module.backend = args.attention_backend
         optimizers, schedulers = configure_optimizers(
             model=model,
             lr=args.lr,

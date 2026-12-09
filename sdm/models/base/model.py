@@ -33,9 +33,8 @@ class Model(torch.nn.Module, abc.ABC):
         self._cache: Cache | None = None
         self._transfer_streams: dict[torch.device, torch.cuda.Stream] = {}
 
-    @classmethod
     @abc.abstractmethod
-    def default_recipe(cls) -> Recipe:
+    def default_recipe(self) -> Recipe:
         r"""Return the default processing recipe for this model."""
 
     def clear(self) -> None:
@@ -43,6 +42,11 @@ class Model(torch.nn.Module, abc.ABC):
         self._cache = None
 
     # Helpers #################################################################
+
+    def _transfer_stream(self, device: torch.device) -> torch.cuda.Stream:
+        if device not in self._transfer_streams:
+            self._transfer_streams[device] = torch.cuda.Stream(device)
+        return self._transfer_streams[device]
 
     def _prefetch(
         self,
@@ -52,9 +56,7 @@ class Model(torch.nn.Module, abc.ABC):
 
         stream: torch.cuda.Stream | None = None
         if device.type == "cuda":
-            if device not in self._transfer_streams:
-                self._transfer_streams[device] = torch.cuda.Stream(device)
-            stream = self._transfer_streams[device]
+            stream = self._transfer_stream(device)
 
         return _Prefetcher(items, device, stream)
 

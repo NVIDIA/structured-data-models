@@ -1,0 +1,136 @@
+description: >-
+  Each row is one complaint that the US Consumer Financial Protection Bureau (CFPB) sent to
+  a company and published in its Consumer Complaint Database, downloaded January 23, 2026;
+  rows here date from late 2025 on. The BeyondArena curators kept complaints filed after April
+  24, 2017, from the 50 states, with a narrative the consumer consented to publish and a closure
+  with an explanation or relief (complaints still in progress dropped), and removed duplicates
+  and the company's optional public response, which leaks the target. Because a narrative
+  appears only 60 days after the complaint reaches the company or once the company posts a
+  public response, whichever comes first, complaints from about the last two months before
+  the download are here only if the company had already closed them and posted a public response.
+  The target is the closure category the company itself selects. Across the curated data,
+  before and after September 2025 alike, about two thirds of complaints closed with an explanation,
+  about a third with non-monetary relief and about 2 percent with monetary relief. What held
+  in both the 2024 and 2025 CFPB annual reports: monetary relief needs money the company can
+  give back, so it was almost never given for credit reporting or debt collection and stayed
+  a minority outcome even for credit card, checking or savings and prepaid card complaints,
+  where it came from refunded fees, billing errors and unauthorized charges the company confirmed;
+  companies usually declined to reimburse scam losses the consumer had authorized and defended
+  overdraft fees and interest rates as disclosed, while refunding some fees. Mortgage, vehicle
+  loan, student loan, personal and payday loan and money transfer complaints closed with an
+  explanation in the great majority. Credit reporting and debt collection complaints close
+  with an explanation when the bureau, furnisher or collector reports the disputed item verified,
+  and with non-monetary relief when it corrects, deletes or blocks the item or stops collecting.
+  Which of these two dominates is not stable: for credit reporting, non-monetary relief led
+  in 2024 and explanation in 2025, the bureaus differ from each other and have changed practice
+  over time, and the CFPB found companies applying the non-monetary relief definition differently.
+  When a company's category did not match its written response, it was most often Closed with
+  explanation despite relief. No source ties state, ZIP or the tags to the response. Reading
+  a row: explanation is the default; monetary relief needs a refundable charge or fee at a
+  bank, card issuer or prepaid provider; for credit reporting and collection complaints, the
+  choice between explanation and non-monetary relief follows the company's current practice.
+column_descriptions:
+  "Date received": >-
+    date the CFPB received the complaint, YYYY-MM-DD, here late 2025 on; complaints from about
+    the last 60 days before the January 23, 2026 download are present only if the company
+    had closed them and posted a public response
+  "Product": >-
+    product the consumer chose on the CFPB form, such as credit reporting, debt collection,
+    credit card, checking or savings, money transfer, mortgage, vehicle loan, payday or personal
+    loan, student loan or prepaid card; monetary relief is almost never given for credit reporting
+    or debt collection and comes mostly in credit card, checking or savings and prepaid card
+    complaints
+  "Sub-product": >-
+    type within the product: report type, debt type (I do not know means a debt the consumer
+    does not recognize), card type (general-purpose or store), account or loan type
+  "Issue": >-
+    problem the consumer chose from a product-specific list, for example incorrect information
+    on a report, improper use of a report, attempts to collect a debt not owed, a purchase
+    shown on a statement, or managing an account
+  "Sub-issue": >-
+    finer problem under the issue, blank where the issue has none, for example information
+    belongs to someone else, debt is not yours, or an investigation that took over 30 days
+  "Consumer complaint narrative": >-
+    consumer's own account, published with consent, personal details shown as XXXX; many credit
+    reporting narratives are templated dispute letters, a volume the CFPB ties to credit repair
+    firms, social media advice and AI tools; companies usually refuse to reimburse scams the
+    consumer authorized but refund errors and unauthorized charges they confirm
+  "Company": >-
+    company complained about; Equifax, Experian and TransUnion are the nationwide credit bureaus,
+    whose split between explanation and non-monetary relief differs between them and has shifted
+    over time; card issuers, banks and prepaid providers give most monetary relief
+  "State": >-
+    two-letter state of the consumer's mailing address, 50 states only (territories and DC
+    dropped); no source ties it to the response
+  "ZIP code": >-
+    mailing ZIP: five digits, or three digits plus XX when the consumer's ZIP area has under
+    20,000 people, or XXXXX when neither can be published; no source ties it to the response
+  "Low population area": >-
+    added by the curators: True when the ZIP shows only three digits (ZIP area under 20,000
+    people), False for a full ZIP, blank when the ZIP is withheld (XXXXX)
+  "Tag: Older American": >-
+    True if the consumer's reported age is 62 or older, False if only the Servicemember tag
+    is set, blank if no tag
+  "Tag: Servicemember": >-
+    True if filed by or for a servicemember, veteran or military family, False if only the
+    Older American tag is set, blank if no tag
+class_descriptions:
+  "Closed with explanation": >-
+    the company reported that the complaint did not result in relief and gave a written explanation
+    tailored to the issues raised
+  "Closed with monetary relief": >-
+    the company reported objective, measurable money to the consumer, such as a refund or
+    reversed fee, as a direct result of the complaint
+  "Closed with non-monetary relief": >-
+    the company reported other objective, verifiable relief, not money, as a direct result
+    of the complaint, such as stopping collection calls, correcting account or credit report
+    data, issuing corrected documents or restoring account access
+sources:
+  - >-
+    BeyondArena curation notebook (data downloaded January 23, 2026; only complaints after
+    the dispute option ended on April 24, 2017; consent to publish the narrative; in-progress
+    and untimely complaints filtered; closed with explanation, non-monetary or monetary relief;
+    50 states; Company public response dropped as it leaks the target; Low population area
+    True for a three-digit ZIP, blank for XXXXX; tag columns; duplicates dropped; unconditional
+    target distribution 65.7 percent explanation, 32.0 non-monetary, 2.3 monetary before September
+    2025 and 66.2, 32.2, 1.6 after): https://github.com/TabArena/data-foundry/blob/main/datasets/beyond_iid/temporal/consumer_complaints/consumer_complaints_1m.ipynb
+  - >-
+    CFPB field reference (field meanings, ZIP publication rule, Older American tag at age
+    62 or older, servicemember definition, public response chosen from a set list no later
+    than 180 days): https://cfpb.github.io/api/ccdb/fields.html
+  - >-
+    CFPB field reference, December 2024 archive (narrative published only with consent; consent
+    field and narrative populate 60 days after the complaint is sent to the company or after
+    the company provides an optional public response, whichever comes first; dispute option
+    discontinued April 24, 2017): https://web.archive.org/web/20241228070448/https://cfpb.github.io/api/ccdb/fields.html
+  - >-
+    CFPB Consumer Response Annual Report for 2025, March 2026 (closure category definitions
+    and examples of non-monetary relief; 15 days to respond, final response within 60; Table
+    1 closures by product; credit reporting responses detailing whether information was verified,
+    updated or removed; collectors either verifying the debt or closing the account and updating
+    reports; card billing disputes settled for some consumers, denied for others; overdraft
+    fees defended as disclosed, some refunded; scam losses the consumer authorized usually
+    denied; mislabeling mostly as Closed with explanation; credit repair firms, finfluencers
+    and AI agents behind credit reporting volume): https://files.consumerfinance.gov/f/documents/cfpb_2025-cr-annual-report_2026-03.pdf
+  - >-
+    CFPB Consumer Response Annual Report for 2024, May 2025 (Table 1 closures by product in
+    2024; CRAs stating whether disputed information was validated, updated or removed, blocking
+    identity theft items or denying the block; collectors keeping or deleting tradelines;
+    card disputes settled after review; fees often refunded, interest rates defended; overdraft
+    fees defended, some refunded; scam transfers the consumer authorized denied, confirmed
+    errors credited; mislabeling mostly as Closed with explanation): https://files.consumerfinance.gov/f/documents/cfpb_cr-annual-report_2025-05.pdf
+  - >-
+    CFPB annual report of credit and consumer reporting complaints, December 2025 (bureaus
+    mostly gave administrative responses from 2021 and changed course in 2022; Experian's
+    relief closures fell and its administrative responses rose; bureaus diverged in reporting
+    prior disputes; average response times about 40 days for TransUnion and Equifax, nearly
+    60 for Experian): https://files.consumerfinance.gov/f/documents/cfpb_fcra-611e-report_2025-12.pdf
+  - >-
+    CFPB newsroom, June 2026, correcting flaws in the consumer complaint system (companies
+    operationalized the closure definitions differently, some using different definitions
+    for Closed with non-monetary relief; credit repair organizations, influencers and AI tools
+    in the process): https://www.consumerfinance.gov/about-us/newsroom/the-cfpb-is-correcting-flaws-to-restore-integrity-and-utility-to-the-consumer-complaint-system/
+  - >-
+    CFPB complaint form product and issue options from August 2023 (Product, Sub-product and
+    Issue values, including I do not know as a debt type and general-purpose versus store
+    credit cards): https://files.consumerfinance.gov/f/documents/cfpb_consumer_complaint_form_product_issue_options_August_2023_FINAL.pdf

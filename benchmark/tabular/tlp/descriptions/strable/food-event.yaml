@@ -1,0 +1,93 @@
+description: >-
+  Each row is one adverse event report in FDA's CFSAN Adverse Event Reporting System (CAERS,
+  now the Human Foods Complaint System), served by openFDA's food event endpoint: reports
+  since 2004 about foods, dietary supplements and, in older years, cosmetics, sent by consumers,
+  health professionals and companies. Reporting is voluntary, except that supplement makers
+  must forward serious events; outcomes are as stated by the reporter, and no reaction is
+  tied to one product. The curators kept only reports whose outcomes include a visit to an
+  emergency room or a health care provider and labeled each by the highest level of care listed:
+  Hospitalization if a hospitalization is also listed, else Visited Emergency Room, else Visited
+  a Health Care Provider. Reports of a hospitalization with no visit listed were dropped,
+  and outcomes such as death or life threatening can sit in any class.
+column_descriptions:
+  "report_number": >-
+    FDA's number for the report
+  "date_created": >-
+    date FDA received the report, YYYYMMDD
+  "reactions": >-
+    reactions as MedDRA terms in British spelling (DIARRHOEA), listed alphabetically, upper
+    or mixed case
+  "date_started": >-
+    date the adverse event began, YYYYMMDD, often missing or rounded to the first of a month
+    or year
+  "age": >-
+    consumer's age when reported, in the unit of age_unit
+  "age_unit": >-
+    unit of age: year(s), month(s), week(s), day(s) or decade(s)
+  "gender": >-
+    reported sex of the consumer
+  "products": >-
+    each product's role (SUSPECT or CONCOMITANT), brand (EXEMPTION 4: withheld, as for manufacturer
+    reports) and FDA industry code and name (54 supplements, 53 cosmetics)
+class_descriptions:
+  "Hospitalization": >-
+    the report lists a hospitalization together with an emergency room or health care provider
+    visit
+  "Visited Emergency Room": >-
+    the report lists an emergency room visit and no hospitalization
+  "Visited a Health Care Provider": >-
+    the report lists a visit to a health care provider, with no emergency room visit or hospitalization
+sources:
+  - >-
+    STRABLE preprocessing script (raw openFDA food-event.json; consumer fields unpacked; only
+    reports whose outcomes contain Visited kept; label Hospitalization, else Visited Emergency
+    Room, else Visited a Health Care Provider): https://github.com/soda-inria/strable/blob/main/scripts/script_preprocess_data/preprocess_fda_food-event.py
+  - >-
+    STRABLE list cleaning (lists joined in their stored order, product dictionaries flattened
+    to text): https://github.com/soda-inria/strable/blob/main/src/utils_preprocess.py
+  - >-
+    openFDA food event overview (CAERS; foods, supplements and cosmetics since 2004; voluntary
+    reporting, mandatory serious reports for supplement makers; no product tied to a given
+    reaction): https://open.fda.gov/apis/food/event/
+  - >-
+    openFDA food event field definitions (outcome values, industry codes such as 54, 41 and
+    53, product role, MedDRA terms in British English, age_unit values, date_created and date_started):
+    https://open.fda.gov/fields/foodevent.yaml
+  - >-
+    FDA Human Foods Complaint System page and README (formerly CAERS; mandatory supplement
+    and voluntary reports since January 2004; outcomes as specified by the reporter; product
+    names redacted under FOIA Exemption 4; cosmetics no longer included): https://www.fda.gov/food/compliance-enforcement-food/human-foods-complaint-system-hfcs
+    and https://www.fda.gov/media/97035/download
+  - >-
+    21 CFR 20.111(c)(3) (reports submitted by the manufacturer are released without the brand
+    designation): https://www.ecfr.gov/current/title-21/section-20.111
+  - >-
+    Geller et al. 2015, NEJM, emergency department visits for dietary supplement adverse events
+    (about 9 percent admitted; 16.0 versus 8.4 percent at 65 and over; palpitations, chest
+    pain or tachycardia from weight-loss or energy products, 89.9 percent discharged; allergic
+    reactions and swallowing problems): https://pmc.ncbi.nlm.nih.gov/articles/PMC6196363/
+  - >-
+    North et al. 2023, NHAMCS 2011 to 2020 (10.6 percent of emergency visits admitted; admission
+    odds 2.52, 5.12 and 7.10 at 45 to 64, 65 to 74 and 75 and over versus 25 to 44; rashes
+    and minor injuries under 1 percent in children): https://pmc.ncbi.nlm.nih.gov/articles/PMC10664417/
+  - >-
+    California Dental Association, dental emergencies (fractured teeth treated by a dentist;
+    mouth lacerations taken to the emergency room): https://www.cda.org/wp-content/uploads/emergencies_english.pdf
+  - >-
+    FDA investigation of Daily Harvest French Lentil and Leek Crumbles (liver, bile duct and
+    gallbladder illness; 393 CAERS reports and complaints, 133 hospitalizations): https://www.fda.gov/food/outbreaks-foodborne-illness/investigation-adverse-event-reports-french-lentil-leek-crumbles-june-2022
+  - >-
+    FDA and Kratom (serious adverse events including liver toxicity and seizures): https://www.fda.gov/news-events/public-health-focus/fda-and-kratom
+  - >-
+    Hydroxycut hepatotoxicity case series 2008 (acute hepatitis with Hydroxycut exposure):
+    https://pubmed.ncbi.nlm.nih.gov/19058338/
+  - >-
+    Or et al. 2019, Journal of Adolescent Health, CAERS 2004 to 2015 (weight-loss, muscle-building
+    and energy supplements carry about 2.6 to 2.7 times the risk of severe medical events
+    of vitamins): https://pubmed.ncbi.nlm.nih.gov/31176525/
+  - >-
+    Jagim et al. 2020, Mayo Clinic Proceedings, CAERS 2014 to 2018 (caffeinated energy, preworkout
+    and weight-loss products tied to more severe outcomes): https://pubmed.ncbi.nlm.nih.gov/32753134/
+  - >-
+    Timbo et al. 2018, Annals of Pharmacotherapy, CAERS supplement reports 2004 to 2013 (two
+    thirds mandatory industry reports): https://pubmed.ncbi.nlm.nih.gov/29171279/

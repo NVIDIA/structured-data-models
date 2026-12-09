@@ -1,0 +1,95 @@
+description: >-
+  Each row is one line feature in the Electric Power Transmission Lines layer of the Homeland
+  Infrastructure Foundation-Level Data (HIFLD), compiled by Oak Ridge, Los Alamos and Idaho
+  National Laboratories from open sources and imagery (94,216 features in the 2022 release,
+  source dates 1996 to 2022); the provider describes lines operated from 69 kV up to 765 kV,
+  with underground lines included where sources existed. The target is HIFLD's voltage class:
+  UNDER 100 (below 100 kV, such as 69 kV), 100-161 (100 to 161 kV, such as 115, 138 and 161
+  kV) and 220 AND ABOVE, which the suite formed from HIFLD's 220-287, 345, 500 and 735 AND
+  ABOVE classes (such as 230, 345, 500 and 765 kV). The suite dropped lines without a recorded
+  voltage and direct current lines, counted lines recorded at 161 or 169 kV as 100-161, put
+  every other line outside the two lower classes into 220 AND ABOVE, and removed the voltage,
+  the source and the two end substations. Most line mileage is at lower voltages: most circuit
+  miles energized in 2016 to 2024 were 69 or 138 kV and only a small share 500 kV or above,
+  and even AEP, owner of the largest US transmission system and of more 765 kV lines than
+  all others combined, runs mostly 138 kV and lower lines. Lines of 230 kV and above are generally
+  used to move power over long distances between states or regions, so a long feature raises
+  the odds of 220 AND ABOVE, but with lower voltages making up most of the mileage, length
+  is only a modest guide on its own. Shape__Length is in Web Mercator meters, about 1.15 times
+  ground length at 30 degrees north and 1.41 at 45. Underground cable costs 4 to 14 times
+  an overhead line and its cost climbs steeply with voltage, so underground lines are mostly
+  urban and lower voltage (all of Wisconsin's are 138 kV or less). Each utility builds to
+  a few standard voltages, so the owner narrows the classes: Oncor runs 345 kV lines over
+  a larger 138 and 69 kV network, AEP a 765 and 345 kV backbone over 138 kV and sub-100 kV
+  lines.
+column_descriptions:
+  "OBJECTID": >-
+    internal feature number
+  "ID": >-
+    line ID, unique within this release and liable to change between releases
+  "TYPE": >-
+    current and construction, categories not mutually exclusive: 'AC; OVERHEAD', 'OVERHEAD',
+    'AC; UNDERGROUND', 'UNDERGROUND', 'DC; OVERHEAD' (direct current construction, though
+    lines of class DC were removed) or 'NOT AVAILABLE'; underground lines lean to the lower
+    classes
+  "STATUS": >-
+    operational status: IN SERVICE, INACTIVE (not operational), UNDER CONSTRUCTION, or NOT
+    AVAILABLE
+  "SOURCEDATE": >-
+    date of the source, or when it was accessed, YYYY/MM/DD, 1996 to 2022
+  "VAL_METHOD": >-
+    how the line's location was checked: IMAGERY, IMAGERY/OTHER (imagery plus open sources),
+    OTHER (open sources only), UNVERIFIED (not located or not yet validated)
+  "VAL_DATE": >-
+    date the location was last validated, YYYY/MM/DD
+  "OWNER": >-
+    utility owning the line, NOT AVAILABLE when unknown; each utility builds to a few standard
+    voltages, so the owner narrows the likely classes
+  "INFERRED": >-
+    Y when the voltage was inferred from substation connections on imagery, tower characteristics
+    or regional knowledge instead of a source, N otherwise
+  "Shape__Length": >-
+    length of the line feature in Web Mercator meters, about 1.15 times ground length at 30
+    degrees north and 1.41 at 45; longer leans modestly toward 220 AND ABOVE
+class_descriptions:
+  "100-161": >-
+    100 to 161 kV, such as 115, 138 and 161 kV lines; lines recorded at 169 kV were counted
+    here too
+  "220 AND ABOVE": >-
+    220 kV and above, such as 230, 345, 500 and 765 kV lines: HIFLD's 220-287, 345, 500 and
+    735 AND ABOVE classes merged by the suite, with any other line outside the two lower classes
+  "UNDER 100": >-
+    below 100 kV, such as 69 kV lines
+sources:
+  - >-
+    STRABLE preprocessing script (raw HIFLD Transmission_Lines.csv; -999 and -999999 to missing;
+    rows without VOLTAGE dropped; 161 and 169 kV set to 100-161; DC class dropped; every class
+    other than 100-161 and UNDER 100 set to 220 AND ABOVE; VOLTAGE, SOURCE, SUB_1, SUB_2 dropped;
+    stratified sample of 75,000): https://github.com/soda-inria/strable/blob/main/scripts/script_preprocess_data/preprocess_HIFLD-Transmission-Lines.py
+  - >-
+    HIFLD Transmission Lines metadata, 2022 release, 94,216 features (ORNL, LANL, INL; lines
+    from 69 kV to 765 kV; underground where sources existed; VOLT_CLASS classes UNDER 100,
+    100-161, 220-287, 345, 500, 735 AND ABOVE, DC; TYPE, STATUS, VAL_METHOD, INFERRED and
+    ID definitions; voltage inference from substation bus connectivity, structure characteristics
+    and regional knowledge): https://web.archive.org/web/20230119144426/https://www.arcgis.com/sharing/rest/content/items/bd24d1a282c54428b024988d32578e59/info/metadata/metadata.xml
+  - >-
+    HIFLD hosted Transmission_Lines layer definition (Web Mercator, wkid 102100; SHAPE__Length
+    in meters): https://web.archive.org/web/20230928012146/https://services1.arcgis.com/Hp6G80Pky0om7QvQ/arcgis/rest/services/Transmission_Lines/FeatureServer/0?f=json
+  - >-
+    Mercator scale factor sec(latitude): 1.15 at 30 degrees, 1.41 at 45 degrees: https://en.wikipedia.org/wiki/Mercator_projection
+  - >-
+    US DOE National Transmission Needs Study, draft July 2026 (lines rated 230 kV and above
+    generally deliver power across long distances such as between states or regions; 66 percent
+    of new circuit miles 2016 to 2024 at 69 or 138 kV, 4 percent at 500 kV or above; 526,028
+    circuit miles of lines of 69 kV and above from HIFLD): https://www.energy.gov/documents/national-transmission-needs-study-draft-july-2026
+  - >-
+    AEP Transmission Facts (largest US transmission system, more 765 kV lines than all other
+    US systems combined; circuit miles at end of 2007: 765 kV 2,116, 500 kV 113, 345 kV 5,910,
+    230 kV 140, 161 kV 282, 138 kV 16,202, 115 kV 66, below 100 kV 14,230): https://web.archive.org/web/20110522123008/http://www.aep.com/about/transmission/docs/transmission-facts.pdf
+  - >-
+    Oncor Electric Delivery 10-K for 2010 (about 5,325 circuit miles of 345 kV lines and 9,979
+    of 138 and 69 kV lines): https://www.sec.gov/Archives/edgar/data/0001193311/000119312511039703/d10k.htm
+  - >-
+    Public Service Commission of Wisconsin, Underground Electric Transmission Lines (underground
+    4 to 14 times overhead cost; costs rise dramatically with voltage; mostly urban; all Wisconsin
+    underground lines 138 kV or less): https://psc.wi.gov/Documents/Brochures/Under%20Ground%20Transmission.pdf

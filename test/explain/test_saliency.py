@@ -8,9 +8,8 @@ import torch
 
 from sdm import Recipe, RelatedTables, Stype, TableTensor
 from sdm.cache import Cache
-from sdm.explain import GradientExplainer
+from sdm.explain import SaliencyExplainer
 from sdm.models import ICLModel
-from sdm.processing import Softmax
 
 
 class _LinearModel(ICLModel):
@@ -46,13 +45,12 @@ class _LinearModel(ICLModel):
             )
         return table.replace_blocks(numerical=numerical)
 
-    @classmethod
-    def default_recipe(cls) -> Recipe:
+    def default_recipe(self) -> Recipe:
         return Recipe()
 
 
-@pytest.mark.parametrize("fitted", [False, True])
-def test_returns_query_input_gradients(fitted: bool) -> None:
+@pytest.mark.parametrize("signed", [False, True])
+def test_saliency_explainer(signed: bool) -> None:
     model = _LinearModel()
     x_context = torch.zeros(1, 2)
     y_context = torch.zeros(1, 1)
@@ -74,66 +72,24 @@ def test_returns_query_input_gradients(fitted: bool) -> None:
             {"task_column": "0", "table": "related", "table_column": "0"},
         ),
     )
-    explainer = GradientExplainer()
+    model.fit(x_context, y_context, related_tables)
 
-    if fitted:
-        model.fit(x_context, y_context, related_tables)
-        x_attributions, related_attributions = explainer.explain(
-            model, x_query, related_tables
-        )
-    else:
-        x_attributions, related_attributions = explainer.explain(
-            model,
-            x_query,
-            related_tables,
-            x_context=x_context,
-            y_context=y_context,
-            related_context_tables=related_tables,
-        )
+    explainer = SaliencyExplainer(signed)
+    assert repr(explainer) == f"SaliencyExplainer(signed={signed})"
+
+    x_attributions, related_attributions = explainer(
+        model, x_query, related_tables, output="0"
+    )
 
     torch.testing.assert_close(
-        x_attributions.numerical, (2.0 * torch.eye(2)).unsqueeze(1)
+        x_attributions.numerical, torch.tensor([[2.0, 0.0]])
     )
     assert related_attributions is not None
     torch.testing.assert_close(
         related_attributions.tables["related"].numerical,
-        (3.0 * torch.eye(2)).unsqueeze(1),
+        torch.tensor([[3.0, 0.0]]),
     )
     torch.testing.assert_close(
         related_attributions.tables["unused"].numerical,
-        torch.zeros(2, 1, 2),
+        torch.zeros(1, 2),
     )
-    assert related_attributions.relationships == related_tables.relationships
-    assert related_attributions.task_links == related_tables.task_links
-    if not fitted:
-        assert model._cache is None
-
-
-@pytest.mark.parametrize("fitted", [False, True])
-def test_differentiates_final_prediction(fitted: bool) -> None:
-    model = _LinearModel()
-    x_context = torch.zeros(1, 2)
-    y_context = torch.zeros(1, 1)
-    x_query = torch.tensor([[0.0, 1.0]])
-    recipe = Recipe(output=Softmax())
-    explainer = GradientExplainer()
-    if fitted:
-        model.fit(x_context, y_context, recipe=recipe)
-        x_attributions, related_attributions = explainer.explain(
-            model, x_query
-        )
-    else:
-        x_attributions, related_attributions = explainer.explain(
-            model,
-            x_query,
-            x_context=x_context,
-            y_context=y_context,
-            recipe=recipe,
-        )
-
-    probabilities = (2.0 * x_query[0]).softmax(dim=-1)
-    expected = 2.0 * (
-        probabilities.diag() - probabilities.outer(probabilities)
-    )
-    torch.testing.assert_close(x_attributions.numerical, expected.unsqueeze(1))
-    assert related_attributions is None

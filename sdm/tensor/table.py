@@ -19,12 +19,7 @@ from torch import Tensor
 from typing_extensions import override
 
 from sdm import NaT, Stype, StypeLike
-from sdm.tensor import (
-    CategoricalTensor,
-    ColumnarTensor,
-    StringTensor,
-    VarLenTensor,
-)
+from sdm.tensor import CategoricalTensor, ColumnarTensor, StringTensor
 from sdm.tensor.io import arrow_as_tensor, to_arrow, to_cudf
 from sdm.tensor.mixin import _record_compiled_stream, _resolve_device
 
@@ -214,7 +209,7 @@ class TableTensor(Tensor):
     _text: StringTensor
     _id: ColumnarTensor
     _columns: dict[Stype, tuple[str, ...]]
-    _column_to_loc: dict[str, tuple[Stype, int]]
+    _stypes: dict[str, Stype]
 
     # Route tensor operations through `__torch_dispatch__` only.
     __torch_function__ = torch._C._disabled_torch_function_impl  # type: ignore
@@ -335,10 +330,6 @@ class TableTensor(Tensor):
                     f"{len(columns[stype])} {_columns} (got {block.size(-1)})"
                 )
 
-        column_names = list(chain.from_iterable(columns.values()))
-        if len(column_names) != len(set(column_names)):
-            raise ValueError("Expected column names to be unique")
-
         # Keep enum objects out of captured graph arguments.
         return TableTensor._make_table_tensor(
             columns={str(stype): names for stype, names in columns.items()},
@@ -366,14 +357,16 @@ class TableTensor(Tensor):
         stype_columns = {
             Stype(stype): names for stype, names in columns.items()
         }
-        column_to_loc = {
-            name: (stype, i)
+        stypes = {
+            name: stype
             for stype, names in stype_columns.items()
-            for i, name in enumerate(names)
+            for name in names
         }
+        if len(stypes) != sum(map(len, stype_columns.values())):
+            raise ValueError("Expected column names to be unique")
         out = Tensor._make_wrapper_subclass(
             cls=cls,
-            size=(*numerical.size()[:-1], len(column_to_loc)),
+            size=(*numerical.size()[:-1], len(stypes)),
             dtype=numerical.dtype,
             device=numerical.device,
             requires_grad=False,
@@ -384,7 +377,7 @@ class TableTensor(Tensor):
         out._text = text
         out._id = id
         out._columns = stype_columns
-        out._column_to_loc = column_to_loc
+        out._stypes = stypes
         return out
 
     @classmethod
@@ -907,12 +900,12 @@ class TableTensor(Tensor):
     @property
     def column_names(self) -> frozenset[str]:
         r"""The column names of this tensor."""
-        return frozenset(self._column_to_loc)
+        return frozenset(self._stypes)
 
     @property
     def stypes(self) -> Mapping[str, Stype]:
         r"""Return the semantic type for each column."""
-        return {key: stype for key, (stype, _) in self._column_to_loc.items()}
+        return self._stypes.copy()
 
     def stype(self, column: str) -> Stype:
         r"""Return the semantic type for a column.
@@ -920,7 +913,7 @@ class TableTensor(Tensor):
         Args:
             column: The column name.
         """
-        return self._column_to_loc[column][0]
+        return self._stypes[column]
 
     @property
     def active_stypes(self) -> frozenset[Stype]:
@@ -971,25 +964,6 @@ class TableTensor(Tensor):
     def schema(self) -> TableSchema:
         r"""The schema of this table."""
         return TableSchema(columns=self._columns)
-
-    def _mark_dynamic(self, dims: Iterable[int]) -> None:
-        r"""Mark dimensions as dynamic for :func:`torch.compile`.
-
-        The lists of categories are marked in any case.
-
-        Args:
-            dims: The non-negative dimensions.
-        """
-        for dim in dims:
-            torch._dynamo.mark_dynamic(self, dim)
-            self._text._mark_dynamic(dim)
-            self._id._mark_dynamic(dim)
-        # Every table brings its own lists of categories.
-        for categories in self._categorical.categories:
-            if isinstance(categories, VarLenTensor):
-                categories._mark_dynamic(0)
-            else:
-                torch._dynamo.mark_dynamic(categories, 0)
 
     def is_same_schema(self, other: TableTensor) -> bool:
         r"""Whether ``other`` has the same schema layout.
@@ -1098,7 +1072,7 @@ class TableTensor(Tensor):
         columns = {columns} if isinstance(columns, str) else set(columns)
 
         for column in columns:
-            if column not in self._column_to_loc:
+            if column not in self._stypes:
                 raise KeyError(column)
 
         index_dict: dict[Stype, list[int]] = defaultdict(list)
@@ -1118,13 +1092,38 @@ class TableTensor(Tensor):
                 blocks[stype] = tensor
             elif len(indices) == 1:
                 blocks[stype] = tensor.narrow(-1, indices[0], 1)
-            else:
+            elif isinstance(tensor, ColumnarTensor):
                 blocks[stype] = torch.cat(
                     [tensor.narrow(-1, index, 1) for index in indices],
                     dim=-1,
                 )
+            else:
+                index = torch.tensor(indices, device=tensor.device)
+                index = index.expand(*tensor.shape[:-1], -1)
+                if isinstance(tensor, CategoricalTensor):
+                    blocks[stype] = tensor.__class__(
+                        code=tensor.code.gather(-1, index),
+                        categories=tuple(
+                            tensor.categories[i] for i in indices
+                        ),
+                    )
+                else:
+                    blocks[stype] = tensor.gather(-1, index)
 
-        return self.__class__(columns=columns_dict, **blocks)
+        for stype in Stype.all():
+            columns_dict.setdefault(stype, [])
+
+        return cast(
+            Self,
+            TableTensor._make_table_tensor(
+                columns={
+                    str(stype): tuple(names)
+                    for stype, names in columns_dict.items()
+                },
+                cls=self.__class__,
+                **blocks,
+            ),
+        )
 
     def drop_columns(self, columns: str | Iterable[str]) -> Self:
         r"""Return a table with ``columns`` removed.
@@ -1141,7 +1140,7 @@ class TableTensor(Tensor):
         columns = {columns} if isinstance(columns, str) else set(columns)
 
         for column in columns:
-            if column not in self._column_to_loc:
+            if column not in self._stypes:
                 raise KeyError(column)
 
         columns = set(chain.from_iterable(self._columns.values())) - columns
@@ -1355,8 +1354,9 @@ def _alias(inp: TableTensor) -> TableTensor:
     blocks = {
         stype: aten.alias.default(tensor) for stype, tensor in inp.items()
     }
-    return inp.__class__(
-        columns=cast(dict[StypeLike, tuple[str, ...]], inp._columns),
+    return TableTensor._make_table_tensor(
+        columns={str(stype): names for stype, names in inp._columns.items()},
+        cls=inp.__class__,
         **blocks,
     )
 
@@ -1416,8 +1416,9 @@ def _to_dtype_layout(
         )
         for stype, tensor in inp.items()
     }
-    return inp.__class__(
-        columns=cast(dict[StypeLike, tuple[str, ...]], inp._columns),
+    return TableTensor._make_table_tensor(
+        columns={str(stype): names for stype, names in inp._columns.items()},
+        cls=inp.__class__,
         **blocks,
     )
 
@@ -1519,8 +1520,9 @@ def _contiguous(
         stype: tensor.contiguous(memory_format=memory_format)
         for stype, tensor in inp.items()
     }
-    return inp.__class__(
-        columns=cast(dict[StypeLike, tuple[str, ...]], inp._columns),
+    return TableTensor._make_table_tensor(
+        columns={str(stype): names for stype, names in inp._columns.items()},
+        cls=inp.__class__,
         **blocks,
     )
 
@@ -1538,8 +1540,9 @@ def _pin_memory(inp: TableTensor) -> TableTensor:
         stype: tensor.pin_memory() if tensor.numel() > 0 else tensor
         for stype, tensor in inp.items()
     }
-    return inp.__class__(
-        columns=cast(dict[StypeLike, tuple[str, ...]], inp._columns),
+    return TableTensor._make_table_tensor(
+        columns={str(stype): names for stype, names in inp._columns.items()},
+        cls=inp.__class__,
         **blocks,
     )
 
@@ -1719,8 +1722,9 @@ def _unsqueeze(inp: TableTensor, dim: int) -> TableTensor:
             f"{inp.__class__.__name__!r}"
         )
 
-    return inp.__class__(
-        columns=cast(dict[StypeLike, tuple[str, ...]], inp._columns),
+    return TableTensor._make_table_tensor(
+        columns={str(stype): names for stype, names in inp._columns.items()},
+        cls=inp.__class__,
         **blocks,
     )
 
@@ -1749,8 +1753,9 @@ def _expand(
         )
         for stype, tensor in inp.items()
     }
-    return inp.__class__(
-        columns=cast(dict[StypeLike, tuple[str, ...]], inp._columns),
+    return TableTensor._make_table_tensor(
+        columns={str(stype): names for stype, names in inp._columns.items()},
+        cls=inp.__class__,
         **blocks,
     )
 
@@ -1770,8 +1775,9 @@ def _transpose(inp: TableTensor, dim0: int, dim1: int) -> TableTensor:
             f"{inp.__class__.__name__!r}"
         )
 
-    return inp.__class__(
-        columns=cast(dict[StypeLike, tuple[str, ...]], inp._columns),
+    return TableTensor._make_table_tensor(
+        columns={str(stype): names for stype, names in inp._columns.items()},
+        cls=inp.__class__,
         **blocks,
     )
 
@@ -1788,8 +1794,9 @@ def _permute(inp: TableTensor, dims: Sequence[int]) -> TableTensor:
             f"Can't permute the column dimension of {inp.__class__.__name__!r}"
         )
 
-    return inp.__class__(
-        columns=cast(dict[StypeLike, tuple[str, ...]], inp._columns),
+    return TableTensor._make_table_tensor(
+        columns={str(stype): names for stype, names in inp._columns.items()},
+        cls=inp.__class__,
         **blocks,
     )
 
@@ -1867,8 +1874,9 @@ def _slice(
         for stype, tensor in inp.items()
     }
 
-    return inp.__class__(
-        columns=cast(dict[StypeLike, tuple[str, ...]], inp._columns),
+    return TableTensor._make_table_tensor(
+        columns={str(stype): names for stype, names in inp._columns.items()},
+        cls=inp.__class__,
         **blocks,
     )
 
@@ -1895,8 +1903,9 @@ def _narrow(
         for stype, tensor in inp.items()
     }
 
-    return inp.__class__(
-        columns=cast(dict[StypeLike, tuple[str, ...]], inp._columns),
+    return TableTensor._make_table_tensor(
+        columns={str(stype): names for stype, names in inp._columns.items()},
+        cls=inp.__class__,
         **blocks,
     )
 
@@ -1949,8 +1958,11 @@ def _split(
 
     stypes = tuple(tensors_dict.keys())
     return tuple(
-        inp.__class__(
-            columns=cast(dict[StypeLike, tuple[str, ...]], inp._columns),
+        TableTensor._make_table_tensor(
+            columns={
+                str(stype): names for stype, names in inp._columns.items()
+            },
+            cls=inp.__class__,
             **dict(zip(stypes, blocks)),
         )
         for blocks in zip(*tensors_dict.values())
@@ -1978,8 +1990,11 @@ def _split_with_sizes(
 
     stypes = tuple(blocks_dict.keys())
     return tuple(
-        inp.__class__(
-            columns=cast(dict[StypeLike, tuple[str, ...]], inp._columns),
+        TableTensor._make_table_tensor(
+            columns={
+                str(stype): names for stype, names in inp._columns.items()
+            },
+            cls=inp.__class__,
             **dict(zip(stypes, blocks)),
         )
         for blocks in zip(*blocks_dict.values())
@@ -1987,6 +2002,7 @@ def _split_with_sizes(
 
 
 @TableTensor.implements(aten.index_select.default)
+@preserve_autograd_state
 def _index_select(
     inp: TableTensor,
     dim: int,
@@ -2001,13 +2017,15 @@ def _index_select(
         stype: tensor.index_select(dim, index) for stype, tensor in inp.items()
     }
 
-    return inp.__class__(
-        columns=cast(dict[StypeLike, tuple[str, ...]], inp._columns),
+    return TableTensor._make_table_tensor(
+        columns={str(stype): names for stype, names in inp._columns.items()},
+        cls=inp.__class__,
         **blocks,
     )
 
 
 @TableTensor.implements(aten.index.Tensor)
+@preserve_autograd_state
 def _index(
     inp: TableTensor,
     indices: Sequence[Tensor | None],
@@ -2089,8 +2107,9 @@ def _cat(tensors: Sequence[Tensor], dim: int = 0) -> TableTensor:
             for stype, _ in TableTensor.items(ref)
         }
 
-    return ref.__class__(
-        columns=cast("dict[StypeLike, tuple[str, ...]]", columns),
+    return TableTensor._make_table_tensor(
+        columns={str(stype): names for stype, names in columns.items()},
+        cls=ref.__class__,
         **blocks,
     )
 
@@ -2123,8 +2142,9 @@ def _stack(tensors: Sequence[Tensor], dim: int = 0) -> TableTensor:
         for stype in ref._columns
     }
 
-    return ref.__class__(
-        columns=cast(dict[StypeLike, tuple[str, ...]], ref._columns),
+    return TableTensor._make_table_tensor(
+        columns={str(stype): names for stype, names in ref._columns.items()},
+        cls=ref.__class__,
         **blocks,
     )
 
@@ -2175,7 +2195,8 @@ def _align_like(inp: TableTensor, ref: TableTensor) -> TableTensor:
         else:
             blocks[stype] = inp.blocks[stype]
 
-    return inp.__class__(
-        columns=cast(Mapping[StypeLike, Sequence[str]], ref._columns),
+    return TableTensor._make_table_tensor(
+        columns={str(stype): names for stype, names in ref._columns.items()},
+        cls=inp.__class__,
         **blocks,
     )

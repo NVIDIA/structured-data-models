@@ -1,0 +1,138 @@
+description: >-
+  Each row is one C function (a module) of JM1, a NASA real-time predictive ground system
+  that uses simulations to generate predictions, from the NASA Metrics Data Program as released
+  in the PROMISE repository in December 2004 (10,885 modules); TabArena took the OpenML copy
+  unchanged. The features are static code measures from the McCabe and Halstead extractors:
+  line counts, flow-graph complexity and operator and operand counts. The target says whether
+  the module has one or more reported defects, that is, was changed for at least one error
+  report. About one module in five (19 percent) is defective, so with no other evidence the
+  call leans to False. Engineer's note. Defects concentrate in large, complex modules, but
+  on this whole-system data the signal is weak: the donors' Naive Bayes caught only 25 percent
+  of defective JM1 modules at a 20 percent false-alarm rate. First, size: total lines (loc),
+  Halstead length n and volume v, and the operator and operand counts. NASA IV&V studies found
+  modules over 200 lines significantly more error-prone, and averaged over five NASA projects
+  the rule loc of 50 or more caught many of the defective modules while flagging few clean
+  ones. Second, decision complexity, which largely tracks size: v(g) above 10 is McCabe's
+  threshold and NASA in-house studies found 20 a better cut; essential complexity ev(g) above
+  4 (unstructured code; 1 means fully structured) and design complexity iv(g) above 4 are
+  classic inspection triggers. Third, Halstead held that hard-to-read code is fault-prone,
+  so higher difficulty d, effort e, time t and error estimate b lean defective, as does a
+  low program level l. Comment and blank line counts have no published threshold. The measures
+  are heavy-tailed (many small modules, a few huge ones), so compare them on a log scale.
+  The file repeats many metric profiles, hundreds of them with opposite labels, and a few
+  rows miss operator and operand counts without documented meaning. Reading a row: a short
+  module (a few dozen lines or fewer) with v(g) of 1 to 3 and ev(g) of 1 is the clean case;
+  one of hundreds of lines with v(g) above 10 to 20 and ev(g) above 4 leans defective, yet
+  across the NASA projects such flagged modules were defective only some of the time. Confident
+  calls are warranted only for small, simple modules, toward False; every call toward True
+  is a close one.
+column_descriptions:
+  "loc": >-
+    McCabe's count of lines in the module, blank and comment lines included; the main size
+    measure, higher leans defective; NASA studies flag modules over 200 lines.
+  "v(g)": >-
+    McCabe cyclomatic complexity, the number of linearly independent paths (edges minus nodes
+    plus 2), minimum 1; tracks size; above 10 (McCabe) or 20 (NASA studies) leans defective.
+  "ev(g)": >-
+    McCabe essential complexity, how unstructured the control flow is: 1 for fully structured
+    code, never above v(g); above 4 leans defective.
+  "iv(g)": >-
+    McCabe design complexity, the cyclomatic complexity of the flow graph reduced to the calls
+    to other modules, at most v(g); above 4 leans defective.
+  "n": >-
+    Halstead length, total operators plus total operands; a size measure, higher leans defective.
+  "v": >-
+    Halstead volume, length times log2 of the vocabulary (unique operators plus unique operands);
+    a size measure, higher leans defective.
+  "l": >-
+    Halstead program level, the inverse of difficulty d (the PROMISE notes call it program
+    length), 0 to about 1.3; lower means harder code and leans defective.
+  "d": >-
+    Halstead difficulty, 1/l, rising with unique operators and with repeated use of operands;
+    higher means harder-to-read code and leans defective.
+  "i": >-
+    Halstead intelligence content, l times v, the content of the algorithm independent of
+    language; no documented threshold or direction.
+  "e": >-
+    Halstead effort, d times v, the estimated mental effort to write the module; heavy-tailed,
+    higher leans defective.
+  "b": >-
+    Halstead error estimate, the estimated number of errors in the module (here equal to v/3000,
+    a rescaled volume); higher leans defective.
+  "t": >-
+    Halstead estimate of the time to write the module, e/18 seconds; heavy-tailed, higher
+    leans defective.
+  "lOCode": >-
+    Halstead's count of the lines of code in the module; a size measure, higher leans defective.
+  "lOComment": >-
+    Lines that hold only comments; no published threshold.
+  "lOBlank": >-
+    Blank lines in the module; no published threshold.
+  "locCodeAndComment": >-
+    Lines that hold both code and a comment; usually 0; no published threshold.
+  "uniq_Op": >-
+    Number of unique operators (n1); grows with size; rare missing values have no documented
+    meaning.
+  "uniq_Opnd": >-
+    Number of unique operands (n2): variables, constants and called function names; grows
+    with size; rare missing values.
+  "total_Op": >-
+    Total operator occurrences (N1); a size measure, higher leans defective; rare missing
+    values.
+  "total_Opnd": >-
+    Total operand occurrences (N2); a size measure, higher leans defective; rare missing values.
+  "branchCount": >-
+    Number of branches, the flow-graph edges leaving decision nodes, so it rises with v(g);
+    more branches mean more paths to test; rare missing values.
+class_descriptions:
+  "False": >-
+    no reported defect: the module was not changed for any error report
+  "True": >-
+    one or more reported defects: the module was changed for at least one error report
+sources:
+  - >-
+    JM1 description (C, real-time predictive ground system, McCabe and Halstead extractors,
+    module = function), attribute list, metric definitions, Halstead argument that hard-to-read
+    code is fault-prone, McCabe v(G) > 10 rule, Naive Bayes PD 25 percent at PF 20 percent
+    on JM1: https://www.openml.org/api/v1/json/data/1053
+  - >-
+    TabArena curation (OpenML 1053 taken as is, selected as the largest of the NASA defect
+    sets): https://www.openml.org/api/v1/json/data/46979
+  - >-
+    TabArena curation script (no changes beyond shuffling): https://github.com/TabArena/tabarena_dataset_curation/blob/main/dataset_creation_scripts/datasets/jm1/jm1.py
+  - >-
+    PROMISE ARFF header for jm1, defects {false,true}, module has or has not one or more reported
+    defects, donor and date: https://web.archive.org/web/2010/http://promise.site.uottawa.ca/SERepository/datasets/jm1.arff
+  - >-
+    Menzies and Di Stefano 2004, JM1 10,885 C modules with 19 percent defective; Delphi detectors
+    v(g) >= 10, iv(g) >= 4; loc >= 50.7 gives PD 0.46 at PF 0.08; precision of the recommended
+    size and complexity detectors 0.25 to 0.61; means over five NASA projects: https://web.archive.org/web/2021/http://menzies.us/pdf/03blind.pdf
+  - >-
+    Menzies, DiStefano, Orrego and Chapman 2004, defect counts converted to booleans; JM1
+    a whole-system (level 1) set with the lowest PD and precision: https://web.archive.org/web/2022/http://menzies.us/pdf/04psm.pdf
+  - >-
+    Menzies, Greenwald and Frank 2007, defective = error count >= 1; exponential (heavy-tailed)
+    attribute distributions and log filtering; v(g) highly correlated with lines of code;
+    McCabe inspection rule v(g) > 10 or iv(g) > 4; best attributes vary and predictors are
+    probabilistic: https://web.archive.org/web/2020/http://menzies.us/pdf/06learnPredict.pdf
+  - >-
+    NASA MDP line-count definitions; over 200 lines significantly increases errors in two
+    IV&V studies; comment and blank lines without threshold: https://web.archive.org/web/2007/http://mdp.ivv.nasa.gov:80/loc_metrics.html
+  - >-
+    NASA MDP complexity definitions; v(G) McCabe threshold 10, in-house studies found 20 a
+    better predictor; ev(G) measures unstructured constructs, threshold 4; iv(G) at most v(G),
+    a predictor of error: https://web.archive.org/web/2007/http://mdp.ivv.nasa.gov:80/complexity_metrics.html
+  - >-
+    NASA MDP Halstead definitions (length, volume, level L = (2/n1)(n2/N2), difficulty D =
+    1/L, effort E = D*V, error estimate B, time T = E/18): https://web.archive.org/web/2007/http://mdp.ivv.nasa.gov:80/halstead_metrics.html
+  - >-
+    NASA MDP branch count, unique operator and operand definitions: https://web.archive.org/web/2007/http://mdp.ivv.nasa.gov:80/count_metrics.html
+  - >-
+    NASA MDP error count: a module counts an error when changed for an error report: https://web.archive.org/web/2007/http://mdp.ivv.nasa.gov:80/error_metrics.html
+  - >-
+    Watson and McCabe 1996, NIST SP 500-235: more complex modules more error-prone, limit
+    of 10, ev(G) = 1 for fully structured code: https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication500-235.pdf
+  - >-
+    Shepperd, Song, Sun and Mair 2013, PROMISE JM1 data quality: 2,628 identical cases, 889
+    inconsistent cases (same features, different labels), 5 cases with missing values, 1,294
+    cases with conflicting values: https://ualresearchonline.arts.ac.uk/id/eprint/6099/

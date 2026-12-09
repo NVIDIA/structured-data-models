@@ -1,0 +1,126 @@
+description: >-
+  Each row is one browsing session on columbia.com.tr, the Turkish online store of Columbia
+  Sportswear (outdoor clothing and footwear), whose data its Turkish retailer Gozalan Group
+  shared with Sakar, Polat, Katircioglu and Kastro (Neural Computing and Applications, 2019).
+  The 12,330 sessions span one year, each from a different user, to avoid tying the data to
+  one campaign, special day, user profile or period. Page counts and seconds spent on administrative
+  (account management), informational (site, contact and address) and product pages come from
+  the URLs visited; BounceRates, ExitRates and PageValues are Google Analytics metrics of
+  the pages visited, averaged over the session. True means the session ended in a transaction:
+  1,908 sessions, 15.5 percent, so with no other evidence the call leans firmly to False.
+  TabArena changed nothing but the row order. Analyst's note: PageValues is the strongest
+  field, ranked first by every filter the authors used. Google Analytics credits a page with
+  the revenue of purchases that followed it in a session, spread over its views, and gives
+  0 to a page never visited in a session with a transaction, so a session averaging 0 leans
+  firmly to False, and the higher the value, the stronger the lean to True. Next come ExitRates
+  (second by correlation) and BounceRates, which move together: a high exit rate means the
+  pages visited are often where sessions end, and Google treats a high bounce rate as bad
+  for a shop that needs visitors to go past one page, so higher rates lean to False. More
+  product pages and more time on them lean to True, as purchase probability rises with pages
+  viewed, but they largely repeat PageValues. Month, Weekend, Region and Informational_Duration
+  added unique information in the authors' best six-field model, with no published direction.
+  SpecialDay, VisitorType, OperatingSystems, Browser and TrafficType rank low or mixed and
+  carry little signal on their own. Reading a row: positive PageValues with many product pages
+  and low exit and bounce rates leans True; PageValues of 0 with few pages and high exit or
+  bounce rates is the clear False case. Confident calls are warranted for that False case;
+  on the natural class mix the authors' models found only about 57 percent of buying sessions,
+  so call True only on a clearly positive PageValues backed by long product browsing.
+column_descriptions:
+  "Administrative": >-
+    number of account management pages visited in the session; more pages of any kind tend
+    to go with buying; sixth by correlation
+  "Administrative_Duration": >-
+    seconds spent on account management pages in the session; modest signal, ranked mid-table
+    by the authors' filters
+  "Informational": >-
+    number of pages about the site, its contact and address information visited in the session;
+    little signal on its own
+  "Informational_Duration": >-
+    seconds spent on those informational pages; weak on its own, but kept in the authors'
+    best six-field model for its unique information
+  "ProductRelated": >-
+    number of product pages visited in the session; more leans to True (third by correlation),
+    though it largely repeats PageValues
+  "ProductRelated_Duration": >-
+    seconds spent on product pages in the session; longer leans to True (fourth by correlation),
+    though it largely repeats PageValues
+  "BounceRates": >-
+    average Google Analytics bounce rate of the pages visited: share of sessions entering
+    on a page that left without another request, 0 to 0.2; higher leans to False
+  "ExitRates": >-
+    average Google Analytics exit rate of the pages visited: share of a page's views that
+    were the last in their session, 0 to 0.2; second strongest field, higher leans to False
+  "PageValues": >-
+    average Google Analytics page value of the pages visited: revenue of purchases that followed
+    a page, spread over its views; strongest field: 0 leans firmly to False, higher leans
+    increasingly to True
+  "SpecialDay": >-
+    closeness to a special day such as Valentine's or Mother's Day, 0 to 1, peaking ahead
+    of it (February 8 for Valentine's); the authors call such sessions likelier to buy, yet
+    rank it low
+  "Month": >-
+    month of the session, February to December with January and April absent ('June' spelled
+    out); kept in the authors' best model for unique information, no published direction
+  "OperatingSystems": >-
+    visitor's operating system as an integer code with no published key; little signal on
+    its own
+  "Browser": >-
+    visitor's browser as an integer code with no published key; little signal on its own,
+    near last in every ranking
+  "Region": >-
+    region the session started from, integer code 1 to 9 with no published key; kept in the
+    authors' best six-field model, no published direction
+  "TrafficType": >-
+    traffic source that brought the visitor, such as a banner, SMS or direct visit, as an
+    integer code with no published key; modest signal, sixth by mutual information
+  "VisitorType": >-
+    Returning_Visitor, New_Visitor or Other (undocumented); ranked mid-table, and studies
+    of other stores disagree on whether returning visitors buy more, so little signal on its
+    own
+  "Weekend": >-
+    True if the visit fell on a weekend; little signal on its own (near last by correlation,
+    though fourth by the redundancy-aware filter)
+class_descriptions:
+  "False": >-
+    the session did not end with a transaction (84.5 percent of sessions)
+  "True": >-
+    the session ended with a transaction, a purchase (15.5 percent of sessions)
+sources:
+  - >-
+    Sessions, one per user over one year, 84.5 percent (10,422) without and 15.5 percent (1,908)
+    with shopping, page category and Google Analytics feature definitions, Special Day definition
+    (nonzero February 2 to 12, peak 1 on February 8 for Valentine's Day): UCI Online Shoppers
+    Purchasing Intention page and API: https://archive.ics.uci.edu/dataset/468/online+shoppers+purchasing+intention+dataset
+    and https://archive.ics.uci.edu/api/dataset?id=468
+  - >-
+    Table 1 and 2 feature definitions (administrative = account management pages, informational
+    = site, communication and address pages, durations in seconds, page metrics averaged over
+    the pages visited, traffic type examples banner, SMS, direct), Table 10 rankings (Page
+    value first by correlation, mutual information and mRMR; Exit rate second, Bounce rate
+    highly correlated with it; product pages closely related to the class but redundant with
+    Page value), Table 11 best model of the top 6 mRMR fields (Page value, Month, Exit rate,
+    Weekend, Informational duration, Region), Tables 3 to 5 true positive rates of 0.42 to
+    0.57 on the original class mix, acknowledgement that Gozalan Group shared columbia.com.tr
+    data: Sakar, Polat, Katircioglu and Kastro (2019), Neural Computing and Applications 31,
+    6893-6908, https://doi.org/10.1007/s00521-018-3523-0 (full text read at https://web.archive.org/web/2024/https://www.scribd.com/document/507087413/Sakar2019-Article-Real-timePredictionOfOnlineSho)
+  - >-
+    Gozalan retails Columbia Sportswear (outdoor wear, sportswear, footwear) in Turkey with
+    an online shop: https://gozalan.com.tr/en/sektorler/perakende/columbia-sportswear/
+  - >-
+    TabArena curation comments: https://www.openml.org/api/v1/json/data/46947
+  - >-
+    TabArena curation code (rows shuffled, nothing else changed): https://github.com/TabArena/tabarena_dataset_curation/blob/main/dataset_creation_scripts/datasets/online_shoppers_intention/online_shoppers_intention.py
+  - >-
+    Page Value definition and formula; a page never visited in a session with a transaction
+    has a Page Value of 0: https://support.google.com/analytics/answer/2695658
+  - >-
+    Bounce rate definition; a high bounce rate is bad when a site's success depends on users
+    viewing more than one page, such as product and checkout pages: https://support.google.com/analytics/answer/1009409
+  - >-
+    Exit rate definition (share of a page's views that were the last in the session) versus
+    bounce rate: https://support.google.com/analytics/answer/2525491
+  - >-
+    Purchase probability rises with the number of pages viewed across datasets, product pages
+    raise it; returning visits converting poorly, against prior claims that returning visitors
+    buy more: Moe, Chipman, George and McCulloch (2002), A Bayesian Treed Model of Online
+    Purchasing Behavior Using In-Store Navigational Clickstream: https://www.rob-mcculloch.org/some_papers_and_talks/papers/working/WendyTreePaper.pdf

@@ -23,13 +23,17 @@ def _attn_fwd__qk_e4m3__pv_e4m3__scale_head_kernel(
     out_ptr,
     n_q_heads: tl.constexpr,
     n_kv_heads: tl.constexpr,
-    # TODO: Avoid recompiling for each query and context length.
-    n_queries: tl.constexpr,
-    n_context: tl.constexpr,
+    n_queries,
+    n_context,
+    # V may have zero rows past n_context for aligned loads; partial tiles
+    # read them with zero weights.
+    v_stride,
     head_dim: tl.constexpr,
     attn_scale: tl.constexpr,
     block_q: tl.constexpr,
     block_kv: tl.constexpr,
+    # Whether block_kv divides n_context, so no tile needs bounds masks.
+    even_context: tl.constexpr,
     acc_flush_tiles: tl.constexpr,
     scale_weights_in_exp: tl.constexpr,
     fuse_score_scale: tl.constexpr,
@@ -49,7 +53,8 @@ def _attn_fwd__qk_e4m3__pv_e4m3__scale_head_kernel(
     )
     # Tensors may exceed 2**31 elements, so widen per-head offsets to int64.
     q_offset = batch_query_head.to(tl.int64) * n_queries * head_dim
-    kv_offset = batch_kv_head.to(tl.int64) * n_context * head_dim
+    k_offset = batch_kv_head.to(tl.int64) * n_context * head_dim
+    v_offset = batch_kv_head.to(tl.int64) * v_stride * head_dim
     rows = query_block * block_q + tl.arange(0, block_q)
     cols = tl.arange(0, block_kv)
     dims = tl.arange(0, head_dim)
@@ -72,30 +77,36 @@ def _attn_fwd__qk_e4m3__pv_e4m3__scale_head_kernel(
     if acc_flush_tiles > 0:
         outer_acc = tl.full((block_q, head_dim), 0, tl.float32)
         outer_max = tl.full((block_q,), -float("inf"), tl.float32)
-    for start in range(tl.cdiv(n_context, block_kv)):  # ty: ignore[invalid-argument-type]
+    k_ptrs = k_ptr + k_offset + cols[None, :] * head_dim + dims[:, None]
+    v_ptrs = v_ptr + v_offset + cols[:, None] + dims[None, :] * v_stride
+    # A trip count known to be positive saves registers.
+    n_tiles = tl.maximum(tl.cdiv(n_context, block_kv), 1)  # ty: ignore[invalid-argument-type]
+    for start in range(n_tiles):
         # 1. Tiled QK^T: reduce over channels to get [block_q, block_kv].
         indices = start * block_kv + cols
-        k = tl.load(
-            k_ptr + kv_offset + indices[None, :] * head_dim + dims[:, None],
-            mask=indices[None, :] < n_context,
-            other=0.0,
-        )
+        if even_context:
+            k = tl.load(k_ptrs)
+        else:
+            k = tl.load(k_ptrs, mask=indices[None, :] < n_context, other=0.0)
         score = tl.dot(q, k, max_num_imprecise_acc=32)
 
         # 2. Online softmax: update row maxima and weight sums across tiles.
         if fuse_score_scale and attn_scale > 0:
-            score = tl.where(
-                indices[None, :] < n_context, score, -float("inf")
-            )
+            if not even_context:
+                score = tl.where(
+                    indices[None, :] < n_context, score, -float("inf")
+                )
             new_max = tl.maximum(row_max, tl.max(score, 1) * score_scale)  # ty: ignore[invalid-argument-type]
             shift = new_max - 8.0 if scale_weights_in_exp else new_max
             weights = tl.exp2(score * score_scale - shift[:, None])
         else:
-            score = tl.where(
-                indices[None, :] < n_context,
-                score * score_scale,
-                -float("inf"),
-            )
+            score *= score_scale
+            # Only the last tile of an uneven context has columns to mask.
+            if not even_context:  # noqa: SIM102 - constexpr guard.
+                if start + 1 == n_tiles:
+                    score = tl.where(
+                        indices[None, :] < n_context, score, -float("inf")
+                    )
             new_max = tl.maximum(row_max, tl.max(score, 1))  # ty: ignore[invalid-argument-type]
             if scale_weights_in_exp:
                 weights = tl.exp2(score - (new_max[:, None] - 8.0))
@@ -106,12 +117,10 @@ def _attn_fwd__qk_e4m3__pv_e4m3__scale_head_kernel(
         acc *= correction[:, None]
 
         # 3. Tiled weights-V: reduce over context to get [block_q, head_dim].
-        v_offsets = indices[:, None] + dims[None, :] * n_context
-        v = tl.load(
-            v_ptr + kv_offset + v_offsets,
-            mask=indices[:, None] < n_context,
-            other=0.0,
-        )
+        if even_context:
+            v = tl.load(v_ptrs)
+        else:
+            v = tl.load(v_ptrs, mask=indices[:, None] < v_stride, other=0.0)
         acc = tl.dot(
             (weights if scale_weights_in_exp else weights * 256.0).to(
                 tl.float8e4nv
@@ -120,10 +129,12 @@ def _attn_fwd__qk_e4m3__pv_e4m3__scale_head_kernel(
             acc,
             max_num_imprecise_acc=32,
         )
+        k_ptrs += block_kv * head_dim
+        v_ptrs += block_kv
         # Periodically flush the dot accumulator to FP32 for long L4 contexts.
         if acc_flush_tiles > 0:  # noqa: SIM102 - constexpr guard avoids modulo zero.
             if ((start + 1) % acc_flush_tiles == 0) | (  # ty: ignore[unsupported-operator]
-                start + 1 == tl.cdiv(n_context, block_kv)  # ty: ignore[invalid-argument-type]
+                start + 1 == n_tiles
             ):
                 outer_acc = (
                     outer_acc * tl.exp2(outer_max - new_max)[:, None] + acc
@@ -167,28 +178,40 @@ def attn_fwd__qk_e4m3__pv_e4m3__scale_head(
     n = k.size(-2)
     # Q/K are [batch, heads, sequence, channels]; V is transposed.
     output = q.new_empty(q.shape, dtype=dtype)
-    grid = (triton.cdiv(m, query_tile), b * h)  # ty: ignore[invalid-argument-type]
+    # CUDA grids allow at most 65,535 programs along the batch-head axis.
+    batch_tile = 65_535 // h
     with torch.cuda.device(q.device):
-        cast(Any, _attn_fwd__qk_e4m3__pv_e4m3__scale_head_kernel)[grid](
-            q,
-            k,
-            v,
-            qs,
-            ks,
-            vs,
-            output,
-            n_q_heads=h,
-            n_kv_heads=k.size(1),
-            n_queries=m,
-            n_context=n,
-            head_dim=d,
-            attn_scale=d**-0.5 if scale is None else scale,
-            block_q=query_tile,
-            block_kv=context_tile,
-            acc_flush_tiles=accumulation_chunk,
-            scale_weights_in_exp=scale_weights_in_exp,
-            fuse_score_scale=fuse_score_scale,
-            num_warps=warps,
-            num_stages=stages,
-        )
+        for start in range(0, b, batch_tile):
+            batch = slice(start, start + batch_tile)
+            grid = (triton.cdiv(m, query_tile), min(batch_tile, b - start) * h)  # ty: ignore[invalid-argument-type]
+            cast(Any, _attn_fwd__qk_e4m3__pv_e4m3__scale_head_kernel)[grid](
+                q[batch],
+                k[batch],
+                v[batch],
+                qs[batch],
+                ks[batch],
+                vs[batch],
+                output[batch],
+                n_q_heads=h,
+                n_kv_heads=k.size(1),
+                n_queries=m,
+                n_context=n,
+                v_stride=v.size(-1),
+                head_dim=d,
+                attn_scale=d**-0.5 if scale is None else scale,
+                block_q=query_tile,
+                block_kv=context_tile,
+                # An empty context runs one masked tile.
+                even_context=n > 0 and n % context_tile == 0,
+                # Contexts of at most one chunk need no flush.
+                acc_flush_tiles=accumulation_chunk
+                if n > accumulation_chunk * context_tile
+                else 0,
+                scale_weights_in_exp=scale_weights_in_exp,
+                fuse_score_scale=fuse_score_scale,
+                num_warps=warps,
+                num_stages=stages,
+                enable_fp_fusion=True,
+            )
+
     return output

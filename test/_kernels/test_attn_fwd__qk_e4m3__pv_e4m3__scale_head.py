@@ -1,13 +1,13 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-from typing import Any, cast
+from typing import Any
 
 import pytest
 import torch
 from torch import Tensor
 
-from sdm.cache import Float8PerHead, KVCacheEntry
+from sdm.cache import Float8Tensor
 
 pytest.importorskip("triton")
 from sdm._kernels.triton.attn_fwd__qk_e4m3__pv_e4m3__scale_head import (
@@ -27,11 +27,10 @@ pytestmark = [
 def quantize(x: Tensor) -> tuple[Tensor, Tensor]:
     # [B, H, S, D] -> FP8 [B, H, S, D] and FP32 per-head scales [B, H, 1, 1].
     x = x.transpose(1, 2)
-    entry = Float8PerHead().quantize(KVCacheEntry(key=x, value=x))
-    scale = cast(Tensor, entry.key_scale)
+    quantized = Float8Tensor.quantize(x, dim=(-3, -1))
     return (
-        entry.key.transpose(1, 2).contiguous(),
-        scale.transpose(1, 2).contiguous(),
+        quantized.qdata.transpose(1, 2).contiguous(),
+        quantized.scale.transpose(1, 2).contiguous(),
     )
 
 
@@ -154,6 +153,83 @@ def test_periodic_attention_matches_cached_query_slice(
         ).sqrt()
         assert relative_rms < 0.08
         assert cached.isfinite().all()
+
+
+@pytest.mark.parametrize("optimized", [False, True])
+@pytest.mark.parametrize("context", [513, 8193])
+def test_padded_values_get_no_weight(context: int, optimized: bool) -> None:
+    with torch.inference_mode():
+        q = torch.randn(1, 8, 129, 64, device="cuda", dtype=torch.float16)
+        k = torch.randn(1, 2, context, 64, device="cuda", dtype=torch.float16)
+        q8, qs = quantize(q)
+        k8, ks = quantize(k)
+        v8, vs = quantize(torch.randn_like(k))
+        v8 = v8.transpose(-1, -2)
+        # Pad V rows with the largest FP8 value, so weight on them shows.
+        padded = torch.full(
+            size=(*v8.shape[:-1], context + 16 - context % 16),
+            fill_value=448.0,
+            device="cuda",
+        ).to(torch.float8_e4m3fn)
+        padded[..., :context] = v8
+        opts: dict[str, Any] = {
+            "qs": qs,
+            "ks": ks,
+            "vs": vs,
+            "dtype": q.dtype,
+            "query_tile": 128,
+            "accumulation_chunk": 0 if optimized else 16,
+            "scale_weights_in_exp": optimized,
+            "fuse_score_scale": optimized,
+        }
+        torch.testing.assert_close(
+            actual=attn_fwd__qk_e4m3__pv_e4m3__scale_head(
+                q=q8, k=k8, v=padded, **opts
+            ),
+            expected=attn_fwd__qk_e4m3__pv_e4m3__scale_head(
+                q=q8, k=k8, v=v8.contiguous(), **opts
+            ),
+            rtol=1e-3,
+            atol=2e-5,
+        )
+
+
+def test_launch_over_grid_limit() -> None:
+    # 8,193 batch elements x 8 heads exceed the 65,535 programs CUDA allows
+    # along the batch-head grid axis, so the last 2 run in a second launch.
+    with torch.inference_mode():
+        q = torch.randn(8193, 8, 1, 64, device="cuda", dtype=torch.float16)
+        k = torch.randn(8193, 8, 16, 64, device="cuda", dtype=torch.float16)
+        q8, qs = quantize(q)
+        k8, ks = quantize(k)
+        v8, vs = quantize(torch.randn_like(k))
+        v8 = v8.transpose(-1, -2).contiguous()
+        out = attn_fwd__qk_e4m3__pv_e4m3__scale_head(
+            q=q8,
+            k=k8,
+            v=v8,
+            qs=qs,
+            ks=ks,
+            vs=vs,
+            dtype=q.dtype,
+            query_tile=128,
+        )
+        # The last 3 cover both launches and the boundary between them.
+        torch.testing.assert_close(
+            actual=out[-3:],
+            expected=attn_fwd__qk_e4m3__pv_e4m3__scale_head(
+                q=q8[-3:],
+                k=k8[-3:],
+                v=v8[-3:],
+                qs=qs[-3:],
+                ks=ks[-3:],
+                vs=vs[-3:],
+                dtype=q.dtype,
+                query_tile=128,
+            ),
+            rtol=0,
+            atol=0,
+        )
 
 
 @pytest.mark.parametrize(("query_heads", "kv_heads"), [(3, 2), (1, 2), (2, 0)])

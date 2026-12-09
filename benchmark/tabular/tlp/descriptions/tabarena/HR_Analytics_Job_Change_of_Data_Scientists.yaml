@@ -1,0 +1,86 @@
+description: >-
+  Each row is one person who signed up for the courses of a training institute in analytics
+  and data science. Analytics Vidhya set the data for its Student DataFest 2018 hackathon
+  (July 2018) and reran it as JanataHack: HR Analytics (May 2020); Kaggle user arashnic republished
+  it in December 2020, and TabArena uses that 19,158-row training file, dropping only the
+  enrollee ID. The institute was expanding into recruitment for client firms that hire in
+  the same domain and, before connecting enrollees with them, wanted to know which enrollees
+  were really looking for new employment; the Kaggle page frames the alternative as working
+  for the company after the training. The columns hold what enrollees gave at signup and enrollment:
+  demographics, education, work experience and their current employer, plus the training hours
+  they completed. Cities are anonymized codes. Blanks in the categorical columns appear as
+  the string 'nan', with no reason given; only experience has true missing values (65 rows).
+  The target is the provider's 1 (looking for a job change) or 0 (not looking), which TabArena
+  relabelled Yes and No; 4,777 of the 19,158 enrollees (24.9 percent) are Yes, so absent other
+  evidence the call leans to No.
+column_descriptions:
+  "city": >-
+    the enrollee's city as an anonymized code (123 codes such as city_103)
+  "city_development_index": >-
+    development index of the enrollee's city, scaled (0.45 to 0.95, median 0.91; higher is
+    more developed); a property of the city, so all enrollees of one city share it; the provider
+    gives no formula, while UN-Habitat's City Development Index averages sub-indices of city
+    product, infrastructure, waste, health and education
+  "gender": >-
+    Male, Female, Other, or 'nan' when not given
+  "relevent_experience": >-
+    spelled as in the source: 'Has relevent experience' or 'No relevent experience', whether
+    the enrollee has relevant experience as recorded at signup
+  "enrolled_university": >-
+    type of university course the enrollee is enrolled in, if any: no_enrollment, Full time
+    course, Part time course, or 'nan'
+  "education_level": >-
+    education level: Primary School, High School, Graduate, Masters, Phd, or 'nan'
+  "major_discipline": >-
+    major discipline of study: STEM, Business Degree, Arts, Humanities, No Major, Other, or
+    'nan'
+  "experience": >-
+    total work experience in years, as text: '<1', '1' to '20', or '>20'; missing for 65 enrollees
+  "company_size": >-
+    number of employees at the current employer, in bands '<10', '10/49' (10 to 49), '50-99',
+    '100-500', '500-999', '1000-4999', '5000-9999', '10000+', or 'nan' (no reason given)
+  "company_type": >-
+    type of current employer: Pvt Ltd (private limited company), Funded Startup, Early Stage
+    Startup, Public Sector, NGO, Other, or 'nan'
+  "last_new_job": >-
+    difference in years between the previous job and the current one: 'never', '1' to '4',
+    '>4', or 'nan'
+  "training_hours": >-
+    hours of the institute's training the enrollee completed, 1 to 336 (median 47)
+class_descriptions:
+  "No": >-
+    not looking for a job change (provider code 0)
+  "Yes": >-
+    looking for a job change, that is for new employment (provider code 1)
+sources:
+  - >-
+    Analytics Vidhya, Student DataFest 2018: The Data Supremacy, 6 to 22 July 2018, problem
+    statement and data dictionary (a training institute for analytics and data science expanding
+    into recruitment for clients hiring in the same domain; which enrollees are really looking
+    for new employment; demographics, education, experience and training features; field definitions;
+    target 0 not looking for job change, 1 looking for a job change; many missing values):
+    https://www.analyticsvidhya.com/datahack/contest/the-data-supremacy/
+  - >-
+    Analytics Vidhya, JanataHack: HR Analytics, 8 to 10 May 2020, the same problem statement
+    rerun: https://www.analyticsvidhya.com/datahack/contest/janatahack-hr-analytics/
+  - >-
+    Kaggle dataset page and metadata (Context and Content: candidates who sign up for a company's
+    training, which wants to know who will work for the company after training or is looking
+    for new employment; field definitions; target coding; initial release 7 December 2020):
+    https://www.kaggle.com/api/v1/datasets/view/arashnic/hr-analytics-job-change-of-data-scientists
+  - >-
+    Kaggle page, archived, whose user-specified source is the JanataHack: HR Analytics problem
+    statement: http://web.archive.org/web/20210216081633/https://www.kaggle.com/arashnic/hr-analytics-job-change-of-data-scientists
+  - >-
+    TabArena curation script (aug_train.csv; enrollee_id dropped; target renamed LookingForJobChange,
+    1 mapped to Yes and 0 to No; rows shuffled): https://github.com/TabArena/tabarena_dataset_curation/blob/main/dataset_creation_scripts/datasets/HR_Analytics_Job_Change_of_Data_Scientists/HR_Analytics_Job_Change_of_Data_Scientists.py
+  - >-
+    TabArena dataset description and curation comments (target and values renamed, ID dropped):
+    https://www.openml.org/api/v1/json/data/46935
+  - >-
+    OpenML published counts (4,777 Yes and 14,381 No of 19,158 rows; 65 missing values in
+    total): https://www.openml.org/es/data/data/46935 and https://www.openml.org/api/v1/json/data/qualities/46935
+  - >-
+    UN-Habitat, Global Urban Indicators Database 2 (the City Development Index averages five
+    sub-indices, city product, infrastructure, waste, health and education, each normalized
+    to 0 to 1): https://unhabitat.org/sites/default/files/download-manager-files/Global%20Urban%20Indicators%20Database.pdf

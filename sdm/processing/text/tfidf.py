@@ -4,7 +4,7 @@
 import math
 import re
 from itertools import accumulate
-from typing import cast
+from typing import Any, cast
 
 import pyarrow as pa
 import pyarrow.compute as pc
@@ -28,6 +28,31 @@ class _TFIDFState(torch.nn.Module):
         for column, idf in enumerate(idfs):
             self.register_buffer(f"idf_{column}", idf)
 
+    def _load_from_state_dict(
+        self,
+        state_dict: dict[str, Any],
+        prefix: str,
+        local_metadata: dict[str, Any],
+        strict: bool,
+        missing_keys: list[str],
+        unexpected_keys: list[str],
+        error_msgs: list[str],
+    ) -> None:
+        # Batched fits store idf weights with leading batch dimensions.
+        for name, buffer in self._buffers.items():
+            state = state_dict.get(f"{prefix}{name}")
+            if buffer is not None and isinstance(state, Tensor):
+                self._buffers[name] = buffer.new_empty(state.shape)
+        super()._load_from_state_dict(
+            state_dict,
+            prefix,
+            local_metadata,
+            strict,
+            missing_keys,
+            unexpected_keys,
+            error_msgs,
+        )
+
 
 class TFIDF(EnsembleProcessor):
     """Encode text columns as character n-gram TF-IDF vectors.
@@ -38,6 +63,10 @@ class TFIDF(EnsembleProcessor):
     weights per text column. Transform replaces text with concatenated
     numerical features (one per retained n-gram), applies those idf weights,
     L2-normalizes each row, and ignores n-grams unseen at fit time.
+
+    Batch elements share one vocabulary per column, and ``max_features`` ranks
+    n-grams over all of them, while idf weights are computed per batch
+    element.
 
     Args:
         ngram_range: Inclusive ``(min_n, max_n)`` character-window sizes.
@@ -239,6 +268,9 @@ class TFIDF(EnsembleProcessor):
         table: TableTensor,
     ) -> _TFIDFState:
         device = table.text.device
+        batch_shape = table.text.shape[:-2]
+        num_tables = math.prod(batch_shape)
+        num_rows = table.text.size(-2)
         vocabularies: list[pa.Array] = []
         idfs: list[Tensor] = []
 
@@ -284,15 +316,15 @@ class TFIDF(EnsembleProcessor):
             # Smoothed idf per n-gram from its document frequency: count each
             # n-gram once per document, then apply sklearn's smoothing.
             if vocab_size == 0:
-                idf = torch.empty(0, device=device)
+                idf = torch.empty((*batch_shape, 0), device=device)
             else:
-                unique_codes = (
-                    doc_ids * vocab_size + codes
-                ).unique() % vocab_size
+                unique = (doc_ids * vocab_size + codes).unique()
+                table_ids = unique // (num_rows * vocab_size)
                 document_freq = torch.bincount(
-                    unique_codes, minlength=vocab_size
-                )
-                idf = ((1 + n_docs) / (1 + document_freq)).log() + 1.0
+                    table_ids * vocab_size + unique % vocab_size,
+                    minlength=num_tables * vocab_size,
+                ).view(*batch_shape, vocab_size)
+                idf = ((1 + num_rows) / (1 + document_freq)).log() + 1.0
             term_counts = torch.bincount(
                 codes, minlength=vocab_size
             )  # [vocab_size]
@@ -307,7 +339,7 @@ class TFIDF(EnsembleProcessor):
                 ranked = term_counts.argsort(descending=True, stable=True)
                 keep = ranked[: self.max_features].sort().values
                 vocabulary = vocabulary.take(pa.array(keep.tolist()))
-                idf = idf[keep]
+                idf = idf[..., keep]
             vocabularies.append(vocabulary)
             idfs.append(idf)
 
@@ -454,7 +486,7 @@ class TFIDF(EnsembleProcessor):
                     flat_index,
                     torch.ones_like(flat_index, dtype=dtype),
                 )
-                counts.mul_(idf)
+                counts.view(*leading_shape, vocab_size).mul_(idf.unsqueeze(-2))
                 norm = counts.norm(dim=1, keepdim=True).clamp_min_(1e-12)
                 column_slice.copy_(counts.div_(norm))
             names.extend(

@@ -17,7 +17,7 @@ from torch import Tensor
 
 from sdm import Stype, TableTensor
 from sdm.processing import Processor
-from sdm.processing.text.llm import LLM
+from sdm.processing.text.llm import LLM, load_model
 
 MODELS: dict[str, tuple[str, int]] = {  # (model_name, num_layers)
     "llama-3.1-8b": ("meta-llama/Llama-3.1-8B", 14),
@@ -85,17 +85,18 @@ class TILE(Processor):
     column, for example to reduce dimensionality.
 
     Args:
-        model: The LLM, one of ``"llama-3.1-8b"``, ``"llama-3.1-70b"``,
+        model: The model name, one of ``"llama-3.1-8b"``, ``"llama-3.1-70b"``,
             ``"llama-3.2-1b"``, ``"llama-3.2-3b"``, ``"qwen3-0.6b"``,
             ``"qwen3-4b"``, or ``"qwen3-8b"``.
         postprocess: Optional postprocessing routine, applied independently for
             each text column.
-        batch_size: The batch size of the LLM. Adjusting the batch size can
-            significantly improve processing speed. The optimal value depends
-            on your hardware, model size, precision, and input length.
-        max_length: Maximum number of tokens per row.
-        device: The LLM device.
-        dtype: The LLM dtype.
+        batch_size: The maximum batch size of the model. Adjusting the batch
+            size can significantly improve processing speed. The optimal value
+            depends on your hardware, model size, precision, and input length.
+        max_batch_tokens: The maximum number of tokens to process per batch.
+        show_progress: Whether to display a progress bar with token throughput.
+        device: The device.
+        dtype: The dtype.
     """
 
     handles_stypes = (Stype.text,)
@@ -105,8 +106,9 @@ class TILE(Processor):
         model: str = "qwen3-0.6b",
         postprocess: object = None,
         *,
-        batch_size: int = 64,
-        max_length: int | None = None,
+        batch_size: int | None = 32,
+        max_batch_tokens: int | None = 65_536,
+        show_progress: bool = True,
         device: torch.device | str | None = None,
         dtype: torch.dtype = torch.bfloat16,
     ) -> None:
@@ -119,7 +121,6 @@ class TILE(Processor):
                 f"{', '.join(MODELS)}"
             )
 
-        import sentence_transformers
         import transformers
 
         model, num_layers = MODELS[self.model]
@@ -130,17 +131,12 @@ class TILE(Processor):
         if getattr(config, "layer_types", None) is not None:
             config_kwargs["layer_types"] = config.layer_types[:num_layers]
 
-        verbosity = transformers.utils.logging.get_verbosity()  # type: ignore
-        transformers.utils.logging.set_verbosity_error()  # type: ignore
-        try:
-            llm = sentence_transformers.SentenceTransformer(
-                model,
-                device=str(device) if device is not None else None,
-                config_kwargs=config_kwargs,
-                model_kwargs={"dtype": dtype},
-            )
-        finally:
-            transformers.utils.logging.set_verbosity(verbosity)  # type: ignore
+        llm = load_model(
+            model,
+            device=str(device) if device is not None else None,
+            config_kwargs=config_kwargs,
+            model_kwargs={"dtype": dtype},
+        )
         cast(torch.nn.Module, llm.transformers_model).set_submodule(
             target="norm",
             module=torch.nn.Identity(),
@@ -151,10 +147,11 @@ class TILE(Processor):
             postprocess = Processor.as_processor(postprocess)
             self.requires_fit = postprocess.requires_fit
 
-        self.llm = LLM(llm)
+        self.llm = LLM(llm, padding_side="right")
         self.postprocess = postprocess
         self.batch_size = batch_size
-        self.max_length = max_length
+        self.max_batch_tokens = max_batch_tokens
+        self.show_progress = show_progress
         self.skip_first = len(self.llm.model.tokenizer("")["input_ids"]) == 0
 
     def _embed(self, table: TableTensor) -> Tensor:  # [..., R, C, D]
@@ -179,8 +176,14 @@ class TILE(Processor):
             emb,  # [R, T, D]
             offset,  # [R, T, 2]
             mask,  # [R, T]
-        ) in self.llm(text, "token", self.batch_size, self.max_length):
-            emb = emb.to(out.dtype)
+        ) in self.llm(
+            text,
+            output_type="token",
+            batch_size=self.batch_size,
+            max_batch_tokens=self.max_batch_tokens,
+            show_progress=self.show_progress,
+            dtype=out.dtype,
+        ):
             start, end = span[index].unbind(dim=-1)
             mask = mask & (offset[..., 1] > offset[..., 0])
             if self.skip_first:
@@ -201,9 +204,7 @@ class TILE(Processor):
         *,
         generator: torch.Generator | None = None,
     ) -> None:
-        if self.postprocess is None:
-            return
-
+        assert self.postprocess is not None
         self.postprocess.fit(
             TableTensor.from_tensor(self._embed(table).movedim(-2, -3)),
             generator=generator,

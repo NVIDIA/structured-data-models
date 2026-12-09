@@ -9,9 +9,10 @@ import torch
 from torch import Tensor
 from torch.nn import GELU, Embedding, Linear, ModuleList, Sequential
 
-from sdm.cache import Cache, KVCacheEntry
+from sdm.cache import Cache, KVCacheEntry, QuantizedTensor
 from sdm.models.kumo.tabular.block import KumoTabularTransformerBlock
 from sdm.nn import LogScale, RMSNorm
+from sdm.nn.attention_backend import AttentionBackend
 
 
 class ICLBlock(torch.nn.Module):
@@ -23,6 +24,7 @@ class ICLBlock(torch.nn.Module):
         num_layers: int,
         num_heads: int,
         num_key_value_heads_for_query: int | None = None,
+        attention_backend: str | AttentionBackend = "torch",
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:
@@ -45,6 +47,7 @@ class ICLBlock(torch.nn.Module):
                     num_heads=num_heads,
                     **factory_kwargs,
                 ),
+                attention_backend=attention_backend,
                 **factory_kwargs,
             )
             for _ in range(num_layers)
@@ -86,6 +89,7 @@ class ICLBlock(torch.nn.Module):
             del y_emb
 
         for i, layer in enumerate(self.layers):
+            assert isinstance(layer, KumoTabularTransformerBlock)
             cache_key = f"icl_block.layer{i}"
             last_layer = i == len(self.layers) - 1
 
@@ -101,9 +105,9 @@ class ICLBlock(torch.nn.Module):
                     ),
                     seqused_key_value=train_size,
                     return_key_value=cache is not None and cache.is_recording,
-                    kv_cache_dtype=None
+                    kv_cache_format=None
                     if cache is None
-                    else cache.kv_cache_dtype,
+                    else cache.kv_cache_format.get("icl"),
                     out=None
                     if torch.is_grad_enabled() or train_size is not None
                     else x[..., R_train:, :]
@@ -112,13 +116,34 @@ class ICLBlock(torch.nn.Module):
                 )
 
                 if cache is not None and cache.is_recording:
+                    x_train = x[..., :R_train, :]
                     x, entry = result
+                    if last_layer and isinstance(entry.key, QuantizedTensor):
+                        # The last layer only queries test rows, so take the
+                        # query scale of the context rows here.
+                        entry = entry._replace(
+                            query_scale=layer._query_scale(
+                                x_train,
+                                key_len=R_train
+                                if train_size is None
+                                else train_size.unsqueeze(-1),
+                            )
+                        )
                     kv_heads = self.kv_heads
                     if kv_heads is not None and kv_heads < entry.key.size(-2):
-                        entry = entry._apply_tensor(
-                            lambda t: _clone(t[..., :kv_heads, :])  # noqa: B023
+                        # TODO: The query scale has one value per query head,
+                        # so keep it out of this slice. Slice keys and values
+                        # directly once `QuantizedTensor` supports indexing.
+                        entry = (
+                            entry._replace(query_scale=None)
+                            ._apply_tensor(
+                                lambda t: _clone(t[..., :kv_heads, :])  # noqa: B023
+                            )
+                            ._replace(query_scale=entry.query_scale)
                         )
-                    cache[cache_key] = entry
+                    # The estimators (-3) and the rows (-2) of the table
+                    # in keys and values of shape `[E, R, H, C]`.
+                    cache._record(cache_key, entry, dims={-3: -4, -2: -3})
                     del entry
                 else:
                     x = result
@@ -164,7 +189,9 @@ class ICLBlock(torch.nn.Module):
 
 
 def _clone(tensor: Tensor) -> Tensor:
-    return tensor.clone(memory_format=torch.contiguous_format)
+    # Keep the dimension order of quantized keys and values, e.g., values
+    # stored with unit stride along rows (a dense copy drops their padding).
+    return tensor.clone()
 
 
 # Keep the guard for PyTorch 2.7; 2.8+ can use the decorator directly.
