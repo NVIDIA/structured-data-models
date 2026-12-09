@@ -395,8 +395,6 @@ def _attn_fwd_split__qk_i8__pv_e4m3__scale_block_kernel(
 
 
 def _zero_unit_strides(x: Tensor) -> Tensor:
-    # A size-1 dimension can have any stride, such as the context length
-    # after a reshape, which keeps Triton from vectorizing loads. Zero it.
     return x.as_strided(
         x.size(), [0 if n == 1 else s for n, s in zip(x.size(), x.stride())]
     )
