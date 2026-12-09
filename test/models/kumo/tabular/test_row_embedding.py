@@ -255,3 +255,36 @@ def test_row_embedding_offload_memory(monkeypatch: pytest.MonkeyPatch) -> None:
     assert (
         torch.cuda.max_memory_allocated(device) - before < tokens_nbytes // 4
     )
+
+
+@onlyCUDA
+def test_row_embedding_out_of_memory() -> None:
+    device = torch.device("cuda", torch.cuda.current_device())
+    encoder = RowEmbedding(
+        num_classes=0,
+        channels=16,
+        num_layers=1,
+        num_heads=2,
+        group_size=3,
+        num_frequencies=8,
+        num_inducing_points=4,
+        num_readout_tokens=2,
+        device=device,
+    )
+    # The tokens of 2**22 rows and 1,022 columns take 256 GiB:
+    x = torch.randn(1, 1022, device=device).expand(2**22, -1)
+    y = torch.randn(2**22, device=device)
+    categorical_mask = torch.zeros(1022, device=device, dtype=torch.bool)
+
+    # Contexts point to offloading:
+    with torch.no_grad(), pytest.raises(torch.OutOfMemoryError) as info:
+        encoder(x, y, categorical_mask)
+    assert "offload=True" in info.value.__notes__[0]
+
+    # Query rows, which offloading does not cover, do not:
+    cache = Cache()
+    with torch.no_grad():
+        encoder(x[:8], y[:8], categorical_mask, cache=cache)
+    with torch.no_grad(), pytest.raises(torch.OutOfMemoryError) as info:
+        encoder(x, y[:0], categorical_mask, cache=cache.freeze())
+    assert not hasattr(info.value, "__notes__")

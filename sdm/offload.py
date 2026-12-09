@@ -59,11 +59,18 @@ class HostWorkspace:
             # before pinning a larger one:
             self.close()
         if self._buffer is None:
-            self._buffer = torch.empty(
-                nbytes,
-                dtype=torch.uint8,
-                pin_memory=self._pin_memory,
-            )
+            try:
+                self._buffer = torch.empty(
+                    nbytes,
+                    dtype=torch.uint8,
+                    pin_memory=self._pin_memory,
+                )
+            except RuntimeError as error:
+                error.add_note(
+                    f"Offloading needs {nbytes / 2**30:.1f} GiB of free host "
+                    "memory."
+                )
+                raise
         self._borrowed = True
         return self._buffer[:nbytes].view(dtype)
 
