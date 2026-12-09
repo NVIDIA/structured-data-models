@@ -1,0 +1,45 @@
+{
+  "benchmark": "TabArena",
+  "model": "TabFM",
+  "commit": "4b4b1f3d460eab73e6b5005e6229fa378716caed",
+  "pr": null,
+  "branch": "main",
+  "gpu": "RTX PRO 6000",
+  "gpu_count": 4,
+  "settings": [
+    "16-bit",
+    "fp8",
+    "int8"
+  ],
+  "start": "2026-12-08T07:10:52Z",
+  "end": "2026-12-09T04:13:14Z",
+  "datasets": 51,
+  "excluded_datasets": [],
+  "min_context_rows_8bit": 0,
+  "local_changes": [
+    "local_changes.patch"
+  ],
+  "command": {
+    "16-bit": "python -m benchmark.tabular.tabarena.main --model tabfm --dataset <dataset>",
+    "fp8": "python -m benchmark.tabular.tabarena.main --model tabfm --dataset <dataset> --attention-backend fp8",
+    "int8": "python -m benchmark.tabular.tabarena.main --model tabfm --dataset <dataset> --attention-backend sage"
+  },
+  "harness": {
+    "tabarena": "0.1.1.dev20261207001138",
+    "autogluon.tabular": "1.6.4b20261206",
+    "bencheval": "0.1.1.dev20261207001138"
+  },
+  "env": {
+    "python": "3.12.14",
+    "torch": "2.15.0+cu132",
+    "torch_cuda": "13.2",
+    "triton": "3.9.0",
+    "driver": "595.71.05",
+    "vars": null
+  },
+  "memory_measurement": {
+    "peak_cgroup_memory_gib": "peak host RAM (RSS) of the dataset run process tree"
+  },
+  "timing_contaminated_setting": "int8",
+  "timing_contaminated_reason": "int8 reruns ran two at a time beside other jobs across two hosts; 16-bit and fp8 ran alone on one host"
+}
