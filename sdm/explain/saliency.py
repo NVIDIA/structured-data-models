@@ -105,32 +105,21 @@ class SaliencyExplainer:
         Returns:
             The gradients of shape ``[..., R, D]``.
         """
-        if related_tables is None:
-            if not isinstance(x, TableTensor):
-                x = TableTensor.from_tensor(x)
-            x = model.recipe.features.transform(x)
-            x = x.replace_blocks(
-                numerical=x.numerical.detach().requires_grad_()
+        callback = TrackInputGradients()
+        output_callback = TrackModelOutputs()
+        model.predict(
+            x=x,
+            related_tables=related_tables,
+            callbacks=[callback, output_callback],
+        )
+        if len(callback.inputs) != 1:
+            raise RuntimeError(
+                f"{self.__class__.__name__!r} requires exactly one estimator"
             )
-            out = model.predict(x, preprocessed=True)
-        else:
-            # Related tables are only preprocessed inside the model, so
-            # gradients are tracked there and include the target inversion:
-            callback = TrackInputGradients()
-            out = model.predict(
-                x=x,
-                related_tables=related_tables,
-                callbacks=[callback],
-            )
-            if len(callback.inputs) != 1:
-                raise RuntimeError(
-                    f"{self.__class__.__name__!r} requires exactly one "
-                    "estimator"
-                )
-            x, related_tables = callback.inputs[0]
 
+        x, related_tables = callback.inputs[0]
         x_grad, *related_tables_grad = torch.autograd.grad(
-            outputs=out[output].numerical.sum(),
+            outputs=output_callback.outputs[0][output].numerical.sum(),
             inputs=[x.numerical]
             + (
                 [table.numerical for table in related_tables.tables.values()]
@@ -204,3 +193,16 @@ class TrackInputGradients(Callback):  # noqa: D101
             )
         self.inputs.append((x, related_tables))
         return x, related_tables
+
+
+class TrackModelOutputs(Callback):  # noqa: D101
+    def __init__(self) -> None:
+        self.outputs: list[TableTensor] = []
+
+    def on_model_forward_end(  # noqa: D102
+        self,
+        model: torch.nn.Module,
+        out: TableTensor,
+    ) -> TableTensor:
+        self.outputs.append(out)
+        return out
