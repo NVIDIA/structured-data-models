@@ -8,11 +8,12 @@ from __future__ import annotations
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from functools import lru_cache, partial
+from functools import cache, lru_cache, partial
 from typing import Any, Literal, cast
 
 import numpy as np
 import pandas as pd
+import TALENT
 import torch
 import torch.nn.functional as F
 from TALENT.model.lib.data import (
@@ -30,6 +31,7 @@ from TALENT.model.method_registry import (
 from TALENT.model.methods.base import Method
 
 import sdm
+from benchmark.tabular.compile import use_64bit_indices
 from benchmark.tabular.finetune import (
     FINETUNE_CONTEXT_FRAC,
     FINETUNE_ITERS_PER_EPOCH,
@@ -42,12 +44,13 @@ from benchmark.tabular.finetune import (
 )
 from benchmark.tabular.fp8 import (
     KV_CACHE_FORMATS,
+    MIN_CONTEXT_ROWS,
     set_attention_backend,
     use_8bit_attention,
 )
 
 Task = Literal["classification", "regression"]
-ModelFactory = Callable[[Task, torch.device], sdm.models.ICLModel]
+ModelFactory = Callable[..., sdm.models.ICLModel]
 
 # `factory` is `@lru_cache`d, so fine-tuning would leak across shared
 # instances without resetting pristine weights before every fit().
@@ -71,28 +74,42 @@ class ModelConfig:
 def _create_tabiclv2(
     task: Task,
     device: torch.device,
+    compile: bool = False,
 ) -> sdm.models.TabICLv2:
-    return sdm.models.TabICLv2(task=task, device=device)
+    return sdm.models.TabICLv2(
+        task=task,
+        device=device,
+        compilation_config=sdm.models.CompilationConfig() if compile else None,
+    )
 
 
 @lru_cache(maxsize=2)
 def _create_kumo_tabular(
     task: Task,
     device: torch.device,
+    *,
     size: Literal["small", "medium", "large"],
+    compile: bool = False,
 ) -> sdm.models.KumoTabular:
-    return sdm.models.KumoTabular(task=task, size=size, device=device)
+    return sdm.models.KumoTabular(
+        task=task,
+        size=size,
+        device=device,
+        compilation_config=sdm.models.CompilationConfig() if compile else None,
+    )
 
 
 @lru_cache(maxsize=1)
 def _create_tabfm(
     task: Task,
     device: torch.device,
+    compile: bool = False,
 ) -> sdm.models.TabFM:
     return sdm.models.TabFM(
         task=task,
         accept_license=True,
         device=device,
+        compilation_config=sdm.models.CompilationConfig() if compile else None,
     )
 
 
@@ -136,6 +153,15 @@ MODEL_CONFIGS = {
         max_classes=10,
     ),
 }
+
+
+@cache
+def _compiled_model(
+    config: ModelConfig,
+    task: Task,
+    device: torch.device,
+) -> sdm.models.ICLModel:
+    return config.factory(task, device, compile=True)
 
 
 def _target_vector(values: np.ndarray) -> np.ndarray:
@@ -193,7 +219,12 @@ class SDMMethod(Method):
             "finetune_val_frac", FINETUNE_VAL_FRAC
         )
         self._attention_backend = general.get("attention_backend", "torch")
+        self._compile = general.get("compile", False)
         self._numerical_stypes: list[str] = []
+        if self._compile:
+            # Release the previous fit, outside of the timer.
+            task: Task = "regression" if is_regression else "classification"
+            _compiled_model(self._config, task, self._device).clear()
 
     def data_format(
         self,
@@ -336,7 +367,11 @@ class SDMMethod(Method):
         x_train = self._to_table(N_train, C_train)
         y_train = self._to_target(self.y["train"])
         task: Task = "regression" if self.is_regression else "classification"
-        self.model = self._config.factory(task, self._device)
+        self.model = (
+            _compiled_model(self._config, task, self._device)
+            if self._compile
+            else self._config.factory(task, self._device)
+        )
         self.attention_backend = "torch"
         backend = self._attention_backend
         if backend != "torch":
@@ -469,3 +504,49 @@ def register_sdm_method() -> None:
             "TALENT already has a different method registered as 'sdm'."
         )
     METHOD_REGISTRY[spec.name] = spec
+
+
+def warmup_compile(config: dict[str, Any]) -> None:
+    """Compile the predictions of the model of ``config`` on synthetic data."""
+    use_64bit_indices()
+    general = config["general"]
+    max_classes = MODEL_CONFIGS[general["model"]].max_classes
+    # An 8-bit attention backend compiles large tables separately.
+    fit_rows = [96]
+    if general["attention_backend"] != "torch":
+        fit_rows.append(MIN_CONTEXT_ROWS)
+    rng = np.random.default_rng(0)
+
+    def data(sizes: dict[str, int], num_classes: int) -> tuple[Any, Any, Any]:
+        N = {s: rng.standard_normal((n, 6)) for s, n in sizes.items()}
+        y = {
+            s: np.arange(n) % num_classes
+            if num_classes
+            else rng.standard_normal(n)
+            for s, n in sizes.items()
+        }
+        return N, None, y
+
+    # One compiled graph each: more than 10 classes, fewer, and regression.
+    for task_type, num_classes in (
+        ("multiclass", 12),
+        ("binclass", 2),
+        ("regression", 0),
+    ):
+        if max_classes is not None and num_classes > max_classes:
+            continue
+        for rows in fit_rows:
+            TALENT.run(
+                "sdm",
+                data({"train": rows, "val": 16}, num_classes),
+                # Compiled kernels are tuned for the rows they compile with.
+                data({"test": 4096}, num_classes),
+                {
+                    "task_type": task_type,
+                    "n_num_features": 6,
+                    "n_cat_features": 0,
+                },
+                config=config,
+                tune=False,
+                tune_threshold=False,
+            )
