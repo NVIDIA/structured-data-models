@@ -15,6 +15,7 @@ from torch import Tensor
 from sdm import Stype, TableTensor
 from sdm.cache import Cache
 from sdm.models import ICLModel
+from sdm.processing.execution import RecipeExecution
 
 if TYPE_CHECKING:
     from shapiq import InteractionValues
@@ -73,7 +74,7 @@ class ShapleyExplainer:
 
         # Feature attributions for the first query row:
         dict(zip(out[0].feature_names, out[0].get_n_order_values(1)))
-        # {"signal": -1.7216, "noise": -0.0402}
+        # {"noise": -0.0093, "signal": -0.3985}
         out[0].plot_waterfall(out[0].feature_names)
 
     Args:
@@ -118,7 +119,8 @@ class ShapleyExplainer:
             model: The fitted model.
             x: The feature tensor of query examples with shape ``[R, D]``
                 with ``R`` rows and ``D`` columns.
-            output: The name of the predicted column to explain.
+            output: The name of the predicted column to explain, before the
+                inverse target transformation.
             background: The feature tensor of reference rows with shape
                 ``[R_background, D]``, *e.g.*, the in-context examples.
             budget: The budget to use for the approximation.
@@ -131,20 +133,28 @@ class ShapleyExplainer:
         """
         from shapiq import TabularExplainer
 
-        x_query = model.preprocess(x)
-        if len(x_query) != 1:
+        if model._cache is None:
+            raise RuntimeError(
+                f"{model.__class__.__name__!r} not yet fitted. Make sure to "
+                f"call '{model.__class__.__name__}.fit()' before."
+            )
+        recipe_execution = cast(
+            RecipeExecution,
+            model._cache["recipe_execution"],
+        )
+        if recipe_execution.num_members != 1:
             raise RuntimeError(
                 f"{self.__class__.__name__!r} requires exactly one estimator "
                 f"in {model.__class__.__name__!r}"
             )
-        x = x_query[0]
-        background = model.preprocess(background)[0]
+
+        x = recipe_execution.transform(x, related_tables=None)[0].x
+        background = recipe_execution.transform(background, None)[0].x
 
         data = background.numerical.cpu().numpy()
         if len(data) == 1:
             data = data.repeat(2, axis=0)
 
-        assert model._cache is not None
         mask = cast(Tensor, cast(Cache, model._cache[0])["categorical_mask"])
         random_state: int | None = None
         if generator is not None:
@@ -158,7 +168,7 @@ class ShapleyExplainer:
                 columns={Stype.numerical: x.columns[Stype.numerical]},
                 numerical=torch.from_numpy(values).to(x.device),
             )
-            out = model.postprocess(model.predict_preprocessed(table))
+            out = model.predict(table, processed=True)
             return out[output].numerical.squeeze(-1).cpu().numpy()
 
         explainer = TabularExplainer(
