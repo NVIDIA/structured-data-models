@@ -4,7 +4,7 @@
 """Attention modules for structured tensor models."""
 
 import math
-from typing import Any, Literal, overload
+from typing import Any, Literal, NamedTuple, overload
 
 import torch
 import torch.nn.functional as F
@@ -20,7 +20,39 @@ from sdm.cache import (
     _fp8_scale,
 )
 from sdm.nn import QueryScaling
-from sdm.nn.attention_backend import AttentionBackend
+from sdm.nn.attention_backend import AttentionBackend, _output_dtype
+
+
+class AttentionState(NamedTuple):
+    r"""Attention over a subset of keys, which merges with the attention over
+    other keys as in the online softmax of the `"Online Normalizer
+    Calculation for Softmax" <https://arxiv.org/abs/1805.02867>`_ paper.
+
+    Args:
+        out: The attention output with shape ``[..., Q, H, C]`` and
+            :external+torch:ref:`torch.float32 <dtype-doc>` dtype.
+        lse: The log-sum-exp of the scaled attention logits with shape
+            ``[..., Q, H]`` and :external+torch:ref:`torch.float32 <dtype-doc>`
+            dtype, which is ``-inf`` without keys.
+    """  # noqa: D205
+
+    out: Tensor
+    lse: Tensor
+
+    def merge(self, other: "AttentionState") -> "AttentionState":
+        r"""Returns the state of the attention over the keys of both states.
+
+        Args:
+            other: The state over a disjoint set of keys.
+        """
+        lse = self.lse.logaddexp(other.lse)  # [..., Q, H]
+        # Queries without keys in either state get zero weights, not NaN:
+        shift = lse.masked_fill(lse.isneginf(), 0.0)
+        weight = (self.lse - shift).exp().unsqueeze(-1)  # [..., Q, H, 1]
+        other_weight = (other.lse - shift).exp().unsqueeze(-1)
+        out = self.out * weight  # [..., Q, H, C]
+        out.addcmul_(other.out, other_weight)
+        return AttentionState(out=out, lse=lse)
 
 
 class SDPA(torch.nn.Module):
@@ -486,13 +518,7 @@ class Attention(torch.nn.Module):
             )
         else:
             query = self._project_query(query)
-            key, value = F.linear(
-                key_value,
-                weight=self.qkv_lin.weight[self.q_dim :],
-                bias=self.qkv_lin.bias[self.q_dim :]
-                if self.qkv_lin.bias is not None
-                else None,
-            ).chunk(2, -1)
+            key, value = self._project_key_value(key_value)
 
         # [..., S, C] -> [..., S, H, C // H], with separate query/kv heads.
         query = self._transform_query(query, query_pos=query_pos)
@@ -562,24 +588,86 @@ class Attention(torch.nn.Module):
             query_scale=entry.query_scale,  # [..., 1, Hq, 1]
         )  # [..., Q, Hq, C // Hq]
 
-        out = out.flatten(-2, -1)  # [..., Q, C]
-        if gate is not None:
-            out = out * gate
-        out = self.out_lin(out)  # [..., Q, C]
+        out = self._project_out(out, gate=gate)  # [..., Q, C]
         if return_key_value:
             return out, entry
         return out
+
+    def _partial(
+        self,
+        query: Tensor,  # [..., Q, C]
+        key_value: Tensor,  # [..., KV, C]
+        state: AttentionState | None,  # [..., Q, Hq, C // Hq]
+        *,
+        key_len: Tensor | int,
+    ) -> AttentionState:  # [..., Q, Hq, C // Hq]
+        # Merges the attention to one chunk of keys without positions into
+        # `state`, scaling queries for the `key_len` keys of all chunks.
+        query = self._scaled_query(query, key_len=key_len)
+        key, value = self._project_key_value(key_value)
+        key = key.unflatten(-1, [self.num_key_value_heads, self.head_dim])
+        value = value.unflatten(-1, [self.num_key_value_heads, self.head_dim])
+        if self.key_transform is not None:
+            key = self.key_transform(key)
+
+        out, lse = self.sdpa(
+            query=query,  # [..., Q, Hq, C // Hq]
+            key=key,  # [..., KV, Hkv, C // Hq]
+            value=value,  # [..., KV, Hkv, C // Hq]
+            return_lse=True,
+        )  # [..., Q, Hq, C // Hq], [..., Q, Hq]
+        chunk = AttentionState(out=out.float(), lse=lse)
+        return chunk if state is None else state.merge(chunk)
+
+    def _finish(
+        self,
+        query: Tensor,  # [..., Q, C]
+        state: AttentionState,  # [..., Q, Hq, C // Hq]
+    ) -> Tensor:  # [..., Q, C]
+        gate = self.gate(query) if self.gate is not None else None
+        out = state.out.to(_output_dtype(query))
+        return self._project_out(out, gate=gate)
+
+    def _project_key_value(
+        self,
+        key_value: Tensor,  # [..., KV, C]
+    ) -> tuple[Tensor, Tensor]:  # [..., KV, Hkv * C // Hq] each
+        bias = self.qkv_lin.bias
+        key, value = F.linear(
+            key_value,
+            weight=self.qkv_lin.weight[self.q_dim :],
+            bias=None if bias is None else bias[self.q_dim :],
+        ).chunk(2, dim=-1)
+        return key, value
+
+    def _project_out(
+        self,
+        out: Tensor,  # [..., Q, Hq, C // Hq]
+        gate: Tensor | None,  # [..., Q, C]
+    ) -> Tensor:  # [..., Q, C]
+        out = out.flatten(-2, -1)  # [..., Q, C]
+        if gate is not None:
+            out = out * gate
+        return self.out_lin(out)
 
     def _query_scale(
         self,
         query: Tensor,  # [..., Q, C]
         key_len: Tensor | int,
     ) -> Tensor:  # [..., 1, Hq, 1]
+        query = self._scaled_query(query, key_len=key_len)
+        return _fp8_scale(query, dim=(-3, -1)).float()
+
+    def _scaled_query(
+        self,
+        query: Tensor,  # [..., Q, C]
+        key_len: Tensor | int,
+    ) -> Tensor:  # [..., Q, Hq, C // Hq]
         query = self._project_query(query)
         query = self._transform_query(query, query_pos=None)
         if self.query_scaling is not None:
             query = self.query_scaling(query, key_len=key_len)
-        return _fp8_scale(query, dim=(-3, -1)).float()
+        return query
 
     def _project_query(self, query: Tensor) -> Tensor:  # [..., Q, C]
         return F.linear(
@@ -980,6 +1068,43 @@ class TransformerBlock(torch.nn.Module):
         else:
             attn_out = result
 
+        out = self._residual(query, attn_out=attn_out, out=out)
+        return (out, kv) if return_key_value else out
+
+    def _partial(
+        self,
+        query: Tensor,  # [..., Q, C]
+        key_value: Tensor,  # [..., KV, C]
+        state: AttentionState | None,  # [..., Q, Hq, C // Hq]
+        *,
+        key_len: Tensor | int,
+    ) -> AttentionState:  # [..., Q, Hq, C // Hq]
+        if self.key_value_norm is not None:
+            key_value = self.key_value_norm(key_value)
+        return self.attn._partial(
+            query=query if self.query_norm is None else self.query_norm(query),
+            key_value=key_value,
+            state=state,
+            key_len=key_len,
+        )
+
+    def _finish(
+        self,
+        query: Tensor,  # [..., Q, C]
+        state: AttentionState,  # [..., Q, Hq, C // Hq]
+    ) -> Tensor:  # [..., Q, C]
+        attn_out = self.attn._finish(
+            query=query if self.query_norm is None else self.query_norm(query),
+            state=state,
+        )
+        return self._residual(query, attn_out=attn_out, out=None)
+
+    def _residual(
+        self,
+        query: Tensor,  # [..., Q, C]
+        attn_out: Tensor,  # [..., Q, C]
+        out: Tensor | None,  # [..., Q, C]
+    ) -> Tensor:  # [..., Q, C]
         if self.post_attn_norm is not None:
             attn_out = self.post_attn_norm(attn_out)
 
@@ -990,13 +1115,12 @@ class TransformerBlock(torch.nn.Module):
                 # hidden layer to view it as 2-D.
                 tmp += self.mlp(tmp.flatten(0, -2)).view_as(tmp)
             out.copy_(tmp)
-        else:
-            tmp = torch.add(attn_out, query, out=out)
-            if self.mlp is not None:
-                tmp = torch.add(tmp, self.mlp(tmp), out=out)
-            out = tmp
+            return out
 
-        return (out, kv) if return_key_value else out
+        tmp = torch.add(attn_out, query, out=out)
+        if self.mlp is not None:
+            tmp = torch.add(tmp, self.mlp(tmp), out=out)
+        return tmp
 
     def _query_scale(
         self,
