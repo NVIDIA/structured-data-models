@@ -170,12 +170,7 @@ class CellEmbedding(torch.nn.Module):
             return self._forward(x, freq, weight, bias, out=out, **kwargs)
 
         if out is None:
-            out = x.new_empty(
-                (*B, R, C, self.channels),
-                dtype=torch.get_autocast_dtype(x.device.type)
-                if torch.is_autocast_enabled(x.device.type)
-                else x.dtype,
-            )
+            out = weight.new_empty((*B, R, C, self.channels))
 
         rows_per_chunk = max(1, batch_size_limit // max(math.prod(B) * C, 1))
         for chunk_index in range((R + rows_per_chunk - 1) // rows_per_chunk):
