@@ -1,0 +1,439 @@
+{
+  "model": "KumoTabular-Large",
+  "settings": [
+    "16-bit compiled",
+    "fp8 compiled",
+    "int8 compiled"
+  ],
+  "num_estimators": 16,
+  "autocast": "float16",
+  "benchmark": "synthetic-runtime-grid",
+  "commit": "3141ce963b26751f3ecad6a008089e963f624c35",
+  "gpu": "RTX PRO 6000 Blackwell Server Edition",
+  "gpu_count": 1,
+  "gpu_note": "one card of the node; another card of the same node ran a different job during the sweep and the rerun",
+  "arm_backends": {
+    "16-bit compiled": "torch",
+    "fp8 compiled": "fp8 (K/V cache fp8_per_head)",
+    "int8 compiled": "sage (K/V cache int8_key_fp8_value)"
+  },
+  "min_context_rows_8bit": 0,
+  "min_context_rows_8bit_note": "the harness forces the 8-bit backend at every shape and never uses MIN_CONTEXT_ROWS or the TabArena compile warm-up; fp8.py is not patched",
+  "local_changes": [
+    "local_changes.patch"
+  ],
+  "local_changes_note": "adds benchmark/tabular/synthetic/sweep.py (the earlier synthetic harness, not in main) with a --compile flag; no change to SDM code",
+  "compile": {
+    "model_option": "compilation_config=CompilationConfig()",
+    "indices": "benchmark.tabular.compile.use_64bit_indices()",
+    "warmup": "untimed full-shape fit and every query size per (context rows, columns, arm) under the default stance",
+    "timed_stance": "fail_on_recompile",
+    "compiled": "predict only; fit runs eagerly"
+  },
+  "grid": {
+    "context_rows": [
+      1024,
+      8192,
+      131072
+    ],
+    "query_rows": [
+      1,
+      128,
+      1024,
+      8192,
+      16384
+    ],
+    "columns": [
+      10,
+      50,
+      100,
+      500
+    ],
+    "task": "binary classification",
+    "column_types": "all numerical",
+    "data": "random normal features, learnable binary target: noisy function of the first ten columns"
+  },
+  "timing": {
+    "repeats": 3,
+    "statistic": "median",
+    "method": "wall-clock around fit and predict with CUDA synchronization after an untimed full-shape warm-up fit and predict; one fit per (context rows, columns) per repeat is shared by all query sizes, so fit seconds repeat across query rows; fit under autocast, predict under autocast and inference mode; one repeat only when the warm-up took longer than 240 s",
+    "peak_memory": "peak allocated GPU memory over the repeats, with only the network of the measured setting resident on the GPU",
+    "cooldown": "first pass: for 131072 context rows, before each timed fit or predict wait until the GPU is below 50 C (at most 180 s). Rerun: for every shape, wait until the GPU is at or below 55 C (at most 300 s) before the shape and before each timed fit or predict"
+  },
+  "comparison": "max and mean absolute difference of predicted probabilities and argmax agreement against the 16-bit compiled predictions on the same shape (accuracy is against the true labels); for reran 8-bit rows without 16-bit in the same process, the first-pass values are kept",
+  "command": {
+    "first_pass": "python -m benchmark.tabular.synthetic.sweep --model kumo --compile --sha 3141ce963b26751f3ecad6a008089e963f624c35 --backends torch fp8 sage --cooldown-min-context 131072 --output <out>.jsonl",
+    "rerun": "python -m benchmark.tabular.synthetic.sweep --model kumo --compile --sha 3141ce963b26751f3ecad6a008089e963f624c35 --contexts <rows> --columns <cols> --backends <arms> --cooldown-min-context 0 --cooldown-temp 55 --cooldown-max-s 300 --output <out>.jsonl (one invocation per flagged (context rows, columns), after a wait for 55 C)"
+  },
+  "eager_reference": "synthetic/kumotabular-large/2026-12-08_4b4b1f3d4_rtx-pro-6000",
+  "eager_reference_note": "reused, not rerun: 16-bit, fp8 and int8 eager at commit 4b4b1f3d460eab73e6b5005e6229fa378716caed (not this commit); the 1024 and 8192 context rows of the reference were measured on a different physical card of this GPU model than this run, 131072 rows with cooldown on another; fit ratios therefore also contain differences between the two commits",
+  "env": {
+    "python": "3.12.14",
+    "torch": "2.15.0+cu132",
+    "torch_cuda": "13.2",
+    "triton": "3.9.0",
+    "driver": "595.71.05",
+    "install": "uv sync --frozen at the commit"
+  },
+  "failed_shapes": [],
+  "failed_shapes_note": "no shape failed: 180 of 180 rows ok in the first pass and 120 of 120 in the rerun, no recompile",
+  "thermal_check": "per-shape counts of 2 s GPU samples with utilization at least 50 percent inside the timed window: thermal-slowdown samples (throttle bits 0x20, 0x40 or 0x8) and samples with SM clock below 2200 MHz; runtime_grid.csv takes, per (context rows, columns, arm), the run with the smaller throttled fraction",
+  "rerun_shapes": [
+    {
+      "context_rows": 1024,
+      "columns": 500,
+      "setting": "16-bit compiled",
+      "reason": "first pass: 27 thermal-slowdown samples and 58 samples below 2200 MHz of 66 loaded samples (max 87.0 C)",
+      "rerun": "0 thermal-slowdown, 0 below 2200 MHz of 62 (max 78.0 C)",
+      "used": "rerun"
+    },
+    {
+      "context_rows": 1024,
+      "columns": 500,
+      "setting": "fp8 compiled",
+      "reason": "first pass: 33 thermal-slowdown samples and 56 samples below 2200 MHz of 68 loaded samples (max 86.0 C)",
+      "rerun": "0 thermal-slowdown, 0 below 2200 MHz of 62 (max 83.0 C)",
+      "used": "rerun"
+    },
+    {
+      "context_rows": 1024,
+      "columns": 500,
+      "setting": "int8 compiled",
+      "reason": "first pass: 28 thermal-slowdown samples and 53 samples below 2200 MHz of 65 loaded samples (max 87.0 C)",
+      "rerun": "0 thermal-slowdown, 0 below 2200 MHz of 64 (max 84.0 C)",
+      "used": "rerun"
+    },
+    {
+      "context_rows": 8192,
+      "columns": 10,
+      "setting": "16-bit compiled",
+      "reason": "first pass: 1 thermal-slowdown samples and 2 samples below 2200 MHz of 8 loaded samples (max 88.0 C)",
+      "rerun": "0 thermal-slowdown, 0 below 2200 MHz of 7 (max 69.0 C)",
+      "used": "rerun"
+    },
+    {
+      "context_rows": 8192,
+      "columns": 50,
+      "setting": "fp8 compiled",
+      "reason": "first pass: 0 thermal-slowdown samples and 1 samples below 2200 MHz of 13 loaded samples (max 88.0 C)",
+      "rerun": "0 thermal-slowdown, 0 below 2200 MHz of 17 (max 68.0 C)",
+      "used": "rerun"
+    },
+    {
+      "context_rows": 8192,
+      "columns": 50,
+      "setting": "int8 compiled",
+      "reason": "first pass: 0 thermal-slowdown samples and 3 samples below 2200 MHz of 12 loaded samples (max 88.0 C)",
+      "rerun": "0 thermal-slowdown, 0 below 2200 MHz of 12 (max 71.0 C)",
+      "used": "rerun"
+    },
+    {
+      "context_rows": 8192,
+      "columns": 100,
+      "setting": "16-bit compiled",
+      "reason": "first pass: 2 thermal-slowdown samples and 11 samples below 2200 MHz of 23 loaded samples (max 88.0 C)",
+      "rerun": "0 thermal-slowdown, 0 below 2200 MHz of 22 (max 72.0 C)",
+      "used": "rerun"
+    },
+    {
+      "context_rows": 8192,
+      "columns": 100,
+      "setting": "fp8 compiled",
+      "reason": "first pass: 1 thermal-slowdown samples and 10 samples below 2200 MHz of 22 loaded samples (max 88.0 C)",
+      "rerun": "0 thermal-slowdown, 0 below 2200 MHz of 20 (max 70.0 C)",
+      "used": "rerun"
+    },
+    {
+      "context_rows": 8192,
+      "columns": 100,
+      "setting": "int8 compiled",
+      "reason": "first pass: 2 thermal-slowdown samples and 10 samples below 2200 MHz of 22 loaded samples (max 88.0 C)",
+      "rerun": "0 thermal-slowdown, 0 below 2200 MHz of 20 (max 70.0 C)",
+      "used": "rerun"
+    },
+    {
+      "context_rows": 8192,
+      "columns": 500,
+      "setting": "16-bit compiled",
+      "reason": "first pass: 54 thermal-slowdown samples and 66 samples below 2200 MHz of 88 loaded samples (max 89.0 C)",
+      "rerun": "0 thermal-slowdown, 0 below 2200 MHz of 85 (max 85.0 C)",
+      "used": "rerun"
+    },
+    {
+      "context_rows": 8192,
+      "columns": 500,
+      "setting": "fp8 compiled",
+      "reason": "first pass: 54 thermal-slowdown samples and 65 samples below 2200 MHz of 88 loaded samples (max 88.0 C)",
+      "rerun": "0 thermal-slowdown, 2 below 2200 MHz of 88 (max 87.0 C)",
+      "used": "rerun"
+    },
+    {
+      "context_rows": 8192,
+      "columns": 500,
+      "setting": "int8 compiled",
+      "reason": "first pass: 59 thermal-slowdown samples and 64 samples below 2200 MHz of 87 loaded samples (max 88.0 C)",
+      "rerun": "0 thermal-slowdown, 1 below 2200 MHz of 86 (max 85.0 C)",
+      "used": "rerun"
+    },
+    {
+      "context_rows": 131072,
+      "columns": 10,
+      "setting": "16-bit compiled",
+      "reason": "first pass: 65 thermal-slowdown samples and 100 samples below 2200 MHz of 184 loaded samples (max 91.0 C)",
+      "rerun": "72 thermal-slowdown, 105 below 2200 MHz of 179 (max 91.0 C)",
+      "used": "first_pass"
+    },
+    {
+      "context_rows": 131072,
+      "columns": 10,
+      "setting": "fp8 compiled",
+      "reason": "first pass: 15 thermal-slowdown samples and 41 samples below 2200 MHz of 118 loaded samples (max 90.0 C)",
+      "rerun": "24 thermal-slowdown, 51 below 2200 MHz of 121 (max 91.0 C)",
+      "used": "first_pass"
+    },
+    {
+      "context_rows": 131072,
+      "columns": 10,
+      "setting": "int8 compiled",
+      "reason": "first pass: 16 thermal-slowdown samples and 33 samples below 2200 MHz of 122 loaded samples (max 89.0 C)",
+      "rerun": "22 thermal-slowdown, 44 below 2200 MHz of 121 (max 89.0 C)",
+      "used": "first_pass"
+    },
+    {
+      "context_rows": 131072,
+      "columns": 50,
+      "setting": "16-bit compiled",
+      "reason": "first pass: 74 thermal-slowdown samples and 113 samples below 2200 MHz of 213 loaded samples (max 90.0 C)",
+      "rerun": "84 thermal-slowdown, 119 below 2200 MHz of 222 (max 90.0 C)",
+      "used": "first_pass"
+    },
+    {
+      "context_rows": 131072,
+      "columns": 50,
+      "setting": "fp8 compiled",
+      "reason": "first pass: 34 thermal-slowdown samples and 56 samples below 2200 MHz of 155 loaded samples (max 91.0 C)",
+      "rerun": "37 thermal-slowdown, 57 below 2200 MHz of 154 (max 90.0 C)",
+      "used": "first_pass"
+    },
+    {
+      "context_rows": 131072,
+      "columns": 50,
+      "setting": "int8 compiled",
+      "reason": "first pass: 38 thermal-slowdown samples and 53 samples below 2200 MHz of 152 loaded samples (max 89.0 C)",
+      "rerun": "40 thermal-slowdown, 58 below 2200 MHz of 151 (max 89.0 C)",
+      "used": "first_pass"
+    },
+    {
+      "context_rows": 131072,
+      "columns": 100,
+      "setting": "16-bit compiled",
+      "reason": "first pass: 92 thermal-slowdown samples and 125 samples below 2200 MHz of 268 loaded samples (max 90.0 C)",
+      "rerun": "99 thermal-slowdown, 130 below 2200 MHz of 266 (max 90.0 C)",
+      "used": "first_pass"
+    },
+    {
+      "context_rows": 131072,
+      "columns": 100,
+      "setting": "fp8 compiled",
+      "reason": "first pass: 51 thermal-slowdown samples and 71 samples below 2200 MHz of 205 loaded samples (max 90.0 C)",
+      "rerun": "55 thermal-slowdown, 75 below 2200 MHz of 203 (max 91.0 C)",
+      "used": "first_pass"
+    },
+    {
+      "context_rows": 131072,
+      "columns": 100,
+      "setting": "int8 compiled",
+      "reason": "first pass: 50 thermal-slowdown samples and 64 samples below 2200 MHz of 197 loaded samples (max 90.0 C)",
+      "rerun": "52 thermal-slowdown, 68 below 2200 MHz of 195 (max 90.0 C)",
+      "used": "first_pass"
+    },
+    {
+      "context_rows": 131072,
+      "columns": 500,
+      "setting": "16-bit compiled",
+      "reason": "first pass: 60 thermal-slowdown samples and 125 samples below 2200 MHz of 214 loaded samples (max 88.0 C)",
+      "rerun": "64 thermal-slowdown, 140 below 2200 MHz of 213 (max 88.0 C)",
+      "used": "first_pass"
+    },
+    {
+      "context_rows": 131072,
+      "columns": 500,
+      "setting": "fp8 compiled",
+      "reason": "first pass: 54 thermal-slowdown samples and 116 samples below 2200 MHz of 191 loaded samples (max 89.0 C)",
+      "rerun": "63 thermal-slowdown, 124 below 2200 MHz of 193 (max 89.0 C)",
+      "used": "first_pass"
+    },
+    {
+      "context_rows": 131072,
+      "columns": 500,
+      "setting": "int8 compiled",
+      "reason": "first pass: 60 thermal-slowdown samples and 119 samples below 2200 MHz of 189 loaded samples (max 88.0 C)",
+      "rerun": "57 thermal-slowdown, 120 below 2200 MHz of 191 (max 88.0 C)",
+      "used": "rerun"
+    }
+  ],
+  "throttled_shapes": [
+    {
+      "context_rows": 8192,
+      "columns": 500,
+      "setting": "fp8 compiled",
+      "run": "rerun",
+      "loaded_samples": 88,
+      "thermal_slowdown_samples": 0,
+      "sm_clock_below_2200_samples": 2,
+      "max_temp_c": 87.0,
+      "mean_sm_clock_mhz": 2398
+    },
+    {
+      "context_rows": 8192,
+      "columns": 500,
+      "setting": "int8 compiled",
+      "run": "rerun",
+      "loaded_samples": 86,
+      "thermal_slowdown_samples": 0,
+      "sm_clock_below_2200_samples": 1,
+      "max_temp_c": 85.0,
+      "mean_sm_clock_mhz": 2403
+    },
+    {
+      "context_rows": 131072,
+      "columns": 10,
+      "setting": "16-bit compiled",
+      "run": "first_pass",
+      "loaded_samples": 184,
+      "thermal_slowdown_samples": 65,
+      "sm_clock_below_2200_samples": 100,
+      "max_temp_c": 91.0,
+      "mean_sm_clock_mhz": 2068
+    },
+    {
+      "context_rows": 131072,
+      "columns": 10,
+      "setting": "fp8 compiled",
+      "run": "first_pass",
+      "loaded_samples": 118,
+      "thermal_slowdown_samples": 15,
+      "sm_clock_below_2200_samples": 41,
+      "max_temp_c": 90.0,
+      "mean_sm_clock_mhz": 2186
+    },
+    {
+      "context_rows": 131072,
+      "columns": 10,
+      "setting": "int8 compiled",
+      "run": "first_pass",
+      "loaded_samples": 122,
+      "thermal_slowdown_samples": 16,
+      "sm_clock_below_2200_samples": 33,
+      "max_temp_c": 89.0,
+      "mean_sm_clock_mhz": 2213
+    },
+    {
+      "context_rows": 131072,
+      "columns": 50,
+      "setting": "16-bit compiled",
+      "run": "first_pass",
+      "loaded_samples": 213,
+      "thermal_slowdown_samples": 74,
+      "sm_clock_below_2200_samples": 113,
+      "max_temp_c": 90.0,
+      "mean_sm_clock_mhz": 2071
+    },
+    {
+      "context_rows": 131072,
+      "columns": 50,
+      "setting": "fp8 compiled",
+      "run": "first_pass",
+      "loaded_samples": 155,
+      "thermal_slowdown_samples": 34,
+      "sm_clock_below_2200_samples": 56,
+      "max_temp_c": 91.0,
+      "mean_sm_clock_mhz": 2176
+    },
+    {
+      "context_rows": 131072,
+      "columns": 50,
+      "setting": "int8 compiled",
+      "run": "first_pass",
+      "loaded_samples": 152,
+      "thermal_slowdown_samples": 38,
+      "sm_clock_below_2200_samples": 53,
+      "max_temp_c": 89.0,
+      "mean_sm_clock_mhz": 2183
+    },
+    {
+      "context_rows": 131072,
+      "columns": 100,
+      "setting": "16-bit compiled",
+      "run": "first_pass",
+      "loaded_samples": 268,
+      "thermal_slowdown_samples": 92,
+      "sm_clock_below_2200_samples": 125,
+      "max_temp_c": 90.0,
+      "mean_sm_clock_mhz": 2087
+    },
+    {
+      "context_rows": 131072,
+      "columns": 100,
+      "setting": "fp8 compiled",
+      "run": "first_pass",
+      "loaded_samples": 205,
+      "thermal_slowdown_samples": 51,
+      "sm_clock_below_2200_samples": 71,
+      "max_temp_c": 90.0,
+      "mean_sm_clock_mhz": 2170
+    },
+    {
+      "context_rows": 131072,
+      "columns": 100,
+      "setting": "int8 compiled",
+      "run": "first_pass",
+      "loaded_samples": 197,
+      "thermal_slowdown_samples": 50,
+      "sm_clock_below_2200_samples": 64,
+      "max_temp_c": 90.0,
+      "mean_sm_clock_mhz": 2188
+    },
+    {
+      "context_rows": 131072,
+      "columns": 500,
+      "setting": "16-bit compiled",
+      "run": "first_pass",
+      "loaded_samples": 214,
+      "thermal_slowdown_samples": 60,
+      "sm_clock_below_2200_samples": 125,
+      "max_temp_c": 88.0,
+      "mean_sm_clock_mhz": 2080
+    },
+    {
+      "context_rows": 131072,
+      "columns": 500,
+      "setting": "fp8 compiled",
+      "run": "first_pass",
+      "loaded_samples": 191,
+      "thermal_slowdown_samples": 54,
+      "sm_clock_below_2200_samples": 116,
+      "max_temp_c": 89.0,
+      "mean_sm_clock_mhz": 2110
+    },
+    {
+      "context_rows": 131072,
+      "columns": 500,
+      "setting": "int8 compiled",
+      "run": "rerun",
+      "loaded_samples": 191,
+      "thermal_slowdown_samples": 57,
+      "sm_clock_below_2200_samples": 120,
+      "max_temp_c": 88.0,
+      "mean_sm_clock_mhz": 2115
+    }
+  ],
+  "throttled_shapes_note": "all 131072-row shapes still throttled in the rerun (GPU self-heats to 88-91 C within the shape even from a 54 C start; SM clock stays about 2000-2200 MHz of 2430), so the first-pass run was kept where it was not worse; 8192 rows with 500 columns fp8 and int8 have only 1-2 samples below 2200 MHz (minimum 2062 MHz)",
+  "files": {
+    "runtime_grid.csv": "one row per shape and arm, the less-throttled run of the first pass and the rerun",
+    "runtime_grid_first_pass.csv": "the complete first pass",
+    "throttle_samples.csv": "per shape and arm and run: loaded GPU samples, thermal-slowdown samples, samples below 2200 MHz, max temperature, min and mean SM clock",
+    "gpu_telemetry_first_pass.csv": "GPU temperature, SM clock, power, utilization and throttle bits every 2 s during the first pass: timestamp, temperature_c, sm_clock_mhz, power_w, utilization_pct, throttle_bits",
+    "gpu_telemetry_rerun.csv": "the same during the rerun"
+  }
+}
