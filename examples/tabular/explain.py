@@ -47,41 +47,38 @@ def forward(values: torch.Tensor) -> torch.Tensor:  # [R, D] -> [R]
         tensor=values,
         columns=x_pre.numerical_columns,
     )
-    out = model.predict(table, preprocessed=True)
-    return out[output].numerical.squeeze(-1)
+    return model.predict(table)[output].numerical[0].squeeze(-1)
 
 
-# Integrated Gradients (Captum):
-integrated_gradients = IntegratedGradients(forward).attribute(
-    inputs=x_pre.numerical,
-    baselines=baseline,
-    n_steps=64,
-)
-importance["Integrated Gradients"] = pd.Series(
-    data=integrated_gradients.abs().mean(dim=0).cpu().numpy(),
-    index=x_pre.numerical_columns,
-)
+# Disable the recipe stages while attributing the model output:
+recipe = model.recipe
+stages = recipe.features, recipe.target, recipe.output
+recipe.features = recipe.target = recipe.output = None
+try:
+    captum = {
+        "Integrated Gradients": IntegratedGradients(forward).attribute(
+            inputs=x_pre.numerical,
+            baselines=baseline,
+            n_steps=64,
+        ),
+        "GradientSHAP": GradientShap(forward).attribute(
+            inputs=x_pre.numerical,
+            baselines=background,
+            n_samples=32,
+        ),
+        "Feature Ablation": FeatureAblation(forward).attribute(
+            inputs=x_pre.numerical,
+            baselines=baseline,
+        ),
+    }
+finally:
+    recipe.features, recipe.target, recipe.output = stages
 
-# GradientSHAP (Captum):
-gradient_shap = GradientShap(forward).attribute(
-    inputs=x_pre.numerical,
-    baselines=background,
-    n_samples=32,
-)
-importance["GradientSHAP"] = pd.Series(
-    data=gradient_shap.abs().mean(dim=0).cpu().numpy(),
-    index=x_pre.numerical_columns,
-)
-
-# Feature Ablation (Captum):
-feature_ablation = FeatureAblation(forward).attribute(
-    inputs=x_pre.numerical,
-    baselines=baseline,
-)
-importance["Feature Ablation"] = pd.Series(
-    data=feature_ablation.abs().mean(dim=0).cpu().numpy(),
-    index=x_pre.numerical_columns,
-)
+for name, attributions in captum.items():
+    importance[name] = pd.Series(
+        data=attributions.abs().mean(dim=0).cpu().numpy(),
+        index=x_pre.numerical_columns,
+    )
 
 # Saliency:
 saliency = sdm.explain.SaliencyExplainer()(model, x_query, output=output)

@@ -165,7 +165,8 @@ Larger values indicate greater local sensitivity.
 
 Beyond the methods above, [`captum`](https://captum.ai/) offers, *e.g.*, path attributions such as `IntegratedGradients` and `GradientShap`, perturbation methods such as `FeatureAblation`, and smoothed gradients via `NoiseTunnel`.
 Its attribution methods take a forward function that maps a feature tensor to one output per row.
-Depending on the method, this function can either call {py:meth}`~sdm.models.ICLModel.predict` directly on raw inputs, or on features transformed by {py:attr}`~sdm.models.ICLModel.recipe` with `preprocessed=True`, *e.g.*, when preprocessing is not differentiable:
+Depending on the method, this function can either call {py:meth}`~sdm.models.ICLModel.predict` directly on raw inputs, or on features transformed by the fitted {py:attr}`~sdm.models.ICLModel.recipe`, *e.g.*, when preprocessing is not differentiable.
+For the latter, disable the recipe stages while attributing to explain the model output of a single estimator:
 
 ```python
 from captum.attr import IntegratedGradients
@@ -175,10 +176,15 @@ x = model.recipe.features.transform(x_query)
 
 def forward(values):  # [R, D] -> [R]
     table = sdm.TableTensor.from_tensor(values, columns=x.numerical_columns)
-    out = model.predict(table, preprocessed=True)
-    return out["True"].numerical.squeeze(-1)  # Class "True".
+    return model.predict(table)["True"].numerical[0].squeeze(-1)  # Logit of class "True".
 
-attributions = IntegratedGradients(forward).attribute(x.numerical, baselines=0.0)
+recipe = model.recipe
+stages = recipe.features, recipe.target, recipe.output
+recipe.features = recipe.target = recipe.output = None
+try:
+    attributions = IntegratedGradients(forward).attribute(x.numerical, baselines=0.0)
+finally:
+    recipe.features, recipe.target, recipe.output = stages
 ```
 
 The result is a {py:class}`torch.Tensor` with one value per query row and input feature.
