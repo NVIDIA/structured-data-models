@@ -1,0 +1,139 @@
+{
+  "benchmark": "BeyondArena",
+  "model": "TabICLv2",
+  "commit": "4b4b1f3d460eab73e6b5005e6229fa378716caed",
+  "gpu": "RTX PRO 6000",
+  "gpu_count": 1,
+  "settings": [
+    "16-bit",
+    "fp8",
+    "int8"
+  ],
+  "start": "2026-12-08T17:54:50Z",
+  "end": "2026-12-09T03:23:48Z",
+  "datasets": 142,
+  "min_context_rows_8bit": 0,
+  "max_context_size": 200000,
+  "context_capped_datasets": [
+    {
+      "dataset": "amex_non_iid_1m",
+      "train_rows": 1000350
+    },
+    {
+      "dataset": "climate_model_weather_forecasting_1m",
+      "train_rows": 1000000
+    },
+    {
+      "dataset": "consumer_complaints_1m",
+      "train_rows": 1000000
+    },
+    {
+      "dataset": "cooking_time_1m",
+      "train_rows": 1000000
+    },
+    {
+      "dataset": "covertype",
+      "train_rows": 482741
+    },
+    {
+      "dataset": "delivery_eta_1m",
+      "train_rows": 1000000
+    },
+    {
+      "dataset": "electric_motor_temperature_prediction",
+      "train_rows": 968996
+    },
+    {
+      "dataset": "home_credit_default_risk",
+      "train_rows": 205004
+    },
+    {
+      "dataset": "home_credit_default_stability_1m",
+      "train_rows": 1000000
+    },
+    {
+      "dataset": "ieee_fraud_detection",
+      "train_rows": 417559
+    },
+    {
+      "dataset": "lending_club_1m",
+      "train_rows": 814751
+    },
+    {
+      "dataset": "maps_router_eta_1m",
+      "train_rows": 1000000
+    },
+    {
+      "dataset": "mercari_price_suggestion_1m",
+      "train_rows": 1000000
+    },
+    {
+      "dataset": "porto_seguro",
+      "train_rows": 396804
+    },
+    {
+      "dataset": "rossmann_store_sales",
+      "train_rows": 802996
+    },
+    {
+      "dataset": "sepsis_prediction_1m",
+      "train_rows": 970175
+    }
+  ],
+  "context_cap_reference": "matches the official KumoTabular BeyondArena submission: autogluon/tabarena kumo_tabular model.py default_max_context_size = 200_000, random per-member subsample",
+  "local_changes": [
+    "MIN_CONTEXT_ROWS = 0 in benchmark/tabular/fp8.py (local_changes.patch)"
+  ],
+  "excluded_datasets": [
+    {
+      "dataset": "maps_router_eta_1m",
+      "reason": "cuda_oom",
+      "settings": [
+        "16-bit",
+        "fp8",
+        "int8"
+      ],
+      "peak_gpu_allocated_gib": 64.6,
+      "peak_gpu_reserved_gib": {
+        "16-bit": 82.6,
+        "fp8": 78.0,
+        "int8": 78.0
+      },
+      "peak_host_rss_gib": {
+        "16-bit": 56.0,
+        "fp8": 37.5,
+        "int8": 37.7
+      }
+    }
+  ],
+  "command": {
+    "16-bit": "python -m benchmark.tabular.beyondarena.main --model tabiclv2 --dataset <dataset>",
+    "fp8": "python -m benchmark.tabular.beyondarena.main --model tabiclv2 --dataset <dataset> --attention-backend fp8",
+    "int8": "python -m benchmark.tabular.beyondarena.main --model tabiclv2 --dataset <dataset> --attention-backend sage"
+  },
+  "command_context_capped_datasets": {
+    "16-bit": "python -m benchmark.tabular.beyondarena.main --model tabiclv2 --dataset <dataset> --max_context_size 200000",
+    "fp8": "python -m benchmark.tabular.beyondarena.main --model tabiclv2 --dataset <dataset> --attention-backend fp8 --max_context_size 200000",
+    "int8": "python -m benchmark.tabular.beyondarena.main --model tabiclv2 --dataset <dataset> --attention-backend sage --max_context_size 200000"
+  },
+  "host_ram_cap_gb": {
+    "default": 80,
+    "context_capped_datasets_rerun": 400
+  },
+  "harness": {
+    "tabarena": "0.1.1.dev20261207120436",
+    "autogluon.tabular": "1.6.4b20261204",
+    "bencheval": "0.1.1.dev20261207120436"
+  },
+  "env": {
+    "python": "3.12.14",
+    "torch": "2.15.0+cu132",
+    "torch_cuda": "13.2",
+    "triton": "3.9.0",
+    "driver": "595.112.07",
+    "vars": {
+      "HF_HUB_OFFLINE": "1",
+      "PYTHONUNBUFFERED": "1"
+    }
+  }
+}
