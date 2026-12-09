@@ -1,6 +1,6 @@
 # Tabular Benchmarks
 
-This directory contains benchmarks of `structured-data-models` on TabArena/BeyondArena, [ScoringBench](scoringbench/), and [TALENT](talent/).
+This directory contains benchmarks of `structured-data-models` on TabArena/BeyondArena, [ScoringBench](scoringbench/), [TALENT](talent/), and [TLP](tlp/).
 
 ## TabArena and BeyondArena setup
 
@@ -138,32 +138,3 @@ Evaluate all available model results with:
 ```bash
 python -m benchmark.tabular.beyondarena.evaluate
 ```
-
-______________________________________________________________________
-
-## Tabular-Language Predictor (TLP)
-
-`benchmark/tabular/tlp/main.py` reproduces the TLP paper's context size sweep of `KumoLabsTLP` on its 31 tables from TabArena, BeyondArena and STRABLE.
-The tables are selected as those supporting up to 8192 context rows, with a maximum of 8 classes for classification.
-The paper evaluates on its own seeded split of each table rather than on the suites' folds, so the script recreates that split, then fits each of seeds 0, 1 and 2 on class-stratified contexts of 2 to 8,192 rows with each table's description and column descriptions from `tlp/descriptions/<suite>/<dataset>.yaml`.
-
-To run evaluations, run the commands below from the repository root:
-
-```bash
-pip install . \
-  "autogluon.tabular>=1.6.4b20260924,<=1.7.0" \
-  "tabarena[data-foundry,plot,preprocessing]>=0.1.1.dev20260924104714,<=0.2.0" \
-  "torch<2.15" \
-  "transformers>=5.15,<5.16" \
-  "accelerate>=0.30"
-python -m benchmark.tabular.tlp.main
-```
-
-On CUDA-enabled linux systems, additionally install for faster mamba layers in the language model:
-
-```bash
-pip install "kernels>=0.16.0,<0.17.0"
-```
-
-Pass `--table <suite>/<dataset>` or `--seed` to run a subset; finished cells are skipped. Without these options the full evaluation grid is run
-Results are written to `tlp_out/<suite>/<dataset>/predictions.csv`.
