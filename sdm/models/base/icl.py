@@ -563,11 +563,15 @@ class ICLModel(Model):
             device=x.device,
         ) as caches:
             if preprocessed:
-                tables = (
-                    [x[i] for i in range(len(x))]
-                    if isinstance(x, EnsembleTable)
-                    else [cast(TableTensor, x)]
-                )
+                if isinstance(x, EnsembleTable):
+                    tables = [x[i] for i in range(len(x))]
+                elif isinstance(x, TableTensor):
+                    tables = [x]
+                else:
+                    raise ValueError(
+                        "'preprocessed=True' expects a 'TableTensor' or "
+                        f"'EnsembleTable' (got '{x.__class__.__name__}')"
+                    )
                 if len(tables) != recipe_execution.num_members:
                     raise ValueError(
                         f"Expected one preprocessed table per estimator "

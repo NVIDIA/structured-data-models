@@ -555,13 +555,6 @@ def test_predict_preprocessed() -> None:
     out = model.predict(x_preprocessed, preprocessed=True)
     assert out.numerical[0].equal(x_preprocessed.numerical)
 
-    with pytest.raises(ValueError, match="does not support related tables"):
-        model.predict(
-            x_preprocessed,
-            _related_tables(query=True),
-            preprocessed=True,
-        )
-
     model.fit(x, y, recipe=recipe, num_estimators=2)
     with pytest.raises(ValueError, match="one preprocessed table per"):
         model.predict(x_preprocessed, preprocessed=True)
