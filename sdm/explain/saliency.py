@@ -106,26 +106,24 @@ class SaliencyExplainer:
         Returns:
             The gradients of shape ``[..., R, D]``.
         """
-        if model._cache is None:
-            raise RuntimeError(
-                f"{model.__class__.__name__!r} not yet fitted. Make sure to "
-                f"call '{model.__class__.__name__}.fit()' before."
+        if related_tables is None:
+            if not isinstance(x, TableTensor):
+                x = TableTensor.from_tensor(x)
+            x = model.recipe.features.transform(x)
+        else:
+            # Related tables are transformed by their own fitted processors:
+            assert model._cache is not None
+            recipe_execution = cast(
+                RecipeExecution,
+                model._cache["recipe_execution"],
             )
-        recipe_execution = cast(
-            RecipeExecution,
-            model._cache["recipe_execution"],
-        )
-        if recipe_execution.num_members != 1:
-            raise RuntimeError(
-                f"{self.__class__.__name__!r} requires exactly one estimator"
-            )
+            query = recipe_execution.transform(x, related_tables)[0]
+            x, related_tables = query.x, query.related_tables
 
-        # Related tables are transformed by their own fitted processors:
-        query = recipe_execution.transform(x, related_tables)[0]
         callback = TrackInputGradients()
         out = model.predict(
-            x=query.x,
-            related_tables=query.related_tables,
+            x=x,
+            related_tables=related_tables,
             callbacks=[callback],
             preprocessed=True,
         )
