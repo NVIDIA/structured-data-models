@@ -495,8 +495,8 @@ class ICLModel(Model):
                 ``[..., R, D]`` with ``R`` rows and ``D`` columns.
             related_tables: Related context for query examples.
             callbacks: Callbacks applied in sequence to this model call.
-            preprocessed: Whether ``x`` and ``related_tables`` are already
-                transformed by ``recipe.features``, *e.g.*, via
+            preprocessed: Whether ``x`` is already transformed by
+                ``recipe.features``, *e.g.*, via
                 ``model.recipe.features.transform(x)``. If set, regression
                 predictions stay in the transformed target space.
 
@@ -509,6 +509,10 @@ class ICLModel(Model):
                 f"{self.__class__.__name__!r}.predict() does not support "
                 "gradient-based training through a fitted context cache. "
                 "To fix, call `model.eval()`."
+            )
+        if preprocessed and related_tables is not None:
+            raise ValueError(
+                "'preprocessed=True' does not support related tables"
             )
 
         callbacks = () if callbacks is None else callbacks
@@ -565,7 +569,7 @@ class ICLModel(Model):
                     else [cast(TableTensor, x)]
                 )
                 queries = [
-                    MemberQuery(x=table, related_tables=related_tables)
+                    MemberQuery(x=table, related_tables=None)
                     for table in tables
                 ]
             else:
