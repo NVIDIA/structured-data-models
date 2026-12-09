@@ -146,6 +146,9 @@ When fitting on a large context runs out of GPU memory, models that {py:attr}`~s
 ```python
 model.fit(x_context, y_context, offload=True)
 out = model.predict(x_query)
+
+# Or in one call:
+out = model(x_context, y_context, x_query, offload=True)
 ```
 
 The fit then processes the activations on the GPU in chunks of rows, so its device memory no longer grows with them.
@@ -156,7 +159,7 @@ Offloading has costs, so enable it only when the fit runs out of memory without 
 - **Host memory:** The fit pins free host memory for the activations, as given in the model documentation. With several estimator batches, it also keeps the fitted state of every estimator in pinned host memory, as without offloading.
 - **Pinning time:** Pinning tens of GiB takes seconds. Setting `PYTORCH_ALLOC_CONF=pinned_use_cuda_host_register:True,pinned_num_register_threads:8` before starting Python pins with several threads.
 
-Offloading is inference only.
+Offloading is inference only: to take gradients, fit with `offload=True` and differentiate {py:meth}`~sdm.models.ICLModel.predict`.
 It is ignored on integrated GPUs, which share memory with the CPU.
 
 ### Adding Offloading to a Model

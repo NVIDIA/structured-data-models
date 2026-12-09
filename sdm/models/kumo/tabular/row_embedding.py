@@ -323,6 +323,14 @@ class RowEmbedding(torch.nn.Module):
                     kv_cache_format=kv_cache_format,
                     out=readout[index][:R_train],
                 )
+                self._replay_rows(
+                    x=x[index][R_train:],
+                    categorical_mask=categorical_mask[index],
+                    impute_mean=impute_mean[index],
+                    entries=entries,
+                    step=step,
+                    out=readout[index][R_train:],
+                )
                 if recording:
                     if not recorded:
                         # Keep the memory layout of quantized keys and values:
@@ -408,6 +416,38 @@ class RowEmbedding(torch.nn.Module):
                     )
                 )
         return entries
+
+    def _replay_rows(
+        self,
+        x: Tensor,  # [R, C]
+        categorical_mask: Tensor,  # [C]
+        impute_mean: Tensor,  # [1, C]
+        entries: Sequence[KVCacheEntry],
+        step: int,
+        out: Tensor,  # [R, K, D]
+    ) -> None:
+        # Given the keys and values of the column blocks, chunks of rows run
+        # through all layers in turn.
+        R, C = x.size()
+        K = self.readout_token.size(-2)
+        D = self.channels
+        buffer = x.new_empty((min(step, R), K + C, D), dtype=out.dtype)
+        for start in range(0, R, step):
+            end = min(start + step, R)
+            tokens = buffer[: end - start]  # [N, K + C, D]
+            self._embed_rows(
+                x=x[start:end],
+                categorical_mask=categorical_mask,
+                impute_mean=impute_mean,
+                tokens=tokens,
+            )
+            for i, entry in enumerate(entries):
+                self._apply_layer(
+                    i=i,
+                    tokens=tokens,
+                    entry=entry,
+                    out=out[start:end] if i == len(entries) - 1 else None,
+                )
 
     def _embed_rows(
         self,

@@ -71,7 +71,7 @@ class ICLModel(Model):
     #: Whether this model supports additional related context.
     supports_related_tables: ClassVar[bool]
 
-    #: Whether :meth:`fit` accepts ``offload=True``.
+    #: Whether :meth:`fit` and :meth:`forward` accept ``offload=True``.
     supports_offload: ClassVar[bool] = False
 
     #: The groups of attention layers in this model.
@@ -151,6 +151,7 @@ class ICLModel(Model):
         estimator_batch_size: int | None = 1,
         callbacks: Sequence[Callback] | None = None,
         generator: torch.Generator | None = None,
+        offload: bool = False,
         **kwargs: Any,
     ) -> TableTensor:  # Recipe-defined output shape.
         r"""The in-context learning forward pass.
@@ -181,6 +182,8 @@ class ICLModel(Model):
             callbacks: Callbacks applied in sequence to this model call.
             generator: Pseudorandom number generator used for sampling during
                 pre-processing and model execution.
+            offload: Whether to offload as in :meth:`fit`. Raises a
+                :class:`RuntimeError` if the call needs gradients.
             kwargs: Additional keyword arguments passed to the model.
 
         Returns:
@@ -204,6 +207,16 @@ class ICLModel(Model):
         )
         requires_grad = self.training or input_requires_grad
         requires_grad |= any(callback.requires_grad for callback in callbacks)
+        name = self.__class__.__name__
+        if offload and not self.supports_offload:
+            raise ValueError(f"{name!r} does not support offloading")
+        if offload and requires_grad:
+            raise RuntimeError(
+                f"{name!r} does not support offloading with gradients. To "
+                "fix, pass offload=False, call model.eval() if the model is "
+                "in training mode, or fit with offload=True and take "
+                "gradients through predict."
+            )
 
         context_only_columns = None
         if (
@@ -267,15 +280,23 @@ class ICLModel(Model):
                 related_tables=related_query_tables,
             )
 
-        outs = self._forward_members(
-            contexts=contexts,
-            queries=queries,
-            estimator_batch_size=estimator_batch_size,
-            callbacks=callbacks,
-            requires_grad=requires_grad,
-            generator=generator,
-            **kwargs,
+        workspace = (
+            HostWorkspace(x_query.device)
+            if offload and not _shares_host_memory(x_query.device)
+            else nullcontext()
         )
+        with workspace as workspace:
+            if workspace is not None:
+                kwargs = {**kwargs, "offload": workspace}
+            outs = self._forward_members(
+                contexts=contexts,
+                queries=queries,
+                estimator_batch_size=estimator_batch_size,
+                callbacks=callbacks,
+                requires_grad=requires_grad,
+                generator=generator,
+                **kwargs,
+            )
 
         # Regression: invert target before stacking estimator outputs.
         if contexts[0].y.numerical.size(-1) > 0:

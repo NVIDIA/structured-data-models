@@ -147,6 +147,12 @@ def test_row_embedding_offload(
             ),
         )
 
+        # Context and query rows at once:
+        assert_close(
+            actual=encoder(x, y, categorical_mask, offload=workspace),
+            expected=encoder(x, y, categorical_mask),
+        )
+
 
 @withCUDA
 @pytest.mark.parametrize("name", ["fp8_per_head", "int8_key_fp8_value"])
