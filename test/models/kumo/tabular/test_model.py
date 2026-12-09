@@ -502,6 +502,190 @@ def test_estimator_batching_many_classes(
     torch.testing.assert_close(actual.numerical, expected.numerical)
 
 
+def _offload_inputs(
+    num_classes: int,
+    device: torch.device | None = None,
+) -> tuple[TableTensor, TableTensor, TableTensor]:
+    x = torch.randn(31, 4, device=device)
+    x[[2, 27], [1, 3]] = torch.nan
+    x_context, x_query = TableTensor.from_tensor(x).split(24, dim=0)
+    if num_classes == 0:
+        y = torch.randn(24, 1, device=device)
+        return x_context, TableTensor.from_tensor(y), x_query
+    target = TableTensor(
+        columns={Stype.categorical: ("target",)},
+        categorical=CategoricalTensor(
+            code=torch.arange(24, device=device)
+            .remainder(num_classes)
+            .unsqueeze(-1),
+            categories=(torch.arange(num_classes, device=device),),
+        ),
+    )
+    return x_context, target, x_query
+
+
+def _fit_predict(
+    model: KumoTabular,
+    inputs: tuple[TableTensor, TableTensor, TableTensor],
+    offload: bool,
+    **kwargs: Any,
+) -> TableTensor:
+    x_context, target, x_query = inputs
+    model.fit(
+        x=x_context,
+        y=target,
+        num_estimators=3,
+        estimator_batch_size=2,
+        generator=torch.Generator(x_query.device).manual_seed(0),
+        offload=offload,
+        **kwargs,
+    )
+    return model.predict(x_query)
+
+
+# More than 10 classes run through ECOC codebooks.
+@pytest.mark.parametrize("num_classes", [0, 3, 12])
+def test_fit_offload(
+    num_classes: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Offload the 24 context rows in chunks of 2 rows:
+    monkeypatch.setenv("SDM_OFFLOAD_ROWS_PER_CHUNK", "2")
+    model = _build("classification" if num_classes else "regression", "small")
+    inputs = _offload_inputs(num_classes)
+
+    expected = _fit_predict(model, inputs, offload=False)
+    actual = _fit_predict(model, inputs, offload=True)
+    assert actual.columns == expected.columns
+    torch.testing.assert_close(
+        actual=actual.numerical,
+        expected=expected.numerical,
+        atol=1e-4,
+        rtol=1e-4,
+    )
+
+
+@onlyCUDA
+@pytest.mark.parametrize(
+    ("dtype", "tol"),
+    [(torch.float32, 1e-4), (torch.float16, 1e-2), (torch.bfloat16, 5e-2)],
+)
+# Offload all rows in one chunk or one row per chunk:
+@pytest.mark.parametrize("chunk_memory_fraction", ["0.05", "1e-9"])
+@pytest.mark.parametrize("num_classes", [0, 12])
+def test_fit_offload_autocast(
+    dtype: torch.dtype,
+    tol: float,
+    chunk_memory_fraction: str,
+    num_classes: int,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("SDM_OFFLOAD_ROWS_PER_CHUNK", raising=False)
+    monkeypatch.setenv("SDM_CHUNK_MEMORY_FRACTION", chunk_memory_fraction)
+    device = torch.device("cuda", torch.cuda.current_device())
+    model = _build(
+        "classification" if num_classes else "regression", "small"
+    ).to(device)
+    inputs = _offload_inputs(num_classes, device=device)
+
+    with torch.autocast("cuda", dtype=dtype, enabled=dtype != torch.float32):
+        expected = _fit_predict(model, inputs, offload=False)
+        actual = _fit_predict(model, inputs, offload=True)
+    torch.testing.assert_close(
+        actual=actual.numerical,
+        expected=expected.numerical,
+        atol=tol,
+        rtol=tol,
+    )
+
+
+@pytest.mark.parametrize(
+    "kv_cache_format",
+    [
+        {"row_embedding": "fp8_per_head"},
+        {"icl": "fp8_per_head"},
+        {"row_embedding": "int8_key_fp8_value"},
+        {"icl": "int8_key_fp8_value"},
+    ],
+)
+def test_fit_offload_kv_cache_format(
+    kv_cache_format: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("SDM_OFFLOAD_ROWS_PER_CHUNK", "2")
+    model = _build("classification", "small")
+    inputs = _offload_inputs(num_classes=3)
+
+    def fit_predict(offload: bool) -> Tensor:
+        return _fit_predict(
+            model,
+            inputs,
+            offload=offload,
+            kv_cache_format=kv_cache_format,
+        ).numerical
+
+    torch.testing.assert_close(
+        actual=fit_predict(offload=True),
+        expected=fit_predict(offload=False),
+        atol=2e-4,
+        rtol=2e-4,
+    )
+
+
+@onlyCUDA
+def test_fit_offload_repeated(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SDM_OFFLOAD_ROWS_PER_CHUNK", "64")
+    device = torch.device("cuda", torch.cuda.current_device())
+    model = _build("regression", "small").to(device)
+    x = torch.randn(600, 8, device=device)
+    y = x.sum(dim=-1, keepdim=True)
+
+    # Offloaded fits with fits in between, with host tables of other sizes
+    # and with two estimator batches each:
+    for rows in (300, 100, 500):
+        predictions = []
+        for offload in (True, False):
+            model.fit(
+                x=x[:rows],
+                y=y[:rows],
+                num_estimators=2,
+                generator=torch.Generator(device).manual_seed(0),
+                offload=offload,
+            )
+            predictions.append(model.predict(x[rows:]).numerical)
+        torch.testing.assert_close(
+            actual=predictions[0],
+            expected=predictions[1],
+            atol=1e-4,
+            rtol=1e-4,
+        )
+
+
+@pytest.mark.usefixtures("compilation")
+def test_compile_predict_after_offloaded_fit() -> None:
+    counter = CompileCounter()
+    model = _build(
+        "regression",
+        "small",
+        compilation_config=CompilationConfig(
+            torch_compile_kwargs={"backend": counter}
+        ),
+    )
+    # Predictions after offloaded fits on tables with other numbers of rows
+    # and columns share one graph of the model:
+    for rows, columns in ((40, 4), (30, 6)):
+        x = torch.randn(rows + 8, columns)
+        model.fit(
+            x[:rows], torch.randn(rows, 1), num_estimators=2, offload=True
+        )
+        torch.testing.assert_close(
+            actual=model.predict(x[rows:]).numerical,
+            expected=_uncompiled(model).predict(x[rows:]).numerical,
+            atol=1e-4,
+            rtol=1e-4,
+        )
+    assert counter.frame_count == 1
+
+
 @pytest.mark.usefixtures("compilation")
 @pytest.mark.parametrize("task", ["classification", "regression"])
 def test_compile_predict(

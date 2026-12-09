@@ -959,7 +959,9 @@ class TransformerBlock(torch.nn.Module):
         flat_kv: KVCacheEntry | None = None
 
         if out is not None and (out.dim() <= 3 or out.is_contiguous()):
-            flat_out = out.view(batch_size, *query.size()[-2:])
+            # Flattening keeps the strides of a 3-D `out`, which may be the
+            # query itself:
+            flat_out = out.flatten(0, -3)
 
         for start in range(0, batch_size, batch_size_limit):
             end = min(start + batch_size_limit, batch_size)

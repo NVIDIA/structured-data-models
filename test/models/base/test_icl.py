@@ -17,7 +17,9 @@ from sdm import (
 )
 from sdm.cache import Cache
 from sdm.models import Callback, ICLModel
+from sdm.offload import HostWorkspace
 from sdm.processing import InvertibleMixin, Processor
+from sdm.testing import withCUDA
 
 
 @dataclass
@@ -66,6 +68,23 @@ class _RecordingModel(ICLModel):
 
     def default_recipe(self) -> sp.Recipe:
         return sp.Recipe()
+
+
+class _OffloadRecordingModel(_RecordingModel):
+    supports_offload = True
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.offloads: list[HostWorkspace | None] = []
+
+    def _forward(
+        self,
+        *args: Any,
+        offload: HostWorkspace | None = None,
+        **kwargs: Any,
+    ) -> TableTensor:
+        self.offloads.append(offload)
+        return super()._forward(*args, **kwargs)
 
 
 class _ClassFrequencyModel(ICLModel):
@@ -541,6 +560,36 @@ def test_predict_validates_cached_input_schema() -> None:
 
     with pytest.raises(ValueError, match="same schema"):
         model.predict(torch.randn(2, 3, 4))
+
+
+def test_offload_requires_support() -> None:
+    model = _RecordingModel()
+    with pytest.raises(ValueError, match="does not support offloading"):
+        model.fit(torch.randn(4, 3), torch.randn(4, 1), offload=True)
+
+
+@withCUDA
+def test_fit_offload(device: torch.device) -> None:
+    model = _OffloadRecordingModel()
+    x = torch.randn(4, 3, device=device)
+    y = torch.randn(4, 1, device=device)
+
+    model.fit(x, y, num_estimators=3, estimator_batch_size=2, offload=True)
+    model.predict(x)
+    model.fit(x, y, num_estimators=3, estimator_batch_size=2)
+
+    # The estimator batches of an offloaded fit share one host workspace,
+    # unless the GPU shares memory with the CPU:
+    first, second, *rest = model.offloads
+    if (
+        device.type == "cuda"
+        and torch.cuda.get_device_properties(device).is_integrated
+    ):
+        assert first is None
+    else:
+        assert isinstance(first, HostWorkspace)
+    assert second is first
+    assert rest == [None] * 4
 
 
 def test_related_table_validation() -> None:
