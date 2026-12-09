@@ -41,15 +41,6 @@ Its weights are not bundled with this project and may be downloaded only after t
 
 The [`sdm/models/chronos2/`](sdm/models/chronos2/) implementation contains code derived from [`Chronos2`](https://github.com/amazon-science/chronos-forecasting).
 
-## Chronos-3
-
-- Source: [Chronos Forecasting v3.0.0, commit `e92ce1f`](https://github.com/amazon-science/chronos-forecasting/tree/e92ce1f306e69c4a2f734057178dc33b7d11e218)
-- Code and weights license: Apache License 2.0
-- License terms: [`sdm/models/chronos3/LICENSE`](sdm/models/chronos3/LICENSE) and [`sdm/models/chronos3/NOTICE`](sdm/models/chronos3/NOTICE)
-- Optional pretrained weights: [Tiny](https://huggingface.co/amazon/chronos-3-tiny/tree/2e83f1493447bff4ff28c9e810298afca3d52273), [Mini](https://huggingface.co/amazon/chronos-3-mini/tree/5cb6b99d5bc3d8c2817dd54045e683835aba4746), [Small](https://huggingface.co/amazon/chronos-3-small/tree/807c03969daac1d7048aa2af2b7dadcee11d4747), [Base](https://huggingface.co/amazon/chronos-3-base/tree/82143e8cca0640097599f53020829e66423e1f20), and [Large](https://huggingface.co/amazon/chronos-3-large/tree/7145d9f8c5e26d06b13dd03a26cb3276e22be9f6)
-
-Numerical forecasting code derived from Chronos-3 is in [`sdm/models/chronos3/`](sdm/models/chronos3/).
-
 ## TimesFM 3.0
 
 - Source: https://github.com/google-research/timesfm

@@ -56,7 +56,6 @@ pip install git+https://github.com/NVIDIA/structured-data-models.git
 **Time Series Forecasting Foundation Models:**
 
 - **[`Chronos2`](https://nvidia.github.io/structured-data-models/api/generated/sdm.models.Chronos2)** from Ansari *et al.*: [Chronos-2: From Univariate to Universal Forecasting](https://arxiv.org/abs/2510.15821) (CoRR '25)
-- **[`Chronos3`](https://nvidia.github.io/structured-data-models/api/generated/sdm.models.Chronos3)** from Amazon: [Chronos-3](https://www.amazon.science/blog/introducing-chronos-3-steering-forecasts-with-natural-language) ('26), with numeric pointwise quantile forecasts.
 - **[`KumoForecast`](https://nvidia.github.io/structured-data-models/api/generated/sdm.models.KumoForecast)** from Gautam *et al.*: [Memory-Augmented Forecasting: Scalability and Generalization Across Temporal Domains](https://ieeexplore.ieee.org/abstract/document/11402442) (IEEE BigData '25)
 - **[`TimesFM3`](https://nvidia.github.io/structured-data-models/api/generated/sdm.models.TimesFM3)** from Jain *et al.*: [TimesFM-3: A Zero-Shot Foundation Model for Multivariate Forecasting](https://research.google/blog/timesfm-3-a-zero-shot-foundation-model-for-multivariate-forecasting) ('26)
 
@@ -121,7 +120,6 @@ Third-party software and separately distributed model assets are documented in [
 - [**`sdm/models/tabiclv2/`**](sdm/models/tabiclv2/) contains code derived from [`TabICLv2`](https://github.com/soda-inria/tabicl) under the BSD 3-Clause License; its terms are distributed in [`sdm/models/tabiclv2/LICENSE`](sdm/models/tabiclv2/LICENSE).
 - [**`sdm/models/tabfm/`**](sdm/models/tabfm/) contains code derived from [`TabFM`](https://github.com/google-research/tabfm) under the Apache License 2.0; its terms are distributed in [`sdm/models/tabfm/LICENSE`](sdm/models/tabfm/LICENSE).
 - [**`sdm/models/chronos2/`**](sdm/models/chronos2/) contains code derived from [`Chronos2`](https://github.com/amazon-science/chronos-forecasting) under the Apache License 2.0; its terms are distributed in [`sdm/models/chronos2/LICENSE`](sdm/models/chronos2/LICENSE).
-- [**`sdm/models/chronos3/`**](sdm/models/chronos3/) contains code derived from [`Chronos3`](https://github.com/amazon-science/chronos-forecasting/tree/v3.0.0) under the [Apache License 2.0](sdm/models/chronos3/LICENSE).
 - [**`sdm/models/timesfm3/`**](sdm/models/timesfm3/) contains code derived from [`TimesFM`](https://github.com/google-research/timesfm) under the Apache License 2.0; its terms are distributed in [`sdm/models/timesfm3/LICENSE`](sdm/models/timesfm3/LICENSE).
 - [**`sdm/models/timestral/`**](sdm/models/timestral/) contains code derived from [`Timestral`](https://github.com/mistralai/timestral) under the Apache License 2.0; its terms are distributed in [`sdm/models/timestral/LICENSE`](sdm/models/timestral/LICENSE).
 - [**`sdm/models/kumo/relational/NOTICE`**](sdm/models/kumo/relational/NOTICE) documents [`KumoRelational`](sdm/models/kumo/relational/)'s reuse of [`TabICLv2`](sdm/models/tabiclv2/)-derived components.

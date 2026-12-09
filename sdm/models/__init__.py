@@ -8,7 +8,6 @@ __lazy_modules__ = {
     "sdm.models.tabfm",
     "sdm.models.kumo",
     "sdm.models.chronos2",
-    "sdm.models.chronos3",
     "sdm.models.timesfm3",
 }
 
@@ -28,7 +27,6 @@ from sdm.models.kumo import (
     KumoAnomaly,
 )
 from sdm.models.chronos2 import Chronos2
-from sdm.models.chronos3 import Chronos3
 from sdm.models.timesfm3 import TimesFM3
 
 
