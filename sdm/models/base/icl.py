@@ -568,6 +568,11 @@ class ICLModel(Model):
                     if isinstance(x, EnsembleTable)
                     else [cast(TableTensor, x)]
                 )
+                if len(tables) != recipe_execution.num_members:
+                    raise ValueError(
+                        f"Expected one preprocessed table per estimator "
+                        f"({recipe_execution.num_members}) (got {len(tables)})"
+                    )
                 queries = [
                     MemberQuery(x=table, related_tables=None)
                     for table in tables

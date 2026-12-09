@@ -562,6 +562,10 @@ def test_predict_preprocessed() -> None:
             preprocessed=True,
         )
 
+    model.fit(x, y, recipe=recipe, num_estimators=2)
+    with pytest.raises(ValueError, match="one preprocessed table per"):
+        model.predict(x_preprocessed, preprocessed=True)
+
 
 def test_related_table_validation() -> None:
     x_context = _table([0.0, 2.0], [1, 2], value_column="feature")
