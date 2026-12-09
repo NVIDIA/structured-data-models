@@ -34,14 +34,7 @@ def test_shapley_explainer(
     model.fit(x, y)
 
     output = "q500" if dtype.is_floating_point else "0"
-    # Shapley values explain predictions before the inverse target transform:
-    recipe = model.recipe
-    x_preprocessed = recipe.features.transform(x[:2])
-    stages = recipe.features, recipe.target
-    recipe.features = recipe.target = None
-    prediction = model.predict(x_preprocessed)[output]
-    recipe.features, recipe.target = stages
-    prediction = prediction.numerical.squeeze(-1).cpu()
+    prediction = model.predict(x[:2])[output].numerical.squeeze(-1).cpu()
 
     explainer = ShapleyExplainer(imputer=imputer)
     assert repr(explainer) == f"ShapleyExplainer(imputer={imputer!r})"
