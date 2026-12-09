@@ -78,6 +78,48 @@ class SDPA(torch.nn.Module):
             else AttentionBackend.from_registry(attention_backend)
         )
 
+    @overload
+    def forward(
+        self,
+        query: Tensor,
+        key: Tensor | QuantizedTensor,
+        value: Tensor | QuantizedTensor,
+        seqused_key_value: Tensor | None = None,
+        attn_mask: Tensor | None = None,
+        *,
+        is_causal: bool = False,
+        query_scale: Tensor | None = None,
+        return_lse: Literal[False] = False,
+    ) -> Tensor: ...
+
+    @overload
+    def forward(
+        self,
+        query: Tensor,
+        key: Tensor | QuantizedTensor,
+        value: Tensor | QuantizedTensor,
+        seqused_key_value: Tensor | None = None,
+        attn_mask: Tensor | None = None,
+        *,
+        is_causal: bool = False,
+        query_scale: Tensor | None = None,
+        return_lse: Literal[True],
+    ) -> tuple[Tensor, Tensor]: ...
+
+    @overload
+    def forward(
+        self,
+        query: Tensor,
+        key: Tensor | QuantizedTensor,
+        value: Tensor | QuantizedTensor,
+        seqused_key_value: Tensor | None = None,
+        attn_mask: Tensor | None = None,
+        *,
+        is_causal: bool = False,
+        query_scale: Tensor | None = None,
+        return_lse: bool,
+    ) -> Tensor | tuple[Tensor, Tensor]: ...
+
     def forward(
         self,
         query: Tensor,  # [..., Q, Hq, C]
@@ -88,7 +130,8 @@ class SDPA(torch.nn.Module):
         *,
         is_causal: bool = False,
         query_scale: Tensor | None = None,  # [..., 1, Hq, 1]
-    ) -> Tensor:  # [..., Q, Hq, C]
+        return_lse: bool = False,
+    ) -> Tensor | tuple[Tensor, Tensor]:  # [..., Q, Hq, C], [..., Q, Hq]
         r"""The forward pass.
 
         Args:
@@ -108,11 +151,22 @@ class SDPA(torch.nn.Module):
             is_causal: Apply an upper-left causal attention mask.
             query_scale: Scales with shape ``[..., 1, Hq, 1]`` for backends
                 with ``use_query_scale`` set.
+            return_lse: Whether to also return the log-sum-exp of the scaled
+                attention logits over the keys.
 
         Returns:
-            Tensor with shape ``[..., Q, Hq, C]``.
+            Tensor with shape ``[..., Q, Hq, C]``. With ``return_lse``, also
+            the log-sum-exp with shape ``[..., Q, Hq]`` and
+            :external+torch:ref:`torch.float32 <dtype-doc>` dtype, which is
+            ``-inf`` for queries without keys.
         """
         if query.numel() == 0:
+            if return_lse:
+                return query.new_empty(
+                    query.size()[:-1] + value.size()[-1:]
+                ), query.new_full(
+                    query.size()[:-1], -math.inf, dtype=torch.float32
+                )
             return query
 
         if attn_mask is not None and seqused_key_value is not None:
@@ -150,10 +204,15 @@ class SDPA(torch.nn.Module):
                 for tensor in (query, key, value, attn_mask):
                     if tensor is not None and tensor.requires_grad:
                         out = out + tensor[..., :0, :, :].sum()
+            if return_lse:
+                return out, out.new_full(
+                    out.size()[:-1], -math.inf, dtype=torch.float32
+                )
             return out
 
         if (  # Softmax over a single key is one, so skip SDPA:
             key_size[0] == 1
+            and not return_lse
             and not isinstance(value, QuantizedTensor)
             and (attn_mask is None or attn_mask.dtype == torch.bool)
             and seqused_key_value is None
@@ -190,6 +249,7 @@ class SDPA(torch.nn.Module):
             "is_causal": is_causal,
             "dropout_p": self.dropout if self.training else 0.0,
             "scale": self.scale,
+            "return_lse": return_lse,
         }
         backend = self.backend
         if not backend.supports(query, key, value, **kwargs):
@@ -204,10 +264,11 @@ class SDPA(torch.nn.Module):
             if isinstance(value, QuantizedTensor):
                 value = value.dequantize(dtype)
             if not backend.supports(query, key, value, **kwargs):
-                raise RuntimeError(
-                    f"{type(backend).__name__} does not support "
-                    "this SDPA call."
-                )
+                message = f"{type(backend).__name__} does not support this"
+                message += " SDPA call"
+                if return_lse:
+                    message += " that returns the log-sum-exp"
+                raise RuntimeError(f"{message}.")
 
         out = backend.forward(
             query=query,
@@ -216,6 +277,12 @@ class SDPA(torch.nn.Module):
             query_scale=query_scale,  # [B, 1, Hq, 1]
             **kwargs,
         )
+        if isinstance(out, tuple):
+            out, lse = out
+            return (
+                out.view(batch_shape + out.size()[-3:]),  # [..., Q, Hq, C]
+                lse.view(batch_shape + lse.size()[-2:]),  # [..., Q, Hq]
+            )
         return out.view(batch_shape + out.size()[-3:])  # [..., Q, Hq, C]
 
 
