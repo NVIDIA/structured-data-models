@@ -34,9 +34,7 @@ def test_shapley_explainer(
     model.fit(x, y)
 
     output = "q500" if dtype.is_floating_point else "0"
-    x_processed = model.recipe.features.transform(x[:2])
-    prediction = model.predict(x_processed, processed=True)[output]
-    prediction = prediction.numerical.squeeze(-1).cpu()
+    prediction = model.predict(x[:2])[output].numerical.squeeze(-1).cpu()
 
     explainer = ShapleyExplainer(imputer=imputer)
     assert repr(explainer) == f"ShapleyExplainer(imputer={imputer!r})"

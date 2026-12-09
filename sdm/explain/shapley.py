@@ -74,7 +74,7 @@ class ShapleyExplainer:
 
         # Feature attributions for the first query row:
         dict(zip(out[0].feature_names, out[0].get_n_order_values(1)))
-        # {"noise": -0.0093, "signal": -0.3985}
+        # {"signal": -1.7216, "noise": -0.0402}
         out[0].plot_waterfall(out[0].feature_names)
 
     Args:
@@ -119,8 +119,7 @@ class ShapleyExplainer:
             model: The fitted model.
             x: The feature tensor of query examples with shape ``[R, D]``
                 with ``R`` rows and ``D`` columns.
-            output: The name of the predicted column to explain, before the
-                inverse target transformation.
+            output: The name of the predicted column to explain.
             background: The feature tensor of reference rows with shape
                 ``[R_background, D]``, *e.g.*, the in-context examples.
             budget: The budget to use for the approximation.
@@ -168,7 +167,12 @@ class ShapleyExplainer:
                 columns={Stype.numerical: x.columns[Stype.numerical]},
                 numerical=torch.from_numpy(values).to(x.device),
             )
-            out = model.predict(table, processed=True)
+            processor = recipe_execution.recipe.features
+            try:
+                recipe_execution.recipe.features = None
+                out = model.predict(table)
+            finally:
+                recipe_execution.recipe.features = processor
             return out[output].numerical.squeeze(-1).cpu().numpy()
 
         explainer = TabularExplainer(
