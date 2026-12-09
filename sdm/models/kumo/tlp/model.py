@@ -1,6 +1,8 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+# ruff: noqa: D205
+
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
@@ -28,6 +30,7 @@ from sdm.models.kumo.tabular import KumoTabular
 from sdm.models.kumo.tlp.hook import _captured_inputs
 from sdm.models.kumo.tlp.lm import _LMClassifier
 from sdm.models.kumo.tlp.prompt import _Prompt
+from sdm.models.kumo.tlp.recipe import default_recipe
 
 _REPO_ID = "nvidia/Kumo-Labs-Tabular-Language-Predictor"
 _REVISION = "v1"
@@ -63,28 +66,29 @@ _PROMPT_SUFFIX_TEMPLATE = _Prompt(
 
 
 class KumoLabsTLP(ICLModel):
-    r"""Kumo Labs Tabular Language Predictor (TLP).
+    r"""The tabular-language foundation model from the `"Tabular-Language
+    Predictor: Empowering LLMs with Tabular In-Context Learning"
+    <https://arxiv.org/abs/2612.11190>`__ paper.
 
-    TLP empowers large language models (LLMs) with tabular in-context
-    learning.
-    :class:`KumoLabsTLP` performs in-context learning over the table with a
+    .. figure:: /images/kumo_tlp_light.svg
+        :figclass: light-only
+        :width: 100%
+
+    .. figure:: /images/kumo_tlp_dark.svg
+        :figclass: dark-only
+        :width: 100%
+
+    :class:`KumoLabsTLP` empowers large language models (LLMs) with tabular
+    in-context learning.
+    It performs in-context learning over the table with a
     :class:`~sdm.models.KumoTabular` encoder, and projects its representation
     of each query row into the embedding space of a `Nemotron 3 Nano 4B
-    <https://huggingface.co/blog/nvidia/nemotron-3-nano-4b>`__ language model,
-    which predicts the class.
+    <https://huggingface.co/blog/nvidia/nemotron-3-nano-4b>`__ language model
+    to make the final prediction.
     This lets predictions draw on the LLM's world knowledge and on textual
-    context about the table, which proves particularly effective when few
-    context rows are available.
+    context about the table.
     Both models are fine-tuned on classification tasks where semantic context
     is provided alongside the tabular data.
-    Only classification with up to 8 classes is supported.
-    All query rows pass through the language model together, each carrying
-    about 40 MB of its state, so pass large query sets in batches.
-
-    Textual context is passed via ``description``, ``column_descriptions``
-    and ``class_descriptions``, either to :meth:`fit` or as additional
-    forward parameters, and text about each query row via
-    ``query_descriptions`` as an additional forward parameter.
 
     Args:
         pretrained: Whether to load the pretrained checkpoint.
@@ -92,19 +96,14 @@ class KumoLabsTLP(ICLModel):
             default device.
 
     Additional Forward Parameters:
-        description (str | None): What the table and task describes.
+        description (str | None): What the table and task describe.
             (default: ``None``)
         column_descriptions (Mapping[str, str] | None): What each column
-            means, by column name. Described columns are presented first, in
-            this mapping's order, followed by the remaining columns. To match
-            the order the model was trained with, describe every column in
-            the table's order. (default: ``None``)
-        class_descriptions (dict[str, str] | None): What each class of the
+            means, by column name. (default: ``None``)
+        class_descriptions (Mapping[str, str] | None): What each class of the
             target means, by class. (default: ``None``)
         query_descriptions (Sequence[str | None] | None): Text about each
-            query row, such as an event it belongs to, one entry per row of
-            ``x_query`` (``None`` for a row without). Each text is presented
-            right before its row. (default: ``None``)
+            query row, such as an event it belongs to. (default: ``None``)
     """
 
     supported_feature_stypes: ClassVar[frozenset[Stype]] = frozenset(
@@ -116,6 +115,26 @@ class KumoLabsTLP(ICLModel):
     supports_multi_target: ClassVar[bool] = False
     supports_context_only_columns: ClassVar[bool] = False
     supports_related_tables: ClassVar[bool] = False
+
+    paper: ClassVar[str] = "https://arxiv.org/abs/2612.11190"
+    source: ClassVar[str] = (
+        "https://github.com/NVIDIA/structured-data-models/tree/main/sdm/models/kumo/tlp"
+    )
+    release_date: ClassVar[str] = "2026-12-07"
+    parameter_count: ClassVar[str] = "4.21B"
+    code_license: ClassVar[tuple[str, str]] = (
+        "Apache-2.0",
+        "https://github.com/NVIDIA/structured-data-models/blob/main/LICENSE",
+    )
+    weights_license: ClassVar[tuple[str, str]] = (
+        "OpenMDW-1.1",
+        "https://huggingface.co/nvidia/Kumo-Labs-Tabular-Language-Predictor/blob/main/LICENSE",
+    )
+    metadata: ClassVar[Mapping[str, str]] = {
+        "Classification Output": ("Class probabilities; up to 8 classes"),
+        "Missing Values": "Handled natively",
+        "Posttraining Scope": "Up to 8,192 rows",
+    }
 
     def __init__(
         self,
@@ -216,13 +235,7 @@ class KumoLabsTLP(ICLModel):
 
     def default_recipe(self) -> Recipe:
         r""":meta private:"""  # noqa: D415
-        # The views are already combined within each estimator. Averaging only
-        # matters for num_estimators > 1 (a no-op otherwise); Softmax maps the
-        # estimators' log-probabilities back to probabilities.
-        return Recipe(
-            target=sp.AlignCategories(sort_by="value"),
-            output=[sp.AverageEstimators(), sp.Softmax()],
-        )
+        return default_recipe()
 
     def _encoder_recipe(self) -> Recipe:
         # The views the projector was trained on. Class order is kept as
