@@ -8,6 +8,11 @@ import triton
 import triton.language as tl
 from torch import Tensor
 
+from sdm._kernels.triton.attn_fwd__qk_i8__pv_e4m3__scale_block import (
+    _attn_fwd_combine_kernel,
+    _num_sms,
+)
+
 
 # References:
 # - FlashAttention-2: https://arxiv.org/abs/2307.08691
@@ -155,6 +160,144 @@ def _attn_fwd__qk_e4m3__pv_e4m3__scale_head_kernel(
     )
 
 
+@triton.jit
+def _attend_tile(
+    q,
+    score_scale,
+    row_max,
+    weight_sum,
+    acc,
+    k_ptr,
+    v_ptr,
+    start,
+    n_context,
+    v_stride,
+    head_dim: tl.constexpr,
+    block_kv: tl.constexpr,
+    masked: tl.constexpr,
+):
+    """Return the online softmax state after one tile of keys."""
+    cols = tl.arange(0, block_kv)
+    indices = start * block_kv + cols
+    dims = tl.arange(0, head_dim)
+    k_ptr += start.to(tl.int64) * block_kv * head_dim
+    k_ptrs = k_ptr + cols[None, :] * head_dim + dims[:, None]
+    v_ptrs = v_ptr + indices[:, None] + dims[None, :] * v_stride
+    if masked:
+        k = tl.load(k_ptrs, mask=indices[None, :] < n_context, other=0.0)
+        v = tl.load(v_ptrs, mask=indices[:, None] < n_context, other=0.0)
+    else:
+        k = tl.load(k_ptrs)
+        v = tl.load(v_ptrs)
+    score = tl.dot(q, k, max_num_imprecise_acc=32)
+    if masked:
+        score = tl.where(indices[None, :] < n_context, score, -float("inf"))
+    new_max = tl.maximum(row_max, tl.max(score, 1) * score_scale)  # ty: ignore[invalid-argument-type]
+    weights = tl.exp2(score * score_scale[:, None] - (new_max[:, None] - 8.0))
+    correction = tl.exp2(row_max - new_max)
+    weight_sum = weight_sum * correction + tl.sum(weights, 1)  # ty: ignore[invalid-argument-type]
+    tile = tl.dot(weights.to(tl.float8e4nv), v, max_num_imprecise_acc=32)
+    return new_max, weight_sum, acc * correction[:, None] + tile
+
+
+@triton.jit
+def _attn_fwd_split__qk_e4m3__pv_e4m3__scale_head_kernel(
+    q_ptr,
+    k_ptr,
+    v_ptr,
+    q_scale_ptr,
+    k_scale_ptr,
+    partial_ptr,
+    partial_max_ptr,
+    partial_sum_ptr,
+    n_q_heads: tl.constexpr,
+    n_kv_heads: tl.constexpr,
+    n_queries,
+    n_context,
+    v_stride,
+    chunk_tiles,
+    chunk_stride,
+    head_dim: tl.constexpr,
+    attn_scale: tl.constexpr,
+    block_q: tl.constexpr,
+    block_kv: tl.constexpr,
+) -> None:
+    """Store one context chunk's softmax state for a tile of query rows."""
+    batch_kv_head, query_block, chunk = (
+        tl.program_id(0),
+        tl.program_id(1),
+        tl.program_id(2),
+    )
+    batch = batch_kv_head // n_kv_heads
+    kv_head = batch_kv_head % n_kv_heads
+    group: tl.constexpr = n_q_heads // n_kv_heads
+    rows = tl.arange(0, block_q)
+    queries = query_block * (block_q // group) + rows // group
+    query_heads = kv_head * group + rows % group
+    row_mask = (rows < block_q // group * group) & (queries < n_queries)
+    batch_query_heads = batch * n_q_heads + query_heads
+    offsets = batch_query_heads.to(tl.int64) * n_queries + queries
+    dims = tl.arange(0, head_dim)
+    q = tl.load(
+        q_ptr + offsets[:, None] * head_dim + dims[None, :],
+        mask=row_mask[:, None],
+        other=0.0,
+    )
+    score_scale = (
+        tl.load(q_scale_ptr + batch_query_heads, mask=row_mask, other=1.0)
+        * tl.load(k_scale_ptr + batch_kv_head)
+        * attn_scale
+        * 1.4426950408889634
+    )
+    k_ptr += batch_kv_head.to(tl.int64) * n_context * head_dim
+    v_ptr += batch_kv_head.to(tl.int64) * v_stride * head_dim
+    first = chunk * chunk_tiles
+    last = tl.minimum(first + chunk_tiles, tl.cdiv(n_context, block_kv))  # ty: ignore[invalid-argument-type]
+    row_max = tl.full((block_q,), -float("inf"), tl.float32)
+    weight_sum = tl.full((block_q,), 0, tl.float32)
+    acc = tl.full((block_q, head_dim), 0, tl.float32)
+    for start in range(first, tl.minimum(last, n_context // block_kv)):
+        row_max, weight_sum, acc = _attend_tile(  # ty: ignore[invalid-argument-type]
+            q,
+            score_scale,
+            row_max,
+            weight_sum,
+            acc,
+            k_ptr,
+            v_ptr,
+            start,
+            n_context,
+            v_stride,
+            head_dim,
+            block_kv,
+            masked=tl.constexpr(False),
+        )
+    if last * block_kv > n_context:
+        row_max, weight_sum, acc = _attend_tile(  # ty: ignore[invalid-argument-type]
+            q,
+            score_scale,
+            row_max,
+            weight_sum,
+            acc,
+            k_ptr,
+            v_ptr,
+            last - 1,
+            n_context,
+            v_stride,
+            head_dim,
+            block_kv,
+            masked=tl.constexpr(True),
+        )
+    index = chunk.to(tl.int64) * chunk_stride + offsets
+    tl.store(partial_max_ptr + index, row_max, mask=row_mask)
+    tl.store(partial_sum_ptr + index, weight_sum, mask=row_mask)
+    tl.store(
+        partial_ptr + index[:, None] * head_dim + dims[None, :],
+        acc,
+        mask=row_mask[:, None],
+    )
+
+
 def attn_fwd__qk_e4m3__pv_e4m3__scale_head(
     q: Tensor,
     k: Tensor,
@@ -178,6 +321,74 @@ def attn_fwd__qk_e4m3__pv_e4m3__scale_head(
     n = k.size(-2)
     # Q/K are [batch, heads, sequence, channels]; V is transposed.
     output = q.new_empty(q.shape, dtype=dtype)
+    # Calls with at most one query block per SM split the context into chunks.
+    hkv = k.size(1)
+    split_tile = (
+        32 if d == 256 else min(128, 16 * triton.next_power_of_2(h // hkv))  # ty: ignore[invalid-argument-type]
+    )
+    n_tiles = triton.cdiv(n, context_tile)  # ty: ignore[invalid-argument-type]
+    chunks = max(1, min(n_tiles // 16, _num_sms(q.device) // 8))
+    # Cap the split scratch at 1 GiB:
+    chunks = min(chunks, (1 << 30) // max(1, b * h * m * (d + 2) * 4))
+    blocks = triton.cdiv(m, query_tile) * b * h  # ty: ignore[invalid-argument-type]
+    if chunks > 1 and h // hkv <= split_tile and blocks <= _num_sms(q.device):
+        query_blocks = triton.cdiv(m, split_tile // (h // hkv))  # ty: ignore[invalid-argument-type]
+        chunk_tiles = triton.cdiv(n_tiles, chunks)  # ty: ignore[invalid-argument-type]
+        chunks = triton.cdiv(n_tiles, chunk_tiles)  # ty: ignore[invalid-argument-type]
+        # Each chunk's unnormalized outputs, running maxima and weight sums:
+        rows = chunks * b * h * m
+        state = q.new_empty(rows * (d + 2), dtype=torch.float32)
+        partial = state[: rows * d].view(chunks, b, h, m, d)
+        partial_max = state[rows * d : rows * (d + 1)].view(chunks, b, h, m)
+        partial_sum = state[rows * (d + 1) :].view(chunks, b, h, m)
+        with torch.cuda.device(q.device):
+            cast(Any, _attn_fwd_split__qk_e4m3__pv_e4m3__scale_head_kernel)[
+                (b * hkv, query_blocks, chunks)
+            ](
+                q,
+                k,
+                v,
+                qs,
+                ks,
+                partial,
+                partial_max,
+                partial_sum,
+                n_q_heads=h,
+                n_kv_heads=hkv,
+                n_queries=m,
+                n_context=n,
+                v_stride=v.size(-1),
+                chunk_tiles=chunk_tiles,
+                chunk_stride=b * h * m,
+                head_dim=d,
+                attn_scale=d**-0.5 if scale is None else scale,
+                block_q=split_tile,
+                block_kv=context_tile,
+                num_warps=warps,
+                num_stages=stages,
+                enable_fp_fusion=True,
+            )
+            combine_tile = 32 if d == 256 else 64
+            cast(Any, _attn_fwd_combine_kernel)[
+                (b * h, triton.cdiv(m, combine_tile))  # ty: ignore[invalid-argument-type]
+            ](
+                partial,
+                partial_max,
+                partial_sum,
+                # The combine kernel reads one value scale per channel.
+                vs.view(b, hkv, 1).expand(b, hkv, d).contiguous(),
+                output,
+                n_q_heads=h,
+                n_kv_heads=hkv,
+                n_queries=m,
+                n_chunks=chunks,
+                chunk_stride=b * h * m,
+                head_dim=d,
+                block_q=combine_tile,
+                enable_fp_fusion=True,
+            )
+
+        return output
     # CUDA grids allow at most 65,535 programs along the batch-head axis.
     batch_tile = 65_535 // h
     with torch.cuda.device(q.device):
