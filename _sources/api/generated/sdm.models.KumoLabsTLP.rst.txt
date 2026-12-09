@@ -1,0 +1,86 @@
+﻿KumoLabsTLP
+===========
+
+.. currentmodule:: sdm.models
+
+
+
+.. list-table::
+   :header-rows: 1
+
+   * - Release Date
+     - Parameter Count
+     - Code License
+     - Weights License
+   * - 2026-12-07
+     - 4.21B
+     - `Apache-2.0 <https://github.com/NVIDIA/structured-data-models/blob/main/LICENSE>`__
+     - `OpenMDW-1.1 <https://huggingface.co/nvidia/Kumo-Labs-Tabular-Language-Predictor/blob/main/LICENSE>`__
+
+.. autoclass:: KumoLabsTLP
+   :members:
+   :show-inheritance:
+   :exclude-members: supported_feature_stypes, supported_target_stypes, supported_tasks, supports_multi_target, supports_context_only_columns, supports_related_tables, default_recipe, paper, source, release_date, parameter_count, code_license, weights_license, metadata
+
+Capabilities
+------------
+
+.. list-table::
+
+   * - **Supported Input Semantic Types**
+     - ``categorical``, ``numerical``
+
+   * - **Supported Target Semantic Types**
+     - ``categorical``
+
+
+   * - **Supported Prediction Tasks**
+     - ``classification``
+
+
+   * - **Multi-Target Support**
+     - ❌
+
+
+   * - **Context-only Column Support**
+     - ❌
+
+
+   * - **Related Table Support**
+     - ❌
+
+
+
+Model Details
+-------------
+
+.. list-table::
+
+
+   * - **Classification Output**
+     - Class probabilities; up to 8 classes
+
+   * - **Missing Values**
+     - Handled natively
+
+   * - **Posttraining Scope**
+     - Up to 8,192 rows
+
+
+
+Default Recipe
+--------------
+
+
+
+
+.. code-block:: python
+
+   Recipe(
+     features=Identity(),
+     target=AlignCategories(sort_by='value'),
+     output=Sequential(
+       AverageEstimators(),
+       Softmax(),
+     ),
+   )
