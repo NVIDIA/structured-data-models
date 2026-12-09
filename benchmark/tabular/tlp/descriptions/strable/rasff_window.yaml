@@ -1,0 +1,153 @@
+description: >-
+  Each row is one notification in the RASFF Window, the European Commission's public database
+  of the Rapid Alert System for Food and Feed, mostly from 2021 to July 2025 with some back
+  to 2012: reference, product category and type, subject line, date, notifying country, classification,
+  the countries of distribution, of the operators and of origin, the countries or bodies flagged
+  for attention or follow-up, and the hazards. The target is the risk decision recorded after
+  the risk evaluation; the curators kept only rows that carry one. The decision rates the
+  hazard as if the product reached consumers; the classification then adds where the product
+  went. In the 2019 annual report about 65 percent of notified hazards were serious, 22 percent
+  not serious, 13 percent undecided. Class signatures. serious: evidence of significant harm:
+  mycotoxins such as aflatoxins or ochratoxin A (nearly all mycotoxin notifications are serious),
+  pathogens above a food safety criterion (Listeria in ready to eat food, Salmonella Enteritidis
+  or Typhimurium in fresh poultry), Salmonella in sesame or spices eaten uncooked, undeclared
+  allergens, hazardous foreign bodies, metals, ethylene oxide, pesticides above the acute
+  reference dose, unauthorised drugs in supplements, Salmonella in dog chews; alerts and INFOSAN
+  flags go with it. not serious: no serious risk shown: missing or improper certificates,
+  Salmonella in feed materials, pathogens in raw meat meant for cooking without a criterion,
+  moulds, parasites, additives, fraud; typical of information for follow-up. potentially serious:
+  serious risk suspected, unproven: norovirus in oysters by PCR, vitamins above upper limits,
+  carcinogens without reference values. potential risk: risk not ruled out, too little data:
+  unauthorised novel foods or substances, exceeded benchmarks. no risk: risk ruled out: non-compliance
+  notifications and out of scope border rejections; never a true RASFF notification. undecided:
+  decision not taken, an older option seen mainly up to 2022 (novel food, GMO, food contact
+  migration, some pesticides); the two potential classes replaced it later. Telling apart:
+  alerts split serious versus potentially serious by evidence; not serious versus potential
+  risk by whether a risk was evaluated; undecided mainly on older references. Reading a row:
+  classification first (alert serious, non-compliance no risk, follow-up not serious), then
+  hazard and product, then the year. Confident calls are warranted for alerts, mycotoxins,
+  allergens and non-compliance notifications; border rejections and information for attention
+  hinge on the hazard and are closer calls.
+column_descriptions:
+  "reference": >-
+    notification reference written year.number, so 2021.3928 is number 3928 of 2021; undecided
+    appears mainly up to 2022, potential risk and potentially serious on later references
+  "category": >-
+    product category, such as fruits and vegetables; nuts, nut products and seeds; poultry
+    meat; food supplements; herbs and spices; feed materials; food contact materials; read
+    with the hazard
+  "type": >-
+    food, feed, food contact material, animals, plants or other; feed findings such as Salmonella
+    in feed materials or moulds lean not serious, food contact migration is mixed
+  "subject": >-
+    notification title naming hazard, product and origin, often the most informative field;
+    aflatoxins in figs leans serious, missing certificates leans not serious
+  "date": >-
+    date and time of the notification, DD-MM-YYYY hh:mm:ss; read like the reference year
+  "notifying_country": >-
+    member country that sent the notification; little signal on its own
+  "classification": >-
+    alert: serious, recently also potentially serious; border rejection (refused at the EU
+    border): any decision, by hazard; information for follow-up: not serious (or potential
+    risk); information for attention: serious or not; non-compliance: no risk
+  "distribution": >-
+    countries the product was distributed to besides the notifying and origin countries; often
+    blank for border rejections; little signal on its own
+  "forAttention": >-
+    countries or bodies flagged for attention, not expected to reply; INFOSAN, the WHO food
+    safety network, is told of serious risks in products traded with non-member countries
+    or of outbreaks, so INFOSAN leans serious
+  "forFollowUp": >-
+    countries flagged for follow-up, expected to report traceability or measures; little signal
+    on its own
+  "operator": >-
+    countries of the business operators named in the notification, such as the importer or
+    the sampled operator; little signal on its own
+  "origin": >-
+    country of origin or dispatch, such as Turkiye, Poland, India or China; it does not prove
+    the hazard arose there; little signal beyond its typical hazards
+  "hazards": >-
+    hazards found, marked unauthorised substance when banned; mycotoxins, Listeria, allergens,
+    ethylene oxide lean serious; certificates, moulds, additives lean not serious; novel foods
+    potential risk; blank in about a quarter of rows, then read the subject
+class_descriptions:
+  "serious": >-
+    evidence shows the finding can significantly harm consumers' health (or animal health
+    or the environment for feed)
+  "potentially serious": >-
+    a serious risk is suspected but cannot yet be confirmed or ruled out for lack of evidence
+    or consensus
+  "not serious": >-
+    a risk evaluation showed no serious risk, or safety measures were lacking without evidence
+    of a serious risk
+  "potential risk": >-
+    no serious risk is suspected and a risk cannot be ruled out, but there is too little information
+    to rate it
+  "no risk": >-
+    a risk in the chosen area was ruled out (non-compliance notifications, out of scope border
+    rejections)
+  "undecided": >-
+    no decision was (yet) taken; an option of the older procedures, used mainly up to 2022
+sources:
+  - >-
+    Raw file RASFF_window.csv, target risk_decision, rows without a risk decision dropped,
+    no feature dropped (STRABLE preprocessing script): https://github.com/soda-inria/strable/blob/main/scripts/script_preprocess_data/preprocess_european-commission_rasff.py
+  - >-
+    Data source of the STRABLE table (Appendix C of the STRABLE paper): https://arxiv.org/abs/2605.12292
+    and https://ec.europa.eu/food/safety/rasff_en
+  - >-
+    Definitions and examples of the risk decisions no risk, potential risk, not serious, potentially
+    serious and serious; evaluation assumes the product reaches consumers; a RASFF notification
+    never carries no risk; out of scope border rejections are given no risk; cases requiring
+    rapid action (prohibited substances, pesticides above the ARfD, carcinogens above limits,
+    food safety criteria exceeded, undeclared allergens) and cases outside RASFF (ACN standard
+    operating procedures version 3.3): https://food.ec.europa.eu/document/download/9d0fa600-d598-433d-9fc6-d4bb74282160_en?filename=rasff_reg-guid_sops_3-2_en.pdf
+  - >-
+    Classification decision tree: serious risk with possible distribution to other member
+    countries is an alert, serious risk restricted to the notifying country is information
+    for attention, not serious risk on other markets is information for follow-up (RASFF WI
+    5.2): https://food.ec.europa.eu/system/files/2022-03/rasff_reg-guid_sops_wi-5-2_en.pdf
+  - >-
+    Definitions of alert, information for follow-up, information for attention, border rejection
+    and non-compliance notifications (Implementing Regulation (EU) 2019/1715, Article 2):
+    https://www.legislation.gov.uk/eur/2019/1715/article/2/adopted
+  - >-
+    INFOSAN is informed of outbreaks and of serious health risks in products imported from
+    or exported to non-member countries, not of border rejections (RASFF WI 3.2): https://food.ec.europa.eu/system/files/2022-03/rasff_reg-guid_sops_wi-3-2_en.pdf
+  - >-
+    Meaning of the flags for follow-up and for attention (RASFF WI 4.1): https://food.ec.europa.eu/system/files/2022-03/rasff_reg-guid_sops_wi-4-1_en.pdf
+  - >-
+    March 2022 template guidance listing risk decisions no risk, serious, not serious and
+    undecided; distribution status, operators and country of origin fields (ACN WI 3.1): https://food.ec.europa.eu/system/files/2022-03/rasff_reg-guid_sops_wi-3-1_en.pdf
+  - >-
+    Current RASFF Window list of risk decisions (no undecided) and its About text that origin
+    does not imply the hazard arose there: https://webgate.ec.europa.eu/rasff-window/backend/public/riskDecision/list/
+    and https://webgate.ec.europa.eu/rasff-window/screen/search
+  - >-
+    2019 notifications by hazard category and risk decision (mycotoxins, allergens, metals,
+    pathogens mostly serious; poor controls, additives, parasites, fraud mostly not serious;
+    novel food, GMO, migration often undecided) (RASFF annual report 2019, p. 49): https://bezpecnostpotravin.cz/UserFiles/RASFF/rasff_annual_report_2019.pdf
+  - >-
+    Mycotoxin notifications 2020 to 2024 from the RASFF Window: 92 percent serious, 4 percent
+    potentially serious, undecided only in 2020 to 2022 (Juarez-Garcia et al., Toxins 2026):
+    https://doi.org/10.3390/toxins18090381
+  - >-
+    Organic feed materials with Salmonella notified 2020 to 2022 were not serious, organic
+    food pathogens mostly serious (Rodriguez et al., Transboundary and Emerging Diseases 2023):
+    https://doi.org/10.1155/2023/6615992
+  - >-
+    EU food safety criteria: Listeria monocytogenes in ready to eat foods, Salmonella Enteritidis
+    and Typhimurium only in fresh poultry meat (Regulation (EC) No 2073/2005, Annex I): https://www.legislation.gov.uk/eur/2005/2073/annex/I/2020-12-31
+    and other serotypes in poultry handled unevenly (Costa et al., Italian Journal of Food
+    Safety 2026): https://doi.org/10.4081/ijfs.2026.14843
+  - >-
+    Ethylene oxide in sesame seeds from India declared a serious risk to health as a category
+    1B mutagen, carcinogen and reproductive toxicant (Implementing Regulation (EU) 2020/1540,
+    quoted by Kowalska and Manning, Foods 2022): https://doi.org/10.3390/foods11020204
+  - >-
+    Unauthorised pharmaceuticals in food supplements 65.5 percent serious; the serious risk
+    decision introduced in 2011 for border rejections and 2012 for alerts (Amidzic et al.,
+    Pharmacy 2023): https://doi.org/10.3390/pharmacy11050154
+  - >-
+    Alert, border rejection, information for attention and follow-up counts and definitions
+    in 2022 (ACN annual report 2022): https://food.ec.europa.eu/system/files/2023-10/acn_annual-report_2022.pdf

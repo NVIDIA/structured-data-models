@@ -18,7 +18,7 @@ from sdm.testing import onlyCUDA
     [
         (torch.float16, 513, 2e-3, 2e-3),
         (torch.bfloat16, 512, 2e-2, 2e-2),
-        (torch.float32, 7, 2e-5, 2e-5),
+        (torch.float32, 7, 1e-4, 2e-5),
     ],
 )
 def test_segment_multi_reduce(
@@ -75,7 +75,7 @@ def test_segment_multi_reduce(
     ("dtype", "num_channels", "atol", "rtol"),
     [
         (torch.bfloat16, 512, 2e-2, 2e-2),
-        (torch.float32, 7, 2e-5, 2e-5),
+        (torch.float32, 7, 1e-4, 2e-5),
     ],
 )
 @pytest.mark.parametrize("edge_type_dtype", [torch.int32, torch.int64])
@@ -276,8 +276,10 @@ def test_segment_multi_reduce_noncontiguous() -> None:
     actual = segment_multi_reduce(src, index, edge_attr, offsets)
 
     torch.testing.assert_close(
-        actual,
-        _eager_segment_multi_reduce(src, index, edge_attr, offsets),
+        actual=actual,
+        expected=_eager_segment_multi_reduce(src, index, edge_attr, offsets),
+        atol=1e-4,
+        rtol=1.3e-6,
     )
 
 

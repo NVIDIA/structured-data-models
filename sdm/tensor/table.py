@@ -965,16 +965,6 @@ class TableTensor(Tensor):
         r"""The schema of this table."""
         return TableSchema(columns=self._columns)
 
-    def _mark_dynamic(self, dim: int) -> None:
-        r"""Mark a dimension as dynamic for :func:`torch.compile`.
-
-        Args:
-            dim: The non-negative dimension.
-        """
-        torch._dynamo.mark_dynamic(self, dim)
-        self._text._mark_dynamic(dim)
-        self._id._mark_dynamic(dim)
-
     def is_same_schema(self, other: TableTensor) -> bool:
         r"""Whether ``other`` has the same schema layout.
 
@@ -1120,7 +1110,20 @@ class TableTensor(Tensor):
                 else:
                     blocks[stype] = tensor.gather(-1, index)
 
-        return self.__class__(columns=columns_dict, **blocks)
+        for stype in Stype.all():
+            columns_dict.setdefault(stype, [])
+
+        return cast(
+            Self,
+            TableTensor._make_table_tensor(
+                columns={
+                    str(stype): tuple(names)
+                    for stype, names in columns_dict.items()
+                },
+                cls=self.__class__,
+                **blocks,
+            ),
+        )
 
     def drop_columns(self, columns: str | Iterable[str]) -> Self:
         r"""Return a table with ``columns`` removed.
@@ -1351,8 +1354,9 @@ def _alias(inp: TableTensor) -> TableTensor:
     blocks = {
         stype: aten.alias.default(tensor) for stype, tensor in inp.items()
     }
-    return inp.__class__(
-        columns=cast(dict[StypeLike, tuple[str, ...]], inp._columns),
+    return TableTensor._make_table_tensor(
+        columns={str(stype): names for stype, names in inp._columns.items()},
+        cls=inp.__class__,
         **blocks,
     )
 
@@ -1412,8 +1416,9 @@ def _to_dtype_layout(
         )
         for stype, tensor in inp.items()
     }
-    return inp.__class__(
-        columns=cast(dict[StypeLike, tuple[str, ...]], inp._columns),
+    return TableTensor._make_table_tensor(
+        columns={str(stype): names for stype, names in inp._columns.items()},
+        cls=inp.__class__,
         **blocks,
     )
 
@@ -1515,8 +1520,9 @@ def _contiguous(
         stype: tensor.contiguous(memory_format=memory_format)
         for stype, tensor in inp.items()
     }
-    return inp.__class__(
-        columns=cast(dict[StypeLike, tuple[str, ...]], inp._columns),
+    return TableTensor._make_table_tensor(
+        columns={str(stype): names for stype, names in inp._columns.items()},
+        cls=inp.__class__,
         **blocks,
     )
 
@@ -1534,8 +1540,9 @@ def _pin_memory(inp: TableTensor) -> TableTensor:
         stype: tensor.pin_memory() if tensor.numel() > 0 else tensor
         for stype, tensor in inp.items()
     }
-    return inp.__class__(
-        columns=cast(dict[StypeLike, tuple[str, ...]], inp._columns),
+    return TableTensor._make_table_tensor(
+        columns={str(stype): names for stype, names in inp._columns.items()},
+        cls=inp.__class__,
         **blocks,
     )
 
@@ -1715,8 +1722,9 @@ def _unsqueeze(inp: TableTensor, dim: int) -> TableTensor:
             f"{inp.__class__.__name__!r}"
         )
 
-    return inp.__class__(
-        columns=cast(dict[StypeLike, tuple[str, ...]], inp._columns),
+    return TableTensor._make_table_tensor(
+        columns={str(stype): names for stype, names in inp._columns.items()},
+        cls=inp.__class__,
         **blocks,
     )
 
@@ -1745,8 +1753,9 @@ def _expand(
         )
         for stype, tensor in inp.items()
     }
-    return inp.__class__(
-        columns=cast(dict[StypeLike, tuple[str, ...]], inp._columns),
+    return TableTensor._make_table_tensor(
+        columns={str(stype): names for stype, names in inp._columns.items()},
+        cls=inp.__class__,
         **blocks,
     )
 
@@ -1766,8 +1775,9 @@ def _transpose(inp: TableTensor, dim0: int, dim1: int) -> TableTensor:
             f"{inp.__class__.__name__!r}"
         )
 
-    return inp.__class__(
-        columns=cast(dict[StypeLike, tuple[str, ...]], inp._columns),
+    return TableTensor._make_table_tensor(
+        columns={str(stype): names for stype, names in inp._columns.items()},
+        cls=inp.__class__,
         **blocks,
     )
 
@@ -1784,8 +1794,9 @@ def _permute(inp: TableTensor, dims: Sequence[int]) -> TableTensor:
             f"Can't permute the column dimension of {inp.__class__.__name__!r}"
         )
 
-    return inp.__class__(
-        columns=cast(dict[StypeLike, tuple[str, ...]], inp._columns),
+    return TableTensor._make_table_tensor(
+        columns={str(stype): names for stype, names in inp._columns.items()},
+        cls=inp.__class__,
         **blocks,
     )
 
@@ -1863,8 +1874,9 @@ def _slice(
         for stype, tensor in inp.items()
     }
 
-    return inp.__class__(
-        columns=cast(dict[StypeLike, tuple[str, ...]], inp._columns),
+    return TableTensor._make_table_tensor(
+        columns={str(stype): names for stype, names in inp._columns.items()},
+        cls=inp.__class__,
         **blocks,
     )
 
@@ -1891,8 +1903,9 @@ def _narrow(
         for stype, tensor in inp.items()
     }
 
-    return inp.__class__(
-        columns=cast(dict[StypeLike, tuple[str, ...]], inp._columns),
+    return TableTensor._make_table_tensor(
+        columns={str(stype): names for stype, names in inp._columns.items()},
+        cls=inp.__class__,
         **blocks,
     )
 
@@ -1945,8 +1958,11 @@ def _split(
 
     stypes = tuple(tensors_dict.keys())
     return tuple(
-        inp.__class__(
-            columns=cast(dict[StypeLike, tuple[str, ...]], inp._columns),
+        TableTensor._make_table_tensor(
+            columns={
+                str(stype): names for stype, names in inp._columns.items()
+            },
+            cls=inp.__class__,
             **dict(zip(stypes, blocks)),
         )
         for blocks in zip(*tensors_dict.values())
@@ -1974,8 +1990,11 @@ def _split_with_sizes(
 
     stypes = tuple(blocks_dict.keys())
     return tuple(
-        inp.__class__(
-            columns=cast(dict[StypeLike, tuple[str, ...]], inp._columns),
+        TableTensor._make_table_tensor(
+            columns={
+                str(stype): names for stype, names in inp._columns.items()
+            },
+            cls=inp.__class__,
             **dict(zip(stypes, blocks)),
         )
         for blocks in zip(*blocks_dict.values())
@@ -1998,8 +2017,9 @@ def _index_select(
         stype: tensor.index_select(dim, index) for stype, tensor in inp.items()
     }
 
-    return inp.__class__(
-        columns=cast(dict[StypeLike, tuple[str, ...]], inp._columns),
+    return TableTensor._make_table_tensor(
+        columns={str(stype): names for stype, names in inp._columns.items()},
+        cls=inp.__class__,
         **blocks,
     )
 
@@ -2087,8 +2107,9 @@ def _cat(tensors: Sequence[Tensor], dim: int = 0) -> TableTensor:
             for stype, _ in TableTensor.items(ref)
         }
 
-    return ref.__class__(
-        columns=cast("dict[StypeLike, tuple[str, ...]]", columns),
+    return TableTensor._make_table_tensor(
+        columns={str(stype): names for stype, names in columns.items()},
+        cls=ref.__class__,
         **blocks,
     )
 
@@ -2121,8 +2142,9 @@ def _stack(tensors: Sequence[Tensor], dim: int = 0) -> TableTensor:
         for stype in ref._columns
     }
 
-    return ref.__class__(
-        columns=cast(dict[StypeLike, tuple[str, ...]], ref._columns),
+    return TableTensor._make_table_tensor(
+        columns={str(stype): names for stype, names in ref._columns.items()},
+        cls=ref.__class__,
         **blocks,
     )
 
@@ -2173,7 +2195,8 @@ def _align_like(inp: TableTensor, ref: TableTensor) -> TableTensor:
         else:
             blocks[stype] = inp.blocks[stype]
 
-    return inp.__class__(
-        columns=cast(Mapping[StypeLike, Sequence[str]], ref._columns),
+    return TableTensor._make_table_tensor(
+        columns={str(stype): names for stype, names in ref._columns.items()},
+        cls=inp.__class__,
         **blocks,
     )

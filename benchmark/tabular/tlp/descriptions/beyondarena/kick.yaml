@@ -1,0 +1,201 @@
+description: >-
+  Each row is one used vehicle that an auto dealer bought at a US dealer only auto auction
+  in 2009 or 2010, from purchase records Carvana released for the Kaggle competition 'Don't
+  Get Kicked!' (2011). A kick is a purchase with serious issues that keep the car from being
+  sold to customers: a tampered odometer, mechanical problems the dealer cannot fix, trouble
+  getting the title, or another unforeseen problem. IsBadBuy is 1 for a kick and 0 otherwise.
+  About one purchase in eight (12.3 percent) was a kick, so with no other evidence the call
+  is not a kick. The BeyondArena curators dropped only the RefId identifier. Buyer's note.
+  First, wear: an older car (high VehicleAge, early VehYear) and a higher odometer reading
+  lean toward a kick, since mileage is a key indicator of condition (NHTSA) and problems rise
+  with age: Consumer Reports (2011) found a problem within a year in half of nine and ten
+  year old cars but a quarter of three year olds. Second, a higher WarrantyCost (expected
+  repair claims on a 36 month, 36,000 mile warranty) leans toward a kick: the host included
+  it because cars likely to need expensive repairs seemed more likely to be kicked. Third,
+  price against value: the MMR fields are Manheim's estimates, from actual auction sales and
+  adjusted for mileage, of what such a car fetches in average or clean condition; cars in
+  poor condition sell far below them, so a VehBCost well below the MMR average auction price
+  leans toward a kick, one near the clean price away. Fourth, recourse: under the auction
+  rules of the time a GREEN light car could be arbitrated for an undisclosed mechanical defect
+  of 500 dollars or more, but only on sale day, while RED (as is) sales and very cheap cars
+  got no mechanical arbitration at all, so RED leans toward a kick and GREEN away. AUCGUART
+  and PRIMEUNIT are blank in most rows because the company was not yet recording them. Honda
+  and Toyota had the fewest problems among older used cars and lean slightly away. A rolled
+  back odometer shows an ordinary reading and no field records title trouble, so such kicks
+  are hard to foresee. Wheel type, auction house, buyer, location, date, color, size and online
+  sale have no documented direction. Reading a row: an old, high mileage car with a high WarrantyCost
+  bought well below its MMR average leans toward a kick; a young, low mileage car with a low
+  WarrantyCost bought near its clean price is the clean case. Confident calls are warranted
+  only when age, mileage, warranty cost and price agree; the rest are close calls that stay
+  with not a kick.
+column_descriptions:
+  "PurchDate": >-
+    date the vehicle was bought at auction, 2009 to 2010; no documented direction
+  "Auction": >-
+    auction company where the vehicle was bought: MANHEIM, ADESA or OTHER; no documented direction
+  "VehYear": >-
+    the vehicle's model year, 2001 to 2010; an earlier year leans toward a kick, since used
+    car problem rates rise with age
+  "VehicleAge": >-
+    years from the model year to the purchase, 0 to 9; older leans toward a kick, since used
+    car problem rates rise with age
+  "Make": >-
+    manufacturer; HONDA and TOYOTA had the fewest problems among older used cars and lean
+    slightly away from a kick; no documented direction for the others
+  "Model": >-
+    model as recorded, often with engine and drive, such as 'TAURUS 3.0L V6 EFI'; no documented
+    direction on its own, WarrantyCost carries the expected repair cost
+  "Trim": >-
+    trim level, some abbreviated (Bas, LS, SE, Tou); blank in about 3 percent of rows; no
+    documented direction
+  "SubModel": >-
+    body style and submodel, such as '4D SEDAN LS' or 'MINIVAN 3.3L'; no documented direction
+  "Color": >-
+    exterior color; no documented direction
+  "Transmission": >-
+    AUTO or MANUAL ('Manual' is the same as MANUAL); no documented direction
+  "WheelTypeID": >-
+    numeric code for WheelType, values 0 to 3; the dictionary gives no code list; blank in
+    about 4 percent of rows, which no document explains; no documented direction
+  "WheelType": >-
+    wheel type: Alloy, Covers or Special; blank in about 4 percent of rows, which no document
+    explains; no documented direction
+  "VehOdo": >-
+    odometer reading in miles; higher leans toward a kick, since mileage is a key indicator
+    of condition; a rolled back odometer shows an average reading for the age, so a normal
+    value does not rule out tampering
+  "Nationality": >-
+    the manufacturer's origin group: AMERICAN, TOP LINE ASIAN, OTHER ASIAN or OTHER; the dictionary
+    does not define the groups; no documented direction
+  "Size": >-
+    size class of the vehicle, such as MEDIUM, COMPACT, MEDIUM SUV, VAN or LARGE TRUCK; no
+    documented direction
+  "TopThreeAmericanName": >-
+    GM, CHRYSLER or FORD when the maker is one of the top three American manufacturers, else
+    OTHER; no documented direction
+  "MMRAcquisitionAuctionAveragePrice": >-
+    Manheim Market Report (MMR) dealer auction price for this vehicle in average condition
+    at purchase, US dollars, from actual auction sales and adjusted for mileage; the benchmark
+    for VehBCost; a low value marks an old, worn or cheap car and leans toward a kick; 0 is
+    not a real price
+  "MMRAcquisitionAuctionCleanPrice": >-
+    MMR dealer auction price for this vehicle in clean (above average) condition at purchase,
+    US dollars; a VehBCost near it suggests a good car; 0 is not a real price
+  "MMRAcquisitionRetailAveragePrice": >-
+    MMR estimate of what a customer would pay a dealer for this vehicle in average condition,
+    at purchase, US dollars; 0 is not a real price
+  "MMRAcquisitonRetailCleanPrice": >-
+    MMR retail price for this vehicle in clean (above average) condition at purchase, US dollars;
+    name misspelled in the source; 0 is not a real price
+  "MMRCurrentAuctionAveragePrice": >-
+    MMR dealer auction price for this vehicle in average condition as of the day the data
+    were compiled, after the purchase, US dollars; 0 is not a real price
+  "MMRCurrentAuctionCleanPrice": >-
+    MMR dealer auction price for this vehicle in clean (above average) condition as of the
+    day the data were compiled, US dollars; 0 is not a real price
+  "MMRCurrentRetailAveragePrice": >-
+    MMR retail price for this vehicle in average condition as of the day the data were compiled,
+    US dollars; 0 is not a real price
+  "MMRCurrentRetailCleanPrice": >-
+    MMR retail price for this vehicle in clean (above average) condition as of the day the
+    data were compiled, US dollars; 0 is not a real price
+  "PRIMEUNIT": >-
+    YES if the vehicle was expected to draw higher demand than a standard purchase, else NO;
+    blank in most rows because the company was not yet recording it; no documented direction
+  "AUCGUART": >-
+    auction sale light: GREEN (ride and drive) guaranteed, arbitrable for undisclosed mechanical
+    defects of 500 dollars or more on sale day; RED sold as is, no mechanical arbitration;
+    RED leans toward a kick, GREEN away; blank in most rows because the company was not yet
+    recording it
+  "BYRNO": >-
+    number of the buyer, the person who bought the vehicle at auction; no documented direction
+  "VNZIP1": >-
+    zip code where the vehicle was bought; no documented direction
+  "VNST": >-
+    state where the vehicle was bought; no documented direction
+  "VehBCost": >-
+    price the dealer paid at auction, US dollars; read against the MMR acquisition auction
+    prices: well below the average price suggests poor condition and leans toward a kick,
+    near the clean price leans away; very cheap cars get no mechanical arbitration
+  "IsOnlineSale": >-
+    1 if bought online, else 0; online buyers bid without inspecting the car (the auction
+    rules urge a post sale inspection) and tend to buy cars whose condition the listing makes
+    clear; no documented direction
+  "WarrantyCost": >-
+    price of a 36 month, 36,000 mile warranty, the expected repair claims in dollars; higher
+    leans toward a kick, as the host expected cars needing costly repairs to be kicked more
+    often
+class_descriptions:
+  "0": >-
+    not a kick: the purchase did not turn out to be a bad buy
+  "1": >-
+    kick: a bad buy, which the data dictionary calls an avoidable purchase, with serious issues
+    that kept the car from being sold to customers
+sources:
+  - >-
+    Competition description and background (kick definition: tampered odometers, mechanical
+    issues the dealer cannot address, title issues, other unforeseen problems; costs of transport,
+    repairs and resale losses; the target is whether the car is a kick; host Carvana): https://www.kaggle.com/competitions/DontGetKicked/overview
+  - >-
+    Competition data page, October 2011 copy (IsBadBuy is the binary target, 32 independent
+    variables, all defined in Carvana_Data_Dictionary.txt, data contain missing values): https://web.archive.org/web/20111005004715/http://www.kaggle.com:80/c/DontGetKicked/Data
+  - >-
+    Carvana_Data_Dictionary.txt as distributed with the competition, two identical copies
+    (field definitions; IsBadBuy identifies if the kicked vehicle was an avoidable purchase;
+    AUCGUART green guaranteed and arbitrable, yellow caution, red sold as is; warranty term
+    36 months and 36K; KickDate is the date the vehicle was kicked back to the auction): https://raw.githubusercontent.com/abhijitkulkarni25/Kaggle-Carvana-Dataset/master/Data_Dictionary
+    and https://github.com/jhudsl/intro_to_r/blob/main/data/Carvana_Data_Dictionary.txt
+  - >-
+    Host answers by Will Adams and faysal on the competition forum (MMR prices are Manheim's
+    best estimate of the market price for the specific vehicle, not the price paid; clean
+    is good condition and higher than average; auction is the price at dealer only auctions,
+    retail the price a customer pays at a dealership; acquisition is at the time of sale;
+    sale lights explained, green the safe buy, red as is; WarrantyCost is the expected total
+    dollar claims on a standard 3 year 36k mile warranty, included because cars likely to
+    have expensive repairs may more likely be kicked; KickDate removed; BYRNO is the actual
+    buyer; AUCGUART and PRIMEUNIT about 95 percent missing because the company was not populating
+    them before): https://www.kaggle.com/competitions/DontGetKicked/discussion/921
+  - >-
+    Host faysal on the dictionary (AcquisitionType and KickDate do not exist in the data;
+    VNZIP is VNZIP1): https://www.kaggle.com/competitions/DontGetKicked/discussion/908
+  - >-
+    Target coding confirmed by the host side Gini definition (totalBads = sum of the actual
+    values, so 1 is a bad buy), posted by Nikki Behrens, who later wrote that she hosted the
+    contest for Carvana: https://www.kaggle.com/competitions/DontGetKicked/discussion/925
+    and https://www.kaggle.com/competitions/DontGetKicked/discussion/572745
+  - >-
+    Unconditional base rate of the competition training file (8,976 kicks in 72,983 rows,
+    12.3 percent) and the copied competition description: https://www.openml.org/api/v1/json/data/qualities/41162
+    and https://www.openml.org/api/v1/json/data/41162
+  - >-
+    BeyondArena curation of kick (the Kaggle training file of 72,983 rows; RefId dropped,
+    PurchDate parsed as a date, WheelTypeID, BYRNO and VNZIP1 treated as categories, target
+    IsBadBuy unchanged, temporal evaluation): https://github.com/TabArena/data-foundry/blob/main/datasets/beyond_iid/temporal/kick/kick.ipynb
+    and https://huggingface.co/datasets/TabArena/BeyondArena/raw/main/kick/019d744f-147d-721e-affc-94b58645c0ad/dataset_metadata.dataset-mold-v1.json
+  - >-
+    NAAA Arbitration Policies effective September 30, 2008, the auction rules in force in
+    2009 and 2010 (green light ride and drive, guaranteed and arbitrable for single mechanical
+    defects of 500 dollars or more on sale day; yellow announcements; red as is; as-is sales
+    and cars sold below an auction set price not subject to mechanical arbitration; buyer
+    bears mechanical failure after the arbitration period; online buyers urged to get a post
+    sale inspection; title brands and not actual miles must be announced): https://web.archive.org/web/20100401041600/http://www.naaa.com/files/public/NAAA_ArbitrationPolicy.pdf
+  - >-
+    NHTSA, Preliminary Report: The Incidence Rate of Odometer Fraud, DOT HS 809 441, 2002
+    (the odometer reading is a key indicator of the condition and remaining value of a vehicle;
+    rollbacks most common on late model fleet cars with high mileage for their age, rolled
+    back to an average or low reading; a 3.47 percent chance of rollback over a vehicle's
+    first 11 years): https://crashstats.nhtsa.dot.gov/Api/Public/ViewPublication/809441
+  - >-
+    Consumer Reports used car reliability survey, February 2011, covering 2001 to 2010 models
+    (three quarters of three year old cars, two thirds of five year olds and half of nine
+    and ten year olds went 12 months without a problem; Japanese makes, Honda and Toyota far
+    ahead, most trouble free among older cars): https://www.prnewswire.com/news-releases/consumer-reports-used-car-reliability-survey-finds-some-used-cars-have-fewer-problems-than-new-models-117079608.html
+  - >-
+    Overby and Jap (2009), Electronic and Physical Market Channels, Management Science 55(6)
+    940-957, a study of US wholesale used vehicle auctions (the auction's valuation uses year,
+    make, model, mileage and style, not condition; cars in poor condition grades sell far
+    below their valuation; online buyers cannot inspect cars and tend to buy those of low
+    quality uncertainty): https://www.scheller.gatech.edu/directory/research/information-technology-management/overby/pdf/overby-jap-2009-electronic-and-physical-market-channels.pdf
+  - >-
+    Manheim Market Report help (MMR values built from actual auction sales, a per mile depreciation
+    factor for every vehicle, values shown above and below average condition): https://site.manheim.com/tutorials/manheim-market-report-help

@@ -136,3 +136,47 @@ def test_tabiclv2_default_recipe_on_device(device: torch.device) -> None:
         features.select_columns("cat_0")
     )
     assert transformed.categorical.unique().sort().values.tolist() == [0, 1]
+
+
+def test_remove_from_features_drops_root_processor() -> None:
+    table = _table()
+    recipe = sp.Recipe(features=sp.Standardize()).remove_from_features(
+        sp.Standardize
+    )
+
+    torch.testing.assert_close(
+        recipe.features.fit_transform(table).numerical,
+        table.numerical,
+    )
+
+
+class _SubStandardize(sp.Standardize):
+    pass
+
+
+def test_remove_from_features_matches_subclasses() -> None:
+    table = _table()
+    recipe = sp.Recipe(features=[_SubStandardize(), sp.Asinh()])
+
+    recipe.remove_from_features(sp.Standardize)
+
+    expected = sp.Recipe(features=[sp.Asinh()]).features
+    torch.testing.assert_close(
+        recipe.features.fit_transform(table).numerical,
+        expected.fit_transform(table).numerical,
+    )
+
+
+def test_remove_from_features_reaches_nested_processors() -> None:
+    table = _table()
+    recipe = sp.Recipe(
+        features=[sp.Sequential(sp.Standardize(), sp.Asinh()), sp.Asinh()]
+    )
+
+    assert recipe.remove_from_features(sp.Asinh) is recipe
+
+    expected = sp.Recipe(features=[sp.Standardize()]).features
+    torch.testing.assert_close(
+        recipe.features.fit_transform(table).numerical,
+        expected.fit_transform(table).numerical,
+    )

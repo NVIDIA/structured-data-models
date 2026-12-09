@@ -7,7 +7,16 @@ from typing import cast
 import pytest
 import torch
 
-from sdm.cache import Cache, Float8PerHead, KVCacheEntry, QuantizedTensor
+from sdm.cache import (
+    Cache,
+    Float8PerHead,
+    Float8Tensor,
+    Int8KeyFloat8Value,
+    Int8Tensor,
+    KVCacheEntry,
+    KVCacheFormat,
+    QuantizedTensor,
+)
 from sdm.testing import onlyCUDA, withCUDA
 
 
@@ -122,39 +131,129 @@ def test_cache_serialization_without_cuda(
 
 def test_kv_cache_entry_scales() -> None:
     x = torch.ones(2, 3, 1, 4)  # [B, KV, H, C]
-    quantized = Float8PerHead().quantize(x)
-    entry = KVCacheEntry(key=quantized, value=quantized)
+    entry = Float8PerHead().quantize(KVCacheEntry(key=x, value=x))
     assert Cache(entry=entry).size() == 2 * 24 * 1 + 2 * 2 * 4
 
+    entry = entry._replace(query_scale=torch.ones(2, 1, 1, 1))
+    assert Cache(entry=entry).size() == 2 * 24 * 1 + 3 * 2 * 4
+    query_scale = entry.to("meta").query_scale
+    assert query_scale is not None
+    assert query_scale.is_meta
 
-def test_quantized_tensor_rejects_invalid_data() -> None:
+
+def test_float8_tensor_quantize_with_scale() -> None:
+    x = torch.tensor([1.0, -2.0, 1000.0])
+    quantized = Float8Tensor.quantize(x, dim=-1, scale=torch.tensor([0.5]))
+    torch.testing.assert_close(
+        actual=quantized.dequantize(torch.float32),
+        expected=torch.tensor([1.0, -2.0, 224.0]),
+    )
+
+
+def test_float8_tensor_rejects_invalid_data() -> None:
     x = torch.randn(2, 3, 1, 4)
     with pytest.raises(ValueError, match="Expected FP8"):
-        QuantizedTensor(qdata=x, scale=x)
+        Float8Tensor(qdata=x, scale=x)
     with pytest.raises(ValueError, match="Expected FP8"):
-        QuantizedTensor(qdata=x.to(torch.float8_e4m3fn), scale=x.half())
+        Float8Tensor(qdata=x.to(torch.float8_e4m3fn), scale=x.half())
 
 
-def test_quantized_tensor_scale_products_stay_normal() -> None:
+def test_float8_tensor_scale_products_stay_normal() -> None:
     x = torch.zeros(1, 4, 2, 8, dtype=torch.bfloat16)
-    scale = QuantizedTensor.quantize(x, dim=(-3, -1)).scale
+    scale = Float8Tensor.quantize(x, dim=(-3, -1)).scale
     assert (scale * scale).min() >= torch.finfo(torch.float32).tiny
+
+
+@pytest.mark.parametrize("block_size", [1, 64, 100])
+def test_int8_tensor(block_size: int) -> None:
+    qdata = torch.randint(-127, 128, (2, 100, 3, 4), dtype=torch.int8)
+    blocks = -(-100 // block_size)
+    scale = torch.rand(2, blocks, 3, 1)  # [B, ceil(R / block_size), H, 1]
+    quantized = Int8Tensor(qdata=qdata, scale=scale, block_size=block_size)
+    # The scale of each row, from the index of its block:
+    row_scale = scale[:, torch.arange(100) // block_size]
+    assert isinstance(quantized, QuantizedTensor)
+
+    torch.testing.assert_close(
+        actual=quantized.dequantize(torch.float32),
+        expected=qdata * row_scale,
+    )
+    assert quantized.to("meta").block_size == block_size
+
+
+def test_int8_tensor_rejects_invalid_data() -> None:
+    x = torch.randint(-127, 128, (2, 3, 1, 4), dtype=torch.int8)
+    scale = torch.rand(2, 3, 1, 1)
+    with pytest.raises(ValueError, match="Expected INT8"):
+        Int8Tensor(qdata=x.float(), scale=scale, block_size=1)
+    with pytest.raises(ValueError, match="Expected INT8"):
+        Int8Tensor(qdata=x, scale=scale.half(), block_size=1)
 
 
 @pytest.mark.parametrize("dtype", [torch.float32, torch.float16])
 def test_cache_fp8_per_head(dtype: torch.dtype) -> None:
-    key = torch.randn(2, 5, 3, 4, dtype=dtype)  # [B, KV, H, C]
-    quantized = Float8PerHead().quantize(key)
-    assert quantized.qdata.dtype == torch.float8_e4m3fn
-    assert quantized.scale.size() == (2, 1, 3, 1)
-    assert Float8PerHead().quantize(quantized) is quantized
+    key = torch.randn(2, 5, 3, 4, dtype=dtype) + 10  # [B, KV, H, C]
+    value = torch.randn(2, 5, 3, 4, dtype=dtype)
+    entry = Float8PerHead().quantize(KVCacheEntry(key=key, value=value))
+    quantized_key = cast(QuantizedTensor, entry.key)
+    quantized_value = cast(QuantizedTensor, entry.value)
+    assert quantized_key.qdata.dtype == torch.float8_e4m3fn
+    assert quantized_key.scale.size() == (2, 1, 3, 1)
+    assert quantized_value.scale.size() == (2, 1, 3, 1)
 
-    out = quantized.dequantize(dtype)
-    torch.testing.assert_close(out, key, rtol=2**-4, atol=1e-2)
+    # Keys lose their mean over rows, which softmax attention ignores:
+    torch.testing.assert_close(
+        actual=quantized_key.dequantize(dtype),
+        expected=key - key.mean(dim=1, keepdim=True),
+        rtol=2**-4,
+        atol=1e-2,
+    )
+    torch.testing.assert_close(
+        actual=quantized_value.dequantize(dtype),
+        expected=value,
+        rtol=2**-4,
+        atol=1e-2,
+    )
 
-    cache = Cache(kv_cache_dtype="fp8_per_head")
-    assert isinstance(cache.kv_cache_dtype, Float8PerHead)
-    with pytest.raises(ValueError, match="Unsupported key/value cache dtype"):
-        Cache(kv_cache_dtype="unknown")
-    with pytest.raises(TypeError, match="Unsupported key/value cache dtype"):
-        Cache(kv_cache_dtype=8)
+    assert isinstance(
+        KVCacheFormat.from_registry("fp8_per_head"), Float8PerHead
+    )
+    with pytest.raises(ValueError, match="Unsupported key/value cache format"):
+        KVCacheFormat.from_registry("unknown")
+
+
+@pytest.mark.parametrize("rows", [5, 64, 100])
+def test_cache_int8_key_fp8_value(rows: int) -> None:
+    key = torch.randn(2, rows, 3, 8) + 4  # [B, KV, H, C]
+    key[:, 64:] *= 4
+    value = torch.randn(2, rows, 3, 8, requires_grad=True)
+    entry = Int8KeyFloat8Value().quantize(KVCacheEntry(key=key, value=value))
+    quantized_key = cast(QuantizedTensor, entry.key)
+    quantized_value = cast(QuantizedTensor, entry.value)
+    assert isinstance(quantized_key, Int8Tensor)
+    assert isinstance(quantized_value, Float8Tensor)
+    assert not quantized_value.scale.requires_grad
+    assert quantized_value.qdata.float().abs().max() <= 2.25
+
+    # Keys lose their mean over rows, which softmax attention ignores:
+    torch.testing.assert_close(
+        actual=quantized_key.dequantize(torch.float32),
+        expected=key - key.mean(dim=1, keepdim=True),
+        # Rounding to the nearest step errs by up to half a scale:
+        atol=float(quantized_key.scale.max()) / 2 * 1.01,
+        rtol=0,
+    )
+    torch.testing.assert_close(
+        actual=quantized_value.dequantize(torch.float32),
+        expected=value,
+        atol=1e-2,
+        rtol=2**-4,
+    )
+    assert isinstance(
+        KVCacheFormat.from_registry("int8_key_fp8_value"), Int8KeyFloat8Value
+    )
+
+
+def test_kv_cache_format_list_registry() -> None:
+    names = set(KVCacheFormat.list_registry())
+    assert {None, "fp8_per_head", "int8_key_fp8_value"} <= names
