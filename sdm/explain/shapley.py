@@ -15,6 +15,7 @@ from torch import Tensor
 from sdm import Stype, TableTensor
 from sdm.cache import Cache
 from sdm.models import ICLModel
+from sdm.processing.execution import RecipeExecution
 
 if TYPE_CHECKING:
     from shapiq import InteractionValues
@@ -131,14 +132,25 @@ class ShapleyExplainer:
         """
         from shapiq import TabularExplainer
 
-        x = model.recipe.features.transform(x)
-        background = model.recipe.features.transform(background)
+        recipe = model.recipe
+        assert model._cache is not None
+        recipe_execution = cast(
+            RecipeExecution,
+            model._cache["recipe_execution"],
+        )
+        if recipe_execution.num_members != 1:
+            raise RuntimeError(
+                f"{self.__class__.__name__!r} requires exactly one estimator "
+                f"in {model.__class__.__name__!r}"
+            )
+
+        x = recipe.features.transform(x)
+        background = recipe.features.transform(background)
 
         data = background.numerical.cpu().numpy()
         if len(data) == 1:
             data = data.repeat(2, axis=0)
 
-        assert model._cache is not None
         mask = cast(Tensor, cast(Cache, model._cache[0])["categorical_mask"])
         random_state: int | None = None
         if generator is not None:
@@ -152,7 +164,6 @@ class ShapleyExplainer:
                 columns={Stype.numerical: x.columns[Stype.numerical]},
                 numerical=torch.from_numpy(values).to(x.device),
             )
-            recipe = model.recipe
             stages = recipe.features, recipe.target
             try:
                 recipe.features = recipe.target = None
