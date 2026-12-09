@@ -41,5 +41,552 @@
     "peak_cgroup_memory_gib": "peak host RAM (RSS) of the dataset run process tree"
   },
   "timing_contaminated_setting": "int8",
-  "timing_contaminated_reason": "int8 reruns ran two at a time beside other jobs across two hosts; 16-bit and fp8 ran alone on one host"
+  "timing_contaminated_reason": "int8 reruns ran two at a time beside other jobs across two hosts; 16-bit and fp8 ran alone on one host",
+  "timing_reliable": "partial",
+  "timing_reliability_reason": "Some results ran on GPUs with recorded thermal slowdown (listed under timing_unreliable_results); the rest ran on GPUs with no recorded thermal slowdown.",
+  "timing_unreliable_results": [
+    {
+      "dataset": "blood-transfusion-service-center",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "diabetes",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "anneal",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "QSAR_fish_toxicity",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "credit-g",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "maternal_health_risk",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "concrete_compressive_strength",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "qsar-biodeg",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "healthcare_insurance_expenses",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "website_phishing",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "Fitness_Club",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "airfoil_self_noise",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "Another-Dataset-on-used-Fiat-500",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "MIC",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "Is-this-a-good-customer",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "Marketing_Campaign",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "hazelnut-spread-contaminant-detection",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "seismic-bumps",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "splice",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "Bioresponse",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "hiva_agnostic",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "students_dropout_and_academic_success",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "churn",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "QSAR-TID-11",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "polish_companies_bankruptcy",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "wine_quality",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "taiwanese_bankruptcy_prediction",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "NATICUSdroid",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "coil2000_insurance_policies",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "Bank_Customer_Churn",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "heloc",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "jm1",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "E-CommereShippingData",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "online_shoppers_intention",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "in_vehicle_coupon_recommendation",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "miami_housing",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "HR_Analytics_Job_Change_of_Data_Scientists",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "houses",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "superconductivity",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "credit_card_clients_default",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "Amazon_employee_access",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "bank-marketing",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "Food_Delivery_Time",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "physiochemical_protein",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "kddcup09_appetency",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "diamonds",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "Diabetes130US",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "APSFailure",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "SDSS17",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "customer_satisfaction_in_airline",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "GiveMeSomeCredit",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "blood-transfusion-service-center",
+      "arm": "fp8"
+    },
+    {
+      "dataset": "diabetes",
+      "arm": "fp8"
+    },
+    {
+      "dataset": "anneal",
+      "arm": "fp8"
+    },
+    {
+      "dataset": "QSAR_fish_toxicity",
+      "arm": "fp8"
+    },
+    {
+      "dataset": "credit-g",
+      "arm": "fp8"
+    },
+    {
+      "dataset": "maternal_health_risk",
+      "arm": "fp8"
+    },
+    {
+      "dataset": "concrete_compressive_strength",
+      "arm": "fp8"
+    },
+    {
+      "dataset": "qsar-biodeg",
+      "arm": "fp8"
+    },
+    {
+      "dataset": "healthcare_insurance_expenses",
+      "arm": "fp8"
+    },
+    {
+      "dataset": "website_phishing",
+      "arm": "fp8"
+    },
+    {
+      "dataset": "Fitness_Club",
+      "arm": "fp8"
+    },
+    {
+      "dataset": "airfoil_self_noise",
+      "arm": "fp8"
+    },
+    {
+      "dataset": "Another-Dataset-on-used-Fiat-500",
+      "arm": "fp8"
+    },
+    {
+      "dataset": "MIC",
+      "arm": "fp8"
+    },
+    {
+      "dataset": "Is-this-a-good-customer",
+      "arm": "fp8"
+    },
+    {
+      "dataset": "Marketing_Campaign",
+      "arm": "fp8"
+    },
+    {
+      "dataset": "hazelnut-spread-contaminant-detection",
+      "arm": "fp8"
+    },
+    {
+      "dataset": "seismic-bumps",
+      "arm": "fp8"
+    },
+    {
+      "dataset": "splice",
+      "arm": "fp8"
+    },
+    {
+      "dataset": "Bioresponse",
+      "arm": "fp8"
+    },
+    {
+      "dataset": "hiva_agnostic",
+      "arm": "fp8"
+    },
+    {
+      "dataset": "students_dropout_and_academic_success",
+      "arm": "fp8"
+    },
+    {
+      "dataset": "churn",
+      "arm": "fp8"
+    },
+    {
+      "dataset": "QSAR-TID-11",
+      "arm": "fp8"
+    },
+    {
+      "dataset": "polish_companies_bankruptcy",
+      "arm": "fp8"
+    },
+    {
+      "dataset": "wine_quality",
+      "arm": "fp8"
+    },
+    {
+      "dataset": "taiwanese_bankruptcy_prediction",
+      "arm": "fp8"
+    },
+    {
+      "dataset": "NATICUSdroid",
+      "arm": "fp8"
+    },
+    {
+      "dataset": "coil2000_insurance_policies",
+      "arm": "fp8"
+    },
+    {
+      "dataset": "Bank_Customer_Churn",
+      "arm": "fp8"
+    },
+    {
+      "dataset": "heloc",
+      "arm": "fp8"
+    },
+    {
+      "dataset": "jm1",
+      "arm": "fp8"
+    },
+    {
+      "dataset": "E-CommereShippingData",
+      "arm": "fp8"
+    },
+    {
+      "dataset": "online_shoppers_intention",
+      "arm": "fp8"
+    },
+    {
+      "dataset": "in_vehicle_coupon_recommendation",
+      "arm": "fp8"
+    },
+    {
+      "dataset": "miami_housing",
+      "arm": "fp8"
+    },
+    {
+      "dataset": "HR_Analytics_Job_Change_of_Data_Scientists",
+      "arm": "fp8"
+    },
+    {
+      "dataset": "houses",
+      "arm": "fp8"
+    },
+    {
+      "dataset": "superconductivity",
+      "arm": "fp8"
+    },
+    {
+      "dataset": "credit_card_clients_default",
+      "arm": "fp8"
+    },
+    {
+      "dataset": "Amazon_employee_access",
+      "arm": "fp8"
+    },
+    {
+      "dataset": "bank-marketing",
+      "arm": "fp8"
+    },
+    {
+      "dataset": "Food_Delivery_Time",
+      "arm": "fp8"
+    },
+    {
+      "dataset": "physiochemical_protein",
+      "arm": "fp8"
+    },
+    {
+      "dataset": "kddcup09_appetency",
+      "arm": "fp8"
+    },
+    {
+      "dataset": "diamonds",
+      "arm": "fp8"
+    },
+    {
+      "dataset": "Diabetes130US",
+      "arm": "fp8"
+    },
+    {
+      "dataset": "APSFailure",
+      "arm": "fp8"
+    },
+    {
+      "dataset": "SDSS17",
+      "arm": "fp8"
+    },
+    {
+      "dataset": "customer_satisfaction_in_airline",
+      "arm": "fp8"
+    },
+    {
+      "dataset": "GiveMeSomeCredit",
+      "arm": "fp8"
+    },
+    {
+      "dataset": "blood-transfusion-service-center",
+      "arm": "int8"
+    },
+    {
+      "dataset": "diabetes",
+      "arm": "int8"
+    },
+    {
+      "dataset": "anneal",
+      "arm": "int8"
+    },
+    {
+      "dataset": "QSAR_fish_toxicity",
+      "arm": "int8"
+    },
+    {
+      "dataset": "credit-g",
+      "arm": "int8"
+    },
+    {
+      "dataset": "maternal_health_risk",
+      "arm": "int8"
+    },
+    {
+      "dataset": "concrete_compressive_strength",
+      "arm": "int8"
+    },
+    {
+      "dataset": "qsar-biodeg",
+      "arm": "int8"
+    },
+    {
+      "dataset": "healthcare_insurance_expenses",
+      "arm": "int8"
+    },
+    {
+      "dataset": "website_phishing",
+      "arm": "int8"
+    },
+    {
+      "dataset": "Fitness_Club",
+      "arm": "int8"
+    },
+    {
+      "dataset": "airfoil_self_noise",
+      "arm": "int8"
+    },
+    {
+      "dataset": "Another-Dataset-on-used-Fiat-500",
+      "arm": "int8"
+    },
+    {
+      "dataset": "MIC",
+      "arm": "int8"
+    },
+    {
+      "dataset": "Is-this-a-good-customer",
+      "arm": "int8"
+    },
+    {
+      "dataset": "Marketing_Campaign",
+      "arm": "int8"
+    },
+    {
+      "dataset": "hazelnut-spread-contaminant-detection",
+      "arm": "int8"
+    },
+    {
+      "dataset": "seismic-bumps",
+      "arm": "int8"
+    },
+    {
+      "dataset": "splice",
+      "arm": "int8"
+    },
+    {
+      "dataset": "Bioresponse",
+      "arm": "int8"
+    },
+    {
+      "dataset": "hiva_agnostic",
+      "arm": "int8"
+    },
+    {
+      "dataset": "QSAR-TID-11",
+      "arm": "int8"
+    },
+    {
+      "dataset": "wine_quality",
+      "arm": "int8"
+    },
+    {
+      "dataset": "coil2000_insurance_policies",
+      "arm": "int8"
+    },
+    {
+      "dataset": "heloc",
+      "arm": "int8"
+    },
+    {
+      "dataset": "E-CommereShippingData",
+      "arm": "int8"
+    },
+    {
+      "dataset": "in_vehicle_coupon_recommendation",
+      "arm": "int8"
+    },
+    {
+      "dataset": "HR_Analytics_Job_Change_of_Data_Scientists",
+      "arm": "int8"
+    },
+    {
+      "dataset": "houses",
+      "arm": "int8"
+    },
+    {
+      "dataset": "physiochemical_protein",
+      "arm": "int8"
+    },
+    {
+      "dataset": "SDSS17",
+      "arm": "int8"
+    },
+    {
+      "dataset": "customer_satisfaction_in_airline",
+      "arm": "int8"
+    },
+    {
+      "dataset": "GiveMeSomeCredit",
+      "arm": "int8"
+    }
+  ],
+  "timing_reliable_results_count": 18,
+  "timing_unreliable_results_count": 135,
+  "timing_unknown_results_count": 0
 }

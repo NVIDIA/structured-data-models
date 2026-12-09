@@ -40,5 +40,11 @@
   },
   "eager_reference": "2026-12-08_4b4b1f3d4_rtx-pro-6000",
   "timing_rerun_datasets": {},
-  "datasets_with_thermal_slowdown_after_rerun": []
+  "datasets_with_thermal_slowdown_after_rerun": [],
+  "timing_reliable": "no",
+  "timing_reliability_reason": "All results ran on GPUs with recorded thermal slowdown (one-strike rule).",
+  "timing_unreliable_results": "all",
+  "timing_reliable_results_count": 0,
+  "timing_unreliable_results_count": 153,
+  "timing_unknown_results_count": 0
 }

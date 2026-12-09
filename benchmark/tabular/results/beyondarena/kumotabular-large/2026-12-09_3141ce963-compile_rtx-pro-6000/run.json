@@ -1,0 +1,1766 @@
+{
+  "benchmark": "BeyondArena",
+  "model": "KumoTabular-Large",
+  "commit": "3141ce963b26751f3ecad6a008089e963f624c35",
+  "gpu": "RTX PRO 6000",
+  "gpu_count": 2,
+  "settings": [
+    "fp8_compiled",
+    "int8_compiled"
+  ],
+  "start": "2026-12-09T06:28:10Z",
+  "end": "2026-12-09T22:15:57Z",
+  "datasets": 142,
+  "min_context_rows_8bit": 4096,
+  "datasets_8bit": 65,
+  "compile": true,
+  "baseline": "2026-12-09_4b4b1f3d4_rtx-pro-6000",
+  "local_changes": [],
+  "command": {
+    "fp8_compiled": "python -m benchmark.tabular.beyondarena.main --model kumo-tabular-large --dataset <dataset> --attention-backend fp8 --compile",
+    "int8_compiled": "python -m benchmark.tabular.beyondarena.main --model kumo-tabular-large --dataset <dataset> --attention-backend sage --compile"
+  },
+  "harness": {
+    "tabarena": "0.1.1.dev20261207120436",
+    "autogluon.tabular": "1.6.4b20261207",
+    "bencheval": "0.1.1.dev20261207120436"
+  },
+  "env": {
+    "python": "3.12.14",
+    "torch": "2.15.0+cu132",
+    "torch_cuda": "13.2",
+    "triton": "3.9.0",
+    "driver": "595.71.05",
+    "vars": {
+      "HF_HUB_OFFLINE": "1",
+      "PYTHONUNBUFFERED": "1"
+    }
+  },
+  "max_context_size": 200000,
+  "context_capped_datasets": [
+    {
+      "dataset": "amex_non_iid_1m-e2e64ee8b42e",
+      "train_rows": 1000350
+    },
+    {
+      "dataset": "climate_model_weather_forecasting_1m-88f9bd87b0e4",
+      "train_rows": 1000000
+    },
+    {
+      "dataset": "consumer_complaints_1m-853af219eb5a",
+      "train_rows": 1000000
+    },
+    {
+      "dataset": "cooking_time_1m-835a54525572",
+      "train_rows": 1000000
+    },
+    {
+      "dataset": "delivery_eta_1m-2a88c3ab9376",
+      "train_rows": 1000000
+    },
+    {
+      "dataset": "electric_motor_temperature_prediction-a13b29b9e53d",
+      "train_rows": 968996
+    },
+    {
+      "dataset": "home_credit_default_risk-1b1ae7eb0542",
+      "train_rows": 205004
+    },
+    {
+      "dataset": "home_credit_default_stability_1m-e56e2cf55fa2",
+      "train_rows": 1000000
+    },
+    {
+      "dataset": "ieee_fraud_detection-5e0af5cbbb73",
+      "train_rows": 417559
+    },
+    {
+      "dataset": "lending_club_1m-f6bf13e264e4",
+      "train_rows": 814751
+    },
+    {
+      "dataset": "maps_router_eta_1m-8072a09ffab6",
+      "train_rows": 1000000
+    },
+    {
+      "dataset": "mercari_price_suggestion_1m-12cff1856413",
+      "train_rows": 1000000
+    }
+  ],
+  "context_cap_reference": "matches the official KumoTabular BeyondArena submission: autogluon/tabarena kumo_tabular model.py default_max_context_size = 200_000, random per-member subsample",
+  "eager_reference": "2026-12-09_4b4b1f3d4_rtx-pro-6000",
+  "oom_below_cap_datasets": [
+    {
+      "dataset": "homesite_quote_conversion-f57214c4e0ab",
+      "train_rows": 173835,
+      "settings": "recovered_on_retry",
+      "needed_batch_size_5000": true,
+      "eager_passed_at_default_batch_size": true
+    },
+    {
+      "dataset": "pva_revenue_prediction_kddcup98-94a4b79d0042",
+      "train_rows": 96063,
+      "settings": [
+        "fp8_compiled",
+        "int8_compiled"
+      ],
+      "needed_batch_size_5000": true,
+      "eager_passed_at_default_batch_size": true
+    },
+    {
+      "dataset": "santander_customer_transaction_predictio-23a97d4b68f1",
+      "train_rows": 133333,
+      "settings": [
+        "fp8_compiled",
+        "int8_compiled"
+      ],
+      "needed_batch_size_5000": true,
+      "eager_passed_at_default_batch_size": true
+    }
+  ],
+  "batch_size_datasets": [
+    {
+      "dataset": "amex_non_iid_1m-e2e64ee8b42e",
+      "batch_size": 5000
+    },
+    {
+      "dataset": "climate_model_weather_forecasting_1m-88f9bd87b0e4",
+      "batch_size": 5000
+    },
+    {
+      "dataset": "consumer_complaints_1m-853af219eb5a",
+      "batch_size": 5000
+    },
+    {
+      "dataset": "cooking_time_1m-835a54525572",
+      "batch_size": 5000
+    },
+    {
+      "dataset": "delivery_eta_1m-2a88c3ab9376",
+      "batch_size": 5000
+    },
+    {
+      "dataset": "electric_motor_temperature_prediction-a13b29b9e53d",
+      "batch_size": 5000
+    },
+    {
+      "dataset": "home_credit_default_risk-1b1ae7eb0542",
+      "batch_size": 5000
+    },
+    {
+      "dataset": "home_credit_default_stability_1m-e56e2cf55fa2",
+      "batch_size": 5000
+    },
+    {
+      "dataset": "homesite_quote_conversion-f57214c4e0ab",
+      "batch_size": 5000
+    },
+    {
+      "dataset": "ieee_fraud_detection-5e0af5cbbb73",
+      "batch_size": 5000
+    },
+    {
+      "dataset": "lending_club_1m-f6bf13e264e4",
+      "batch_size": 5000
+    },
+    {
+      "dataset": "mercari_price_suggestion_1m-12cff1856413",
+      "batch_size": 5000
+    },
+    {
+      "dataset": "pva_revenue_prediction_kddcup98-94a4b79d0042",
+      "batch_size": 5000
+    },
+    {
+      "dataset": "santander_customer_transaction_predictio-23a97d4b68f1",
+      "batch_size": 5000
+    }
+  ],
+  "excluded_datasets": [
+    {
+      "dataset": "maps_router_eta_1m-8072a09ffab6",
+      "reason": "out_of_memory_in_fit_as_in_eager",
+      "settings": [
+        "fp8_compiled",
+        "int8_compiled"
+      ],
+      "peak_gpu_reserved_gib": "93.38"
+    }
+  ],
+  "timing_rerun_datasets": {},
+  "timing_rerun_needed": {
+    "reason": "thermal on the original GPU",
+    "runs": [
+      {
+        "dataset": "airfoil_self_noise-6278f0ada559",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "amazon_employee_access-4417c4c952bc",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "aps_failure-b63fc6330117",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "bad_customer_detection-7b2ea3462dce",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "bank_customer_churn-b1fc11f3ea36",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "bank_marketing-ba2b45409a51",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "bioresponse-63f85b558d70",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "blood_transfusion-c0b8fbb104f3",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "churn-4ae7db677764",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "coil_2000-d498c6d7849f",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "concrete_compressive_strength-4c0702dec5d1",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "credit_card_clients_default-9470ea90c86d",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "credit_g-6ced9fa4ef3f",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "customer_satisfaction_in_airline-717af216790d",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "diabetes_130_us-a06cb03600f0",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "diamonds-910d3c5757be",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "ecommerce_shipping-db33e797abb9",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "fiat_500-b26e24c630ed",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "fitness_club-95daf6614f7a",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "food_delivery_time-c2db6ce03f6d",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "give_me_some_credit-51f4a5f15bd6",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "hazelnut_spread_contaminant_detection-2e831ed5986d",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "healthcare_insurance_expenses-ad067e29f4ae",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "heloc-d2ac12c6b994",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "hiva_agnostic-c4b35582c204",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "houses-ca1697d5c050",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "hr_analytics-9f0cb22a2cd4",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "in_vehicle_coupon_recommendation-102e68b480bd",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "jm1-c8cfe392b650",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "kdd_cup_09_appetency-72d0143e7c3d",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "marketing_campaign-45b76b0f0de6",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "maternal_health_risk-002da4815804",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "miami_housing-77ada7242bed",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "mic-ba10980b94f8",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "naticusdroid_android_permissions_dataset-c7f072cebb01",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "online_shoppers_purchasing_intention_dat-7c9d5262e1c0",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "physiochemical_protein-d68ec1dd11a4",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "polish_companies_bankruptcy-c6e7be38cb09",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "predict_students_dropout_and_academic_su-60806510bdda",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "qsar_biodeg-99edbe20f66b",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "qsar_fish_toxicity-7d92081eed10",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "qsar_tid_11-34170685abe8",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "sdss_17-3d9b16fdea21",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "seismic_bumps-9636045db12f",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "splice-0b61e96684a9",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "superconductivity-f6f2e1d679cc",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "taiwanese_bankruptcy_prediction-e1d1c0962bcb",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "website_phishing-e1ffdd9e6d3a",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "wine_quality-6ad3969edbaa",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "allstate_claims_severity-ac12f04f54e8",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "audiology_diagnosis-90d4820bace0",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "biomechanical_orthopaedic_prediction-c744da7b0d83",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "blood_tests_drink_prediction-aeec267edab7",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "body_density_prediction-19548b7220c1",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "cirrhosis_patient_survival_prediction-c8851fd8162a",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "credit_approval-a37d9105992b",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "drug_induced_autoimmunity_prediction-752f934a6ee0",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "early_stage_diabetes_risk_prediction-51d4ebef5816",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "ecoli_proteins-88ead48fb030",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "emscad-1790bb44ad91",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "eryhemato_squamous_disease-a64cf6ea937e",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "forensic_glass_identification-e304196b0ccc",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "forest_fires-7dc3af8601af",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "gallstone_disease-63982cfe3e7c",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "heart_disease_cleveland-1e633334e0ef",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "heart_disease_hungary-f5ca5cfb8352",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "heart_disease_va_long_beach-062b5d1dcb90",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "heart_failure_followup_survival-25d12c8bf5bb",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "hepatitis_c_prediction-d17a9e02b43b",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "hepatitis_survival_prediction-d1673748bbbe",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "home_credit_default_risk-1b1ae7eb0542",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "homesite_quote_conversion-f57214c4e0ab",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "horse_colic_survival-e1beb13d0b4e",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "indian_liver_patient_dataset-0216cd985bcf",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "labour_inspection_compliance-17b501f52bd1",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "ljubljana_breast_cancer-28c8b88c6b23",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "ljubljana_primary_tumor-b1acf2d83b0d",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "mercari_price_suggestion_1m-12cff1856413",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "mutual_funds_india-5fbf8efc1836",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "otto_group_product_classification_challe-08decc7aebcb",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "porto_seguro-7894967113f3",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "qsar_aquatic_toxicity-96e503f00d74",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "regensburg_pediatric_appendicitis-e7c24901d0c7",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "santander_customer_satisfaction-504299481d76",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "santander_transaction_value-46443292502e",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "sepsis_survival_minimal_clinical_records-225532acc0df",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "south_africa_coronary_heart_disease-0e8d7cd42b03",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "student_portuguese_performance-3bb888dc8310",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "thyroid_discordant-1111dc4e4f7d",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "tour_travels_churn-638a10e1adbe",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "wids_diabetes_mellitus-d05f898265f2",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "wine_world_cost-59804d5f92e6",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "iranian_churn-87d6fa636729",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "obesity_estimation-37bb57808420",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "immoscout_german_house_prices-58b4f389c67d",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "biogeographical_ancestry_prediction-a940a550ed40",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "homeq_default_prediction-6da1464558b9",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "lung_cancer-48c9b1f8934d",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "clock_protein_toxicity-f1eed69eb784",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "prostate_cancer_detection-d59b58af2363",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "lung_cancer_epithelial_genexp-ff6233558b2e",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "acquire_valued_shoppers_challenge-f519aa482bb5",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "climate_model_weather_forecasting_1m-88f9bd87b0e4",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "cooking_time_1m-835a54525572",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "delivery_eta_1m-2a88c3ab9376",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "home_credit_default_stability_1m-e56e2cf55fa2",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "kick-57821d387256",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "mercedes_benz_greener_manufacturing-da8ac0e00317",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "sberbank_housing_market_forecasting-54316cfd1a18",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "maps_router_eta_1m-8072a09ffab6",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "hotel_booking_demand-9541da6f5a2b",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "ghanas_indigenous_intel-ecbbda50d44e",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "ieee_fraud_detection-5e0af5cbbb73",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "anes_voting_2026-58a0e941922e",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "rossmann_store_sales-7f007635f770",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "garments_worker_productivity-7b6a94e87c93",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "california_house_prices_2020-08905ffc576b",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "coffee_rating_prediction-5ff37781e0a3",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "consumer_complaints_1m-853af219eb5a",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "lending_club_1m-f6bf13e264e4",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "kickstarter-fc5123d788a6",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "sf_permit_time-a3faf4c318ef",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "mice_protein_trisomy_discriminant-14c7a0eb99a0",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "musk-16dca0dbddf5",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "micro_mass-5deb16d4fa0e",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "parkinsons_biomedical_voice_measurements-44c2da69ace1",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "amex_non_iid_1m-e2e64ee8b42e",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "pancreatic_cancer_mouse_detection-bebbbfb72cb4",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "early_learning_predictors-90d92cf6004c",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "5g_energy_consumption-10eca1f7da02",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "telemonitoring_parkinsons_biomedical_voi-c608f1a3d898",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "dementia_prediction-d8ce15bd8d63",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "covertype-1ed1c3d23864",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "sepsis_prediction_1m-77a236a7d8eb",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "cardiotocography-172ef52f9a1b",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "sat11_hand_algo_runtime-cda3af888024",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "asp_potassco_classification-6cbac33e4d1f",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "video_transcoding_time_prediction-1aa8b8149615",
+        "setting": "fp8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "video_game_fps_prediction-af230e95b2ad",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "electric_motor_temperature_prediction-a13b29b9e53d",
+        "setting": "fp8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "airfoil_self_noise-6278f0ada559",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "amazon_employee_access-4417c4c952bc",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "aps_failure-b63fc6330117",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "bad_customer_detection-7b2ea3462dce",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "bank_customer_churn-b1fc11f3ea36",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "bank_marketing-ba2b45409a51",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "bioresponse-63f85b558d70",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "blood_transfusion-c0b8fbb104f3",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "churn-4ae7db677764",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "coil_2000-d498c6d7849f",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "concrete_compressive_strength-4c0702dec5d1",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "credit_card_clients_default-9470ea90c86d",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "credit_g-6ced9fa4ef3f",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "customer_satisfaction_in_airline-717af216790d",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "diabetes_130_us-a06cb03600f0",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "diamonds-910d3c5757be",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "ecommerce_shipping-db33e797abb9",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "fiat_500-b26e24c630ed",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "fitness_club-95daf6614f7a",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "food_delivery_time-c2db6ce03f6d",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "give_me_some_credit-51f4a5f15bd6",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "hazelnut_spread_contaminant_detection-2e831ed5986d",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "healthcare_insurance_expenses-ad067e29f4ae",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "heloc-d2ac12c6b994",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "hiva_agnostic-c4b35582c204",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "houses-ca1697d5c050",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "hr_analytics-9f0cb22a2cd4",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "in_vehicle_coupon_recommendation-102e68b480bd",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "jm1-c8cfe392b650",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "kdd_cup_09_appetency-72d0143e7c3d",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "marketing_campaign-45b76b0f0de6",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "maternal_health_risk-002da4815804",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "miami_housing-77ada7242bed",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "mic-ba10980b94f8",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "naticusdroid_android_permissions_dataset-c7f072cebb01",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "online_shoppers_purchasing_intention_dat-7c9d5262e1c0",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "physiochemical_protein-d68ec1dd11a4",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "polish_companies_bankruptcy-c6e7be38cb09",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "predict_students_dropout_and_academic_su-60806510bdda",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "qsar_biodeg-99edbe20f66b",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "qsar_fish_toxicity-7d92081eed10",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "qsar_tid_11-34170685abe8",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "sdss_17-3d9b16fdea21",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "seismic_bumps-9636045db12f",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "splice-0b61e96684a9",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "superconductivity-f6f2e1d679cc",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "taiwanese_bankruptcy_prediction-e1d1c0962bcb",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "website_phishing-e1ffdd9e6d3a",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "wine_quality-6ad3969edbaa",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "allstate_claims_severity-ac12f04f54e8",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "audiology_diagnosis-90d4820bace0",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "biomechanical_orthopaedic_prediction-c744da7b0d83",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "blood_tests_drink_prediction-aeec267edab7",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "body_density_prediction-19548b7220c1",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "cirrhosis_patient_survival_prediction-c8851fd8162a",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "credit_approval-a37d9105992b",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "drug_induced_autoimmunity_prediction-752f934a6ee0",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "early_stage_diabetes_risk_prediction-51d4ebef5816",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "ecoli_proteins-88ead48fb030",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "emscad-1790bb44ad91",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "eryhemato_squamous_disease-a64cf6ea937e",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "forensic_glass_identification-e304196b0ccc",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "forest_fires-7dc3af8601af",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "gallstone_disease-63982cfe3e7c",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "heart_disease_cleveland-1e633334e0ef",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "heart_disease_hungary-f5ca5cfb8352",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "heart_disease_va_long_beach-062b5d1dcb90",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "heart_failure_followup_survival-25d12c8bf5bb",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "hepatitis_c_prediction-d17a9e02b43b",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "hepatitis_survival_prediction-d1673748bbbe",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "home_credit_default_risk-1b1ae7eb0542",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "homesite_quote_conversion-f57214c4e0ab",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "horse_colic_survival-e1beb13d0b4e",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "indian_liver_patient_dataset-0216cd985bcf",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "labour_inspection_compliance-17b501f52bd1",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "ljubljana_breast_cancer-28c8b88c6b23",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "ljubljana_primary_tumor-b1acf2d83b0d",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "mercari_price_suggestion_1m-12cff1856413",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "mutual_funds_india-5fbf8efc1836",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "otto_group_product_classification_challe-08decc7aebcb",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "porto_seguro-7894967113f3",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "qsar_aquatic_toxicity-96e503f00d74",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "regensburg_pediatric_appendicitis-e7c24901d0c7",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "santander_customer_satisfaction-504299481d76",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "santander_transaction_value-46443292502e",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "sepsis_survival_minimal_clinical_records-225532acc0df",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "south_africa_coronary_heart_disease-0e8d7cd42b03",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "student_portuguese_performance-3bb888dc8310",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "thyroid_discordant-1111dc4e4f7d",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "tour_travels_churn-638a10e1adbe",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "wids_diabetes_mellitus-d05f898265f2",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "wine_world_cost-59804d5f92e6",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "iranian_churn-87d6fa636729",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "obesity_estimation-37bb57808420",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "immoscout_german_house_prices-58b4f389c67d",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "biogeographical_ancestry_prediction-a940a550ed40",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "homeq_default_prediction-6da1464558b9",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "lung_cancer-48c9b1f8934d",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "clock_protein_toxicity-f1eed69eb784",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "prostate_cancer_detection-d59b58af2363",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "lung_cancer_epithelial_genexp-ff6233558b2e",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "acquire_valued_shoppers_challenge-f519aa482bb5",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "climate_model_weather_forecasting_1m-88f9bd87b0e4",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "cooking_time_1m-835a54525572",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "delivery_eta_1m-2a88c3ab9376",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "home_credit_default_stability_1m-e56e2cf55fa2",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "kick-57821d387256",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "mercedes_benz_greener_manufacturing-da8ac0e00317",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "sberbank_housing_market_forecasting-54316cfd1a18",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "maps_router_eta_1m-8072a09ffab6",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "hotel_booking_demand-9541da6f5a2b",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "ghanas_indigenous_intel-ecbbda50d44e",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "ieee_fraud_detection-5e0af5cbbb73",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "anes_voting_2026-58a0e941922e",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "rossmann_store_sales-7f007635f770",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "garments_worker_productivity-7b6a94e87c93",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "california_house_prices_2020-08905ffc576b",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "coffee_rating_prediction-5ff37781e0a3",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "consumer_complaints_1m-853af219eb5a",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "lending_club_1m-f6bf13e264e4",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "kickstarter-fc5123d788a6",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "sf_permit_time-a3faf4c318ef",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "mice_protein_trisomy_discriminant-14c7a0eb99a0",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "musk-16dca0dbddf5",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "micro_mass-5deb16d4fa0e",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "parkinsons_biomedical_voice_measurements-44c2da69ace1",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "amex_non_iid_1m-e2e64ee8b42e",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "pancreatic_cancer_mouse_detection-bebbbfb72cb4",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "early_learning_predictors-90d92cf6004c",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "5g_energy_consumption-10eca1f7da02",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "telemonitoring_parkinsons_biomedical_voi-c608f1a3d898",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "dementia_prediction-d8ce15bd8d63",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "covertype-1ed1c3d23864",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "sepsis_prediction_1m-77a236a7d8eb",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "cardiotocography-172ef52f9a1b",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "sat11_hand_algo_runtime-cda3af888024",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "asp_potassco_classification-6cbac33e4d1f",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "video_transcoding_time_prediction-1aa8b8149615",
+        "setting": "int8_compiled",
+        "gpu": "0"
+      },
+      {
+        "dataset": "video_game_fps_prediction-af230e95b2ad",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      },
+      {
+        "dataset": "electric_motor_temperature_prediction-a13b29b9e53d",
+        "setting": "int8_compiled",
+        "gpu": "2"
+      }
+    ]
+  },
+  "datasets_with_thermal_slowdown_after_rerun": [
+    "5g_energy_consumption-10eca1f7da02",
+    "acquire_valued_shoppers_challenge-f519aa482bb5",
+    "airfoil_self_noise-6278f0ada559",
+    "allstate_claims_severity-ac12f04f54e8",
+    "amazon_employee_access-4417c4c952bc",
+    "amex_non_iid_1m-e2e64ee8b42e",
+    "anes_voting_2026-58a0e941922e",
+    "aps_failure-b63fc6330117",
+    "asp_potassco_classification-6cbac33e4d1f",
+    "audiology_diagnosis-90d4820bace0",
+    "bad_customer_detection-7b2ea3462dce",
+    "bank_customer_churn-b1fc11f3ea36",
+    "bank_marketing-ba2b45409a51",
+    "biogeographical_ancestry_prediction-a940a550ed40",
+    "biomechanical_orthopaedic_prediction-c744da7b0d83",
+    "bioresponse-63f85b558d70",
+    "blood_tests_drink_prediction-aeec267edab7",
+    "blood_transfusion-c0b8fbb104f3",
+    "body_density_prediction-19548b7220c1",
+    "california_house_prices_2020-08905ffc576b",
+    "cardiotocography-172ef52f9a1b",
+    "churn-4ae7db677764",
+    "cirrhosis_patient_survival_prediction-c8851fd8162a",
+    "climate_model_weather_forecasting_1m-88f9bd87b0e4",
+    "clock_protein_toxicity-f1eed69eb784",
+    "coffee_rating_prediction-5ff37781e0a3",
+    "coil_2000-d498c6d7849f",
+    "concrete_compressive_strength-4c0702dec5d1",
+    "consumer_complaints_1m-853af219eb5a",
+    "cooking_time_1m-835a54525572",
+    "covertype-1ed1c3d23864",
+    "credit_approval-a37d9105992b",
+    "credit_card_clients_default-9470ea90c86d",
+    "credit_g-6ced9fa4ef3f",
+    "customer_satisfaction_in_airline-717af216790d",
+    "delivery_eta_1m-2a88c3ab9376",
+    "dementia_prediction-d8ce15bd8d63",
+    "diabetes_130_us-a06cb03600f0",
+    "diamonds-910d3c5757be",
+    "drug_induced_autoimmunity_prediction-752f934a6ee0",
+    "early_learning_predictors-90d92cf6004c",
+    "early_stage_diabetes_risk_prediction-51d4ebef5816",
+    "ecoli_proteins-88ead48fb030",
+    "ecommerce_shipping-db33e797abb9",
+    "electric_motor_temperature_prediction-a13b29b9e53d",
+    "emscad-1790bb44ad91",
+    "eryhemato_squamous_disease-a64cf6ea937e",
+    "fiat_500-b26e24c630ed",
+    "fitness_club-95daf6614f7a",
+    "food_delivery_time-c2db6ce03f6d",
+    "forensic_glass_identification-e304196b0ccc",
+    "forest_fires-7dc3af8601af",
+    "gallstone_disease-63982cfe3e7c",
+    "garments_worker_productivity-7b6a94e87c93",
+    "ghanas_indigenous_intel-ecbbda50d44e",
+    "give_me_some_credit-51f4a5f15bd6",
+    "hazelnut_spread_contaminant_detection-2e831ed5986d",
+    "healthcare_insurance_expenses-ad067e29f4ae",
+    "heart_disease_cleveland-1e633334e0ef",
+    "heart_disease_hungary-f5ca5cfb8352",
+    "heart_disease_va_long_beach-062b5d1dcb90",
+    "heart_failure_followup_survival-25d12c8bf5bb",
+    "heloc-d2ac12c6b994",
+    "hepatitis_c_prediction-d17a9e02b43b",
+    "hepatitis_survival_prediction-d1673748bbbe",
+    "hiva_agnostic-c4b35582c204",
+    "home_credit_default_risk-1b1ae7eb0542",
+    "home_credit_default_stability_1m-e56e2cf55fa2",
+    "homeq_default_prediction-6da1464558b9",
+    "homesite_quote_conversion-f57214c4e0ab",
+    "horse_colic_survival-e1beb13d0b4e",
+    "hotel_booking_demand-9541da6f5a2b",
+    "houses-ca1697d5c050",
+    "hr_analytics-9f0cb22a2cd4",
+    "ieee_fraud_detection-5e0af5cbbb73",
+    "immoscout_german_house_prices-58b4f389c67d",
+    "in_vehicle_coupon_recommendation-102e68b480bd",
+    "indian_liver_patient_dataset-0216cd985bcf",
+    "iranian_churn-87d6fa636729",
+    "jm1-c8cfe392b650",
+    "kdd_cup_09_appetency-72d0143e7c3d",
+    "kick-57821d387256",
+    "kickstarter-fc5123d788a6",
+    "labour_inspection_compliance-17b501f52bd1",
+    "lending_club_1m-f6bf13e264e4",
+    "ljubljana_breast_cancer-28c8b88c6b23",
+    "ljubljana_primary_tumor-b1acf2d83b0d",
+    "lung_cancer-48c9b1f8934d",
+    "lung_cancer_epithelial_genexp-ff6233558b2e",
+    "maps_router_eta_1m-8072a09ffab6",
+    "marketing_campaign-45b76b0f0de6",
+    "maternal_health_risk-002da4815804",
+    "mercari_price_suggestion_1m-12cff1856413",
+    "mercedes_benz_greener_manufacturing-da8ac0e00317",
+    "miami_housing-77ada7242bed",
+    "mic-ba10980b94f8",
+    "mice_protein_trisomy_discriminant-14c7a0eb99a0",
+    "micro_mass-5deb16d4fa0e",
+    "musk-16dca0dbddf5",
+    "mutual_funds_india-5fbf8efc1836",
+    "naticusdroid_android_permissions_dataset-c7f072cebb01",
+    "obesity_estimation-37bb57808420",
+    "online_shoppers_purchasing_intention_dat-7c9d5262e1c0",
+    "otto_group_product_classification_challe-08decc7aebcb",
+    "pancreatic_cancer_mouse_detection-bebbbfb72cb4",
+    "parkinsons_biomedical_voice_measurements-44c2da69ace1",
+    "physiochemical_protein-d68ec1dd11a4",
+    "polish_companies_bankruptcy-c6e7be38cb09",
+    "porto_seguro-7894967113f3",
+    "predict_students_dropout_and_academic_su-60806510bdda",
+    "prostate_cancer_detection-d59b58af2363",
+    "qsar_aquatic_toxicity-96e503f00d74",
+    "qsar_biodeg-99edbe20f66b",
+    "qsar_fish_toxicity-7d92081eed10",
+    "qsar_tid_11-34170685abe8",
+    "regensburg_pediatric_appendicitis-e7c24901d0c7",
+    "rossmann_store_sales-7f007635f770",
+    "santander_customer_satisfaction-504299481d76",
+    "santander_transaction_value-46443292502e",
+    "sat11_hand_algo_runtime-cda3af888024",
+    "sberbank_housing_market_forecasting-54316cfd1a18",
+    "sdss_17-3d9b16fdea21",
+    "seismic_bumps-9636045db12f",
+    "sepsis_prediction_1m-77a236a7d8eb",
+    "sepsis_survival_minimal_clinical_records-225532acc0df",
+    "sf_permit_time-a3faf4c318ef",
+    "south_africa_coronary_heart_disease-0e8d7cd42b03",
+    "splice-0b61e96684a9",
+    "student_portuguese_performance-3bb888dc8310",
+    "superconductivity-f6f2e1d679cc",
+    "taiwanese_bankruptcy_prediction-e1d1c0962bcb",
+    "telemonitoring_parkinsons_biomedical_voi-c608f1a3d898",
+    "thyroid_discordant-1111dc4e4f7d",
+    "tour_travels_churn-638a10e1adbe",
+    "video_game_fps_prediction-af230e95b2ad",
+    "video_transcoding_time_prediction-1aa8b8149615",
+    "website_phishing-e1ffdd9e6d3a",
+    "wids_diabetes_mellitus-d05f898265f2",
+    "wine_quality-6ad3969edbaa",
+    "wine_world_cost-59804d5f92e6"
+  ],
+  "not_run_unreliable_gpu": [
+    {
+      "dataset": "pva_revenue_prediction_kddcup98-94a4b79d0042",
+      "setting": "fp8_compiled"
+    },
+    {
+      "dataset": "santander_customer_transaction_predictio-23a97d4b68f1",
+      "setting": "fp8_compiled"
+    },
+    {
+      "dataset": "pva_revenue_prediction_kddcup98-94a4b79d0042",
+      "setting": "int8_compiled"
+    },
+    {
+      "dataset": "santander_customer_transaction_predictio-23a97d4b68f1",
+      "setting": "int8_compiled"
+    },
+    {
+      "dataset": "ieee_fraud_detection-5e0af5cbbb73",
+      "setting": "int8_compiled"
+    }
+  ],
+  "timing_reliable": "no",
+  "timing_reliability_reason": "All results ran on GPUs with recorded thermal slowdown (one-strike rule).",
+  "timing_unreliable_results": "all",
+  "timing_reliable_results_count": 0,
+  "timing_unreliable_results_count": 280,
+  "timing_unknown_results_count": 0
+}

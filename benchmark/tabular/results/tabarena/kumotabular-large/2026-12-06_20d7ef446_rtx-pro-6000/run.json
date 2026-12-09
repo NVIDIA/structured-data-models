@@ -39,5 +39,300 @@
       "HF_HUB_OFFLINE": "1",
       "PYTHONUNBUFFERED": "1"
     }
-  }
+  },
+  "timing_reliable": "partial",
+  "timing_reliability_reason": "Some results ran on GPUs with recorded thermal slowdown (listed under timing_unreliable_results); the rest ran on GPUs with no recorded thermal slowdown.",
+  "timing_unreliable_results": [
+    {
+      "dataset": "airfoil_self_noise",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "Amazon_employee_access",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "concrete_compressive_strength",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "credit-g",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "diabetes",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "Diabetes130US",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "E-CommereShippingData",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "Food_Delivery_Time",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "GiveMeSomeCredit",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "hazelnut-spread-contaminant-detection",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "heloc",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "hiva_agnostic",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "in_vehicle_coupon_recommendation",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "kddcup09_appetency",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "MIC",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "polish_companies_bankruptcy",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "qsar-biodeg",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "QSAR-TID-11",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "seismic-bumps",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "students_dropout_and_academic_success",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "superconductivity",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "taiwanese_bankruptcy_prediction",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "website_phishing",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "wine_quality",
+      "arm": "16-bit"
+    },
+    {
+      "dataset": "airfoil_self_noise",
+      "arm": "int8-merge-base"
+    },
+    {
+      "dataset": "Amazon_employee_access",
+      "arm": "int8-merge-base"
+    },
+    {
+      "dataset": "concrete_compressive_strength",
+      "arm": "int8-merge-base"
+    },
+    {
+      "dataset": "credit-g",
+      "arm": "int8-merge-base"
+    },
+    {
+      "dataset": "diabetes",
+      "arm": "int8-merge-base"
+    },
+    {
+      "dataset": "Diabetes130US",
+      "arm": "int8-merge-base"
+    },
+    {
+      "dataset": "E-CommereShippingData",
+      "arm": "int8-merge-base"
+    },
+    {
+      "dataset": "Food_Delivery_Time",
+      "arm": "int8-merge-base"
+    },
+    {
+      "dataset": "GiveMeSomeCredit",
+      "arm": "int8-merge-base"
+    },
+    {
+      "dataset": "hazelnut-spread-contaminant-detection",
+      "arm": "int8-merge-base"
+    },
+    {
+      "dataset": "heloc",
+      "arm": "int8-merge-base"
+    },
+    {
+      "dataset": "hiva_agnostic",
+      "arm": "int8-merge-base"
+    },
+    {
+      "dataset": "in_vehicle_coupon_recommendation",
+      "arm": "int8-merge-base"
+    },
+    {
+      "dataset": "kddcup09_appetency",
+      "arm": "int8-merge-base"
+    },
+    {
+      "dataset": "MIC",
+      "arm": "int8-merge-base"
+    },
+    {
+      "dataset": "polish_companies_bankruptcy",
+      "arm": "int8-merge-base"
+    },
+    {
+      "dataset": "qsar-biodeg",
+      "arm": "int8-merge-base"
+    },
+    {
+      "dataset": "QSAR-TID-11",
+      "arm": "int8-merge-base"
+    },
+    {
+      "dataset": "seismic-bumps",
+      "arm": "int8-merge-base"
+    },
+    {
+      "dataset": "students_dropout_and_academic_success",
+      "arm": "int8-merge-base"
+    },
+    {
+      "dataset": "superconductivity",
+      "arm": "int8-merge-base"
+    },
+    {
+      "dataset": "taiwanese_bankruptcy_prediction",
+      "arm": "int8-merge-base"
+    },
+    {
+      "dataset": "website_phishing",
+      "arm": "int8-merge-base"
+    },
+    {
+      "dataset": "wine_quality",
+      "arm": "int8-merge-base"
+    },
+    {
+      "dataset": "airfoil_self_noise",
+      "arm": "int8"
+    },
+    {
+      "dataset": "Amazon_employee_access",
+      "arm": "int8"
+    },
+    {
+      "dataset": "concrete_compressive_strength",
+      "arm": "int8"
+    },
+    {
+      "dataset": "credit-g",
+      "arm": "int8"
+    },
+    {
+      "dataset": "diabetes",
+      "arm": "int8"
+    },
+    {
+      "dataset": "Diabetes130US",
+      "arm": "int8"
+    },
+    {
+      "dataset": "E-CommereShippingData",
+      "arm": "int8"
+    },
+    {
+      "dataset": "Food_Delivery_Time",
+      "arm": "int8"
+    },
+    {
+      "dataset": "GiveMeSomeCredit",
+      "arm": "int8"
+    },
+    {
+      "dataset": "hazelnut-spread-contaminant-detection",
+      "arm": "int8"
+    },
+    {
+      "dataset": "heloc",
+      "arm": "int8"
+    },
+    {
+      "dataset": "hiva_agnostic",
+      "arm": "int8"
+    },
+    {
+      "dataset": "in_vehicle_coupon_recommendation",
+      "arm": "int8"
+    },
+    {
+      "dataset": "kddcup09_appetency",
+      "arm": "int8"
+    },
+    {
+      "dataset": "MIC",
+      "arm": "int8"
+    },
+    {
+      "dataset": "polish_companies_bankruptcy",
+      "arm": "int8"
+    },
+    {
+      "dataset": "qsar-biodeg",
+      "arm": "int8"
+    },
+    {
+      "dataset": "QSAR-TID-11",
+      "arm": "int8"
+    },
+    {
+      "dataset": "seismic-bumps",
+      "arm": "int8"
+    },
+    {
+      "dataset": "students_dropout_and_academic_success",
+      "arm": "int8"
+    },
+    {
+      "dataset": "superconductivity",
+      "arm": "int8"
+    },
+    {
+      "dataset": "taiwanese_bankruptcy_prediction",
+      "arm": "int8"
+    },
+    {
+      "dataset": "website_phishing",
+      "arm": "int8"
+    },
+    {
+      "dataset": "wine_quality",
+      "arm": "int8"
+    }
+  ],
+  "timing_reliable_results_count": 81,
+  "timing_unreliable_results_count": 72,
+  "timing_unknown_results_count": 0
 }

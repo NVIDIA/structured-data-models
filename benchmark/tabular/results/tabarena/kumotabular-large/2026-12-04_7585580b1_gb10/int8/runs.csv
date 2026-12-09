@@ -1,52 +1,52 @@
-dataset,status,reason,start,end,exit,attempts,splits_ok,wall_s,peak_gpu_allocated_gib,peak_gpu_reserved_gib,peak_cgroup_memory_gib,int8_fits_used
-airfoil_self_noise,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,30/30,,,,,
-Amazon_employee_access,ok,,2026-12-04T17:53:55Z,2026-12-04T17:59:00Z,0,1,9/9,305,5.66,6.41,1.91,9/10
-anneal,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,30/30,,,,,
-Another-Dataset-on-used-Fiat-500,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,30/30,,,,,
-APSFailure,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,9/9,,,,,
-bank-marketing,ok,,2026-12-04T18:06:27Z,2026-12-04T18:13:36Z,0,1,9/9,429,6.71,7.57,1.92,9/10
-Bank_Customer_Churn,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,9/9,,,,,
-Bioresponse,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,9/9,,,,,
-blood-transfusion-service-center,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,30/30,,,,,
-churn,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,9/9,,,,,
-coil2000_insurance_policies,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,9/9,,,,,
-concrete_compressive_strength,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,30/30,,,,,
-credit-g,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,30/30,,,,,
-credit_card_clients_default,ok,,2026-12-04T17:43:59Z,2026-12-04T17:48:51Z,0,1,9/9,292,6.21,7.16,1.93,9/10
-customer_satisfaction_in_airline,ok,,2026-12-04T22:30:35Z,2026-12-04T23:08:41Z,0,1,9/9,2286,17.83,21.94,2.0,9/10
-diabetes,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,30/30,,,,,
-Diabetes130US,ok,,2026-12-04T20:00:43Z,2026-12-04T20:21:15Z,0,1,9/9,1232,15.06,18.78,1.96,9/10
-diamonds,ok,,2026-12-04T19:30:10Z,2026-12-04T19:39:02Z,0,1,9/9,532,10.77,15.45,1.92,9/10
-E-CommereShippingData,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,9/9,,,,,
-Fitness_Club,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,30/30,,,,,
-Food_Delivery_Time,ok,,2026-12-04T18:20:45Z,2026-12-04T18:27:50Z,0,1,9/9,425,9.26,13.42,1.91,9/10
-GiveMeSomeCredit,ok,,2026-12-04T23:59:15Z,2026-12-05T00:37:38Z,0,1,9/9,2303,17.41,19.68,2.0,9/10
-hazelnut-spread-contaminant-detection,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,30/30,,,,,
-healthcare_insurance_expenses,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,30/30,,,,,
-heloc,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,9/9,,,,,
-hiva_agnostic,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,9/9,,,,,
-houses,ok,,2026-12-04T17:22:17Z,2026-12-04T17:24:32Z,0,1,9/9,135,4.72,6.48,1.89,9/10
-HR_Analytics_Job_Change_of_Data_Scientists,ok,,2026-12-04T17:17:27Z,2026-12-04T17:19:57Z,0,1,9/9,150,3.63,4.03,1.9,9/10
-in_vehicle_coupon_recommendation,ok,,2026-12-04T17:09:42Z,2026-12-04T17:11:38Z,0,1,9/9,116,3.66,4.31,1.9,9/10
-Is-this-a-good-customer,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,30/30,,,,,
-kddcup09_appetency,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,9/9,,,,,
-Marketing_Campaign,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,30/30,,,,,
-maternal_health_risk,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,30/30,,,,,
-miami_housing,ok,,2026-12-04T17:13:22Z,2026-12-04T17:15:03Z,0,1,9/9,101,3.69,5.5,1.89,9/10
-MIC,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,30/30,,,,,
-NATICUSdroid,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,9/9,,,,,
-online_shoppers_intention,ok,,2026-12-04T17:06:09Z,2026-12-04T17:07:46Z,0,1,9/9,97,3.12,3.43,1.93,9/10
-physiochemical_protein,ok,,2026-12-04T18:34:54Z,2026-12-04T18:41:38Z,0,1,9/9,404,9.3,13.21,1.92,9/10
-polish_companies_bankruptcy,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,9/9,,,,,
-qsar-biodeg,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,30/30,,,,,
-QSAR-TID-11,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,9/9,,,,,
-QSAR_fish_toxicity,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,30/30,,,,,
-SDSS17,ok,,2026-12-04T21:30:52Z,2026-12-04T21:47:18Z,0,1,9/9,986,10.56,12.41,1.96,9/10
-seismic-bumps,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,9/9,,,,,
-splice,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,9/9,,,,,
-students_dropout_and_academic_success,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,9/9,,,,,
-superconductivity,ok,,2026-12-04T17:31:40Z,2026-12-04T17:38:50Z,0,1,9/9,430,10.58,14.05,2.0,9/10
-taiwanese_bankruptcy_prediction,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,9/9,,,,,
-website_phishing,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,30/30,,,,,
-wine_quality,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,9/9,,,,,
-jm1,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,9/9,,,,,
+dataset,status,reason,start,end,exit,attempts,splits_ok,wall_s,peak_gpu_allocated_gib,peak_gpu_reserved_gib,peak_cgroup_memory_gib,int8_fits_used,timing_reliable
+airfoil_self_noise,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,30/30,,,,,,unknown
+Amazon_employee_access,ok,,2026-12-04T17:53:55Z,2026-12-04T17:59:00Z,0,1,9/9,305,5.66,6.41,1.91,9/10,unknown
+anneal,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,30/30,,,,,,unknown
+Another-Dataset-on-used-Fiat-500,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,30/30,,,,,,unknown
+APSFailure,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,9/9,,,,,,unknown
+bank-marketing,ok,,2026-12-04T18:06:27Z,2026-12-04T18:13:36Z,0,1,9/9,429,6.71,7.57,1.92,9/10,unknown
+Bank_Customer_Churn,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,9/9,,,,,,unknown
+Bioresponse,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,9/9,,,,,,unknown
+blood-transfusion-service-center,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,30/30,,,,,,unknown
+churn,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,9/9,,,,,,unknown
+coil2000_insurance_policies,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,9/9,,,,,,unknown
+concrete_compressive_strength,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,30/30,,,,,,unknown
+credit-g,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,30/30,,,,,,unknown
+credit_card_clients_default,ok,,2026-12-04T17:43:59Z,2026-12-04T17:48:51Z,0,1,9/9,292,6.21,7.16,1.93,9/10,unknown
+customer_satisfaction_in_airline,ok,,2026-12-04T22:30:35Z,2026-12-04T23:08:41Z,0,1,9/9,2286,17.83,21.94,2.0,9/10,unknown
+diabetes,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,30/30,,,,,,unknown
+Diabetes130US,ok,,2026-12-04T20:00:43Z,2026-12-04T20:21:15Z,0,1,9/9,1232,15.06,18.78,1.96,9/10,unknown
+diamonds,ok,,2026-12-04T19:30:10Z,2026-12-04T19:39:02Z,0,1,9/9,532,10.77,15.45,1.92,9/10,unknown
+E-CommereShippingData,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,9/9,,,,,,unknown
+Fitness_Club,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,30/30,,,,,,unknown
+Food_Delivery_Time,ok,,2026-12-04T18:20:45Z,2026-12-04T18:27:50Z,0,1,9/9,425,9.26,13.42,1.91,9/10,unknown
+GiveMeSomeCredit,ok,,2026-12-04T23:59:15Z,2026-12-05T00:37:38Z,0,1,9/9,2303,17.41,19.68,2.0,9/10,unknown
+hazelnut-spread-contaminant-detection,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,30/30,,,,,,unknown
+healthcare_insurance_expenses,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,30/30,,,,,,unknown
+heloc,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,9/9,,,,,,unknown
+hiva_agnostic,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,9/9,,,,,,unknown
+houses,ok,,2026-12-04T17:22:17Z,2026-12-04T17:24:32Z,0,1,9/9,135,4.72,6.48,1.89,9/10,unknown
+HR_Analytics_Job_Change_of_Data_Scientists,ok,,2026-12-04T17:17:27Z,2026-12-04T17:19:57Z,0,1,9/9,150,3.63,4.03,1.9,9/10,unknown
+in_vehicle_coupon_recommendation,ok,,2026-12-04T17:09:42Z,2026-12-04T17:11:38Z,0,1,9/9,116,3.66,4.31,1.9,9/10,unknown
+Is-this-a-good-customer,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,30/30,,,,,,unknown
+kddcup09_appetency,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,9/9,,,,,,unknown
+Marketing_Campaign,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,30/30,,,,,,unknown
+maternal_health_risk,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,30/30,,,,,,unknown
+miami_housing,ok,,2026-12-04T17:13:22Z,2026-12-04T17:15:03Z,0,1,9/9,101,3.69,5.5,1.89,9/10,unknown
+MIC,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,30/30,,,,,,unknown
+NATICUSdroid,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,9/9,,,,,,unknown
+online_shoppers_intention,ok,,2026-12-04T17:06:09Z,2026-12-04T17:07:46Z,0,1,9/9,97,3.12,3.43,1.93,9/10,unknown
+physiochemical_protein,ok,,2026-12-04T18:34:54Z,2026-12-04T18:41:38Z,0,1,9/9,404,9.3,13.21,1.92,9/10,unknown
+polish_companies_bankruptcy,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,9/9,,,,,,unknown
+qsar-biodeg,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,30/30,,,,,,unknown
+QSAR-TID-11,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,9/9,,,,,,unknown
+QSAR_fish_toxicity,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,30/30,,,,,,unknown
+SDSS17,ok,,2026-12-04T21:30:52Z,2026-12-04T21:47:18Z,0,1,9/9,986,10.56,12.41,1.96,9/10,unknown
+seismic-bumps,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,9/9,,,,,,unknown
+splice,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,9/9,,,,,,unknown
+students_dropout_and_academic_success,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,9/9,,,,,,unknown
+superconductivity,ok,,2026-12-04T17:31:40Z,2026-12-04T17:38:50Z,0,1,9/9,430,10.58,14.05,2.0,9/10,unknown
+taiwanese_bankruptcy_prediction,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,9/9,,,,,,unknown
+website_phishing,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,30/30,,,,,,unknown
+wine_quality,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,9/9,,,,,,unknown
+jm1,ok,spliced from this run's 16-bit arm: the size rule does not pick int8 for this dataset,,,,1,9/9,,,,,,unknown

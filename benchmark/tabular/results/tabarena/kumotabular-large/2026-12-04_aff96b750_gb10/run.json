@@ -32,5 +32,11 @@
       "HF_HUB_OFFLINE": "1",
       "PYTHONUNBUFFERED": "1"
     }
-  }
+  },
+  "timing_reliable": "unknown",
+  "timing_reliability_reason": "The GPU history could not be checked after the run and the run recorded no thermal slowdown, so timing reliability is unknown.",
+  "timing_unreliable_results": [],
+  "timing_reliable_results_count": 0,
+  "timing_unreliable_results_count": 0,
+  "timing_unknown_results_count": 102
 }

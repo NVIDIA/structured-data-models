@@ -22,5 +22,11 @@
     "fp8": "python -m benchmark.tabular.tabarena.main --model kumo-tabular-large --dataset <dataset> --batch_size 5000 --attention-backend fp8",
     "fp8_compiled": "python -m benchmark.tabular.tabarena.main --model kumo-tabular-large --dataset <dataset> --batch_size 5000 --attention-backend fp8 --compile"
   },
-  "note": "PR #1520 (draft, head 6d09688b0) plus local_changes.patch: the FP8 attention kernel runs as one operator that torch.compile does not trace, everything around it is compiled; the untimed synthetic warm-up also compiles the FP8 graphs (7 graphs), then fail_on_recompile. FP8 applies to tables with at least 4096 context rows; smaller ones use the regular attention in both settings. One EC2 g7e spot instance per shard, both settings of a dataset on the same instance; torch 2.15.0."
+  "note": "PR #1520 (draft, head 6d09688b0) plus local_changes.patch: the FP8 attention kernel runs as one operator that torch.compile does not trace, everything around it is compiled; the untimed synthetic warm-up also compiles the FP8 graphs (7 graphs), then fail_on_recompile. FP8 applies to tables with at least 4096 context rows; smaller ones use the regular attention in both settings. One EC2 g7e spot instance per shard, both settings of a dataset on the same instance; torch 2.15.0.",
+  "timing_reliable": "unknown",
+  "timing_reliability_reason": "Ran on cloud instances whose GPU thermal history is not available, so timing reliability is unknown.",
+  "timing_unreliable_results": [],
+  "timing_reliable_results_count": 0,
+  "timing_unreliable_results_count": 0,
+  "timing_unknown_results_count": 102
 }
