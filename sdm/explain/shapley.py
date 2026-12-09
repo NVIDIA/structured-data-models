@@ -152,7 +152,13 @@ class ShapleyExplainer:
                 columns={Stype.numerical: x.columns[Stype.numerical]},
                 numerical=torch.from_numpy(values).to(x.device),
             )
-            out = model.predict(table, preprocessed=True)
+            recipe = model.recipe
+            stages = recipe.features, recipe.target
+            try:
+                recipe.features = recipe.target = None
+                out = model.predict(table)
+            finally:
+                recipe.features, recipe.target = stages
             return out[output].numerical.squeeze(-1).cpu().numpy()
 
         explainer = TabularExplainer(
