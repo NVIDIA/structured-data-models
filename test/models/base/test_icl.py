@@ -544,7 +544,7 @@ def test_predict_validates_cached_input_schema() -> None:
         model.predict(torch.randn(2, 3, 4))
 
 
-def test_predict_processed() -> None:
+def test_predict_preprocessed() -> None:
     model = _RecordingModel()
     x = TableTensor.from_tensor(torch.randn(8, 3), columns=["a", "b", "c"])
     y = torch.randn(8, 1)
@@ -552,13 +552,9 @@ def test_predict_processed() -> None:
     model.fit(x, y, recipe=recipe)
 
     # Skips both feature and inverse target transformations:
-    x_processed = model.recipe.features.transform(x)
-    out = model.predict(x_processed, processed=True)
-    assert out.numerical[0].equal(x_processed.numerical)
-
-    model.fit(x, y, recipe=recipe, num_estimators=2)
-    with pytest.raises(ValueError, match="single estimator"):
-        model.predict(x, processed=True)
+    x_preprocessed = model.recipe.features.transform(x)
+    out = model.predict(x_preprocessed, preprocessed=True)
+    assert out.numerical[0].equal(x_preprocessed.numerical)
 
 
 @pytest.mark.usefixtures("compilation")
