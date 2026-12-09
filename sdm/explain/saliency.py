@@ -5,14 +5,13 @@
 
 from __future__ import annotations
 
-from typing import cast, overload
+from typing import overload
 
 import torch
 from torch import Tensor
 
 from sdm import RelatedTables, TableTensor
-from sdm.models import ICLModel
-from sdm.processing.execution import RecipeExecution
+from sdm.models import Callback, ICLModel
 
 
 class SaliencyExplainer:
@@ -110,31 +109,25 @@ class SaliencyExplainer:
             if not isinstance(x, TableTensor):
                 x = TableTensor.from_tensor(x)
             x = model.recipe.features.transform(x)
+            x = x.replace_blocks(
+                numerical=x.numerical.detach().requires_grad_()
+            )
+            out = model.predict(x, preprocessed=True)
         else:
-            # Related tables are transformed by their own fitted processors:
-            assert model._cache is not None
-            recipe_execution = cast(
-                RecipeExecution,
-                model._cache["recipe_execution"],
+            # Related tables are only preprocessed inside the model, so
+            # gradients are tracked there and include the target inversion:
+            callback = TrackInputGradients()
+            out = model.predict(
+                x=x,
+                related_tables=related_tables,
+                callbacks=[callback],
             )
-            query = recipe_execution.transform(x, related_tables)[0]
-            x, related_tables = query.x, query.related_tables
-
-        x = x.replace_blocks(numerical=x.numerical.detach().requires_grad_())
-        if related_tables is not None:
-            related_tables = related_tables.replace_tables(
-                {
-                    name: table.replace_blocks(
-                        numerical=table.numerical.detach().requires_grad_()
-                    )
-                    for name, table in related_tables.tables.items()
-                }
-            )
-        out = model.predict(
-            x=x,
-            related_tables=related_tables,
-            preprocessed=True,
-        )
+            if len(callback.inputs) != 1:
+                raise RuntimeError(
+                    f"{self.__class__.__name__!r} requires exactly one "
+                    "estimator"
+                )
+            x, related_tables = callback.inputs[0]
 
         x_grad, *related_tables_grad = torch.autograd.grad(
             outputs=out[output].numerical.sum(),
@@ -181,3 +174,33 @@ class SaliencyExplainer:
 
     def __repr__(self) -> str:
         return f"{self.__class__.__name__}(signed={self.signed})"
+
+
+class TrackInputGradients(Callback):  # noqa: D101
+    requires_grad = True
+
+    def __init__(self) -> None:
+        self.inputs: list[
+            tuple[TableTensor, RelatedTables[TableTensor] | None]
+        ] = []
+
+    def on_query_preprocessing_end(  # noqa: D102
+        self,
+        model: torch.nn.Module,
+        x: TableTensor,
+        related_tables: RelatedTables[TableTensor] | None,
+    ) -> tuple[TableTensor, RelatedTables[TableTensor] | None]:
+        x = x.replace_blocks(
+            numerical=x.numerical.detach().requires_grad_(True)
+        )
+        if related_tables is not None:
+            related_tables = related_tables.replace_tables(
+                {
+                    name: table.replace_blocks(
+                        numerical=table.numerical.detach().requires_grad_(True)
+                    )
+                    for name, table in related_tables.tables.items()
+                }
+            )
+        self.inputs.append((x, related_tables))
+        return x, related_tables
