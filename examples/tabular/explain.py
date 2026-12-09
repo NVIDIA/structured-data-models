@@ -54,25 +54,23 @@ def forward(values: torch.Tensor) -> torch.Tensor:  # [R, D] -> [R]
 recipe = model.recipe
 stages = recipe.features, recipe.target, recipe.output
 recipe.features = recipe.target = recipe.output = None
-try:
-    captum = {
-        "Integrated Gradients": IntegratedGradients(forward).attribute(
-            inputs=x_pre.numerical,
-            baselines=baseline,
-            n_steps=64,
-        ),
-        "GradientSHAP": GradientShap(forward).attribute(
-            inputs=x_pre.numerical,
-            baselines=background,
-            n_samples=32,
-        ),
-        "Feature Ablation": FeatureAblation(forward).attribute(
-            inputs=x_pre.numerical,
-            baselines=baseline,
-        ),
-    }
-finally:
-    recipe.features, recipe.target, recipe.output = stages
+captum = {
+    "Integrated Gradients": IntegratedGradients(forward).attribute(
+        inputs=x_pre.numerical,
+        baselines=baseline,
+        n_steps=64,
+    ),
+    "GradientSHAP": GradientShap(forward).attribute(
+        inputs=x_pre.numerical,
+        baselines=background,
+        n_samples=32,
+    ),
+    "Feature Ablation": FeatureAblation(forward).attribute(
+        inputs=x_pre.numerical,
+        baselines=baseline,
+    ),
+}
+recipe.features, recipe.target, recipe.output = stages
 
 for name, attributions in captum.items():
     importance[name] = pd.Series(

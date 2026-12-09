@@ -163,10 +163,10 @@ Larger values indicate greater local sensitivity.
 
 ## Captum
 
-Beyond the methods above, [`captum`](https://captum.ai/) offers, *e.g.*, path attributions such as `IntegratedGradients` and `GradientShap`, perturbation methods such as `FeatureAblation`, and smoothed gradients via `NoiseTunnel`.
-Its attribution methods take a forward function that maps a feature tensor to one output per row.
-Depending on the method, this function can either call {py:meth}`~sdm.models.ICLModel.predict` directly on raw inputs, or on features transformed by the fitted {py:attr}`~sdm.models.ICLModel.recipe`, *e.g.*, when preprocessing is not differentiable.
-For the latter, disable the recipe stages while attributing to explain the model output of a single estimator:
+[`captum`](https://captum.ai/) provides further attribution methods, *e.g.*, `IntegratedGradients`, `GradientShap` or `FeatureAblation`.
+They explain a forward function that maps a feature tensor to one output per row.
+This function can call {py:meth}`~sdm.models.ICLModel.predict` on raw inputs, or on features transformed by the fitted {py:attr}`~sdm.models.ICLModel.recipe`, *e.g.*, when preprocessing is not differentiable.
+To explain the model output on such features, fit a single estimator and disable the recipe stages during the attribution:
 
 ```python
 from captum.attr import IntegratedGradients
@@ -181,10 +181,8 @@ def forward(values):  # [R, D] -> [R]
 recipe = model.recipe
 stages = recipe.features, recipe.target, recipe.output
 recipe.features = recipe.target = recipe.output = None
-try:
-    attributions = IntegratedGradients(forward).attribute(x.numerical, baselines=0.0)
-finally:
-    recipe.features, recipe.target, recipe.output = stages
+attributions = IntegratedGradients(forward).attribute(x.numerical, baselines=0.0)
+recipe.features, recipe.target, recipe.output = stages
 ```
 
-The result is a {py:class}`torch.Tensor` with one value per query row and input feature.
+The attributions refer to the preprocessed features in `x.numerical_columns`.
