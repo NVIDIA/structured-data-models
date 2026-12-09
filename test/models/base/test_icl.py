@@ -543,21 +543,19 @@ def test_predict_validates_cached_input_schema() -> None:
         model.predict(torch.randn(2, 3, 4))
 
 
-def test_predict_preprocessed() -> None:
+def test_recipe() -> None:
     model = _RecordingModel()
     x = TableTensor.from_tensor(torch.randn(8, 3), columns=["a", "b", "c"])
-    y = torch.randn(8, 1)
-    recipe = sp.Recipe(features=sp.Standardize(), target=sp.Standardize())
-    model.fit(x, y, recipe=recipe)
+    recipe = sp.Recipe(features=sp.Standardize())
+    model.fit(x, torch.randn(8, 1), recipe=recipe)
 
-    # Skips both feature and inverse target transformations:
-    x_preprocessed = model.recipe.features.transform(x)
-    out = model.predict(x_preprocessed, preprocessed=True)
-    assert out.numerical[0].equal(x_preprocessed.numerical)
-
-    model.fit(x, y, recipe=recipe, num_estimators=2)
-    with pytest.raises(ValueError, match="one preprocessed table per"):
-        model.predict(x_preprocessed, preprocessed=True)
+    # The fitted recipe reproduces the preprocessing of query examples:
+    model.predict(x)
+    x_query = model.calls[-1].x_query
+    assert x_query is not None
+    assert x_query.numerical.equal(
+        model.recipe.features.transform(x).numerical
+    )
 
 
 def test_related_table_validation() -> None:

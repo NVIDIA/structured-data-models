@@ -482,7 +482,6 @@ class ICLModel(Model):
         related_tables: RelatedTables | None = None,
         *,
         callbacks: Sequence[Callback] | None = None,
-        preprocessed: bool = False,
     ) -> TableTensor:  # Recipe-defined output shape.
         r"""Predict unseen query examples.
 
@@ -495,10 +494,6 @@ class ICLModel(Model):
                 ``[..., R, D]`` with ``R`` rows and ``D`` columns.
             related_tables: Related context for query examples.
             callbacks: Callbacks applied in sequence to this model call.
-            preprocessed: Whether ``x`` is already transformed by
-                ``recipe.features``, *e.g.*, via
-                ``model.recipe.features.transform(x)``. If set, regression
-                predictions stay in the transformed target space.
 
         Returns:
             The processed prediction after applying ``recipe.output`` to the
@@ -509,10 +504,6 @@ class ICLModel(Model):
                 f"{self.__class__.__name__!r}.predict() does not support "
                 "gradient-based training through a fitted context cache. "
                 "To fix, call `model.eval()`."
-            )
-        if preprocessed and related_tables is not None:
-            raise ValueError(
-                "'preprocessed=True' does not support related tables"
             )
 
         callbacks = () if callbacks is None else callbacks
@@ -562,37 +553,17 @@ class ICLModel(Model):
             ],
             device=x.device,
         ) as caches:
-            if preprocessed:
-                if isinstance(x, EnsembleTable):
-                    tables = [x[i] for i in range(len(x))]
-                elif isinstance(x, TableTensor):
-                    tables = [x]
-                else:
-                    raise ValueError(
-                        "'preprocessed=True' expects a 'TableTensor' or "
-                        f"'EnsembleTable' (got '{x.__class__.__name__}')"
-                    )
-                if len(tables) != recipe_execution.num_members:
-                    raise ValueError(
-                        f"Expected one preprocessed table per estimator "
-                        f"({recipe_execution.num_members}) (got {len(tables)})"
-                    )
-                queries = [
-                    MemberQuery(x=table, related_tables=None)
-                    for table in tables
-                ]
-            else:
-                with (
-                    torch.amp.autocast(x.device.type, enabled=False),
-                    inference_mode(
-                        "grad"
-                        if input_requires_grad
-                        else "no_grad"
-                        if requires_grad
-                        else "inference"
-                    ),
-                ):
-                    queries = recipe_execution.transform(x, related_tables)
+            with (
+                torch.amp.autocast(x.device.type, enabled=False),
+                inference_mode(
+                    "grad"
+                    if input_requires_grad
+                    else "no_grad"
+                    if requires_grad
+                    else "inference"
+                ),
+            ):
+                queries = recipe_execution.transform(x, related_tables)
 
             outs: list[TableTensor] = []
             start = 0
@@ -632,7 +603,7 @@ class ICLModel(Model):
                 )
 
         # Regression: invert target before stacking estimator outputs.
-        if not preprocessed and cast(Cache, self._cache[0])["classes"] is None:
+        if cast(Cache, self._cache[0])["classes"] is None:
             with (
                 torch.amp.autocast(x.device.type, enabled=False),
                 inference_mode("grad" if requires_grad else "inference"),
