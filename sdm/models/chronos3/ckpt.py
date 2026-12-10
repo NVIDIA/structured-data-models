@@ -7,6 +7,7 @@ import torch
 from torch import Tensor
 
 from sdm.models.chronos3.block import pair_speeds
+from sdm.models.chronos3.util import quantile_increments
 
 
 def remap_ckpt(ckpt: dict[str, Tensor]) -> dict[str, Tensor]:  # noqa: D103
@@ -69,19 +70,12 @@ def remap_ckpt(ckpt: dict[str, Tensor]) -> dict[str, Tensor]:  # noqa: D103
         out[f"{target}.series_phase.signal"] = ckpt[
             f"{prefix}.1.series_rope.signal"
         ]
-        out[f"{target}.series_phase.speeds"] = speeds
+        out[f"{target}.series_phase.speeds"] = speeds[1::2]
         out[f"{target}.mlp_norm.weight"] = ckpt[
             f"{prefix}.2.layer_norm.weight"
         ]
         out[f"{target}.mlp.0.weight"] = ckpt[f"{prefix}.2.mlp.wi.weight"]
         out[f"{target}.mlp.2.weight"] = ckpt[f"{prefix}.2.mlp.wo.weight"]
 
-    levels = torch.tensor(
-        [0.001, 0.005, *[i / 100 for i in range(1, 100)], 0.995, 0.999],
-        dtype=torch.float64,
-    )
-    gaps = torch.special.ndtri(levels).diff() / math.log(2.0)
-    out["increments"] = (
-        torch.cat([gaps[:51], gaps.new_zeros(1), gaps[51:]]).float().to(device)
-    )
+    out["increments"] = quantile_increments().to(device)
     return out

@@ -45,6 +45,6 @@ class KeepFirstAtZeroMinimum(TargetAwareEnsembleProcessor):
         for group in ensemble_table._iter_groups():
             # [members, E, ..., Y, Q]
             values = group.numerical.unflatten(-1, (mask.size(-2), -1))
-            values = torch.where(mask, values[:, :1], values)
+            values = values[:, :1].where(mask, values)
             groups.append(group.replace_blocks(numerical=values.flatten(-2)))
         return ensemble_table.replace_groups(groups)

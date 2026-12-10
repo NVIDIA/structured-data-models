@@ -107,7 +107,7 @@ class SeriesPhase(torch.nn.Module):
     """Per-series angles by which group attention rotates queries and keys.
 
     One angle per series, head and odd channel pair is read from the series'
-    observed context patches.
+    observed context patches. Even channel pairs are not rotated.
     """
 
     speeds: Tensor
@@ -126,7 +126,7 @@ class SeriesPhase(torch.nn.Module):
         )
         self.register_buffer(
             "speeds",
-            pair_speeds(channels // num_heads, theta).to(device),
+            pair_speeds(channels // num_heads, theta)[1::2].to(device),
         )
 
     def forward(
@@ -142,14 +142,13 @@ class SeriesPhase(torch.nn.Module):
         u = u * mask.unsqueeze(-1)  # [..., N, H]
         count = mask.sum(-1).clamp(min=1)[..., None, None]
         time = torch.arange(num_patches, device=x.device) - num_patches
-        clock = time.float()[:, None] * self.speeds  # [N, C // H // 2]
+        clock = time.float()[:, None] * self.speeds  # [N, C // H // 4]
         sums = u.transpose(-1, -2) @ torch.cat([clock.cos(), clock.sin()], -1)
-        real, imag = sums.chunk(2, dim=-1)  # [..., H, C // H // 2]
+        real, imag = sums.chunk(2, dim=-1)  # [..., H, C // H // 4]
         real, imag = 1 + real / count, -imag / count
         norm = real.square() + imag.square()
         inv = norm.clamp(min=torch.finfo(norm.dtype).tiny).rsqrt()
-        cos, sin = torch.where(norm > 0, real * inv, 1.0), imag * inv
-        return cos[..., 1::2], sin[..., 1::2]  # Only odd pairs are rotated.
+        return (real * inv).where(norm > 0, 1.0), imag * inv
 
 
 class Chronos3Block(torch.nn.Module):
@@ -218,14 +217,10 @@ class Chronos3Block(torch.nn.Module):
         # Group attention over the series of a group at each position:
         if x.size(1) == 1:  # Each series attends only to itself:
             attn = self.group_attn
-            _, _, value = attn.qkv_lin(attn.norm(x)).chunk(3, dim=-1)
-            x = x + attn.out_lin(value)
+            weight = attn.qkv_lin.weight[-x.size(-1) :]  # Values only.
+            x = x + attn.out_lin(F.linear(attn.norm(x), weight))
         else:
-            cos, sin = self.series_phase(source[..., context, :], context_keep)
-            cos, sin = (
-                cos.unsqueeze(1),
-                sin.unsqueeze(1),
-            )  # [G, 1, V, H, C / 4]
+            phase = self.series_phase(source[..., context, :], context_keep)
             x = x.transpose(1, 2)  # [G, S, V, C]
             keep = keep.transpose(1, 2)
             group_len = keep.sum(-1, keepdim=True)
@@ -234,7 +229,9 @@ class Chronos3Block(torch.nn.Module):
             )
             # Prefix positions are not rotated:
             start = context.start if num_queries is None else 0
-            cos, sin = cos.to(query.dtype), sin.to(query.dtype)
+            cos, sin = (
+                t[:, None].to(query.dtype) for t in phase
+            )  # [G, 1, V, H, C / 4]
             turn_odd_(query[:, start:], cos, sin)
             turn_odd_(key[:, start:], cos, sin)
             out = self.group_attn.attend(
