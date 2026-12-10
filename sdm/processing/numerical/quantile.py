@@ -8,7 +8,7 @@ from torch import Tensor
 
 from sdm import Stype, TableTensor
 from sdm.processing import InvertibleMixin, Processor
-from sdm.processing.numerical._stats import _isfinite, _ndtri
+from sdm.processing.numerical._stats import _ndtri
 
 BOUNDS_THRESH = 1e-7
 _MAX_NUM_COLS = 32
@@ -176,8 +176,8 @@ class QuantileTransform(Processor, InvertibleMixin):
         sample_columns = (
             input_sample.movedim(-1, -2).reshape(-1, sample_size).contiguous()
         )
-        finite_or_nan = sample_columns.masked_fill(
-            ~_isfinite(sample_columns), torch.nan
+        finite_or_nan = sample_columns.nan_to_num(
+            nan=torch.nan, posinf=torch.nan, neginf=torch.nan
         )
         quantiles = finite_or_nan.nanquantile(
             references,

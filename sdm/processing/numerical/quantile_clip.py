@@ -6,7 +6,6 @@ from torch import Tensor
 
 from sdm import Stype, TableTensor
 from sdm.processing import Processor
-from sdm.processing.numerical._stats import _isfinite
 
 
 class ClipQuantiles(Processor):
@@ -49,7 +48,9 @@ class ClipQuantiles(Processor):
     ) -> None:
         numerical = table.numerical
         quantiles = numerical.new_tensor([self.q_low, self.q_high])
-        finite_or_nan = numerical.masked_fill(~_isfinite(numerical), torch.nan)
+        finite_or_nan = numerical.nan_to_num(
+            nan=torch.nan, posinf=torch.nan, neginf=torch.nan
+        )
         q_low, q_high = finite_or_nan.nanquantile(
             quantiles,
             dim=-2,
