@@ -318,6 +318,7 @@ data-aria-dark="Switch to auto color mode">
 <li><a class="reference internal" href="#ice-and-partial-dependence">ICE and Partial Dependence</a></li>
 <li><a class="reference internal" href="#feature-importance">Feature Importance</a></li>
 <li><a class="reference internal" href="#saliency">Saliency</a></li>
+<li><a class="reference internal" href="#captum">Captum</a></li>
 </ul>
 </div><div id="ethical-ad-placement" data-ea-publisher="readthedocs"></div></div>
   </aside>
@@ -351,8 +352,9 @@ data-aria-dark="Switch to auto color mode">
           <section id="explainability">
 <h1>Explainability<a class="headerlink" href="#explainability" title="Link to this heading">#</a></h1>
 <p>The <a class="reference internal" href="api/explain.html"><span class="doc std std-doc"><code class="docutils literal notranslate"><span class="pre">sdm.explain</span></code></span></a> package provides methods for explaining predictions from an <a class="reference internal" href="api/generated/sdm.models.ICLModel.html#sdm.models.ICLModel" title="sdm.models.ICLModel"><code class="xref py py-class docutils literal notranslate"><span class="pre">ICLModel</span></code></a>.
-It includes both wrappers around external libraries such as <a class="reference external" href="https://shapiq.readthedocs.io"><code class="docutils literal notranslate"><span class="pre">shapiq</span></code></a> and <a class="reference external" href="https://captum.ai/"><code class="docutils literal notranslate"><span class="pre">captum</span></code></a>, and native implementations that require no additional dependencies.</p>
-<p>All explainers follow a similar interface, but their arguments and return types vary by method.
+It includes both wrappers around external libraries such as <a class="reference external" href="https://shapiq.readthedocs.io"><code class="docutils literal notranslate"><span class="pre">shapiq</span></code></a> as well as native implementations that require no additional dependencies.
+Attribution methods from <a class="reference external" href="https://captum.ai"><code class="docutils literal notranslate"><span class="pre">captum</span></code></a> can be used directly on any fitted model.</p>
+<p>Explainers in <a class="reference internal" href="api/explain.html"><span class="doc std std-doc"><code class="docutils literal notranslate"><span class="pre">sdm.explain</span></code></span></a> follow a similar interface, but their arguments and return types vary by method.
 Some explain preprocessed numerical features rather than raw inputs, and some require a fitted model.
 Once initialized, an explainer can be reused across different models and inputs:</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="kn">import</span><span class="w"> </span><span class="nn">sdm</span>
@@ -393,6 +395,10 @@ Once initialized, an explainer can be reused across different models and inputs:
 <td><p>How does the mean prediction respond when one column changes?</p></td>
 <td><p></p></td>
 </tr>
+<tr class="row-odd"><td><p><a class="reference external" href="https://captum.ai"><code class="docutils literal notranslate"><span class="pre">CaptumExplainer</span></code></a></p></td>
+<td><p>How do individual features contribute to a prediction?</p></td>
+<td><p>Method-dependent</p></td>
+</tr>
 </tbody>
 </table>
 </div>
@@ -417,6 +423,10 @@ labeled queries:</p>
 </tr>
 </tbody>
 </table>
+</div>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<p>See <a class="reference external" href="https://github.com/NVIDIA/structured-data-models/blob/main/examples/tabular/explain.py"><code class="docutils literal notranslate"><span class="pre">examples/tabular/explain.py</span></code></a> for an example of all different methods.</p>
 </div>
 </section>
 <section id="shapley-values">
@@ -544,6 +554,31 @@ It takes raw query rows and a fitted model, and returns the (absolute) gradients
 <p>The result is a <a class="reference internal" href="api/generated/sdm.tensor.TableTensor.html#sdm.tensor.TableTensor" title="sdm.tensor.TableTensor"><code class="xref py py-class docutils literal notranslate"><span class="pre">TableTensor</span></code></a> with one value per query row and preprocessed numerical feature.
 Larger values indicate greater local sensitivity.</p>
 </section>
+<section id="captum">
+<h2>Captum<a class="headerlink" href="#captum" title="Link to this heading">#</a></h2>
+<p><a class="reference external" href="https://captum.ai"><code class="docutils literal notranslate"><span class="pre">Captum</span></code></a> provides further attribution methods, <em>e.g.</em>, <a class="reference external" href="https://captum.ai/api/integrated_gradients"><code class="docutils literal notranslate"><span class="pre">IntegratedGradients</span></code></a>, <a class="reference external" href="https://captum.ai/api/gradient_shap"><code class="docutils literal notranslate"><span class="pre">GradientShap</span></code></a> or <a class="reference external" href="https://captum.ai/api/feature_ablation"><code class="docutils literal notranslate"><span class="pre">FeatureAblation</span></code></a>.
+These attribution methods explain the row-level output of a <a class="reference internal" href="api/generated/sdm.models.ICLModel.html#sdm.models.ICLModel.predict" title="sdm.models.ICLModel.predict"><code class="xref py py-meth docutils literal notranslate"><span class="pre">sdm.models.ICLModel.predict()</span></code></a> call, based on either raw or preprocessed inputs (whenever preprocessing is not differentiable):</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="kn">from</span><span class="w"> </span><span class="nn">torch</span><span class="w"> </span><span class="kn">import</span> <span class="n">Tensor</span>
+</span><span data-line="2"><span class="kn">from</span><span class="w"> </span><span class="nn">captum.attr</span><span class="w"> </span><span class="kn">import</span> <span class="n">IntegratedGradients</span>
+</span><span data-line="3">
+</span><span data-line="4"><span class="n">model</span><span class="o">.</span><span class="n">fit</span><span class="p">(</span><span class="n">x_context</span><span class="p">,</span> <span class="n">y_context</span><span class="p">,</span> <span class="n">num_estimators</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+</span><span data-line="5">
+</span><span data-line="6"><span class="n">processor</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">recipe</span><span class="o">.</span><span class="n">features</span>
+</span><span data-line="7"><span class="n">x</span> <span class="o">=</span> <span class="n">processor</span><span class="o">.</span><span class="n">transform</span><span class="p">(</span><span class="n">x_query</span><span class="p">)</span>
+</span><span data-line="8">
+</span><span data-line="9"><span class="k">def</span><span class="w"> </span><span class="nf">forward</span><span class="p">(</span><span class="n">values</span><span class="p">:</span> <span class="n">Tensor</span><span class="p">):</span>
+</span><span data-line="10">    <span class="n">table</span> <span class="o">=</span> <span class="n">sdm</span><span class="o">.</span><span class="n">TableTensor</span><span class="o">.</span><span class="n">from_tensor</span><span class="p">(</span><span class="n">values</span><span class="p">,</span> <span class="n">columns</span><span class="o">=</span><span class="n">x</span><span class="o">.</span><span class="n">numerical_columns</span><span class="p">)</span>
+</span><span data-line="11">    <span class="k">return</span> <span class="n">model</span><span class="o">.</span><span class="n">predict</span><span class="p">(</span><span class="n">table</span><span class="p">)[</span><span class="s2">"True"</span><span class="p">]</span><span class="o">.</span><span class="n">numerical</span><span class="o">.</span><span class="n">squeeze</span><span class="p">(</span><span class="o">-</span><span class="mi">1</span><span class="p">)</span>
+</span><span data-line="12">
+</span><span data-line="13"><span class="k">try</span><span class="p">:</span>
+</span><span data-line="14">    <span class="n">model</span><span class="o">.</span><span class="n">recipe</span><span class="o">.</span><span class="n">features</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span data-line="15">    <span class="n">attr</span> <span class="o">=</span> <span class="n">IntegratedGradients</span><span class="p">(</span><span class="n">forward</span><span class="p">)</span><span class="o">.</span><span class="n">attribute</span><span class="p">(</span><span class="n">x</span><span class="o">.</span><span class="n">numerical</span><span class="p">,</span> <span class="n">baselines</span><span class="o">=</span><span class="mf">0.0</span><span class="p">)</span>
+</span><span data-line="16"><span class="k">finally</span><span class="p">:</span>
+</span><span data-line="17">    <span class="n">model</span><span class="o">.</span><span class="n">recipe</span><span class="o">.</span><span class="n">features</span> <span class="o">=</span> <span class="n">processor</span>
+</span></pre></div>
+</div>
+<p>The attributions refer to the preprocessed features in <code class="docutils literal notranslate"><span class="pre">x.numerical_columns</span></code>.</p>
+</section>
 </section>
 
         </article><button class="back-to-top" type="button">
@@ -570,7 +605,7 @@ Larger values indicate greater local sensitivity.</p>
   </main>
 </div>
 
-      <script src="_static/documentation_options.js?v=8b561bca"></script>
+      <script src="_static/documentation_options.js?v=22c379ac"></script>
       <script src="_static/doctools.js?v=fd6eb6e6"></script>
       <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
       <script src="_static/clipboard.min.js?v=a7894cd8"></script>
