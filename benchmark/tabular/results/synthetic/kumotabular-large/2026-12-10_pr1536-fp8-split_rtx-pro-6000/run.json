@@ -1,0 +1,53 @@
+{
+  "benchmark": "synthetic-runtime-grid, PR vs base, fp8 arm only",
+  "model": "KumoTabular-Large",
+  "pr": 1536,
+  "pr_head_sha": "57215aaefc036e01dc020fbb8589e664378f843f",
+  "base_sha": "c4a064f050dc9852643e2ea72e872fee0fec4b09",
+  "arms": {
+    "fp8_base": "merge-base c4a064f05",
+    "fp8_pr": "PR head 57215aaef"
+  },
+  "harness": "benchmark/tabular/synthetic/sweep.py from 2026-12-09_3141ce963-compile_rtx-pro-6000/local_changes.patch, plus local edits: fp8_split_kernel launch counter, --save-probs, --fit-once (analyze.py computes PR-vs-base probability diffs)",
+  "gpu": "RTX PRO 6000 Blackwell Server Edition (one GPU with no recorded thermal slowdown); torch 2.15.0+cu132, triton 3.9.0",
+  "mode": "eager (no --compile), --backends fp8, fp16 autocast, 16 estimators",
+  "grid_planned": {
+    "context_rows": [
+      1024,
+      4096,
+      8192,
+      131072
+    ],
+    "query_rows": [
+      1,
+      128,
+      1024,
+      8192,
+      16384
+    ],
+    "columns": [
+      10,
+      50,
+      100,
+      500
+    ]
+  },
+  "grid_run": {
+    "protocol_repeated_fit": "contexts 1024 (all 4 column counts) and 4096 (columns 10, 50; 4096x100 base only, 4096x500 not run), queries 1/128/1024/8192/16384, warm-up fit + 3 repeated fits, 3 predict repeats per query; slow-warm-up rule applies",
+    "protocol_fit_once": "contexts 131072 and 8192, all 4 column counts, queries 1/128/1024 only: one fit (time is a sanity value, includes first-call effects), one warm-up predict per query size, 3 timed predicts per query size (median)",
+    "cut_for_speed": "queries 8192/16384 at 8192 and 131072 context not run (the split never triggers there); 4096x100 PR and 4096x500 not run"
+  },
+  "interleaving": "per (context, columns) block alternating base-then-PR and PR-then-base; block index parity as in launch/run.sh",
+  "cooldown": "131072 context: wait below 50 C, max 180 s before timed ops",
+  "trigger_mapping": "split kernel launched (fp8_split_kernel counter, 384 launches per predict) for context >= 4096 and query rows <= 1024 at all 4 column counts; never for context 1024 or query rows >= 8192 (precheck at 10 columns; confirmed over the full sweep for 8192 and 131072)",
+  "reliability": {
+    "thermal_counters": "lifetime SW and HW thermal slowdown 0 us before, throughout (30 s polls, 119 samples across both parts) and after",
+    "max_temp_c": 86,
+    "throttle_bits": "only 0x1 (GPU idle) in 4 samples; no thermal bits",
+    "failed_shapes": 0,
+    "caveat": "the first restart attempt was interrupted at 4096x100 PR (no rows written); PR-vs-base probabilities compared from saved probs per shape",
+    "noise_note": "3 predict repeats; run-to-run variation not tabulated here"
+  },
+  "timing_reliable": "yes",
+  "timing_reliability_reason": "All results ran on a GPU with no recorded thermal slowdown."
+}
