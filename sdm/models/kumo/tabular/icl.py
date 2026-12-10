@@ -68,7 +68,13 @@ class ICLBlock(torch.nn.Module):
         cache_format: KVCacheFormat,
     ) -> list[Tensor]:
         for layer, entry in zip(self.layers, layers, strict=True):
-            for i, query in enumerate(queries):
+            count = (
+                layer._replay_packed_queries(queries, entry)
+                if isinstance(layer, KumoTabularTransformerBlock)
+                else 0
+            )
+            for i in range(count, len(queries)):
+                query = queries[i]
                 queries[i] = layer(
                     query=query,
                     key_value=entry,

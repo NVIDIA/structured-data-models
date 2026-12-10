@@ -112,6 +112,59 @@ def test_grouped_query_attention_and_model_scale(
         assert relative_rms < 0.08
 
 
+def test_shared_cache_preserves_context_split() -> None:
+    heads, key_heads, context = 32, 8, 8193
+    sms = torch.cuda.get_device_properties(0).multi_processor_count
+    if sms < heads:
+        pytest.skip("A single query batch must be eligible to split context")
+    batches = sms // heads + 1
+    rng = torch.Generator(device="cuda").manual_seed(47020)
+
+    with torch.inference_mode():
+        q, qs = quantize(
+            torch.randn(
+                batches,
+                heads,
+                128,
+                64,
+                device="cuda",
+                dtype=torch.bfloat16,
+                generator=rng,
+            )
+        )
+        key_value_shape = (1, key_heads, context, 64)
+        k, ks = quantize(
+            torch.randn(
+                key_value_shape,
+                device="cuda",
+                dtype=torch.bfloat16,
+                generator=rng,
+            )
+        )
+        v, vs = quantize(
+            torch.randn(
+                key_value_shape,
+                device="cuda",
+                dtype=torch.bfloat16,
+                generator=rng,
+            )
+        )
+        v = v.transpose(-1, -2).contiguous()
+
+        def attend(query: Tensor, scale: Tensor) -> Tensor:
+            return attn_fwd__qk_e4m3__pv_e4m3__scale_head(
+                query, k, v, scale, ks, vs, torch.bfloat16, 128
+            )
+
+        expected = torch.cat(
+            [
+                attend(query, scale)
+                for query, scale in zip(q.split(1), qs.split(1), strict=True)
+            ]
+        )
+        assert torch.equal(attend(q, qs), expected)
+
+
 @pytest.mark.parametrize("accumulation_chunk", [0, 16])
 @pytest.mark.parametrize("optimized", [False, True])
 @pytest.mark.parametrize("context_tile", [64, 128])
