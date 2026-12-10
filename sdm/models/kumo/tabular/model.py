@@ -6,7 +6,8 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
-from typing import Any, ClassVar, Literal, cast
+from functools import partial
+from typing import Any, ClassVar, Literal, NamedTuple, cast
 
 import torch
 from torch import Tensor
@@ -14,9 +15,13 @@ from torch.nn import Identity, Linear, ModuleDict
 from torch.nn.modules import module as torch_module
 
 from sdm import Recipe, RelatedTables, Stype, TableTensor, Task, TaskLike
-from sdm.cache import Cache
+from sdm.cache import Cache, Float8PerHeadPacked, KVCacheEntry
 from sdm.models import ECOC, Callback, CompilationConfig, ICLModel
 from sdm.models._huggingface import download_checkpoint
+from sdm.models.kumo.tabular._layer_staging import (
+    can_stage_layers,
+    stage_layers,
+)
 from sdm.models.kumo.tabular.icl import ICLBlock
 from sdm.models.kumo.tabular.recipe import default_recipe
 from sdm.models.kumo.tabular.row_embedding import RowEmbedding
@@ -30,6 +35,8 @@ from sdm.nn.attention_backend import (
     TorchAttentionBackend,
     _per_group,
 )
+from sdm.processing.execution import RecipeExecution
+from sdm.tensor.table import TableSchema
 
 MODEL_KWARGS: dict[str, dict[str, Any]] = {
     "small": {
@@ -75,6 +82,7 @@ MODEL_KWARGS: dict[str, dict[str, Any]] = {
 
 
 _QUANTILE_COLUMNS = tuple(f"q{i:03d}" for i in range(1, 1000))
+_LAYER_STAGING_MIN_CONTEXT = 65_536
 _BUILTIN_ATTENTION_BACKENDS = {
     FlashAttention3Backend,
     FP8AttentionBackend,
@@ -82,6 +90,16 @@ _BUILTIN_ATTENTION_BACKENDS = {
     SageAttentionBackend,
     TorchAttentionBackend,
 }
+
+
+class _LayerStagedBatch(NamedTuple):
+    model: _KumoTabular
+    schema: TableSchema
+    num_classes: int
+    columns: tuple[str, ...]
+    embedding_cache: Cache
+    cache_format: Float8PerHeadPacked
+    entries: list[KVCacheEntry]
 
 
 class KumoTabular(ICLModel):
@@ -279,16 +297,154 @@ class KumoTabular(ICLModel):
                 for chunk in chunks
             ]
         else:
+            staging = self._layer_staging_plan(x.device)
+            predict_window = (
+                self._predict_window
+                if staging is None
+                else partial(self._predict_layerwise_window, staging=staging)
+            )
             results = [
                 result
                 for start in range(0, len(chunks), window)
-                for result in self._predict_window(
-                    chunks[start : start + window]
-                )
+                for result in predict_window(chunks[start : start + window])
             ]
         return cast(
             TableTensor, torch.cat(cast(list[Tensor], results), dim=-2)
         )
+
+    def _layer_staging_plan(
+        self, device: torch.device
+    ) -> tuple[RecipeExecution, list[_LayerStagedBatch]] | None:
+        cache = self._cache
+        if (
+            cache is None
+            or self._compilation_config is not None
+            or torch.cuda.get_device_capability(device)
+            not in {(10, 3), (10, 7)}
+        ):
+            return None
+        with torch.cuda.device(device):
+            if torch.cuda.is_current_stream_capturing():
+                return None
+
+        plan: list[_LayerStagedBatch] = []
+        for i in range(cast(int, cache["num_batches"])):
+            batch = cast(Cache, cache[i])
+            schemas = cast(tuple[TableSchema, ...], batch["x_schemas"])
+            classes = cast(Tensor | None, batch["classes"])
+            task = Task.regression if classes is None else Task.classification
+            num_classes = 0 if classes is None else classes.numel()
+            model = self.models[task]
+            cache_format = batch.kv_cache_format.get("icl")
+            if (
+                len(schemas) != 1
+                or batch["related_tables_schema"] is not None
+                or (
+                    classes is not None
+                    and (
+                        not _has_default_forward(self.ecoc, ECOC)
+                        or not 0 < num_classes <= self.ecoc.max_classes
+                    )
+                )
+                or not _has_default_forward(model, _KumoTabular)
+                or not _has_default_forward(model.icl_block, ICLBlock)
+                or type(cache_format) is not Float8PerHeadPacked
+            ):
+                return None
+
+            keys = tuple(
+                f"icl_block.layer{i}"
+                for i in range(len(model.icl_block.layers))
+            )
+            entries = [cast(KVCacheEntry, batch[key]) for key in keys]
+            if (
+                not can_stage_layers(entries)
+                or entries[0].key.size(-3) < _LAYER_STAGING_MIN_CONTEXT
+            ):
+                return None
+            embedding_cache = Cache(
+                {
+                    key: value
+                    for key, value in batch.items()
+                    if key not in keys
+                },
+                kv_cache_format=batch.kv_cache_format,
+            ).freeze()
+            columns = (
+                _QUANTILE_COLUMNS
+                if classes is None
+                else cast(tuple[str, ...], batch["class_columns"])
+            )
+            plan.append(
+                _LayerStagedBatch(
+                    model,
+                    schemas[0],
+                    num_classes,
+                    columns,
+                    embedding_cache,
+                    cache_format,
+                    entries,
+                )
+            )
+        return cast(RecipeExecution, cache["recipe_execution"]), plan
+
+    @torch.inference_mode()
+    def _predict_layerwise_window(
+        self,
+        chunks: Sequence[Tensor | TableTensor],
+        staging: tuple[RecipeExecution, list[_LayerStagedBatch]],
+    ) -> list[TableTensor]:
+        device = chunks[0].device
+        recipe, plan = staging
+        with torch.amp.autocast(device.type, enabled=False):
+            queries = [recipe.transform(chunk, None) for chunk in chunks]
+
+        outs: list[list[TableTensor]] = [[] for _ in chunks]
+        for i, batch in enumerate(plan):
+            with self._prefetch(
+                items=[batch.embedding_cache], device=device
+            ) as caches:
+                staged_cache = next(iter(caches))
+                parts = [
+                    self._prepare_query(query[i], batch.schema, None, ()).x
+                    for query in queries
+                ]
+                encoded = []
+                for part in parts:
+                    x = part.numerical
+                    y = x.new_empty(
+                        (*x.shape[:-2], 0),
+                        dtype=torch.int64 if batch.num_classes else x.dtype,
+                    )
+                    mask = cast(
+                        Tensor, staged_cache["categorical_mask"]
+                    ).expand(*x.shape[:-2], -1)
+                    encoded.append(
+                        batch.model._embed_rows(x, y, mask, staged_cache)
+                    )
+
+            with stage_layers(
+                batch.entries, device, self._transfer_stream(device)
+            ) as layers:
+                values = batch.model.icl_block._replay_queries(
+                    encoded, layers, batch.cache_format
+                )
+            for part, value, out in zip(parts, values, outs, strict=True):
+                if batch.num_classes:
+                    value = value[..., : batch.num_classes]
+                out.append(
+                    TableTensor(
+                        columns={Stype.numerical: batch.columns},
+                        numerical=value.to(part.dtype),
+                    )
+                )
+
+        with torch.amp.autocast(device.type, enabled=False):
+            if not plan[0].num_classes:
+                outs = [
+                    list(recipe.inverse_transform_target(out)) for out in outs
+                ]
+            return [recipe.transform_output(out) for out in outs]
 
     def default_recipe(self) -> Recipe:
         r"""
@@ -409,6 +565,17 @@ class KumoTabular(ICLModel):
         return f"{self.__class__.__name__}(size={self.size!r})"
 
 
+def _has_default_forward(
+    module: torch.nn.Module, expected: type[torch.nn.Module]
+) -> bool:
+    # Layer staging bypasses these forward calls to replay each layer once.
+    return (
+        type(module) is expected
+        and getattr(module.forward, "__func__", None) is expected.forward
+        and module._compiled_call_impl is None
+    )
+
+
 class _KumoTabular(torch.nn.Module):
     def __init__(
         self,
@@ -478,9 +645,19 @@ class _KumoTabular(torch.nn.Module):
         *,
         cache: Cache | None = None,
     ) -> Tensor:  # [..., R_test, num_classes or num_quantiles]
-        x = self.row_embedding(x, y, categorical_mask, cache=cache)
-        x = self.row_project(x)
+        x = self._embed_rows(x, y, categorical_mask, cache)
         return self.icl_block(x=x, y=y, cache=cache)
+
+    def _embed_rows(
+        self,
+        x: Tensor,
+        y: Tensor,
+        categorical_mask: Tensor,
+        cache: Cache | None,
+    ) -> Tensor:
+        return self.row_project(
+            self.row_embedding(x, y, categorical_mask, cache=cache)
+        )
 
     def forward_train(
         self,
