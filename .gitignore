@@ -216,10 +216,14 @@ __marimo__/
 
 # Tabular benchmarks
 tabarena_out/
+tlp_out/
 ScoringBench/
 scoringbench_out/
 evals/
 datasets.json
+
+# Tabular examples
+examples/tabular/tlp/data/
 
 # Time Series benchmarks
 gift_eval_out/

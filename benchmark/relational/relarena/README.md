@@ -26,6 +26,8 @@ python -m benchmark.relational.relarena.kumo_relational \
   --tasks driver-top3
 ```
 
+Pass `--compile` to run predictions compiled with `torch.compile`, after an untimed warm-up compiles them on synthetic data.
+
 ## Results
 
 - **`KumoRelational`** uses a maximum of 20K context examples per estimator up to two hops, excluding text columns. It achieves an Elo of 1832.2 (rank 3/12) on the models-only leaderboard, and an Elo of 1827.8 (rank 4/14) on the combined models-and-systems leaderboard (as of 2026-09-29).

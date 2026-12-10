@@ -107,6 +107,13 @@ def test_column_groups() -> None:
         (Stype.datetime, ()),
         (Stype.id, ()),
     )
+    assert tensor.select_columns("age").column_groups == (
+        (Stype.numerical, ("age",)),
+        (Stype.categorical, ()),
+        (Stype.datetime, ()),
+        (Stype.text, ()),
+        (Stype.id, ()),
+    )
 
 
 def test_column_names() -> None:

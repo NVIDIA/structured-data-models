@@ -1,11 +1,16 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+import copy
+from typing import Literal, cast
+
 import pytest
 import torch
+from torch._dynamo.testing import CompileCounter
 
-from sdm import Recipe
-from sdm.models import TabICLv2
+from sdm import Recipe, TableTensor
+from sdm.cache import Cache, KVCacheEntry, QuantizedTensor
+from sdm.models import CompilationConfig, TabICLv2
 from sdm.models.tabiclv2.model import _TabICLv2
 from sdm.models.tabiclv2.row_embedding import RowEmbedding
 from sdm.nn import Attention
@@ -166,6 +171,37 @@ def test_num_estimators(
     model.clear()
 
 
+@pytest.mark.parametrize(
+    ("kv_cache_format", "row_embedding"),
+    [({"icl": "fp8_per_head"}, False), ("fp8_per_head", True)],
+)
+def test_fit_kv_cache_format(
+    kv_cache_format: str | dict[str, str],
+    row_embedding: bool,
+) -> None:
+    model = TabICLv2(pretrained=False)
+    model.fit(
+        x=torch.randn(5, 6),
+        y=torch.randn(5, 1),
+        kv_cache_format=kv_cache_format,
+    )
+
+    assert model._cache is not None
+    quantized = {
+        (
+            str(key).split(".")[0],
+            isinstance(entry.key, QuantizedTensor),
+            isinstance(entry.value, QuantizedTensor),
+        )
+        for key, entry in cast(Cache, model._cache[0]).items()
+        if isinstance(entry, KVCacheEntry)
+    }
+    assert quantized == {
+        ("row_embedding", row_embedding, row_embedding),
+        ("icl_block", True, True),
+    }
+
+
 @withCUDA
 def test_row_embedding_mixed_radix_digit(device: torch.device) -> None:
     row_embedding = RowEmbedding(
@@ -324,3 +360,53 @@ def test_compile(dtype: torch.dtype) -> None:
     predicted = model.predict(x_query)
     assert predicted.allclose(expected, atol=5e-4, rtol=5e-3)
     assert torch.is_inference(predicted)
+
+
+@pytest.mark.usefixtures("compilation")
+@pytest.mark.parametrize("task", ["classification", "regression"])
+def test_compile_predict(
+    task: Literal["classification", "regression"],
+) -> None:
+    counter = CompileCounter()
+    model = TabICLv2(
+        task=task,
+        pretrained=False,
+        compilation_config=CompilationConfig(
+            torch_compile_kwargs={"backend": counter, "fullgraph": True}
+        ),
+    )
+    for parameter in model.parameters():
+        if not parameter.any():
+            torch.nn.init.normal_(parameter, std=0.02)
+
+    # Fits with other rows, columns, estimator batches and up to 10 classes
+    # share one graph; more classes run uncompiled.
+    fits = (
+        # (rows, columns, estimator batch size, classes, query rows)
+        (48, 4, 2, 3, 2),
+        (60, 9, 6, 10, 8),
+        (60, 5, 2, 12, 8),
+    )
+    for rows, columns, estimator_batch_size, classes, query in fits:
+        x = TableTensor.from_tensor(torch.randn(rows, columns))
+        context = rows - query
+        y = torch.randn(context, 1)
+        if task == "classification":
+            y = torch.arange(context).remainder(classes).unsqueeze(-1)
+        model.fit(
+            x[:context],
+            y,
+            num_estimators=6,
+            estimator_batch_size=estimator_batch_size,
+        )
+        # Copies predict uncompiled.
+        reference = copy.deepcopy(model)
+        for x_query in (x[context:], x[context : context + 1], x[:0]):
+            torch.testing.assert_close(
+                actual=model.predict(x_query).numerical,
+                expected=reference.predict(x_query).numerical,
+                atol=1e-4,
+                rtol=1e-4,
+            )
+        assert reference._compiled_models is None
+    assert counter.frame_count == 1

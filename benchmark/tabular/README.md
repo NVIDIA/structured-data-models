@@ -1,6 +1,6 @@
 # Tabular Benchmarks
 
-This directory contains benchmarks of `structured-data-models` on TabArena/BeyondArena, [ScoringBench](scoringbench/), and [TALENT](talent/).
+This directory contains benchmarks of `structured-data-models` on TabArena/BeyondArena, [ScoringBench](scoringbench/), [TALENT](talent/), and [TLP](tlp/).
 
 ## TabArena and BeyondArena setup
 
@@ -8,8 +8,8 @@ Run the commands below from the repository root:
 
 ```bash
 pip install . \
-  "autogluon.tabular>=1.6.4b20260924,<=1.7.0" \
-  "tabarena[data-foundry,plot,preprocessing]>=0.1.1.dev20260924104714,<=0.2.0"
+  "autogluon.tabular>=1.6.4b20261203,<=1.7.0" \
+  "tabarena[data-foundry,plot,preprocessing]>=0.1.1.dev20261203085235,<=0.2.0"
 ```
 
 ______________________________________________________________________
@@ -49,6 +49,12 @@ python -m benchmark.tabular.tabarena.main \
   --model kumo-tabular-large \
   --dataset blood-transfusion-service-center
 ```
+
+You can also pass `--attention-backend fp8` for FP8 attention or `--attention-backend sage` for SageAttention2++-style INT8 attention on datasets large enough to benefit.
+
+Pass `--compile` to run predictions compiled with `torch.compile` (also for BeyondArena).
+TabArena's untimed warm-up compiles them on synthetic data, so that nothing compiles during timed fits and predictions; the run fails if something does.
+`TabICLv2` runs more than 10 classes uncompiled.
 
 ### Fine-tuning
 

@@ -4,7 +4,7 @@
 import abc
 import copy
 from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
-from contextlib import ContextDecorator
+from functools import partial
 from typing import Any, ClassVar, cast
 
 import torch
@@ -22,9 +22,14 @@ from sdm import (
 )
 from sdm._inference import inference_mode
 from sdm._memory import set_pinned_max_round_threshold
-from sdm.cache import Cache
+from sdm.cache import Cache, KVCacheFormat
 from sdm.models.base import Callback, Model
-from sdm.models.base.compile import compile_predict
+from sdm.models.base.compile import (
+    CompilationConfig,
+    _call_compiled_model,
+    compile_model,
+)
+from sdm.nn.attention_backend import _per_group
 from sdm.processing.execution import (
     MemberContext,
     MemberQuery,
@@ -43,6 +48,10 @@ class ICLModel(Model):
     Args:
         task: The tasks to initialize. If ``None``, all tasks supported by this
             model are initialized.
+        compilation_config: The settings to compile the model of each task
+            with, for models that support it. If ``None``, nothing is
+            compiled. Experimental, see
+            :class:`~sdm.models.CompilationConfig`.
     """
 
     #: Semantic types supported for target columns in this model.
@@ -60,6 +69,20 @@ class ICLModel(Model):
     #: Whether this model supports additional related context.
     supports_related_tables: ClassVar[bool]
 
+    #: The groups of attention layers in this model.
+    attention_groups: ClassVar[tuple[str, ...]] = ()
+
+    #: The dimensions whose sizes compiled predictions may keep dynamic, by
+    #: name, and their index in the query, see
+    #: :class:`~sdm.models.CompilationConfig`.
+    supported_dynamic_dims: ClassVar[Mapping[str, int]] = {
+        "rows": -2,
+        "columns": -1,
+    }
+
+    # The model of each task, which compiled predictions run compiled.
+    models: "torch.nn.ModuleDict[TaskLike, torch.nn.Module]"
+
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
 
@@ -71,8 +94,28 @@ class ICLModel(Model):
     def __init__(
         self,
         task: TaskLike | Iterable[TaskLike] | None = None,
+        compilation_config: CompilationConfig | None = None,
     ) -> None:
         super().__init__()
+
+        if (
+            compilation_config is not None
+            and compilation_config.dynamic_dims is not None
+        ):
+            unknown = set(compilation_config.dynamic_dims) - set(
+                self.supported_dynamic_dims
+            )
+            if unknown:
+                raise ValueError(
+                    f"Unknown dynamic dimensions {sorted(unknown)}. Valid "
+                    f"dimensions are {list(self.supported_dynamic_dims)}."
+                )
+        self._compilation_config = compilation_config
+        # The compiled model of each task, built on the first prediction, see
+        # `_models_to_run`.
+        self._compiled_models: dict[TaskLike, Callable[..., Tensor]] | None = (
+            None
+        )
 
         if task is None:
             self.tasks = self.supported_tasks
@@ -255,6 +298,7 @@ class ICLModel(Model):
         estimator_batch_size: int | None = 1,
         callbacks: Sequence[Callback] | None = None,
         generator: torch.Generator | None = None,
+        kv_cache_format: str | Mapping[str, str] | None = None,
         **kwargs: Any,
     ) -> None:
         r"""Fit and cache in-context examples.
@@ -287,6 +331,14 @@ class ICLModel(Model):
             callbacks: Callbacks applied in sequence to this model call.
             generator: Pseudorandom number generator used for sampling during
                 pre-processing and model execution.
+            kv_cache_format: The format name for keys and values cached
+                for :meth:`predict`, or ``None`` to keep them as computed.
+                To list the supported formats, call
+                ``KVCacheFormat.list_registry()``. Pass a mapping keyed by
+                :attr:`attention_groups` to set per-group formats. Omitted
+                groups keep keys and values as computed. Unknown groups
+                raise a :class:`ValueError`. Models without attention groups
+                accept ``None`` only.
             kwargs: Additional keyword arguments passed to the model.
         """
         if context_only_columns and not self.supports_context_only_columns:
@@ -294,9 +346,22 @@ class ICLModel(Model):
                 f"{self.__class__.__name__!r} does not support context-only "
                 "columns"
             )
+        if kv_cache_format is not None and not self.attention_groups:
+            raise ValueError(
+                f"{self.__class__.__name__!r} does not support K/V cache "
+                "formats"
+            )
 
         callbacks = () if callbacks is None else callbacks
-        kv_cache_dtype = kwargs.pop("kv_cache_dtype", None)
+        names: dict[str, str | None] = _per_group(
+            value=kv_cache_format,
+            groups=self.attention_groups,
+            default=None,
+        )
+        kv_cache_formats = {
+            group: KVCacheFormat.from_registry(name)
+            for group, name in names.items()
+        }
 
         self.clear()
 
@@ -327,6 +392,8 @@ class ICLModel(Model):
         )
         if offload_cache:
             set_pinned_max_round_threshold(mb=1)
+            # Creating a stream needs device memory, which the fit may use up.
+            self._transfer_stream(x.device)
 
         class_values = _class_values(contexts, estimator_batch_size)
         batches = _batch_slices(
@@ -359,7 +426,7 @@ class ICLModel(Model):
                     ),
                     class_values=class_values[batch],
                     categorical_mask=categorical_mask,
-                    kv_cache_dtype=kv_cache_dtype,
+                    kv_cache_format=kv_cache_formats,
                 )
                 self._forward(
                     x_context=context.x,
@@ -393,10 +460,6 @@ class ICLModel(Model):
             cache[i] = batch_cache
 
         self._cache = cache.freeze()
-
-        # Prepare the stream before compiled predict to avoid recompilation.
-        if x.is_cuda and x.device not in self._transfer_streams:
-            self._transfer_streams[x.device] = torch.cuda.Stream(x.device)
 
     def predict(
         self,
@@ -538,26 +601,63 @@ class ICLModel(Model):
         ):
             return recipe_execution.transform_output(outs)
 
-    def _compile_predict(self, **kwargs: Any) -> Callable[..., TableTensor]:
-        r"""Compile :meth:`predict` using :func:`torch.compile`.
+    # Compiled Predictions ####################################################
 
-        Args:
-            kwargs: Keyword arguments passed to
-                :func:`~sdm.models.base.compile.compile_predict`.
+    def _models_to_run(
+        self,
+        cache: Cache | None,
+    ) -> Mapping[TaskLike, Callable[..., Tensor]]:
+        config = self._compilation_config
+        if (
+            config is None
+            or cache is None
+            or not cache.is_replaying
+            or torch.is_grad_enabled()
+        ):
+            return self.models
+        if self._compiled_models is None:
+            names = config.dynamic_dims
+            if names is None:
+                names = self.supported_dynamic_dims
+            self._compiled_models = self._compile_models(
+                dynamic_dims=tuple(
+                    self.supported_dynamic_dims[name] for name in names
+                ),
+                **(config.torch_compile_kwargs or {}),
+            )
+        return self._compiled_models
 
-        Returns:
-            The compiled function, which is called like :meth:`predict`.
-            :meth:`predict` itself is not compiled.
-        """
-        return compile_predict(self, **kwargs)
+    def _compile_models(
+        self,
+        dynamic_dims: tuple[int, ...] = (-2, -1),
+        **kwargs: Any,
+    ) -> dict[TaskLike, Callable[..., Tensor]]:
+        # `dynamic_dims` are dimensions of the query, `[R, D]`. The model also
+        # sees the estimators of a batch in front, `[E, R, D]`, whose number
+        # is the estimator batch size, so it is dynamic whenever anything is.
+        dims = (-3, *dynamic_dims) if dynamic_dims else ()
+        return {
+            task: partial(
+                _call_compiled_model,
+                model,
+                compile_model(model, **kwargs),
+                dims,
+            )
+            for task, model in self.models.items()
+        }
 
-    def _default_dynamic_dims(self) -> tuple[int, ...]:
-        r"""Return the default dynamic dimensions of a compiled query."""
-        return ()
+    def __getstate__(self) -> dict[str, object]:
+        # Like `torch.nn.Module.compile`, compiling is a runtime choice:
+        # copies and loaded models predict uncompiled.
+        state = super().__getstate__()
+        state.pop("_compilation_config", None)
+        state.pop("_compiled_models", None)
+        return state
 
-    def _dynamic_compile_patches(self) -> list[ContextDecorator]:
-        r"""Return the compiler settings for dynamic dimensions."""
-        return []
+    def __setstate__(self, state: dict[str, object]) -> None:
+        super().__setstate__(state)
+        self._compilation_config = None
+        self._compiled_models = None
 
     # Abstract Methods ########################################################
 

@@ -1,0 +1,163 @@
+description: >-
+  Each row is one booking at one of two four star hotels of a Portuguese chain, a resort in
+  the Algarve and a city hotel in Lisbon, for arrivals from July 2015 to August 2017, drawn
+  from the hotels' management systems by Antonio, de Almeida and Nunes, fields as of the day
+  before arrival. The target is 1 if the booking was canceled, no-shows included, and 0 if
+  the guest came. In the published data the city hotel canceled more often than the resort,
+  but the curators dropped duplicate rows, same day bookings and the cancellations made more
+  than three months before arrival, and set prediction points on the first of a month, judging
+  bookings still open then; so this table holds mostly late cancellations, and most bookings
+  were kept. In the authors' live test, summer 2017 bookings not canceled before April were
+  later canceled about one time in four at both hotels alike, so hotel type matters less here
+  than published rates imply. Signs toward canceled: earlier cancellations by the same guest,
+  the more the likelier; a rate well above what similar bookings pay for the same week, room
+  type and channel; an online travel agent booking, mildly, as the authors tie online agent
+  share to more cancellation; and the country code PRT, which the hotels enter by default
+  until check in, so canceled bookings keep it, though Portugal is also the largest real market
+  and a foreign code leans toward kept. Signs the curation weakens: long lead times and non-refundable
+  deposits went with heavy cancellation in the full data, where long lead bookings had many
+  months in which to cancel and many non-refundable ones were fake bookings from some Asian
+  markets, made through online agents with invalid cards as proof for Portuguese entry visas
+  and canceled once the charge failed; here only cancellations in the final three months count.
+  The authors dropped country, parking and room type fields from their predictions as leaking
+  the outcome or adding noise. Reading a row: start from kept, and lean canceled only when
+  several of these signs combine. Confident calls are warranted for kept when no sign is present;
+  canceled is rarely a confident call, since bookings the authors' live system flagged as
+  likely to cancel on at least half of its daily runs canceled only about 40 to 45 percent
+  of the time.
+column_descriptions:
+  "LeadTime": >-
+    days from entering the booking to arrival, 1 or more here; longer meant more cancellation
+    in the full data, but here only the last three months of cancellations count, so it is
+    weaker evidence
+  "ArrivalDateYear": >-
+    year of arrival, 2015 to 2017; in the full data cancellations rose over the years at both
+    hotels
+  "ArrivalDateMonth": >-
+    month of arrival; at the resort cancellations peaked from June to September and were lowest
+    in November and January in the full data
+  "ArrivalDateWeekNumber": >-
+    week number of the arrival date, 1 to 53, carrying the same season as the month
+  "ArrivalDateDayOfMonth": >-
+    day of the month of the arrival date, 1 to 31
+  "StaysInWeekendNights": >-
+    number of weekend nights (Saturday or Sunday) booked or stayed
+  "StaysInWeekNights": >-
+    number of week nights (Monday to Friday) booked or stayed; weighed more than weekend nights
+    in the authors' studies
+  "Adults": >-
+    number of adults in the booking
+  "Children": >-
+    number of children in the booking, payable and free
+  "Babies": >-
+    number of babies in the booking
+  "Meal": >-
+    meal package booked: BB bed and breakfast, HB half board, FB full board, SC or Undefined
+    no meal package
+  "Country": >-
+    guest's country, ISO three letter code; hotels enter PRT (Portugal) when the origin is
+    unknown and correct it at check in, so canceled bookings often keep PRT; a foreign code
+    leans kept
+  "MarketSegment": >-
+    market segment: Online TA (online travel agents), Offline TA/TO (travel agents and tour
+    operators), Direct, Groups, Corporate, Complementary, Aviation; Online TA leans somewhat
+    toward canceled
+  "DistributionChannel": >-
+    booking channel: TA/TO (travel agents and tour operators), Direct, Corporate, GDS (global
+    distribution system) or Undefined
+  "IsRepeatedGuest": >-
+    1 if the guest had a profile created before this booking, a returning guest, else 0
+  "PreviousCancellations": >-
+    number of the guest's earlier bookings that were canceled, 0 without a profile; the more
+    past cancellations, the likelier another
+  "PreviousBookingsNotCanceled": >-
+    number of the guest's earlier bookings that were kept, 0 without a profile; the authors
+    weigh it against past cancellations as a cancellation ratio
+  "ReservedRoomType": >-
+    code of the room type booked, letters for anonymity; the authors dropped it from their
+    predictions for these hotels as leaking the outcome
+  "AssignedRoomType": >-
+    code of the room type assigned, which can differ from the one booked because of overbooking
+    or a guest request; its mix differs between kept and canceled bookings
+  "BookingChanges": >-
+    number of amendments (persons, dates, nights, room type, meal) until check in or cancellation;
+    a strong field in the authors' studies, with canceled bookings having the fewest amendments
+    in one city hotel
+  "DepositType": >-
+    No Deposit, Refundable (part of the stay paid ahead) or Non Refund (whole stay paid ahead);
+    in the full data non-refundable bookings canceled more, many being fake visa bookings
+  "Agent": >-
+    ID of the travel agency that made the booking, NULL if none; at the resort its largest
+    agent, 240, was the strongest single field in the authors' study
+  "Company": >-
+    ID of the company that made or pays for the booking, NULL if none, as for most bookings
+  "DaysInWaitingList": >-
+    days the booking waited on the waiting list before confirmation, mostly 0; the hotels
+    used waiting lists more for peak dates in the final months of the data
+  "CustomerType": >-
+    Transient (on its own), Transient-Party (linked to other transient bookings), Group (part
+    of a group) or Contract (allotment or other contract)
+  "ADR": >-
+    average daily rate, lodging revenue per night; a rate well above what similar bookings
+    pay for the same week, room type and channel leans toward canceled
+  "RequiredCarParkingSpaces": >-
+    car parking spaces the guest required; the authors dropped it from their predictions for
+    these hotels as leaking the outcome
+  "TotalOfSpecialRequests": >-
+    number of special requests made by the guest, such as a twin bed or a high floor
+  "hotel": >-
+    resort (Algarve) or city (Lisbon); the city hotel canceled far more overall, but late
+    cancellation rates were about equal in the authors' 2017 test
+  "arrival_date": >-
+    arrival date rebuilt by the curators; the city hotel's first recorded month, a soft opening
+    in summer 2015, shows unusually many cancellations; stays over Portuguese public holidays
+    canceled somewhat more
+  "booking_date": >-
+    date the booking was entered, the arrival date minus the lead time, added by the curators
+class_descriptions:
+  "0": >-
+    not canceled: the guest arrived and checked in
+  "1": >-
+    canceled by the guest or a no-show; in this table mostly cancellations made within about
+    three months of arrival
+sources:
+  - >-
+    Antonio, de Almeida and Nunes (2019), Hotel booking demand datasets, Data in Brief 22,
+    41-49 (two Portuguese hotels, resort H1 in the Algarve and city H2 in Lisbon; arrivals
+    July 2015 to August 2017; fields from the change log as of the day before arrival; variable
+    definitions and codes; NULL in Agent and Company means not applicable; IsCanceled 1 counts
+    canceled and no-show bookings, 11,122 of 40,060 resort and 33,102 of 79,330 city; nationality
+    often unknown until check in; distributions of AssignedRoomType, Country, Meal and stay
+    fields differ by outcome): https://pmc.ncbi.nlm.nih.gov/articles/PMC6297060/
+  - >-
+    BeyondArena curation comments for hotel_booking_demand (H1 and H2 joined with a hotel
+    column; 26.8 percent duplicates and LeadTime 0 bookings removed; arrival_date rebuilt
+    and booking_date added; monthly prediction points, the latest three months before the
+    data end; historical bookings canceled more than three months before arrival removed;
+    already canceled future bookings kept with the history; ReservationStatus fields dropped;
+    the city hotel's first month shows unusually many cancellations): https://huggingface.co/datasets/TabArena/BeyondArena/raw/main/hotel_booking_demand/019db498-7402-74ea-a334-69938355ae2c/dataset_metadata.dataset-mold-v1.json
+  - >-
+    Antonio, de Almeida and Nunes (2019), An Automated Machine Learning Based Decision Support
+    System to Predict Hotel Booking Cancellations, Data Science Journal 18, 32 (four star
+    chain hotels over 200 rooms; city hotel soft opening to August 2015; cancellation by year
+    and month; Country removed as leakage because Portugal is filled by default and corrected
+    at check in; AssignedRoomType, RequiredCarParkingSpaces and ReservedRoomType removed;
+    prices above similar bookings cancel more; summer 2017 A/B test 24.6 and 25.4 percent
+    canceled; flagged bookings canceled 38 to 45 percent): https://datascience.codata.org/articles/10.5334/dsj-2019-032
+  - >-
+    Antonio, de Almeida and Nunes (2019), Big Data in Hotel Revenue Management: Exploring
+    Cancellation Drivers, Cornell Hospitality Quarterly, post-print (no-shows treated as cancellations;
+    lead time the top driver, country and booking changes next; agent 240 strongest at R1
+    and deposit type at C1; more past cancellations raise the odds; OTA share tied to cancellation
+    ratio; canceled non-refundable bookings from some Asian countries were fake visa bookings
+    through OTAs with invalid cards; StaysInWeekNights weighed more than weekend nights):
+    https://repositorio.iscte-iul.pt/handle/10071/18184
+  - >-
+    Antonio (2019), Hotel Revenue Management: Using Data Science to Predict Booking Cancellations,
+    PhD thesis, ISCTE-IUL (the public H1 and H2 are the studied R1 and C1; Country, RequiredCarParkingSpaces
+    and ReservedRoomType removed as leakage; Portugal default country for unknown origin;
+    cancellations rise with lead time and previous cancellations; non-refundable cancellations
+    contrary to expectation, from fake visa bookings; more cancellations when the stay covers
+    a holiday at the city hotels and R1; Sunday arrivals cancel more at resorts; canceled
+    bookings had the fewest amendments at hotel C2; waiting lists used more for peak dates):
+    https://repositorio.iscte-iul.pt/handle/10071/19586

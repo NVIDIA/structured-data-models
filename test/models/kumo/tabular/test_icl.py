@@ -1,11 +1,20 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+from typing import cast
+
 import pytest
 import torch
 
-from sdm.cache import Cache
+from sdm.cache import (
+    Cache,
+    Float8PerHead,
+    Int8KeyFloat8Value,
+    KVCacheEntry,
+    QuantizedTensor,
+)
 from sdm.models.kumo.tabular.icl import ICLBlock
+from sdm.nn.attention_backend import TorchAttentionBackend
 from sdm.testing import withCUDA
 
 
@@ -79,3 +88,99 @@ def test_icl_block(
     assert fit_out.size() == (2, 0, out_channels)
     assert cache.size() > 0
     torch.testing.assert_close(replayed, out, atol=1e-4, rtol=1e-4)
+
+
+@pytest.mark.parametrize("train_size", [None, [3, 5]])
+def test_icl_block_fp8_query_scales(train_size: list[int] | None) -> None:
+    backend = TorchAttentionBackend()
+    backend.use_query_scale = True
+    blocks = [
+        ICLBlock(
+            num_classes=3,
+            out_channels=4,
+            channels=8,
+            num_layers=num_layers,
+            num_heads=2,
+            num_key_value_heads_for_query=1,
+            attention_backend=backend,
+        )
+        for num_layers in (2, 3)
+    ]
+    for parameter in blocks[0].parameters():
+        torch.nn.init.normal_(parameter, std=0.1)
+    blocks[1].load_state_dict(blocks[0].state_dict(), strict=False)
+    x = torch.randn(2, 8, 8)
+    y = torch.randint(3, (2, 8))
+    caches = [Cache(kv_cache_format={"icl": Float8PerHead()}) for _ in blocks]
+    with torch.no_grad():
+        for block, cache in zip(blocks, caches, strict=True):
+            block(
+                x.clone(),
+                y,
+                cache=cache,
+                train_size=None
+                if train_size is None
+                else torch.tensor(train_size, dtype=torch.int32),
+            )
+
+    # The last layer stores the scale it stores as a middle layer.
+    assert len(caches[0]) == 2
+    for key, entry in caches[0].items():
+        query_scale = cast(KVCacheEntry, entry).query_scale
+        assert query_scale is not None
+        torch.testing.assert_close(
+            actual=query_scale,
+            expected=cast(KVCacheEntry, caches[1][key]).query_scale,
+        )
+
+
+@pytest.mark.parametrize(
+    ("attention_backend", "stored"),
+    [("fp8", True), ("fp8_dynamic", False), ("sage", False)],
+)
+def test_icl_block_fp8_attention_backend_query_scales(
+    attention_backend: str,
+    stored: bool,
+) -> None:
+    # At fit, a single layer has no queries, so no FP8 kernel runs.
+    block = ICLBlock(
+        num_classes=3,
+        out_channels=4,
+        channels=8,
+        num_layers=1,
+        num_heads=2,
+        attention_backend=attention_backend,
+    )
+    cache = Cache(kv_cache_format={"icl": Float8PerHead()})
+    with torch.no_grad():
+        block(x=torch.randn(2, 3, 8), y=torch.randint(3, (2, 3)), cache=cache)
+
+    assert [
+        cast(KVCacheEntry, entry).query_scale is not None
+        for entry in cache.values()
+    ] == [stored]
+
+
+def test_icl_block_int8_key_fp8_value_cache_layout() -> None:
+    # The cache keeps fewer key/value heads than fit attends with.
+    block = ICLBlock(
+        num_classes=3,
+        out_channels=4,
+        channels=8,
+        num_layers=1,
+        num_heads=2,
+        num_key_value_heads_for_query=1,
+    )
+    cache = Cache(kv_cache_format={"icl": Int8KeyFloat8Value()})
+    with torch.no_grad():
+        block(
+            x=torch.randn(2, 70, 8), y=torch.randint(3, (2, 70)), cache=cache
+        )
+
+    entry = cast(KVCacheEntry, cache["icl_block.layer0"])
+    key = cast(QuantizedTensor, entry.key)
+    value = cast(QuantizedTensor, entry.value)
+    assert key.size(-2) == value.size(-2) == 1
+    # Keys stay `[..., H, KV, C]` and values `[..., H, C, KV]` in memory:
+    assert key.qdata.transpose(-3, -2).is_contiguous()
+    assert value.qdata.stride(-3) == 1

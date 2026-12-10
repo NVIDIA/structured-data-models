@@ -1,0 +1,110 @@
+description: >-
+  Each row is one credit card holder of a major bank in Taiwan, with six months of billing
+  and repayment history from April to September 2005, assembled for Yeh and Lien's 2009 study
+  of default prediction. The records date from Taiwan's card debt crisis, when banks had issued
+  credit and cash cards widely and many holders carried heavy revolving debt. All amounts
+  are in New Taiwan dollars. The target says whether the holder defaulted on the payment due
+  the next month, October 2005. About one holder in five defaulted, so with no other evidence
+  the call leans toward no default. Card issuer's note on how default separates in these records,
+  in the order studies of these data find the fields to matter. First, the latest repayment
+  status, PAY_0 for September: any delay of a month or more points toward default, and a delay
+  of two months or more is the clearest single sign of it, while -1 (paid in full), -2 (commonly
+  read as no balance to pay) and 0 (commonly read as revolving credit with at least the minimum
+  paid) point toward no default. Second, the earlier statuses PAY_2 to PAY_6, August back
+  to April: delays that recur across months strengthen the call toward default, a recent delay
+  counts more than an old one, and a holder who paid duly every month is the clearest no default
+  case. Third, the credit limit, LIMIT_BAL: a low limit points toward default and a high one
+  away from it, since the bank grants higher limits to holders it judges creditworthy. Fourth,
+  payments against bills: paying close to the full bill each month points toward no default,
+  while small payments against large or growing bills point toward default. Sex, education,
+  marital status and age add little beside these. Reading a row: a recent delay of two months
+  or more is the default case; full or minimum payments every month with a moderate or high
+  limit is the no default case; a single one month delay, or clean statuses with a low limit
+  and unpaid bills, is uncertain. Even the study's best model misjudged about one holder in
+  six, so a confident call toward default is warranted only when the recent statuses show
+  a delay.
+column_descriptions:
+  "LIMIT_BAL": >-
+    amount of credit granted, covering the holder's own and supplementary family cards; lower
+    points toward default, higher away from it
+  "SEX": >-
+    gender code: 1 = male, 2 = female; little signal on its own
+  "EDUCATION": >-
+    education code: 1 = graduate school, 2 = university, 3 = high school, 4 = others; 0, 5
+    and 6 occur but are undocumented; little signal on its own
+  "MARRIAGE": >-
+    marital status code: 1 = married, 2 = single, 3 = others; 0 occurs but is undocumented;
+    little signal on its own
+  "AGE": >-
+    age in years; little signal on its own
+  "PAY_0": >-
+    repayment status in September 2005, the latest month and the strongest field: -2 commonly
+    read as no balance, -1 paid in full, 0 commonly read as revolving credit paid at least
+    to the minimum, 1 to 8 months of delay, 9 nine months or more; any delay points toward
+    default, two months or more strongly
+  "PAY_2": >-
+    repayment status in August 2005, same coding as PAY_0; a delay points toward default,
+    less strongly the older the month
+  "PAY_3": >-
+    repayment status in July 2005, same coding as PAY_0; a delay points toward default, less
+    strongly the older the month
+  "PAY_4": >-
+    repayment status in June 2005, same coding as PAY_0; a delay points toward default, less
+    strongly the older the month
+  "PAY_5": >-
+    repayment status in May 2005, same coding as PAY_0; a delay points toward default, less
+    strongly the older the month
+  "PAY_6": >-
+    repayment status in April 2005, same coding as PAY_0; a delay points toward default, less
+    strongly the older the month
+  "BILL_AMT1": >-
+    amount of the bill statement in September 2005; a bill near or above the credit limit
+    points toward default; read against the payments
+  "BILL_AMT2": >-
+    amount of the bill statement in August 2005; a bill near or above the credit limit points
+    toward default; read against the payments
+  "BILL_AMT3": >-
+    amount of the bill statement in July 2005; a bill near or above the credit limit points
+    toward default; read against the payments
+  "BILL_AMT4": >-
+    amount of the bill statement in June 2005; a bill near or above the credit limit points
+    toward default; read against the payments
+  "BILL_AMT5": >-
+    amount of the bill statement in May 2005; a bill near or above the credit limit points
+    toward default; read against the payments
+  "BILL_AMT6": >-
+    amount of the bill statement in April 2005; a bill near or above the credit limit points
+    toward default; read against the payments
+  "PAY_AMT1": >-
+    amount paid in September 2005; read against the bills: paying close to the bill points
+    toward no default, small payments against a large bill toward default
+  "PAY_AMT2": >-
+    amount paid in August 2005; read against the bills: paying close to the bill points toward
+    no default, small payments against a large bill toward default
+  "PAY_AMT3": >-
+    amount paid in July 2005; read against the bills: paying close to the bill points toward
+    no default, small payments against a large bill toward default
+  "PAY_AMT4": >-
+    amount paid in June 2005; read against the bills: paying close to the bill points toward
+    no default, small payments against a large bill toward default
+  "PAY_AMT5": >-
+    amount paid in May 2005; read against the bills: paying close to the bill points toward
+    no default, small payments against a large bill toward default
+  "PAY_AMT6": >-
+    amount paid in April 2005; read against the bills: paying close to the bill points toward
+    no default, small payments against a large bill toward default
+sources:
+  - >-
+    https://archive.ics.uci.edu/dataset/350/default+of+credit+card+clients
+  - >-
+    Yeh, I. C. and Lien, C. H. (2009). The comparisons of data mining techniques for the predictive
+    accuracy of probability of default of credit card clients. Expert Systems with Applications
+    36(2), 2473-2480. https://doi.org/10.1016/j.eswa.2007.12.020
+  - >-
+    Yeh and Lien (2009), section 3.1: payment data of October 2005 from a cash and credit
+    card issuer in Taiwan, 22.12 percent defaults among 25,000 holders; introduction: the
+    cash and credit card debt crisis; validation error 0.17 for the best model (neural network).
+    https://bradzzz.gitbooks.io/ga-seattle-dsi/content/dsi/dsi_05_classification_databases/2.1-lesson/assets/datasets/DefaultCreditCardClients_yeh_2009.pdf
+  - >-
+    PAY_0 the most relevant input, then PAY_3, LIMIT_BAL and PAY_AMT2: Bayesian feature relevance
+    on this dataset, https://arxiv.org/pdf/2209.10127

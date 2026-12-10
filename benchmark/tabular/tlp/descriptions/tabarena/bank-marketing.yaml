@@ -1,0 +1,71 @@
+description: >-
+  Each row is one client of a Portuguese bank called in its telemarketing campaigns for a
+  term deposit between May 2008 and November 2010, from Moro, Cortez and Rita's study of these
+  campaigns; clients were often called several times, and the call's duration is not in this
+  table. The target says whether the client subscribed the deposit (yes) or not (no). Only
+  about one client in nine subscribed, so with no other evidence the call leans firmly toward
+  no. Marketer's note on how subscribers separate in these records, in the order analyses
+  of these campaigns find the fields to matter. First, history with earlier campaigns: a client
+  who subscribed in a previous campaign (poutcome success) is the clearest subscriber and
+  points toward yes on its own, and a client contacted in a recent previous campaign (a small
+  positive pdays, previous above 0) leans toward yes, while a client never contacted before
+  (pdays -1, previous 0) gets no lift. Second, the call channel: a cellular contact leans
+  toward yes, while an unknown contact type marks the early, less successful calls and points
+  toward no. Third, the client's finances: a housing loan, a personal loan or a credit in
+  default points toward no, and a high balance leans toward yes. Fourth, the client: students
+  and retired clients subscribe more often and blue collar workers less, the youngest and
+  oldest ages lean toward yes, and tertiary education leans slightly toward yes. Many calls
+  in this campaign point toward no, since willing clients usually agree within a few calls.
+  Reading a row: a past success is the yes case; a never contacted client with a housing loan,
+  reached on an unknown channel, is the clear no case; a student or retired client with a
+  good balance and no loans leans toward yes. Without the call's duration subscribers are
+  hard to pick, so a confident call toward yes is warranted only with a past success or several
+  of these signs together.
+column_descriptions:
+  "age": >-
+    client age in years; the youngest and oldest lean toward yes
+  "job": >-
+    type of job; student and retired lean toward yes, blue-collar toward no
+  "marital": >-
+    marital status: married, single, or divorced (which includes widowed); little signal on
+    its own
+  "education": >-
+    education level: primary, secondary, tertiary or unknown; tertiary leans slightly toward
+    yes
+  "default": >-
+    yes if the client has a credit in default; yes points toward no
+  "balance": >-
+    average yearly balance in euros, possibly negative; higher leans toward yes
+  "housing": >-
+    yes if the client has a housing loan; yes points toward no
+  "loan": >-
+    yes if the client has a personal loan; yes points toward no
+  "contact": >-
+    how the client was called: cellular, telephone or unknown; cellular leans toward yes,
+    unknown toward no
+  "campaign": >-
+    number of calls to the client in this campaign, including the last; many calls point toward
+    no
+  "pdays": >-
+    days since the client was last called in a previous campaign, -1 if never; a small positive
+    value leans toward yes
+  "previous": >-
+    number of calls to the client before this campaign; above 0 leans toward yes
+  "poutcome": >-
+    outcome of the previous campaign: success, failure, other or unknown; success points strongly
+    toward yes
+sources:
+  - >-
+    https://archive.ics.uci.edu/dataset/222/bank+marketing
+  - >-
+    https://archive.ics.uci.edu/api/dataset?id=222
+  - >-
+    Moro, S., Cortez, P. and Rita, P. (2014). A data driven approach to predict the success
+    of bank telemarketing. Decision Support Systems 62, 22-31. https://doi.org/10.1016/j.dss.2014.03.001
+  - >-
+    Moro, S., Cortez, P. and Laureano, R. (2011). Using data mining for bank direct marketing:
+    an application of the CRISP-DM methodology. ESM 2011 (the bank-full data, May 2008 to
+    November 2010)
+  - >-
+    UCI bank-additional notes: campaigns from May 2008 to November 2010; contact, pdays and
+    poutcome definitions. https://github.com/amueller/ml-workshop-4-of-4/blob/master/notebooks/data/bank-campaign-desc.text

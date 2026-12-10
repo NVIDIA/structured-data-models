@@ -1,0 +1,141 @@
+description: >-
+  Each row is one restaurant in the MICHELIN Guide's worldwide selection, read from the structured
+  data of its guide.michelin.com page, including the inspectors' write-up. STRABLE cites the
+  Kaggle 'Michelin Guide Restaurants' collection curated from that site; it dropped duplicate
+  pages and the star rating and award date, which reveal the label. The target awardFor is
+  the restaurant's distinction; a record without an award was coded No Ratings, that is a
+  MICHELIN-selected restaurant. Every restaurant enters the guide as a selection; anonymous
+  inspectors award stars and Bib Gourmands once a year per destination, and stars reward the
+  food alone (ingredients, technique, harmony of flavours, the chef's personality, consistency),
+  not decor or service. The Green Star for sustainability is a separate badge open to every
+  class. The guide's site lists 19,719 restaurants: 161 with three stars, 544 with two, 3,172
+  with one and 3,742 Bib Gourmands, so about 61 percent are selected only. Expert's note.
+  The price bracket matters most. A Bib Gourmand, the selection's best value, always sits
+  in On a budget or A moderate spend, so Special occasion or Spare no expense rules it out.
+  Stars go to any price, even street stalls, but starred dining tends to be costly, so Spare
+  no expense leans toward a star. The site lists about 9,500 restaurants in the two lower
+  brackets, a large minority of them Bib Gourmands, and about 10,200 in the upper two, of
+  which only a minority can be starred, so even an expensive restaurant is more often only
+  selected. Three stars are concentrated: France has the most, then Japan, then Spain and
+  the US, Italy, Germany and the UK. The write-up tends to echo the criteria: two and three
+  stars reward a chef's personal, refined cooking raised to an art; the Bib Gourmand rewards
+  simpler, recognizable food without precious ingredients. Reading a row: an upper bracket
+  with a chef-driven tasting menu leans One Star; a lower bracket praising generous, good-value
+  cooking leans Bib Gourmand; plainer write-ups lean No Ratings. Two and Three Stars are rare
+  (about 3 and 1 percent): call them only with Spare no expense and a write-up of exceptional
+  ambition. Confident calls are warranted when the bracket rules out Bib Gourmand and the
+  write-up is modest, or when a lower bracket meets a good-value write-up; One Star against
+  No Ratings among expensive restaurants is the usual close call.
+column_descriptions:
+  "streetAddress": >-
+    street address of the restaurant; little signal on its own
+  "addressLocality": >-
+    city or town, such as Tokyo, Paris, London or a village; little signal on its own
+  "postalCode": >-
+    postal code, missing for some restaurants; little signal on its own
+  "addressCountry": >-
+    three-letter country code (FRA, ITA, USA, JPN, DEU, ESP, GBR); three-star restaurants
+    concentrate in France, Japan, Spain, the US, Italy, Germany and the UK
+  "addressRegion": >-
+    region, state or prefecture, such as Ile-de-France, Tokyo or California; little signal
+    on its own
+  "name": >-
+    restaurant name; little signal on its own
+  "datePublished": >-
+    date and time the guide published the inspectors' write-up, mostly 2025; little signal
+    on its own
+  "description": >-
+    the inspectors' write-up; a chef's personal, refined or inventive cooking and tasting
+    menus lean toward stars, simple, generous, good-value cooking toward Bib Gourmand, plainer
+    praise toward No Ratings
+  "telephone": >-
+    phone number with country code, a few rows hold stray text; little signal on its own
+  "knowsLanguage": >-
+    language and country of the guide page, en plus the country code (en-FR); mirrors addressCountry
+  "acceptsReservations": >-
+    Yes or No, whether the page lists the restaurant as taking reservations; little signal
+    on its own
+  "servesCuisine": >-
+    the guide's cuisine label, such as Modern Cuisine, Creative, Japanese or Traditional Cuisine;
+    stars go to any style, while Creative cooking fits the Bib Gourmand's simpler style less
+    often
+  "currenciesAccepted": >-
+    local currency code (EUR, USD, GBP, JPY); mirrors the country
+  "paymentAccepted": >-
+    cards accepted, or Cash only, or Credit cards not accepted; little signal on its own
+  "priceRange": >-
+    price bracket for an average meal without drinks (euro zone: under 35, 35 to 60, 60 to
+    100, over 100 euros); Bib Gourmand only in the two lowest; Spare no expense leans to stars
+  "latitude": >-
+    latitude in degrees; little signal on its own
+  "longitude": >-
+    longitude in degrees; little signal on its own
+class_descriptions:
+  "Bib Gourmand: good quality, good value cooking": >-
+    Bib Gourmand: the guide's best value restaurants, good quality, good value cooking, priced
+    On a budget or A moderate spend
+  "No Ratings": >-
+    no award in the record: a MICHELIN-selected restaurant without a star or Bib Gourmand
+  "One Star: High quality cooking": >-
+    One MICHELIN Star: high quality cooking, worth a stop
+  "Two Stars: Excellent cooking": >-
+    Two MICHELIN Stars: excellent cooking, worth a detour
+  "Three Stars: Exceptional cuisine": >-
+    Three MICHELIN Stars: exceptional cuisine, worth a special journey
+sources:
+  - >-
+    STRABLE preprocessing script (raw file michelin_restaurant-ratings.csv; duplicates dropped
+    by url; address, review and award records unpacked; target awardFor with a missing award
+    coded No Ratings; starRating, dateAwarded, image, hasMap, url and author dropped): https://github.com/soda-inria/strable/blob/main/scripts/script_preprocess_data/preprocess_michelin_restaurant-ratings.py
+  - >-
+    STRABLE paper, appendix C (Michelin Ratings: restaurants curated in the Michelin Guide,
+    task to predict the award level; source the Kaggle Michelin Guide Restaurants dataset):
+    https://arxiv.org/abs/2605.12292
+  - >-
+    The raw dataset's page (curated from the MICHELIN Restaurants guide at guide.michelin.com;
+    distinctions 3 Stars, 2 Stars, 1 Star, Bib Gourmand, Selected Restaurants): https://www.kaggle.com/datasets/ngshiheng/michelin-guide-restaurants-2021
+  - >-
+    Structure of a guide page's schema.org record (review by the Michelin Inspector with datePublished
+    and description, award.awardFor such as One Star: High quality cooking, starRating, priceRange
+    such as Spare no expense, knowsLanguage en-SG): https://github.com/ngshiheng/michelin-my-maps/blob/main/internal/parsers/jsonld_test.go
+  - >-
+    MICHELIN Guide help centre, distinctions (five criteria; food only, not service, tableware
+    or atmosphere; re-evaluated yearly; every restaurant starts as a selection; star definitions;
+    Bib Gourmand best value, within the On a budget and A moderate spend brackets): https://intercom.help/michelin-guide-contact-us/en/articles/8618608-what-are-the-michelin-guide-distinctions
+  - >-
+    MICHELIN Guide help centre, price symbols (On a budget, A moderate spend, Special occasion,
+    Spare no expense; average full meal without drinks; brackets per country, euro zone under
+    35, 35 to 60, 60 to 100, over 100): https://intercom.help/michelin-guide-apps/en/articles/7232781-what-do-the-restaurant-price-symbols-mean
+  - >-
+    MICHELIN Guide help centre, timing (stars and Bib Gourmands awarded annually, at a different
+    time for each destination; new finds published regularly): https://intercom.help/michelin-guide-contact-us/en/articles/8618661-when-are-restaurants-added-into-the-michelin-guide-selection-and-awarded
+  - >-
+    What is a MICHELIN Star (food on the plate only; any price, from street food stalls to
+    fine dining; anonymous inspectors who pay their bills): https://guide.michelin.com/us/en/article/features/what-is-a-michelin-star
+  - >-
+    The MICHELIN Guide 101 (one, two and three star definitions: top quality ingredients;
+    the chef's personality and talent, refined and inspired; cooking elevated to an art form;
+    selected restaurants judged on the same criteria): https://guide.michelin.com/en/article/features/the-michelin-guide-101
+  - >-
+    Bib Gourmand articles (since 1997; simpler style of cooking, recognizable and easy to
+    eat, typically no molecular gastronomy or extremely precious ingredients; over 3,000 worldwide):
+    https://guide.michelin.com/us/en/article/features/the-bib-gourmand and https://guide.michelin.com/us/en/article/features/bib-gourmand-explained
+  - >-
+    MICHELIN Green Star (sustainability award; any restaurant in the guide eligible, whether
+    Plate, Bib Gourmand or Star): https://guide.michelin.com/qa/en/article/features/what-is-a-michelin-green-star-dubai
+  - >-
+    The guide's restaurant listing, read October 2026 (19,719 restaurants; 161 three stars,
+    544 two stars, 3,172 one star, 3,742 Bib Gourmand; price filters 1,676 On a budget, 7,835
+    A moderate spend, 6,132 Special occasion, 4,075 Spare no expense): https://guide.michelin.com/en/restaurants
+  - >-
+    MICHELIN Guide France 2025 (over 3,000 restaurants; 31 three stars, 81 two stars, 542
+    one star, 399 Bib Gourmand): https://guide.michelin.com/us/en/article/news-and-views/all-the-winners-in-the-michelin-guide-france-2025
+  - >-
+    Starred and three-star restaurants by country, 2025 (France 641 and 31, Italy 376 and
+    14, Japan 351 and 20, Germany 336 and 12, Spain 283 and 16, US 276 and 16, UK 193 and
+    10): https://www.visualcapitalist.com/ranked-countries-with-the-most-michelin-starred-restaurants/
+  - >-
+    Starred dining can prove expensive; cheaper through set lunch menus: https://guide.michelin.com/gb/en/best-of/the-cheapest-michelin-star-restaurants-in-london
+  - >-
+    Budget starred restaurants are the exception (a taqueria, a hawker noodle stall, a barbecue):
+    https://www.oyster.com/articles/worlds-cheapest-michelin-starred-restaurants/
