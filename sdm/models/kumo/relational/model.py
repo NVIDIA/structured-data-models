@@ -12,6 +12,8 @@ from typing import Any, ClassVar, cast
 import torch
 from torch import Tensor
 from torch.nn import ModuleDict
+from torch.nn.modules import module as torch_module
+from typing_extensions import override
 
 from sdm import (
     NaT,
@@ -24,12 +26,16 @@ from sdm import (
 )
 from sdm._memory import split_size
 from sdm.cache import Cache
-from sdm.models import CompilationConfig, ICLModel
+from sdm.models import Callback, CompilationConfig, ICLModel
 from sdm.models._huggingface import download_checkpoint
 from sdm.models.base.compile import _call_compiled_model, compile_model
 from sdm.models.kumo.relational.invariant_gnn import InvariantGNN
 from sdm.models.kumo.relational.recipe import default_recipe
-from sdm.models.kumo.relational.task import TaskGraph
+from sdm.models.kumo.relational.task import (
+    TaskGraph,
+    _call_graphs,
+    _GraphReuse,
+)
 from sdm.models.tabiclv2.block import TabICLv2TransformerBlock
 from sdm.models.tabiclv2.icl import ICLBlock
 from sdm.models.tabiclv2.row_embedding import RowEmbedding
@@ -220,6 +226,97 @@ class KumoRelational(ICLModel):
 
         self.eval()
 
+    @override
+    def fit(
+        self,
+        x: Tensor | TableTensor,
+        y: Tensor | TableTensor,
+        related_tables: RelatedTables | None = None,
+        *,
+        recipe: Recipe | None = None,
+        num_estimators: int | None = None,
+        context_only_columns: Sequence[str] | None = None,
+        estimator_batch_size: int | None = 1,
+        callbacks: Sequence[Callback] | None = None,
+        generator: torch.Generator | None = None,
+        kv_cache_format: str | Mapping[str, str] | None = None,
+        **kwargs: Any,
+    ) -> None:
+        r""":meta private:"""  # noqa: D415
+        shared = num_estimators != 1 and (
+            num_estimators is not None or x.ndim > 2
+        )
+        token = _call_graphs.set(
+            _GraphReuse()
+            if shared and not callbacks and self._can_reuse_graphs()
+            else None
+        )
+        try:
+            super().fit(
+                x=x,
+                y=y,
+                related_tables=related_tables,
+                recipe=recipe,
+                num_estimators=num_estimators,
+                context_only_columns=context_only_columns,
+                estimator_batch_size=estimator_batch_size,
+                callbacks=callbacks,
+                generator=generator,
+                kv_cache_format=kv_cache_format,
+                **kwargs,
+            )
+        finally:
+            _call_graphs.reset(token)
+
+    @override
+    def predict(
+        self,
+        x: Tensor | TableTensor,
+        related_tables: RelatedTables | None = None,
+        *,
+        callbacks: Sequence[Callback] | None = None,
+    ) -> TableTensor:
+        r""":meta private:"""  # noqa: D415
+        # Recipes can change features without changing the graph keys.
+        # Reuse graph topology only within this prediction and only when
+        # callbacks, custom forwards, hooks and dispatch modes cannot mutate
+        # keys between members.
+        shared = self._cache is not None and self._cache["num_batches"] != 1
+        token = _call_graphs.set(
+            _GraphReuse()
+            if shared and not callbacks and self._can_reuse_graphs()
+            else None
+        )
+        try:
+            return super().predict(x, related_tables, callbacks=callbacks)
+        finally:
+            _call_graphs.reset(token)
+
+    def _can_reuse_graphs(self) -> bool:
+        return not (
+            type(self) is not KumoRelational
+            or "_forward" in vars(self)
+            or any(
+                type(model) is not _KumoRelational
+                or type(model.gnn) is not InvariantGNN
+                or "hop" in vars(model.gnn)
+                for model in self.models.values()
+            )
+            or torch._C._len_torch_dispatch_stack()
+            or torch._C._dispatch_tls_is_dispatch_key_included(
+                torch._C.DispatchKey.PreDispatch
+            )
+            or torch._C._is_torch_function_mode_enabled()
+            or torch_module._global_forward_pre_hooks
+            or torch_module._global_forward_hooks
+            or any(
+                "forward" in vars(module)
+                or module._forward_pre_hooks
+                or module._forward_hooks
+                for module in self.modules()
+            )
+        )
+
     def _load_from_pretrained(
         self,
         device: torch.device | str | None,
@@ -403,7 +500,7 @@ class _KumoRelational(torch.nn.Module):
                 raise ValueError(
                     f"{self.__class__.__name__!r} requires related tables"
                 )
-            context = TaskGraph.from_input(
+            context = TaskGraph._for_input(
                 x=x_context,
                 related_tables=related_context_tables,
                 num_hops=num_hops,
@@ -428,7 +525,7 @@ class _KumoRelational(torch.nn.Module):
                     Sequence[Relationship], cache["relationships"]
                 )
                 num_hops = cast(int, cache["num_hops"])
-            query = TaskGraph.from_input(
+            query = TaskGraph._for_input(
                 x=x_query,
                 related_tables=RelatedTables(
                     tables=related_query_tables.tables,

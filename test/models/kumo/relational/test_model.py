@@ -2,12 +2,17 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import copy
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 from typing import Literal
 
 import pandas as pd
 import pytest
 import torch
 from torch._dynamo.testing import CompileCounter
+from torch._subclasses.schema_check_mode import SchemaCheckMode
+from torch.overrides import TorchFunctionMode
+from torch.utils._python_dispatch import TorchDispatchMode
 
 from sdm import (
     CategoricalTensor,
@@ -18,11 +23,16 @@ from sdm import (
     TableTensor,
 )
 from sdm.cache import Cache
-from sdm.models import CompilationConfig, KumoRelational
+from sdm.models import CompilationConfig, ICLModel, KumoRelational
 from sdm.models.kumo.relational.graph import HomogeneousGraph
 from sdm.models.kumo.relational.invariant_gnn import InvariantGNN
 from sdm.models.kumo.relational.model import (
     _KumoRelational,
+)
+from sdm.models.kumo.relational.task import (
+    TaskGraph,
+    _call_graphs,
+    _GraphReuse,
 )
 from sdm.testing import withCUDA
 
@@ -449,3 +459,305 @@ def test_compile_predict(
         )
         assert reference._compiled_models is None
     assert counter.frame_count == 3
+
+
+def test_cpu_graph_observes_shared_key_updates() -> None:
+    ids = torch.tensor([4, 8])
+    query_ids = ids.clone()
+    context_keys = ColumnarTensor((ids,))
+    query = TableTensor(
+        columns={"id": ("id",)}, id=ColumnarTensor((query_ids,))
+    )
+
+    def related(feature: float) -> RelatedTables[TableTensor]:
+        return RelatedTables(
+            tables={
+                "entity": TableTensor(
+                    columns={"id": ("id",), "numerical": ("feature",)},
+                    id=context_keys,
+                    numerical=torch.full((2, 1), feature),
+                )
+            },
+            relationships=[],
+            task_links=[
+                {"task_column": "id", "table": "entity", "table_column": "id"}
+            ],
+        )
+
+    token = _call_graphs.set(_GraphReuse())
+    try:
+        first = TaskGraph._for_input(query, related(1.0), 0)
+        second = TaskGraph._for_input(query, related(2.0), 0)
+        assert first.graph is not second.graph
+        assert torch.equal(
+            second.related_tables.tables["entity"].numerical,
+            torch.full((2, 1), 2.0),
+        )
+
+        ids.copy_(ids.flip(0))
+        third = TaskGraph._for_input(query, related(3.0), 0)
+        assert torch.equal(third.readout_index, torch.tensor([1, 0]))
+
+        ids.numpy()[:] = [4, 8]
+        fourth = TaskGraph._for_input(query, related(4.0), 0)
+        assert torch.equal(fourth.readout_index, torch.tensor([0, 1]))
+
+        # A lazy negative view has the same device, pointer and version.
+        negative_query = TableTensor(
+            columns={"id": ("id",)},
+            id=ColumnarTensor((query_ids._neg_view(),)),
+        )
+        with pytest.raises(RuntimeError, match="negative bit"):
+            TaskGraph._for_input(negative_query, related(3.0), 0)
+    finally:
+        _call_graphs.reset(token)
+
+
+class _PreDispatchMode(SchemaCheckMode):
+    def __init__(self) -> None:
+        super().__init__()
+        self._dispatch_key = torch._C.DispatchKey.PreDispatch
+
+
+@pytest.mark.parametrize(
+    "kind",
+    ["module", "global", "pre", "dispatch", "pre_dispatch", "torch_function"],
+)
+def test_relational_fit_and_predict_do_not_reuse_graphs_with_callbacks(
+    kind: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    model = KumoRelational(task="classification", pretrained=False)
+    model._cache = Cache(num_batches=2)
+    table = TableTensor.from_tensor(torch.ones(2, 1))
+    states = []
+
+    def fit(*args: object, **kwargs: object) -> None:
+        states.append(_call_graphs.get())
+
+    def predict(*args: object, **kwargs: object) -> TableTensor:
+        states.append(_call_graphs.get())
+        return table
+
+    monkeypatch.setattr(ICLModel, "fit", fit)
+    monkeypatch.setattr(ICLModel, "predict", predict)
+    first_child = next(iter(model.models.values()))
+    if kind == "module":
+        scope = first_child.register_forward_hook(lambda *_: None)
+    elif kind == "pre":
+        scope = first_child.register_forward_pre_hook(lambda *_: None)
+    elif kind == "dispatch":
+        scope = TorchDispatchMode()
+    elif kind == "pre_dispatch":
+        scope = _PreDispatchMode()
+    elif kind == "torch_function":
+        scope = TorchFunctionMode()
+    else:
+        scope = torch.nn.modules.module.register_module_forward_hook(
+            lambda *_: None
+        )
+    with scope:
+        model.fit(table, table, num_estimators=2)
+        model.predict(table)
+        assert states == [None, None]
+    model.fit(table, table, num_estimators=2)
+    model.predict(table)
+    assert all(isinstance(state, _GraphReuse) for state in states[2:])
+    assert _call_graphs.get() is None
+
+
+def test_relational_pre_dispatch_guard_is_thread_local() -> None:
+    model = KumoRelational(task="classification", pretrained=False)
+    tracing = Event()
+    checked = Event()
+
+    def trace() -> bool:
+        with _PreDispatchMode():
+            tracing.set()
+            assert checked.wait(timeout=15)
+            return model._can_reuse_graphs()
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        tracer = pool.submit(trace)
+        try:
+            assert tracing.wait(timeout=15)
+            assert model._can_reuse_graphs()
+        finally:
+            checked.set()
+        assert not tracer.result(timeout=15)
+
+
+@withCUDA
+@pytest.mark.parametrize("custom", ["subclass", "forward", "gnn"])
+def test_relational_custom_model_keeps_updated_graph_keys(
+    custom: str, device: torch.device, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class CustomRelational(KumoRelational):
+        pass
+
+    ids = torch.tensor([0, 1], device=device)
+    x = TableTensor(columns={"id": ("id",)}, id=ColumnarTensor((ids.clone(),)))
+    tables = RelatedTables(
+        tables={
+            "entity": TableTensor(
+                columns={"id": ("id",)}, id=ColumnarTensor((ids,))
+            ),
+        },
+        relationships=[],
+        task_links=[
+            {"task_column": "id", "table": "entity", "table_column": "id"}
+        ],
+    )
+
+    def update_keys() -> None:
+        # A custom model can update the keys through another storage view.
+        ids.data.copy_(ids.flip(0))
+
+    model_class = CustomRelational if custom == "subclass" else KumoRelational
+    model = model_class(task="classification", pretrained=False)
+    model._cache = Cache(num_batches=2)
+    child = next(iter(model.models.values()))
+
+    class CustomGNN(torch.nn.Module):
+        def forward(self, readout_index: torch.Tensor) -> None:
+            readout_index.copy_(readout_index.flip(0))
+
+    custom_gnn = CustomGNN()
+    if custom == "forward":
+        monkeypatch.setattr(child, "forward", update_keys)
+    elif custom == "gnn":
+        monkeypatch.setattr(child, "gnn", custom_gnn)
+
+    def predict(*args: object, **kwargs: object) -> TableTensor:
+        first = TaskGraph._for_input(x, tables, 0)
+        assert first.readout_index.tolist() == [0, 1]
+        if custom == "forward":
+            child()
+        elif custom == "gnn":
+            custom_gnn(first.readout_index)
+        else:
+            update_keys()
+        second = TaskGraph._for_input(x, tables, 0)
+        assert second.readout_index.tolist() == (
+            [0, 1] if custom == "gnn" else [1, 0]
+        )
+        return x
+
+    monkeypatch.setattr(ICLModel, "predict", predict)
+    model.predict(x, tables)
+
+
+@withCUDA
+def test_relational_custom_hop_receives_fresh_topology(
+    device: torch.device, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ids = list(range(8))
+    x = TableTensor.from_columns({"id": ids}, {"id": "id"}).to(device)
+    users = TableTensor.from_columns(
+        {"id": ids, "value": ids}, {"id": "id", "value": "numerical"}
+    )
+    events = TableTensor.from_columns(
+        {"user_id": ids, "value": ids},
+        {"user_id": "id", "value": "numerical"},
+    )
+    tables = RelatedTables(
+        tables={"users": users, "events": events},
+        relationships=[
+            {
+                "left_table": "events",
+                "left_column": "user_id",
+                "right_table": "users",
+                "right_column": "id",
+            }
+        ],
+        task_links=[
+            {"task_column": "id", "table": "users", "table_column": "id"}
+        ],
+    ).to(device)
+    y = TableTensor.from_tensor(
+        torch.arange(4, device=device).remainder(2).unsqueeze(-1)
+    )
+    model = KumoRelational(
+        task="classification", pretrained=False, device=device
+    )
+    model.fit(x[:4], y, tables, num_estimators=2, num_hops=1)
+    expected = model.predict(x[4:], tables).numerical
+    inner = next(iter(model.models.values()))
+    assert isinstance(inner, _KumoRelational)
+    original_hop = inner.gnn.hop
+    rows: list[torch.Tensor] = []
+
+    def hop(
+        x: torch.Tensor,
+        row: torch.Tensor,
+        colptr: torch.Tensor,
+        edge_type: torch.Tensor,
+        edge_type_emb: torch.Tensor,
+    ) -> torch.Tensor:
+        rows.append(row.clone())
+        output = original_hop(x, row, colptr, edge_type, edge_type_emb)
+        row.copy_(row.roll(1))
+        return output
+
+    monkeypatch.setattr(inner.gnn, "hop", hop)
+    actual = model.predict(x[4:], tables).numerical
+    assert len(rows) == 2
+    assert torch.equal(rows[0], rows[1])
+    assert torch.equal(actual, expected)
+
+
+@withCUDA
+def test_graph_reuse_skips_overlapping_task_rows(
+    device: torch.device, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original = TaskGraph._has_disjoint_task_rows
+    checks = 0
+
+    def count_checks(graph: TaskGraph) -> bool:
+        nonlocal checks
+        checks += 1
+        return original(graph)
+
+    monkeypatch.setattr(TaskGraph, "_has_disjoint_task_rows", count_checks)
+    query_ids = torch.tensor([0, 1], device=device)
+    query = TableTensor(
+        columns={"id": ("id",)}, id=ColumnarTensor((query_ids,))
+    )
+    parents = torch.tensor([3, 3], device=device)
+    entity = TableTensor(
+        columns={"id": ("id", "parent")},
+        id=ColumnarTensor((query_ids.clone(), parents)),
+    )
+    shared = TableTensor(
+        columns={"id": ("id",)},
+        id=ColumnarTensor((torch.tensor([3, 4], device=device),)),
+    )
+    tables = RelatedTables(
+        tables={"entity": entity, "shared": shared},
+        relationships=[
+            {
+                "left_table": "entity",
+                "left_columns": "parent",
+                "right_table": "shared",
+                "right_columns": "id",
+            }
+        ],
+        task_links=[
+            {"task_column": "id", "table": "entity", "table_column": "id"}
+        ],
+    )
+    token = _call_graphs.set(_GraphReuse())
+    try:
+        first = TaskGraph._for_input(query, tables, 1)
+        second = TaskGraph._for_input(query, tables, 1)
+        assert not original(first)
+        assert first.graph is not second.graph
+        assert checks == int(device.type == "cuda")
+
+        parents[1] = 4
+        third = TaskGraph._for_input(query, tables, 1)
+        fourth = TaskGraph._for_input(query, tables, 1)
+        assert original(third)
+        assert (third.graph is fourth.graph) == (device.type == "cuda")
+        assert checks == 2 * int(device.type == "cuda")
+    finally:
+        _call_graphs.reset(token)
