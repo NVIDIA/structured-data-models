@@ -26,7 +26,7 @@ explanation = explainer(model, x_query, output="True")
 | {py:class}`~sdm.explain.RecontextualizedShapleyExplainer` | The same, for a model that never sees the removed columns.        | In-context examples |
 | {py:class}`~sdm.explain.ICEExplainer`                     | How does the prediction of a row respond when one column changes? |                     |
 | {py:class}`~sdm.explain.PartialDependenceExplainer`       | How does the mean prediction respond when one column changes?     |                     |
-| [`CaptumExplainer`](https://captum.ai)                | How do individual features contribute to a prediction?    | Method-dependent                     |
+| [`CaptumExplainer`](https://captum.ai)                    | How do individual features contribute to a prediction?            | Method-dependent    |
 
 **Feature importances** measure each column's contribution to prediction quality on
 labeled queries:

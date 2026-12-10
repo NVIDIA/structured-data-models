@@ -129,7 +129,7 @@ loco = sdm.explain.LOCOExplainer()(
 )
 importance["LOCO"] = loco.to_pandas().iloc[0]
 
-# Share of the total importance per method:
+# Generate Feature Importance Plot ############################################
 share = pd.DataFrame(importance).clip(lower=0.0)
 share = share / share.sum(axis=0)
 
