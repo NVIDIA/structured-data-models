@@ -167,13 +167,20 @@ def get_sampler(
 
 
 @lru_cache(maxsize=1)
-def get_model(device: torch.device | str) -> sdm.models.KumoRelational:
-    return sdm.models.KumoRelational(device=device)
+def get_model(
+    device: torch.device | str,
+    compile: bool,
+) -> sdm.models.KumoRelational:
+    return sdm.models.KumoRelational(
+        device=device,
+        compilation_config=sdm.models.CompilationConfig() if compile else None,
+    )
 
 
 @register_model(search_space=search_space)
 class KumoRelationalModel(RelArenaModel):
     name = "kumo-relational"
+    compile = False
 
     def fit(
         self,
@@ -248,7 +255,7 @@ class KumoRelationalModel(RelArenaModel):
             task_time_column=task.time_col,
         ).to(self.device)
 
-        self.model = get_model(self.device)
+        self.model = get_model(self.device, self.compile)
         with torch.amp.autocast(self.device.type, torch.float16):
             self.model.fit(
                 x=context.drop_columns(task.target_col),
@@ -302,7 +309,58 @@ class KumoRelationalModel(RelArenaModel):
         return out.cpu().numpy()
 
 
+class SyntheticTask(EntityTask):
+    entity_table, entity_col = "users", "user_id"
+    time_col, target_col = "time", "target"
+
+    def __init__(self, task_type: TaskType) -> None:
+        self.task_type = task_type
+
+
+def warmup() -> None:
+    """Compile predict on synthetic data; compiling raises afterwards."""
+    rng = np.random.default_rng(0)
+    users, fkey = np.arange(500), {"user_id": "users"}
+    events = {
+        "user_id": rng.choice(users, 10_000),
+        "x": rng.normal(size=10_000),
+    }
+    # Tables of several, one and no columns each compile their own code.
+    db = Database(
+        {
+            "users": Table(pd.DataFrame({"user_id": users}), {}, "user_id"),
+            "events": Table(pd.DataFrame(events), fkey),
+            "tags": Table(pd.DataFrame({"user_id": users}), fkey),
+        }
+    )
+    labels = pd.DataFrame(
+        {
+            "user_id": rng.choice(users, 2_000),
+            "time": pd.date_range("2020-01-01", periods=2_000, freq="h"),
+            "target": rng.integers(0, 2, 2_000),
+        }
+    )
+    train, test = (
+        Table(labels[rows], fkey, time_col="time")
+        for rows in (slice(1_000), slice(1_000, None))
+    )
+    KumoRelationalModel.compile = True
+    with torch.random.fork_rng():  # The sampler draws from the global RNG.
+        for task_type in (CLASSIFICATION, REGRESSION):
+            task = SyntheticTask(task_type)
+            model = KumoRelationalModel(
+                {"context_size": "small", "subgraph_size": "medium"}
+            )
+            model.fit(task, db, train, None, seed=0)
+            model.predict(task, db, test)
+    torch.compiler.set_stance("fail_on_recompile")
+
+
 if __name__ == "__main__":
     from relarena.cli import main
 
-    main(["--model", KumoRelationalModel.name, *sys.argv[1:]])
+    args = sys.argv[1:]
+    if "--compile" in args:
+        args.remove("--compile")
+        warmup()
+    main(["--model", KumoRelationalModel.name, *args])

@@ -318,6 +318,13 @@ jobs:
           python -m benchmark.tabular.talent.main --model tabiclv2 --dataset-path "${RUNNER_TEMP}/talent/data" --dataset boston
           python -m benchmark.tabular.talent.evaluate
 
+      - name: Benchmark TALENT (compiled)
+        timeout-minutes: 15
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          python -m benchmark.tabular.talent.main --model tabiclv2 --dataset-path "${RUNNER_TEMP}/talent/data" --dataset boston --compile
+
       - name: Benchmark TALENT (FP8)
         timeout-minutes: 20
         env:
