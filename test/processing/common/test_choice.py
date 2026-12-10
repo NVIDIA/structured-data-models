@@ -167,6 +167,25 @@ def test_choice_round_robin_routes_members() -> None:
         assert restored[member_id].equal(context)
 
 
+def test_choice_routes_members_with_callable_method() -> None:
+    context = _table()
+    query = context.replace_blocks(numerical=context.numerical + 100)
+    processor = sp.Choice(
+        Add(0), Add(10), method=lambda count: (1,) + (0,) * (count - 1)
+    )
+
+    processor.fit_ensemble(EnsembleTable.from_table(context, num_members=3))
+    output = processor.transform_ensemble(
+        EnsembleTable.from_table(query, num_members=3)
+    )
+
+    assert len(output) == 3
+    for member_id, offset in enumerate((10, 0, 0)):
+        torch.testing.assert_close(
+            output[member_id].numerical, query.numerical + offset
+        )
+
+
 def test_choice_fit_ensemble_fits_selected_options() -> None:
     table = EnsembleTable.from_table(_table(), num_members=4)
     fitted = sp.Choice(sp.Standardize(), sp.Identity(), method="round_robin")

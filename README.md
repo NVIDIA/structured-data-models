@@ -46,6 +46,7 @@ pip install git+https://github.com/NVIDIA/structured-data-models.git
 
 - **[`TabICLv2`](https://nvidia.github.io/structured-data-models/api/generated/sdm.models.TabICLv2)** from Qu *et al.*: [TabICLv2: A Better, Faster, Scalable, and Open Tabular Foundation Model](https://arxiv.org/abs/2602.11139) (ICML '26)
 - **[`TabFM`](https://nvidia.github.io/structured-data-models/api/generated/sdm.models.TabFM)** from Kong *et al.*: [TabFM: A Zero-Shot Foundation Model for Tabular Data](https://arxiv.org/abs/2609.37959) (CoRR '26)
+- **[`CausiloV1_5`](https://nvidia.github.io/structured-data-models/api/generated/sdm.models.CausiloV1_5)** from Cho *et al.*: [Causilo Technical Report](https://arxiv.org/abs/2609.22866) (CoRR '26)
 - **[`KumoTabular`](https://nvidia.github.io/structured-data-models/api/generated/sdm.models.KumoTabular)** from Qu *et al.*: [NVIDIA Kumo Tabular: Pushing the Accuracy–Efficiency Frontier for Tabular Prediction](https://arxiv.org/abs/2611.23001) (CoRR '26)
 - **[`KumoLabsTLP`](https://nvidia.github.io/structured-data-models/api/generated/sdm.models.KumoLabsTLP)** from Kothapalli *et al.*: [Tabular-Language Predictor: Empowering LLMs with Tabular In-Context Learning](https://arxiv.org/abs/2612.11190) (CoRR '26)
 
@@ -119,6 +120,7 @@ Third-party software and separately distributed model assets are documented in [
 
 - [**`sdm/models/tabiclv2/`**](sdm/models/tabiclv2/) contains code derived from [`TabICLv2`](https://github.com/soda-inria/tabicl) under the BSD 3-Clause License; its terms are distributed in [`sdm/models/tabiclv2/LICENSE`](sdm/models/tabiclv2/LICENSE).
 - [**`sdm/models/tabfm/`**](sdm/models/tabfm/) contains code derived from [`TabFM`](https://github.com/google-research/tabfm) under the Apache License 2.0; its terms are distributed in [`sdm/models/tabfm/LICENSE`](sdm/models/tabfm/LICENSE).
+- [**`sdm/models/causilov1_5/`**](sdm/models/causilov1_5/) contains code derived from [`Causilo`](https://github.com/nums-ai/causilo) under the Apache License 2.0. The terms are distributed in [`sdm/models/causilov1_5/LICENSE`](sdm/models/causilov1_5/LICENSE).
 - [**`sdm/models/chronos2/`**](sdm/models/chronos2/) contains code derived from [`Chronos2`](https://github.com/amazon-science/chronos-forecasting) under the Apache License 2.0; its terms are distributed in [`sdm/models/chronos2/LICENSE`](sdm/models/chronos2/LICENSE).
 - [**`sdm/models/timesfm3/`**](sdm/models/timesfm3/) contains code derived from [`TimesFM`](https://github.com/google-research/timesfm) under the Apache License 2.0; its terms are distributed in [`sdm/models/timesfm3/LICENSE`](sdm/models/timesfm3/LICENSE).
 - [**`sdm/models/timestral/`**](sdm/models/timestral/) contains code derived from [`Timestral`](https://github.com/mistralai/timestral) under the Apache License 2.0; its terms are distributed in [`sdm/models/timestral/LICENSE`](sdm/models/timestral/LICENSE).

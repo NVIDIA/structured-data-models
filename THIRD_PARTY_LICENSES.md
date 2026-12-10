@@ -32,6 +32,19 @@ The [`sdm/models/tabiclv2/`](sdm/models/tabiclv2/) and [`sdm/models/kumo/relatio
 The [`sdm/models/tabfm/`](sdm/models/tabfm/) implementation contains code derived from [`TabFM`](https://github.com/google-research/tabfm).
 Its weights are not bundled with this project and may be downloaded only after the user accepts their separate license.
 
+## Causilo 1.5
+
+- Source: https://github.com/nums-ai/causilo
+- Pinned source commit: [`9507adc1a700b8f39a80355f7e18be3eb232b85c`](https://github.com/nums-ai/causilo/tree/9507adc1a700b8f39a80355f7e18be3eb232b85c) (`v1.5.1`)
+- Code license: Apache License 2.0
+- License terms: [`sdm/models/causilov1_5/LICENSE`](sdm/models/causilov1_5/LICENSE)
+- Optional pretrained weights: https://huggingface.co/nums-ai/causilo-1.5
+- Pinned weights revision: [`4ca2275bae85014a19422e8c18fcf8f24c5c14e1`](https://huggingface.co/nums-ai/causilo-1.5/tree/4ca2275bae85014a19422e8c18fcf8f24c5c14e1)
+- Weights license: [Nums AI Model License](https://huggingface.co/nums-ai/causilo-1.5/blob/4ca2275bae85014a19422e8c18fcf8f24c5c14e1/LICENSE)
+
+The [`sdm/models/causilov1_5/`](sdm/models/causilov1_5/) implementation contains code derived from [`Causilo`](https://github.com/nums-ai/causilo), copyright 2026 Nums AI Inc.
+SDM downloads the optional weights separately after the user accepts the Nums AI Model License.
+
 ## Chronos-2
 
 - Source: https://github.com/amazon-science/chronos-forecasting

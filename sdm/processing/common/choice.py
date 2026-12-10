@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Sequence
 from typing import Literal, cast
 
 import torch
@@ -19,9 +19,10 @@ class Choice(EnsembleProcessor, EnsembleInvertibleMixin):
 
     Args:
         args: Candidate processors or stateless callables.
-        method: How to select options. ``"random"`` samples uniformly;
+        method: How to select options. ``"random"`` samples uniformly.
             ``"round_robin"`` assigns options by ensemble member position and
-            selects the first option for a single table.
+            selects the first option for a single table. A callable receives
+            the member count and returns a zero-based option index per member.
     """
 
     requires_fit = True
@@ -29,7 +30,8 @@ class Choice(EnsembleProcessor, EnsembleInvertibleMixin):
     def __init__(
         self,
         *args: object,
-        method: Literal["random", "round_robin"] = "random",
+        method: Literal["random", "round_robin"]
+        | Callable[[int], Sequence[int]] = "random",
     ) -> None:
         super().__init__()
         options = []
@@ -54,10 +56,23 @@ class Choice(EnsembleProcessor, EnsembleInvertibleMixin):
         *,
         generator: torch.Generator | None = None,
     ) -> tuple[int, ...]:
+        num_members = len(ensemble_table)
+        if callable(self.method):
+            option_ids = tuple(self.method(num_members))
+            if len(option_ids) != num_members:
+                raise ValueError(
+                    "Expected one option index per ensemble member"
+                )
+            if any(not 0 <= index < len(self.options) for index in option_ids):
+                raise ValueError(
+                    "Option indices must index the configured options"
+                )
+            return option_ids
+
         if self.method == "round_robin":
             return tuple(
                 member_id % len(self.options)
-                for member_id in range(len(ensemble_table))
+                for member_id in range(num_members)
             )
 
         assert self.method == "random"
@@ -69,7 +84,7 @@ class Choice(EnsembleProcessor, EnsembleInvertibleMixin):
         return tuple(
             torch.randint(
                 len(self.options),
-                (len(ensemble_table),),
+                (num_members,),
                 generator=generator,
                 device=device,
             ).tolist()

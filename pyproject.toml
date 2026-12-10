@@ -12,6 +12,7 @@ license = "Apache-2.0"
 license-files = [
     "LICENSE",
     "THIRD_PARTY_LICENSES.md",
+    "sdm/models/causilov1_5/LICENSE",
     "sdm/models/chronos2/LICENSE",
     "sdm/models/tabiclv2/LICENSE",
     "sdm/models/tabfm/LICENSE",
