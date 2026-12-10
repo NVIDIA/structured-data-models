@@ -159,6 +159,102 @@ class AlignCategories(EnsembleProcessor):
         aligned_codes = torch.where(mask, lookup.gather(1, indices), -1)
         return tuple(fitted_categories), aligned_codes
 
+    def _fit_binary_columns(
+        self,
+        codes: Tensor,
+        categories: tuple[Tensor, ...],
+        *,
+        align_codes: bool,
+    ) -> tuple[tuple[tuple[Tensor, ...], ...], Tensor | None] | None:
+        """Fit wide binary columns with one metadata transfer."""
+        if (
+            self.sort_by != "value"
+            or type(codes) is not Tensor
+            or not codes.is_cuda
+            or torch.compiler.is_compiling()
+            or torch._C._are_functorch_transforms_active()
+            or len(categories) < 64
+            # Oversized thresholds use the per-column count dtype's
+            # scalar-conversion behavior.
+            or self.min_frequency > torch.iinfo(codes.dtype).max
+        ):
+            return None
+        dtype = categories[0].dtype
+        if dtype not in (torch.uint8, torch.int8) or any(
+            type(category) is not Tensor
+            or category.dtype != dtype
+            or category.device != codes.device
+            or category.numel() not in (1, 2)
+            for category in categories
+        ):
+            return None
+
+        vocabulary = torch.stack(
+            [category.expand(2) for category in categories]
+        )
+        ordered, order = vocabulary.sort(dim=-1)
+        order = order.expand(codes.size(0), -1, -1)
+        singleton = torch.tensor(
+            [category.numel() == 1 for category in categories],
+            device=codes.device,
+        )
+        zeros = codes.eq(0).sum(dim=-2)
+        ones = codes.eq(1).sum(dim=-2)
+        valid = codes >= 0
+        invalid = (valid.sum(dim=-2) != zeros + ones) | (
+            (ones > 0) & singleton
+        )
+        observed = torch.stack(
+            [(zeros >= self.min_frequency), (ones >= self.min_frequency)],
+            dim=-1,
+        ).gather(-1, order)
+
+        # Materialize the ragged vocabularies after one device transfer.
+        metadata = torch.cat(
+            (observed.flatten(), invalid.any().view(1))
+        ).tolist()
+        if metadata.pop():
+            return None
+        flags = iter(metadata)
+        shared_categories = tuple(
+            values if category.numel() == 2 else values[:1]
+            for values, category in zip(
+                ordered.unbind(), categories, strict=True
+            )
+        )
+        # Partially retained vocabularies must have independent storage so
+        # loading fitted state for one member does not overwrite another.
+        member_vocabularies = ordered.expand(
+            codes.size(0), -1, -1
+        ).contiguous()
+        fitted = []
+        for member_values in member_vocabularies.unbind():
+            row = []
+            for values, shared in zip(
+                member_values.unbind(), shared_categories, strict=True
+            ):
+                first, second = next(flags), next(flags)
+                start = 0 if first else 1
+                stop = 2 if second else 1
+                row.append(
+                    shared
+                    if stop - start == shared.numel()
+                    else values[start:stop]
+                )
+            fitted.append(tuple(row))
+
+        aligned = None
+        if align_codes:
+            ranks = observed.cumsum(dim=-1, dtype=codes.dtype) - 1
+            lookup = torch.empty_like(ranks).scatter_(
+                -1, order, torch.where(observed, ranks, -1)
+            )
+            indices = codes.clamp(0, 1).long().transpose(-2, -1)
+            aligned = torch.empty_like(codes)
+            torch.gather(lookup, -1, indices, out=aligned.transpose(-2, -1))
+            aligned.masked_fill_(~valid, -1)
+        return tuple(fitted), aligned
+
     def _fit_columns(
         self,
         table: TableTensor,
@@ -169,17 +265,21 @@ class AlignCategories(EnsembleProcessor):
         if codes.dim() == 2:
             codes = codes.unsqueeze(0)
         assert codes.dim() == 3 or codes.size(-1) == 0
+        input_categories = tuple(_iter_categories(table.categorical))
+        binary = self._fit_binary_columns(
+            codes, input_categories, align_codes=align_codes
+        )
+        if binary is not None:
+            return binary
         aligned_codes = torch.full_like(codes, -1) if align_codes else None
 
         # Accumulate ragged vocabularies in batch-major order: [batch][column].
         categories_by_batch: list[list[Tensor]] = [
             [] for _ in range(codes.size(0))
         ]
-        for column_index, input_categories in enumerate(
-            _iter_categories(table.categorical)
-        ):
+        for column_index, column_categories in enumerate(input_categories):
             fitted_categories, aligned_column_codes = self._fit_column(
-                input_categories=input_categories,
+                input_categories=column_categories,
                 codes=codes[..., column_index],
                 align_codes=align_codes,
             )
@@ -395,6 +495,89 @@ class AlignCategories(EnsembleProcessor):
         single_table = codes.dim() == 2
         if single_table:
             codes = codes.unsqueeze(0)
+        input_categories = tuple(_iter_categories(table.categorical))
+        aligned_codes = self._remap_binary_codes(
+            codes, input_categories, fitted_categories
+        )
+        if aligned_codes is None:
+            aligned_codes = self._remap_codes(
+                codes, input_categories, fitted_categories
+            )
+        return tuple(
+            (table if single_table else table[batch_index]).replace_blocks(
+                categorical=CategoricalTensor(
+                    aligned_codes[batch_index],
+                    categories=tuple(batch_categories),
+                ),
+            )
+            for batch_index, batch_categories in enumerate(fitted_categories)
+        )
+
+    def _remap_binary_codes(
+        self,
+        codes: Tensor,
+        input_categories: tuple[Tensor, ...],
+        fitted_categories: Sequence[Sequence[Tensor]],
+    ) -> Tensor | None:
+        if (
+            type(codes) is not Tensor
+            or not codes.is_cuda
+            or torch.compiler.is_compiling()
+            or torch._C._are_functorch_transforms_active()
+            or len(input_categories) < 64
+            or codes.numel() == 0
+        ):
+            return None
+        dtype = input_categories[0].dtype
+        fitted_columns = [
+            column for batch in fitted_categories for column in batch
+        ]
+        if dtype not in (torch.int8, torch.uint8) or any(
+            type(column) is not Tensor
+            or column.dtype != dtype
+            or column.device != codes.device
+            or column.numel() > 2
+            for column in (*input_categories, *fitted_columns)
+        ):
+            return None
+        input_sizes = [column.numel() for column in input_categories]
+        if 0 in input_sizes:
+            return None
+        sizes = torch.tensor(input_sizes, device=codes.device)
+        invalid_codes = (codes.amax(dim=-2) >= sizes).any()
+
+        # Match the at most two input values against both fitted slots.
+        inputs = torch.stack([column.expand(2) for column in input_categories])
+        padding = inputs.new_zeros(2)
+        fitted = torch.stack(
+            [
+                column.expand(2) if column.numel() else padding
+                for column in fitted_columns
+            ]
+        ).view(codes.size(0), codes.size(-1), 2)
+        fitted_sizes = torch.tensor(
+            [column.numel() for column in fitted_columns], device=codes.device
+        ).view(fitted.shape[:-1])
+        # Duplicate values use the existing sort's tie-breaking behavior.
+        duplicates = (fitted_sizes == 2) & (fitted[..., 0] == fitted[..., 1])
+        if (invalid_codes | duplicates.any()).item():
+            return None
+        match = fitted.unsqueeze(-2) == inputs.unsqueeze(-1)
+        first = match[..., 0] & (fitted_sizes > 0).unsqueeze(-1)
+        second = match[..., 1] & (fitted_sizes == 2).unsqueeze(-1)
+        lookup = torch.where(first, 0, torch.where(second, 1, -1))
+        lookup = lookup.to(codes.dtype)
+        indices = codes.clamp_min(0).long().transpose(-2, -1)
+        aligned = torch.empty_like(codes)
+        torch.gather(lookup, -1, indices, out=aligned.transpose(-2, -1))
+        return aligned.masked_fill_(codes < 0, -1)
+
+    def _remap_codes(
+        self,
+        codes: Tensor,
+        categories: tuple[Tensor, ...],
+        fitted_categories: Sequence[Sequence[Tensor]],
+    ) -> Tensor:
         aligned_codes = torch.full_like(codes, -1)
         # Keyed by the fitted categories themselves, as `id()` would bind
         # compiled code to the tensors of a single fit.
@@ -402,9 +585,7 @@ class AlignCategories(EnsembleProcessor):
             {} for _ in range(codes.size(-1))
         ]
         string_requests: list[tuple[int, StringTensor, Tensor]] = []
-        for column_index, input_categories in enumerate(
-            _iter_categories(table.categorical)
-        ):
+        for column_index, input_categories in enumerate(categories):
             if input_categories.numel() == 0:
                 continue
 
@@ -461,9 +642,7 @@ class AlignCategories(EnsembleProcessor):
         ):
             lookups_by_column[column_index][column_categories] = lookup
 
-        for column_index, input_categories in enumerate(
-            _iter_categories(table.categorical)
-        ):
+        for column_index, input_categories in enumerate(categories):
             if input_categories.numel() == 0:
                 continue
             lookup_by_categories = lookups_by_column[column_index]
@@ -481,15 +660,7 @@ class AlignCategories(EnsembleProcessor):
                 -1,
             )
 
-        return tuple(
-            (table if single_table else table[batch_index]).replace_blocks(
-                categorical=CategoricalTensor(
-                    aligned_codes[batch_index],
-                    categories=tuple(batch_categories),
-                ),
-            )
-            for batch_index, batch_categories in enumerate(fitted_categories)
-        )
+        return aligned_codes
 
     def __repr__(self, *, indent: int = 0) -> str:
         arguments = []
