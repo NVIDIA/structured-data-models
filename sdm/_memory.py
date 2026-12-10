@@ -58,6 +58,29 @@ def chunk_memory_limit(device: torch.device) -> int:
     )
 
 
+# Chunks of this size copy between host and device at full bandwidth, while
+# the device buffers of a token table stay small next to device memory.
+_MAX_CHUNK_BYTES = 256 * 2**20
+
+
+def rows_per_chunk(rows: int, row_bytes: int, device: torch.device) -> int:
+    r"""Rows per chunk to process ``rows`` rows of ``row_bytes`` bytes each.
+
+    Chunks hold at most 256 MiB and, on CUDA devices, at most
+    :func:`chunk_memory_limit`, unless a single row exceeds the limit. The
+    ``SDM_OFFLOAD_ROWS_PER_CHUNK`` environment variable overrides the limits.
+    The result lies in ``[1, max(rows, 1)]``.
+    """
+    if "SDM_OFFLOAD_ROWS_PER_CHUNK" in os.environ:
+        size = int(os.environ["SDM_OFFLOAD_ROWS_PER_CHUNK"])
+    else:
+        limit = _MAX_CHUNK_BYTES
+        if device.type == "cuda":
+            limit = min(limit, chunk_memory_limit(device))
+        size = limit // max(row_bytes, 1)
+    return max(min(size, rows), 1)
+
+
 def split_size(num_items: int, item_bytes: int, device: torch.device) -> int:
     r"""Split size of balanced chunks of items of ``item_bytes`` bytes each.
 
