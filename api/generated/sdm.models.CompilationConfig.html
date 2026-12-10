@@ -382,11 +382,8 @@ again. <code class="docutils literal notranslate"><span class="pre">isolate_reco
 models of the tasks do not share one limit on the number of
 compilations.</p></li>
 <li><p><strong>dynamic_dims</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#tuple" title="(in Python v3.15)"><em>tuple</em></a><em>[</em><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a><em>, </em><em>...</em><em>] </em><em>| </em><em>None</em>) – The names of the dimensions whose sizes may change
-without compiling again, among those the model supports, see
-<a class="reference internal" href="sdm.models.ICLModel.html#sdm.models.ICLModel.supported_dynamic_dims" title="sdm.models.ICLModel.supported_dynamic_dims"><code class="xref py py-attr docutils literal notranslate"><span class="pre">supported_dynamic_dims</span></code></a>, <em>e.g.</em>,
-<code class="docutils literal notranslate"><span class="pre">&quot;rows&quot;</span></code> or <code class="docutils literal notranslate"><span class="pre">&quot;columns&quot;</span></code> of the query. With them, so may the
-number of estimators of a batch. If <code class="docutils literal notranslate"><span class="pre">None</span></code>, all supported
-dimensions are dynamic; <code class="docutils literal notranslate"><span class="pre">()</span></code> makes all sizes static.</p></li>
+without compiling again, <em>e.g.</em>, <code class="docutils literal notranslate"><span class="pre">&quot;rows&quot;</span></code> or <code class="docutils literal notranslate"><span class="pre">&quot;columns&quot;</span></code> of the
+query. If <code class="docutils literal notranslate"><span class="pre">None</span></code>, all supported dimensions are dynamic.</p></li>
 </ul>
 </dd>
 </dl>
@@ -418,7 +415,7 @@ dimensions are dynamic; <code class="docutils literal notranslate"><span class="
   </main>
 </div>
 
-      <script src="../../_static/documentation_options.js?v=d1e29a8e"></script>
+      <script src="../../_static/documentation_options.js?v=78af3308"></script>
       <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
       <script src="../../_static/clipboard.min.js?v=a7894cd8"></script>
