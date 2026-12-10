@@ -10,7 +10,7 @@ Runtime, test, and documentation dependencies are declared in [`pyproject.toml`]
 - Copyright: Copyright (c) 2007-2026 The scikit-learn developers.
 - License terms: https://github.com/scikit-learn/scikit-learn/blob/main/COPYING
 
-`scikit-learn` is an optional dependency installed with `structured-data-models[prior]`; its source code is not bundled with this repository.
+`scikit-learn` is an optional dependency installed separately with `pip install scikit-learn`; its source code is not bundled with this repository.
 
 ## TabICLv2
 
