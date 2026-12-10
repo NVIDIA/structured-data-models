@@ -25,38 +25,35 @@ def test_quantile_transform_rejects_nonpositive_subsample() -> None:
 def test_quantile_transform_uniform_fit_transform_and_inverse_round_trip(
     device: torch.device,
 ) -> None:
+    nan = float("nan")
+    inf = float("inf")
     inp = torch.tensor(
         [
             [0.0, 0.0],
             [1.0, 10.0],
             [2.0, 20.0],
             [3.0, 30.0],
+            [nan, nan],
+            [-inf, -inf],
+            [inf, inf],
         ],
         dtype=torch.float64,
         device=device,
     )
 
-    processor = QuantileTransform(n_quantiles=4, subsample=None).fit(
-        TableTensor.from_tensor(inp)
+    table = TableTensor.from_tensor(inp)
+    processor = QuantileTransform(n_quantiles=4, subsample=None).fit(table)
+    expected = (
+        inp.new_tensor([0.0, 1.0 / 3.0, 2.0 / 3.0, 1.0, nan, 0.0, 1.0])
+        .unsqueeze(1)
+        .expand_as(inp)
     )
-    expected = torch.tensor(
-        [
-            [0.0, 0.0],
-            [1.0 / 3.0, 1.0 / 3.0],
-            [2.0 / 3.0, 2.0 / 3.0],
-            [1.0, 1.0],
-        ],
-        dtype=torch.float64,
-        device=device,
-    )
-
-    transformed = processor.transform(TableTensor.from_tensor(inp)).numerical
-    assert torch.allclose(transformed, expected)
-    assert torch.allclose(
-        processor.inverse_transform(
-            TableTensor.from_tensor(transformed)
-        ).numerical,
-        inp,
+    transformed = processor.transform(table)
+    torch.testing.assert_close(transformed.numerical, expected, equal_nan=True)
+    torch.testing.assert_close(
+        processor.inverse_transform(transformed).numerical,
+        inp.clamp(min=inp[0], max=inp[3]),
+        equal_nan=True,
     )
 
 
@@ -129,56 +126,25 @@ def test_quantile_transform_constant_columns_round_trip(
 def test_quantile_transform_single_quantile_maps_to_zero(
     device: torch.device,
 ) -> None:
-    inp = torch.tensor(
-        [
-            [2.0, 1.0],
-            [3.0, 5.0],
-        ],
-        dtype=torch.float64,
-        device=device,
-    )
-
+    nan = float("nan")
+    inf = float("inf")
+    inp = torch.tensor([[2.0, nan], [3.0, inf]], device=device)
     processor = QuantileTransform(n_quantiles=1, subsample=None).fit(
         TableTensor.from_tensor(inp)
     )
-    transformed = processor.transform(TableTensor.from_tensor(inp)).numerical
+    query = TableTensor.from_tensor(inp.new_tensor([[2.0, 1.0], [nan, 2.0]]))
+    transformed = processor.transform(query)
 
-    assert torch.equal(transformed, torch.zeros_like(inp))
-    assert torch.equal(
-        processor.inverse_transform(
-            TableTensor.from_tensor(transformed)
-        ).numerical,
-        inp[:1].expand_as(inp),
-    )
-
-
-@withCUDA
-@pytest.mark.parametrize(
-    ("n_quantiles", "expected_values"),
-    [(1, [0.0, 0.0, 0.0]), (4, [0.0, 0.5, 1.0])],
-)
-def test_quantile_transform_ignores_nan_when_fitting(
-    device: torch.device,
-    n_quantiles: int,
-    expected_values: list[float],
-) -> None:
-    nan = float("nan")
-    inp = torch.tensor(
-        [[0.0, nan], [1.0, nan], [2.0, nan], [nan, nan]], device=device
-    )
-    processor = QuantileTransform(n_quantiles=n_quantiles, subsample=None).fit(
-        TableTensor.from_tensor(inp)
-    )
-    query = inp.clone()
-    query[:, 1] = 1.0
-    transformed = processor.transform(TableTensor.from_tensor(query))
-
-    expected = inp.new_tensor([*expected_values, nan])
     torch.testing.assert_close(
-        transformed.numerical[:, 0], expected, equal_nan=True
+        transformed.numerical,
+        inp.new_tensor([[0.0, nan], [nan, nan]]),
+        equal_nan=True,
     )
-    assert transformed.numerical[:, 1].isnan().all()
-    assert processor.inverse_transform(transformed).numerical[-1, 0].isnan()
+    torch.testing.assert_close(
+        processor.inverse_transform(transformed).numerical,
+        inp.new_tensor([[2.0, nan], [nan, nan]]),
+        equal_nan=True,
+    )
 
 
 @withCUDA

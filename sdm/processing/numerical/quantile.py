@@ -8,7 +8,7 @@ from torch import Tensor
 
 from sdm import Stype, TableTensor
 from sdm.processing import InvertibleMixin, Processor
-from sdm.processing.numerical._stats import _ndtri
+from sdm.processing.numerical._stats import _isfinite, _ndtri
 
 BOUNDS_THRESH = 1e-7
 _MAX_NUM_COLS = 32
@@ -83,9 +83,6 @@ def _batched_interp(
 
 class QuantileTransform(Processor, InvertibleMixin):
     """Map numerical columns through their empirical quantiles.
-
-    NaNs are ignored when fitting and preserved in both transform directions.
-    Columns whose fitted sample contains only NaNs produce NaNs.
 
     QuantileTransform grids are capped by the number of fitted rows and, when
     ``subsample`` is set, by ``20%`` of the subsample size to keep dense grids
@@ -179,7 +176,10 @@ class QuantileTransform(Processor, InvertibleMixin):
         sample_columns = (
             input_sample.movedim(-1, -2).reshape(-1, sample_size).contiguous()
         )
-        quantiles = sample_columns.nanquantile(
+        finite_or_nan = sample_columns.masked_fill(
+            ~_isfinite(sample_columns), torch.nan
+        )
+        quantiles = finite_or_nan.nanquantile(
             references,
             dim=-1,
         )

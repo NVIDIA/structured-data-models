@@ -6,15 +6,14 @@ from torch import Tensor
 
 from sdm import Stype, TableTensor
 from sdm.processing import Processor
+from sdm.processing.numerical._stats import _isfinite
 
 
 class ClipQuantiles(Processor):
     """Clamp each numerical column to its fitted quantile bounds.
 
     Values outside the fitted bounds are discarded, so this processor is not
-    invertible. Bounds are fitted independently for each column. NaNs are
-    ignored when fitting and preserved when clipping. Columns fitted only on
-    NaNs produce NaNs.
+    invertible. Bounds are fitted independently for each column.
 
     Args:
         q_low: Lower quantile in ``[0, 1]`` used as the per-column lower bound.
@@ -50,7 +49,8 @@ class ClipQuantiles(Processor):
     ) -> None:
         numerical = table.numerical
         quantiles = numerical.new_tensor([self.q_low, self.q_high])
-        q_low, q_high = numerical.nanquantile(
+        finite_or_nan = numerical.masked_fill(~_isfinite(numerical), torch.nan)
+        q_low, q_high = finite_or_nan.nanquantile(
             quantiles,
             dim=-2,
             keepdim=True,
