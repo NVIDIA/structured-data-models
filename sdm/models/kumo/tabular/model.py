@@ -22,6 +22,7 @@ from sdm.models.kumo.tabular._layer_staging import (
     can_stage_layers,
     stage_layers,
 )
+from sdm.models.kumo.tabular.block import _has_default_forward
 from sdm.models.kumo.tabular.icl import ICLBlock
 from sdm.models.kumo.tabular.recipe import default_recipe
 from sdm.models.kumo.tabular.row_embedding import RowEmbedding
@@ -563,17 +564,6 @@ class KumoTabular(ICLModel):
 
     def __repr__(self) -> str:
         return f"{self.__class__.__name__}(size={self.size!r})"
-
-
-def _has_default_forward(
-    module: torch.nn.Module, expected: type[torch.nn.Module]
-) -> bool:
-    # Layer staging bypasses these forward calls to replay each layer once.
-    return (
-        type(module) is expected
-        and getattr(module.forward, "__func__", None) is expected.forward
-        and module._compiled_call_impl is None
-    )
 
 
 class _KumoTabular(torch.nn.Module):

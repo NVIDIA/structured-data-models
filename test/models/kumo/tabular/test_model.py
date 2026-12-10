@@ -35,6 +35,8 @@ from sdm.models import ECOC, Callback, CompilationConfig, KumoTabular
 from sdm.models.base import model as base_model
 from sdm.models.kumo.tabular import model as tabular_model
 from sdm.models.kumo.tabular._layer_staging import stage_layers
+from sdm.models.kumo.tabular.block import KumoTabularTransformerBlock
+from sdm.nn import LogScale
 from sdm.nn.attention import SDPA
 from sdm.nn.attention_backend import AttentionBackend, TorchAttentionBackend
 from sdm.testing import onlyCUDA, onlyMPS
@@ -1220,6 +1222,75 @@ def _offset_first_column(value: Tensor) -> Tensor:
     value = value.clone()
     value[..., 0] += 1
     return value
+
+
+@onlyCUDA
+@pytest.mark.parametrize("key_heads", [1, 2])
+def test_grouped_packed_query_attention(
+    key_heads: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if torch.cuda.get_device_capability() != (10, 7):
+        pytest.skip("Grouped packed query attention is enabled on Rubin")
+    block = KumoTabularTransformerBlock(
+        channels=128,
+        num_heads=2,
+        query_scaling=LogScale(num_heads=2, device="cuda"),
+        attention_backend="fp8_dynamic",
+        device="cuda",
+    ).eval()
+    cache_format = Float8PerHeadPacked()
+    with torch.inference_mode(), torch.autocast("cuda", torch.bfloat16):
+        key = torch.randn(
+            4097, key_heads, 64, device="cuda", dtype=torch.bfloat16
+        )
+        entry = cache_format.quantize(
+            KVCacheEntry(key=key, value=torch.randn_like(key))
+        )
+        chunks = [
+            torch.randn(size, 128, device="cuda", dtype=torch.bfloat16)
+            for size in (128, 128, 128, 37)
+        ]
+        expected = []
+        for chunk in chunks:
+            out = chunk.clone()
+            expected.append(
+                block(
+                    query=out,
+                    key_value=entry,
+                    kv_cache_format=cache_format,
+                    out=out,
+                )
+            )
+        observed = [chunk.clone() for chunk in chunks]
+        assert block._replay_packed_queries(observed, entry) == 3
+        tail = observed[-1]
+        observed[-1] = block(
+            query=tail, key_value=entry, kv_cache_format=cache_format, out=tail
+        )
+        assert all(
+            torch.equal(a, b) for a, b in zip(expected, observed, strict=True)
+        )
+
+        backend = block.attn.sdpa.backend
+        with monkeypatch.context() as configuration:
+            configuration.setattr(backend, "use_query_scale", True)
+            assert block._replay_packed_queries(chunks, entry) == 0
+        supports = backend.supports
+        with monkeypatch.context() as configuration:
+            configuration.setattr(
+                backend,
+                "supports",
+                lambda *args, **kwargs: supports(*args, **kwargs),
+            )
+            assert block._replay_packed_queries(chunks, entry) == 0
+
+        forward = block.attn.forward
+        monkeypatch.setattr(
+            block.attn,
+            "forward",
+            lambda *args, **kwargs: forward(*args, **kwargs),
+        )
+        assert block._replay_packed_queries(chunks, entry) == 0
 
 
 @onlyCUDA
