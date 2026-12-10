@@ -12,8 +12,8 @@
   "commit": "109709402 (origin/main when the sweep started, Dynamic shapes 23/n, #1523): full SHA 1097094020b5fd33f8b03e14c7a9585d98a25e4a",
   "gpu": "RTX PRO 6000 Blackwell Server Edition",
   "gpu_count": 1,
-  "gpu_note": "single RTX PRO 6000 Blackwell Server Edition with no recorded thermal slowdown (lifetime SW/HW thermal counters 0 before, during and after)",
-  "status_of_this_directory": "PART A ONLY (context rows 1,024 to 131,072, complete: 240 of 240 rows ok). Parts B (262,144 and 524,288 rows) and C (1,048,576 rows) were still to run when this was staged; rows will be appended to runtime_grid.csv.",
+  "gpu_note": "single physical card for the whole run; no other job ran on it during the sweep, except a short profiling job between Part A and Part B",
+  "status_of_this_directory": "PARTS A and B (context rows 1,024 to 524,288) complete: 345 of 345 rows ok, no OOM or error. Part C (1,048,576 rows, C=10, 50, 100) was running when this was staged; its rows will be appended.",
   "local_changes": [
     "local_changes.patch"
   ],
@@ -26,8 +26,6 @@
       131072
     ],
     "context_rows_planned_later": [
-      262144,
-      524288,
       1048576
     ],
     "query_rows": [
@@ -45,18 +43,36 @@
     ],
     "task": "binary classification",
     "column_types": "all numerical",
-    "data": "random normal features, learnable binary target: noisy function of the first ten columns"
+    "data": "random normal features, learnable binary target: noisy function of the first ten columns",
+    "context_rows_part_b": [
+      262144,
+      524288
+    ],
+    "columns_part_b": {
+      "262144": [
+        10,
+        50,
+        100,
+        500
+      ],
+      "524288": [
+        10,
+        50,
+        100
+      ]
+    }
   },
   "timing": {
-    "repeats": "3 timed repeats (1 where the untimed warm-up took longer than 240 s: 131,072 rows x 500 columns); median reported",
+    "repeats": "3 timed repeats up to 8,192 rows and for 131,072 rows with 10, 50 and 100 columns; 1 repeat where the untimed warm-up took longer than 240 s (131,072 x 500 and all of 262,144 and 524,288 rows) after one untimed warm-up fit and predict; median reported",
     "method": "wall-clock around fit and predict with CUDA synchronization after an untimed full-shape warm-up fit and predict; one fit per (context rows, columns) per repeat is shared by all query sizes, so fit seconds repeat across query rows; fit under autocast, predict under autocast and inference mode",
     "peak_memory": "peak allocated GPU memory over the repeats, with only the network of the measured setting resident on the GPU",
-    "cooldown": "before each timed fit or predict wait until the GPU is at or below 55 C (at most 300 s). Applied to 1,024 rows (all columns) and 131,072 rows; NOT applied to 4,096 and 8,192 rows (rows with cooldown=no). The first launch used --cooldown-min-context 0 and was switched to --cooldown-min-context 131072 at 2026-12-10T06:36:25Z, after the 1,024 x 500 block; the 4,096 and 8,192 blocks ran without cooldown. 262,144 rows and above always cool."
+    "cooldown": "before each timed fit or predict wait until the GPU is at or below 55 C (at most 300 s). Applied to 1,024 rows (all columns), 131,072 rows, and 262,144 and 524,288 rows; NOT applied to 4,096 and 8,192 rows (rows with cooldown=no). The first launch used --cooldown-min-context 0 and was switched to --cooldown-min-context 131072 at 2026-12-10T06:36:25Z, after the 1,024 x 500 block; the 4,096 and 8,192 blocks ran without cooldown. 262,144 rows and above always cool."
   },
   "comparison": "max and mean absolute difference of predicted probabilities and argmax agreement against the 16-bit predictions on the same shape (accuracy is against the true labels)",
   "command": {
     "launch": "python -m benchmark.tabular.synthetic.sweep --model kumo --sha 109709402 --backends torch fp8 sage --cooldown-min-context 0 --cooldown-temp 55 --cooldown-max-s 300 --contexts 1024 4096 8192 131072 --columns 10 50 100 500 --repeats 3 --output partA.jsonl (stopped after the 1,024 x 500 block)",
-    "relaunch": "same with --cooldown-min-context 131072; completed blocks skipped"
+    "relaunch": "same with --cooldown-min-context 131072; completed blocks skipped",
+    "part_b": "same arguments with --cooldown-min-context 131072 --repeats 1 --contexts 262144 --columns 10 50 100 500, then --contexts 524288 --columns 10 50 100, output partB.jsonl"
   },
   "env": {
     "python": "3.12.14",
@@ -66,12 +82,13 @@
     "driver": "595.112.07",
     "install": "uv sync --frozen --all-extras at the commit"
   },
-  "thermal_check": "lifetime SW and HW Thermal Slowdown counters of the card were 0 us before launch and still 0 us at the end of Part A; throttle bits in every per-measurement sample were 0x0; the 30 s telemetry (gpu_telemetry.csv, covers the whole run) shows only 0x0 apart from two idle-clock samples at launch (0x1). runtime_grid.csv column timing_reliable is yes for all rows",
+  "thermal_check": "lifetime SW and HW Thermal Slowdown counters of the card were 0 us before launch and still 0 us after Part B; throttle bits in every per-measurement sample were 0x0 and the 30 s telemetry (gpu_telemetry.csv) shows 0x0 apart from two idle-clock samples at launch (0x1). Caveat: during the long 262,144 and 524,288 row fits (87-89 C, power capped) the mean SM clock was 2045-2182 MHz of 2430 for 15 of the 21 Part B (shape, arm) fits (fit_mean_sm_clock_mhz column), without any throttle bit. timing_reliable is yes when no thermal-slowdown throttle bit was seen, so it does not flag those low clocks. A short profiling job ran on the card between Part A and Part B (not during any measurement)",
   "failed_shapes": [],
   "failed_shapes_note": "no shape failed in Part A: 240 of 240 rows ok",
   "files": {
     "runtime_grid.csv": "one row per shape and setting; adds columns phase (stage of an oom/error row) and repeats to the original columns",
     "partA_raw.jsonl": "raw per-row output of the sweep with per-repeat times and per-measurement thermal samples",
-    "gpu_telemetry.csv": "nvidia-smi sample every 30 s (temperature, SM clock, throttle reasons, power, utilization, memory)"
+    "gpu_telemetry.csv": "nvidia-smi sample every 30 s (temperature, SM clock, throttle reasons, power, utilization, memory)",
+    "partB_raw.jsonl": "raw per-row output of Part B"
   }
 }
