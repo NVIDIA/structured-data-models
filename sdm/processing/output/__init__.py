@@ -7,6 +7,7 @@ from sdm.processing.output.reduce import AverageEstimators
 from sdm.processing.output.softmax import Softmax
 from sdm.processing.output.sort import SortQuantiles
 from sdm.processing.output.clip import ClipNonnegative
+from sdm.processing.output.round import RoundIntegers
 from sdm.processing.output.keep import KeepFirstAtZeroMinimum
 
 __all__ = [
@@ -14,5 +15,6 @@ __all__ = [
     "Softmax",
     "SortQuantiles",
     "ClipNonnegative",
+    "RoundIntegers",
     "KeepFirstAtZeroMinimum",
 ]
