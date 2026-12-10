@@ -1,0 +1,77 @@
+{
+  "model": "KumoTabular-Large",
+  "settings": [
+    "16-bit",
+    "fp8",
+    "int8"
+  ],
+  "settings_note": "eager; 16-bit = torch backend, fp8 = fp8 backend (K/V cache fp8_per_head), int8 = sage backend (K/V cache int8_key_fp8_value)",
+  "num_estimators": 16,
+  "autocast": "float16",
+  "benchmark": "synthetic-runtime-grid",
+  "commit": "109709402 (origin/main when the sweep started, Dynamic shapes 23/n, #1523): full SHA 1097094020b5fd33f8b03e14c7a9585d98a25e4a",
+  "gpu": "RTX PRO 6000 Blackwell Server Edition",
+  "gpu_count": 1,
+  "gpu_note": "single RTX PRO 6000 Blackwell Server Edition with no recorded thermal slowdown (lifetime SW/HW thermal counters 0 before, during and after)",
+  "status_of_this_directory": "PART A ONLY (context rows 1,024 to 131,072, complete: 240 of 240 rows ok). Parts B (262,144 and 524,288 rows) and C (1,048,576 rows) were still to run when this was staged; rows will be appended to runtime_grid.csv.",
+  "local_changes": [
+    "local_changes.patch"
+  ],
+  "local_changes_note": "adds benchmark/tabular/synthetic/sweep.py (not in main), the same file as the 3141ce963 compile-run patch, run without --compile; no change to SDM code",
+  "grid": {
+    "context_rows_part_a": [
+      1024,
+      4096,
+      8192,
+      131072
+    ],
+    "context_rows_planned_later": [
+      262144,
+      524288,
+      1048576
+    ],
+    "query_rows": [
+      1,
+      128,
+      1024,
+      8192,
+      16384
+    ],
+    "columns_part_a": [
+      10,
+      50,
+      100,
+      500
+    ],
+    "task": "binary classification",
+    "column_types": "all numerical",
+    "data": "random normal features, learnable binary target: noisy function of the first ten columns"
+  },
+  "timing": {
+    "repeats": "3 timed repeats (1 where the untimed warm-up took longer than 240 s: 131,072 rows x 500 columns); median reported",
+    "method": "wall-clock around fit and predict with CUDA synchronization after an untimed full-shape warm-up fit and predict; one fit per (context rows, columns) per repeat is shared by all query sizes, so fit seconds repeat across query rows; fit under autocast, predict under autocast and inference mode",
+    "peak_memory": "peak allocated GPU memory over the repeats, with only the network of the measured setting resident on the GPU",
+    "cooldown": "before each timed fit or predict wait until the GPU is at or below 55 C (at most 300 s). Applied to 1,024 rows (all columns) and 131,072 rows; NOT applied to 4,096 and 8,192 rows (rows with cooldown=no). The first launch used --cooldown-min-context 0 and was switched to --cooldown-min-context 131072 at 2026-12-10T06:36:25Z, after the 1,024 x 500 block; the 4,096 and 8,192 blocks ran without cooldown. 262,144 rows and above always cool."
+  },
+  "comparison": "max and mean absolute difference of predicted probabilities and argmax agreement against the 16-bit predictions on the same shape (accuracy is against the true labels)",
+  "command": {
+    "launch": "python -m benchmark.tabular.synthetic.sweep --model kumo --sha 109709402 --backends torch fp8 sage --cooldown-min-context 0 --cooldown-temp 55 --cooldown-max-s 300 --contexts 1024 4096 8192 131072 --columns 10 50 100 500 --repeats 3 --output partA.jsonl (stopped after the 1,024 x 500 block)",
+    "relaunch": "same with --cooldown-min-context 131072; completed blocks skipped"
+  },
+  "env": {
+    "python": "3.12.14",
+    "torch": "2.15.0+cu132",
+    "torch_cuda": "13.2",
+    "triton": "3.9.0",
+    "driver": "595.112.07",
+    "install": "uv sync --frozen --all-extras at the commit"
+  },
+  "thermal_check": "lifetime SW and HW Thermal Slowdown counters of the card were 0 us before launch and still 0 us at the end of Part A; throttle bits in every per-measurement sample were 0x0; the 30 s telemetry (gpu_telemetry.csv, covers the whole run) shows only 0x0 apart from two idle-clock samples at launch (0x1). runtime_grid.csv column timing_reliable is yes for all rows",
+  "failed_shapes": [],
+  "failed_shapes_note": "no shape failed in Part A: 240 of 240 rows ok",
+  "files": {
+    "runtime_grid.csv": "one row per shape and setting; adds columns phase (stage of an oom/error row) and repeats to the original columns",
+    "partA_raw.jsonl": "raw per-row output of the sweep with per-repeat times and per-measurement thermal samples",
+    "gpu_telemetry.csv": "nvidia-smi sample every 30 s (temperature, SM clock, throttle reasons, power, utilization, memory)"
+  }
+}
