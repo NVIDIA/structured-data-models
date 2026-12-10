@@ -329,11 +329,9 @@ class ICLModel(Model):
             kv_cache_format: The format name for keys and values cached
                 for :meth:`predict`, or ``None`` to keep them as computed.
                 To list the supported formats, call
-                ``KVCacheFormat.list_registry()``. Pass a mapping keyed by
-                :attr:`attention_groups` to set per-group formats. Omitted
-                groups keep keys and values as computed. Unknown groups
-                raise a :class:`ValueError`. Models without attention groups
-                accept ``None`` only.
+                ``KVCacheFormat.list_registry()``. Pass a mapping to set per
+                attention group formats. Omitted groups keep keys and values as
+                computed.
             kwargs: Additional keyword arguments passed to the model.
         """
         if context_only_columns and not self.supports_context_only_columns:

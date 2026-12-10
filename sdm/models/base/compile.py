@@ -46,11 +46,8 @@ class CompilationConfig:
             models of the tasks do not share one limit on the number of
             compilations.
         dynamic_dims: The names of the dimensions whose sizes may change
-            without compiling again, among those the model supports, see
-            :attr:`~sdm.models.ICLModel.supported_dynamic_dims`, *e.g.*,
-            ``"rows"`` or ``"columns"`` of the query. With them, so may the
-            number of estimators of a batch. If ``None``, all supported
-            dimensions are dynamic; ``()`` makes all sizes static.
+            without compiling again, *e.g.*, ``"rows"`` or ``"columns"`` of the
+            query. If ``None``, all supported dimensions are dynamic.
     """
 
     torch_compile_kwargs: Mapping[str, Any] | None = None
