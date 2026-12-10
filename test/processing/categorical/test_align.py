@@ -456,6 +456,15 @@ def test_align_wide_binary_preserves_large_integer_values(
         [-limit, limit],
         [limit - 2],
     ]
+    if device.type == "cuda":
+        batch = context.categorical.code.unsqueeze(0)
+        result = fitted._fit_binary_columns(
+            batch, context.categorical.categories, align_codes=True
+        )
+        assert result is not None
+        _, output_codes = result
+        assert output_codes is not None
+        assert torch.equal(output_codes.squeeze(0), aligned.categorical.code)
 
 
 @withCUDA
