@@ -28,6 +28,7 @@ from sdm.models.kumo import (
     KumoAnomaly,
 )
 from sdm.models.chronos2 import Chronos2
+from sdm.models.chronos3 import Chronos3
 from sdm.models.timesfm3 import TimesFM3
 
 
@@ -45,5 +46,6 @@ __all__ = [
     "KumoForecast",
     "KumoAnomaly",
     "Chronos2",
+    "Chronos3",
     "TimesFM3",
 ]
