@@ -51,10 +51,7 @@ def test_invariant_gnn(
     assert graph.colptr.equal(
         torch.tensor([0, 2, 3, 3, 6, 7, 8, 9, 10, 11, 12], device=device)
     )
-    # Make `row` deterministic within local neighborhoods:
-    row, perm = graph.row.sort()
-    row = row[graph.col[perm].argsort(stable=True)]
-    assert row.equal(
+    assert graph.row.equal(
         torch.tensor([4, 5, 6, 7, 8, 9, 0, 0, 1, 3, 3, 3], device=device)
     )
     assert graph.edge_type.equal(
@@ -75,6 +72,36 @@ def test_invariant_gnn(
     assert out.size() == (4, 8)
     assert out.device == device
     assert not out.isnan().any()
+
+
+@withCUDA
+def test_graph_edge_order_is_independent_of_join_order(
+    relational_data: RelationalData,
+    monkeypatch: pytest.MonkeyPatch,
+    device: torch.device,
+) -> None:
+    users = relational_data.tables["users"]
+    orders = relational_data.tables["orders"]
+    relationship = relational_data.relationships[0]
+    left = torch.tensor([2, 0, 3, 2, 0], device=device)
+    right = torch.tensor([0, 0, 0, 1, 1], device=device)
+    tables = {"users": users, "orders": orders}
+
+    def graph(permutation: torch.Tensor) -> HomogeneousGraph:
+        monkeypatch.setattr(
+            "sdm.models.kumo.relational.graph.join_index",
+            lambda **kwargs: (left[permutation], right[permutation]),
+        )
+        return HomogeneousGraph.from_tables(
+            tables, [relationship, relationship]
+        )
+
+    first = graph(torch.arange(left.numel(), device=device))
+    second = graph(torch.tensor([4, 2, 3, 0, 1], device=device))
+    assert torch.equal(first.row, second.row)
+    assert torch.equal(first.col, second.col)
+    assert torch.equal(first.colptr, second.colptr)
+    assert torch.equal(first.edge_type, second.edge_type)
 
 
 @withCUDA
