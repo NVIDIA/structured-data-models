@@ -49,11 +49,11 @@ def fp8_attention(
     blackwell_256 = channels == 256 and blackwell
 
     v = value.permute(0, 2, 3, 1)  # [B, Hkv, C, KV]
-    if context % 16:
-        # Zero-pad V rows to a multiple of 16 for aligned loads.
+    if context % 16 and (v.size(-1) == context or v.storage_offset() % 16):
+        # Match the alignment of a packed FP8 cache.
         padded = v.new_empty(*v.shape[:-1], context + 16 - context % 16)
         padded[..., context:].zero_()
-        padded[..., :context].copy_(v)
+        padded[..., :context].copy_(v[..., :context])
         v = padded
 
     return _triton_fp8_attention(

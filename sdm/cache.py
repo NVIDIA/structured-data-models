@@ -179,6 +179,26 @@ class Float8Tensor(QuantizedTensor):
 
 
 @dataclass(frozen=True, eq=False)
+class _PackedFloat8Value(Float8Tensor):
+    # The logical view keeps the row count symbolic. Move the full buffer
+    # across devices so copies keep the alignment of every head.
+    padded_qdata: Tensor
+
+    def _tensors(self) -> Iterator[Tensor]:
+        yield self.padded_qdata
+        yield self.scale
+
+    def _apply_tensor(self, fn: Callable[[Tensor], Tensor]) -> Self:
+        padded = fn(self.padded_qdata)
+        return replace(
+            self,
+            qdata=padded[..., : self.qdata.size(-3), :, :],
+            scale=fn(self.scale),
+            padded_qdata=padded,
+        )
+
+
+@dataclass(frozen=True, eq=False)
 class Int8Tensor(QuantizedTensor):
     r"""A tensor stored as INT8 values and FP32 scales.
 
@@ -290,6 +310,34 @@ class Float8PerHead(KVCacheFormat):
         value = Float8Tensor.quantize(value, dim=(-3, -1))  # [..., 1, H, 1]
         entry = entry._replace(key=key, value=value)
         return entry._apply_tensor(lambda tensor: tensor.contiguous())
+
+
+@KVCacheFormat.register("fp8_per_head_packed")
+class Float8PerHeadPacked(Float8PerHead):
+    r"""Stores per-head FP8 projections in the fused attention layout."""
+
+    def quantize(self, entry: KVCacheEntry) -> KVCacheEntry:  # noqa: D102
+        entry = super().quantize(entry)
+        key = cast(Float8Tensor, entry.key)
+        value = cast(Float8Tensor, entry.value)
+        qkey = key.qdata.transpose(-3, -2).contiguous().transpose(-3, -2)
+        qvalue = value.qdata.movedim(-3, -1)
+        rows = qvalue.size(-1)
+        # Keep the logical view strided for both aligned and unaligned row
+        # counts. A single compiled graph can then handle both cases.
+        padding = 16 - rows % 16
+        padded = qvalue.new_empty(*qvalue.shape[:-1], rows + padding)
+        padded[..., :rows].copy_(qvalue)
+        padded[..., rows:].zero_()
+        padded_values = padded.movedim(-1, -3)
+        return entry._replace(
+            key=replace(key, qdata=qkey),
+            value=_PackedFloat8Value(
+                qdata=padded_values[..., :rows, :, :],
+                scale=value.scale,
+                padded_qdata=padded_values,
+            ),
+        )
 
 
 @KVCacheFormat.register("int8_key_fp8_value")
@@ -451,6 +499,10 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
             )
             for tensor in tensors:
                 _mark_dynamic(tensor, dims, dynamic_dims)
+            if isinstance(value, KVCacheEntry) and isinstance(
+                value.value, _PackedFloat8Value
+            ):
+                _mark_dynamic(value.value.qdata, dims, dynamic_dims)
 
     def __setitem__(self, key: Hashable, value: object) -> None:
         if not self.is_recording:

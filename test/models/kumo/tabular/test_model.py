@@ -800,10 +800,11 @@ def test_compile_predict_category_counts() -> None:
 
 @onlyCUDA
 @pytest.mark.usefixtures("compilation")
-def test_compile_predict_offloaded_fp8_cache() -> None:
+@pytest.mark.parametrize("cache_format", [Float8PerHead, Float8PerHeadPacked])
+def test_compile_predict_offloaded_fp8_cache(cache_format: type[Float8PerHead]) -> None:
     counter = CompileCounter()
     backend = TorchAttentionBackend()
-    backend.kv_cache_format = Float8PerHead()
+    backend.kv_cache_format = cache_format()
     model = _build(
         "regression",
         "small",
@@ -812,23 +813,24 @@ def test_compile_predict_offloaded_fp8_cache() -> None:
             torch_compile_kwargs={"backend": counter, "fullgraph": True}
         ),
     ).cuda()
-    x = torch.randn(48, 4, device="cuda")
+    x = torch.randn(88, 4, device="cuda")
     # On discrete GPUs, fits of more than one estimator offload the cache to
     # the CPU, and compiled predictions copy it back.
-    model.fit(
-        x=x[:40],
-        y=torch.randn(40, 1, device="cuda"),
-        num_estimators=2,
-    )
-
-    reference = _uncompiled(model)
-    for query in (x[40:], x[41:44]):
-        torch.testing.assert_close(
-            actual=model.predict(query).numerical,
-            expected=reference.predict(query).numerical,
-            atol=1e-4,
-            rtol=1e-4,
+    for rows in (40, 48, 61):
+        model.fit(
+            x=x[:rows],
+            y=torch.randn(rows, 1, device="cuda"),
+            num_estimators=2,
         )
+
+        reference = _uncompiled(model)
+        for query in (x[64:72], x[72:75]):
+            torch.testing.assert_close(
+                actual=model.predict(query).numerical,
+                expected=reference.predict(query).numerical,
+                atol=1e-4,
+                rtol=1e-4,
+            )
     assert counter.frame_count == 1
 
 
