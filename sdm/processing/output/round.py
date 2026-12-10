@@ -38,6 +38,6 @@ class RoundIntegers(TargetAwareEnsembleProcessor):
         groups = []
         for group in ensemble_table._iter_groups():
             values = group.numerical.unflatten(-1, (mask.size(-2), -1))
-            values = torch.where(mask, values.round(), values)
+            values = values.round().where(mask, values)
             groups.append(group.replace_blocks(numerical=values.flatten(-2)))
         return ensemble_table.replace_groups(groups)

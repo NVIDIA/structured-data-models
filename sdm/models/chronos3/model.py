@@ -26,20 +26,14 @@ from sdm.models.chronos3.block import Chronos3Block
 from sdm.models.chronos3.ckpt import remap_ckpt
 from sdm.models.chronos3.recipe import default_recipe
 from sdm.models.chronos3.util import (
+    QUANTILES,
     first_observed,
     frame_features,
     instance_norm,
+    quantile_increments,
 )
 from sdm.nn import ResidualMLP, RMSNorm
 from sdm.tensor.table import TableSchema
-
-QUANTILES = (
-    0.001,
-    0.005,
-    *[i / 100 for i in range(1, 100)],
-    0.995,
-    0.999,
-)
 
 
 class Chronos3(ICLModel):
@@ -326,15 +320,7 @@ class _Chronos3(torch.nn.Module):
             activation=SiLU(),
             **factory_kwargs,
         )
-        # Non-crossing quantiles: softplus increments from the median, scaled
-        # by the gaps of standard normal quantiles:
-        levels = torch.tensor(QUANTILES, dtype=torch.float64)
-        gaps = torch.special.ndtri(levels).diff() / math.log(2.0)
-        median = QUANTILES.index(0.5)
-        increments = torch.cat(
-            [gaps[:median], gaps.new_zeros(1), gaps[median:]]
-        )
-        self.register_buffer("increments", increments.float().to(device))
+        self.register_buffer("increments", quantile_increments().to(device))
 
     def forward(
         self,
@@ -368,8 +354,8 @@ class _Chronos3(torch.nn.Module):
             value=torch.nan,
         )
         x = torch.cat([values, future], dim=-1)
-        mask = ~x.isnan()
-        x = x.masked_fill(~mask, 0.0)
+        observed = ~x.isnan()
+        x = x.where(observed, 0.0)
         time = torch.arange(
             -values.size(-1),
             future.size(-1),
@@ -377,12 +363,12 @@ class _Chronos3(torch.nn.Module):
             dtype=torch.float32,
         )
         time = (time / self.time_scale).expand_as(x)
-        x = torch.stack([time, x, mask.float()], dim=-2)
+        x = torch.stack([time, x, observed.float()], dim=-2)
         x = x.unflatten(-1, (-1, self.patch_size))  # [G, V, 3, N, P]
         x = self.patch_embedding(x.transpose(-3, -2).flatten(-2))
         num_patches = values.size(-1) // self.patch_size
         patch_mask = (
-            mask[..., : values.size(-1)]
+            observed[..., : values.size(-1)]
             .unflatten(-1, (num_patches, self.patch_size))
             .any(dim=-1)
         )  # [G, V, N]
@@ -425,17 +411,22 @@ class _Chronos3(torch.nn.Module):
         time_len = keep[..., :-num_output_patches].sum(dim=-1)
 
         context_positions = slice(3, 3 + num_patches)
-        for i, block in enumerate(self.blocks):
+        for block in self.blocks[:-1]:
             x = block(
                 x,
                 keep=keep,
                 pos=pos,
                 time_len=time_len,
                 context=context_positions,
-                num_queries=num_output_patches
-                if i == len(self.blocks) - 1
-                else None,
             )
+        x = self.blocks[-1](  # Only forecast positions.
+            x,
+            keep=keep,
+            pos=pos,
+            time_len=time_len,
+            context=context_positions,
+            num_queries=num_output_patches,
+        )
         x = self.norm(x)
 
         out = self.head(x).float()  # [G, V, N_out, Q * P]
