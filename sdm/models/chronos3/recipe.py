@@ -6,8 +6,17 @@ import sdm.processing as sp
 
 def default_recipe(num_quantiles: int) -> sp.Recipe:  # noqa: D103
     return sp.Recipe(
-        features=_flip(),
-        target=_flip(),
+        # Negate every second estimator for symmetric averaging:
+        features=sp.Choice(
+            sp.Identity(),
+            sp.FlipSign(probability=1.0),
+            method="round_robin",
+        ),
+        target=sp.Choice(
+            sp.Identity(),
+            sp.FlipSign(probability=1.0),
+            method="round_robin",
+        ),
         output=sp.Sequential(
             sp.SortQuantiles(num_quantiles=num_quantiles),
             sp.KeepFirstAtZeroMinimum(),
@@ -15,13 +24,4 @@ def default_recipe(num_quantiles: int) -> sp.Recipe:  # noqa: D103
             sp.ClipNonnegative(),
             sp.RoundIntegers(),
         ),
-    )
-
-
-def _flip() -> sp.Choice:
-    # Negate every second estimator for symmetric averaging:
-    return sp.Choice(
-        sp.Identity(),
-        sp.FlipSign(probability=1.0),
-        method="round_robin",
     )
