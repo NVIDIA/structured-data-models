@@ -78,7 +78,14 @@ def compile_model(
     kwargs = {"dynamic": False, "isolate_recompiles": True} | kwargs
     # A copy, as `torch.compile` removes entries of the options, which the
     # models of all tasks share.
-    if kwargs.get("options") is not None:
+    if (
+        kwargs.get("backend", "inductor") == "inductor"
+        and kwargs.get("mode") is None
+    ):
+        kwargs["options"] = {"allow_buffer_reuse": False} | dict(
+            kwargs.get("options") or {}
+        )
+    elif kwargs.get("options") is not None:
         kwargs["options"] = dict(kwargs["options"])
     return torch.compile(model, **kwargs)
 
