@@ -431,7 +431,6 @@ def test_sdpa_lse_edge_cases(device: torch.device) -> None:
     key = torch.randn(2, 3, 2, 8, device=device)
     value = torch.randn(2, 3, 2, 16, device=device)
 
-    # Queries without keys give zeros and a log-sum-exp of `-inf`:
     out, lse = module(query, key[:, :0], value[:, :0], return_lse=True)
     torch.testing.assert_close(out, query.new_zeros(2, 5, 4, 16))
     torch.testing.assert_close(lse, query.new_full((2, 5, 4), -torch.inf))
@@ -442,7 +441,6 @@ def test_sdpa_lse_edge_cases(device: torch.device) -> None:
     assert out.size() == (0, 5, 4, 16)
     assert lse.size() == (0, 5, 4)
 
-    # A single key gets all the attention:
     out, lse = module(query, key[:, :1], value[:, :1], return_lse=True)
     torch.testing.assert_close(
         actual=out,

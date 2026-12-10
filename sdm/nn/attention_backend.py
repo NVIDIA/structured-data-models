@@ -151,7 +151,6 @@ class TorchAttentionBackend(AttentionBackend):
             and seqused_key_value is None
             and not is_causal
             and dropout_p == 0.0
-            # The log-sum-exp of the efficient kernel has no gradient:
             and not (
                 torch.is_grad_enabled()
                 and (
@@ -160,7 +159,6 @@ class TorchAttentionBackend(AttentionBackend):
                     or value.requires_grad
                 )
             )
-            # Off CUDA, a float32 computation returns the log-sum-exp:
             and (not query.is_cuda or _supports_efficient(query, key, value))
         )
 
@@ -299,13 +297,10 @@ def _output_dtype(query: Tensor) -> torch.dtype:
     return query.dtype
 
 
-# CUDA attention kernels accept at most 65,535 batch entries.
 _MAX_BATCH_SIZE = 65_535
 
 
 def _supports_efficient(query: Tensor, key: Tensor, value: Tensor) -> bool:
-    # Stand-ins with the shapes and dtype of the inputs of
-    # `_efficient_attention`, without copying the inputs:
     dtype = _output_dtype(query)
     batch_size = min(query.size(0), _MAX_BATCH_SIZE)
     q, k, v = (
@@ -365,7 +360,6 @@ def _math_attention(
     scale: float | None,
 ) -> tuple[Tensor, Tensor]:  # [B, Q, Hq, Cv], [B, Q, Hq]
     with torch.autocast(query.device.type, enabled=False):
-        # Each key/value head serves a group of query heads:
         query = query.float().unflatten(-2, (key.size(-2), -1))
         scale = query.size(-1) ** -0.5 if scale is None else scale
         logits = torch.einsum(
