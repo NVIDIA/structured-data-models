@@ -1,0 +1,64 @@
+{
+  "benchmark": "TALENT",
+  "model": "TabFM",
+  "commit": "4b4b1f3d460eab73e6b5005e6229fa378716caed",
+  "gpu": "RTX PRO 6000 Blackwell Server Edition",
+  "gpu_count": 1,
+  "settings": [
+    "16-bit",
+    "fp8",
+    "int8"
+  ],
+  "start": "2026-12-08T21:04:42Z",
+  "end": "2026-12-10T01:40:26Z",
+  "datasets": 300,
+  "excluded_datasets": [
+    "ASP-POTASSCO-classification",
+    "UJI_Pen_Characters",
+    "helena",
+    "internet_usage",
+    "kr-vs-k",
+    "kropt",
+    "letter",
+    "one-hundred-plants-margin",
+    "one-hundred-plants-shape",
+    "one-hundred-plants-texture",
+    "texture",
+    "walking-activity"
+  ],
+  "excluded_reason": "more than 10 classes (TabFM limit)",
+  "min_context_rows_8bit": 0,
+  "local_changes": [
+    "MIN_CONTEXT_ROWS = 0 in benchmark/tabular/fp8.py (local_changes.patch)"
+  ],
+  "datasets_8bit": 288,
+  "timing_reliable": "no",
+  "timing_unreliable_reason": "GPU had lifetime SW thermal slowdown (~48 s); judged unreliable under one-strike rule",
+  "timing_rerun_needed": [
+    "16-bit",
+    "fp8",
+    "int8"
+  ],
+  "command": {
+    "16-bit": "python -m benchmark.tabular.talent.main --model tabfm --dataset-path <dataset-path> --output-dir <output-dir> --dataset <dataset>",
+    "fp8": "python -m benchmark.tabular.talent.main --model tabfm --dataset-path <dataset-path> --output-dir <output-dir> --dataset <dataset> --attention-backend fp8",
+    "int8": "python -m benchmark.tabular.talent.main --model tabfm --dataset-path <dataset-path> --output-dir <output-dir> --dataset <dataset> --attention-backend sage"
+  },
+  "harness": {
+    "talent": "14869a7",
+    "talent_results_for_ranks": "08301d6"
+  },
+  "env": {
+    "python": "3.12",
+    "torch": "2.15.0+cu132",
+    "torch_cuda": "13.2",
+    "triton": "3.9.0",
+    "driver": "595.71.05",
+    "vars": null
+  },
+  "timing_reliability_reason": "All results ran on a GPU with recorded thermal slowdown (one-strike rule); no throttling was observed during this run itself.",
+  "timing_unreliable_results": "all",
+  "timing_reliable_results_count": 0,
+  "timing_unreliable_results_count": 864,
+  "timing_unknown_results_count": 0
+}
