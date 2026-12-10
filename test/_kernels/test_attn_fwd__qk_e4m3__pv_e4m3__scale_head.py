@@ -34,6 +34,11 @@ def quantize(x: Tensor) -> tuple[Tensor, Tensor]:
     )
 
 
+def relative_rms(actual: Tensor, expected: Tensor) -> float:
+    error = (actual.float() - expected.float()).square().mean().sqrt()
+    return (error / expected.float().square().mean().sqrt()).item()
+
+
 @pytest.mark.parametrize(
     ("batch", "queries", "context"), [(2, 129, 513), (1, 129, 8192)]
 )
@@ -141,18 +146,14 @@ def test_periodic_attention_matches_cached_query_slice(
             128,
             **opts,
         )
-        torch.testing.assert_close(
-            cached, full[:, :, -129:], rtol=1e-3, atol=2e-5
-        )
         reference = torch.nn.functional.scaled_dot_product_attention(
             q[:, :, -129:], k, v
         )
-        relative_rms = (
-            (cached.float() - reference.float()).square().mean()
-            / reference.float().square().mean()
-        ).sqrt()
-        assert relative_rms < 0.08
-        assert cached.isfinite().all()
+
+    # The cached slice may split the context and round weights differently.
+    assert relative_rms(cached, full[:, :, -129:]) < 0.05
+    assert relative_rms(cached, reference) < 0.08
+    assert cached.isfinite().all()
 
 
 @pytest.mark.parametrize("optimized", [False, True])
@@ -251,3 +252,77 @@ def test_invalid_attention_launch(query_heads: int, kv_heads: int) -> None:
             dtype=torch.float16,
             query_tile=64,
         )
+
+
+@pytest.mark.parametrize(
+    ("query_heads", "kv_heads", "channels"),
+    [(16, 2, 64), (8, 8, 128), (8, 1, 256)],
+)
+def test_few_rows_match_many_rows(
+    query_heads: int, kv_heads: int, channels: int
+) -> None:
+    # A call with few query rows splits the context over programs; its rows
+    # must match the same rows of a call with many rows up to FP8 rounding.
+    with torch.inference_mode():
+        # Heads of different magnitudes catch scales read for the wrong head.
+        q = torch.randn(2, query_heads, 8192, channels, device="cuda")
+        q = (
+            q
+            * torch.linspace(0.2, 1, query_heads, device="cuda")[:, None, None]
+        ).half()
+        k = torch.randn(2, kv_heads, 30001, channels, device="cuda").half()
+        v = torch.randn(k.shape, device="cuda")
+        v = (
+            v * torch.arange(1, kv_heads + 1, device="cuda")[:, None, None]
+        ).half()
+        q8, qs = quantize(q)
+        k8, ks = quantize(k)
+        v8, vs = quantize(v)
+
+        def attend(q8: Tensor) -> Tensor:
+            return attn_fwd__qk_e4m3__pv_e4m3__scale_head(
+                q=q8,
+                k=k8,
+                v=v8.transpose(-1, -2).contiguous(),
+                qs=qs,
+                ks=ks,
+                vs=vs,
+                dtype=q.dtype,
+                query_tile=128,
+            )
+
+        out = attend(q8)
+        actual = attend(q8[:, :, -20:].contiguous())
+        expected = torch.nn.functional.scaled_dot_product_attention(
+            q[:, :, -20:].float(), k.float(), v.float(), enable_gqa=True
+        )
+
+    assert actual.isfinite().all()
+    assert relative_rms(actual, out[:, :, -20:]) < 0.08
+    assert relative_rms(actual, expected) < 0.08
+
+
+def test_group_larger_than_split_tile() -> None:
+    with torch.inference_mode():
+        q = torch.randn(1, 256, 16, 64, device="cuda", dtype=torch.float16)
+        k = torch.randn(1, 1, 4097, 64, device="cuda", dtype=torch.float16)
+        v = torch.randn_like(k)
+        q8, qs = quantize(q)
+        k8, ks = quantize(k)
+        v8, vs = quantize(v)
+        actual = attn_fwd__qk_e4m3__pv_e4m3__scale_head(
+            q=q8,
+            k=k8,
+            v=v8.transpose(-1, -2).contiguous(),
+            qs=qs,
+            ks=ks,
+            vs=vs,
+            dtype=q.dtype,
+            query_tile=128,
+        )
+        expected = torch.nn.functional.scaled_dot_product_attention(
+            q, k, v, enable_gqa=True
+        )
+
+    assert actual.isfinite().all()
+    assert relative_rms(actual, expected) < 0.08

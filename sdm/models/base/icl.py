@@ -69,12 +69,7 @@ class ICLModel(Model):
     #: Whether this model supports additional related context.
     supports_related_tables: ClassVar[bool]
 
-    #: The groups of attention layers in this model.
     attention_groups: ClassVar[tuple[str, ...]] = ()
-
-    #: The dimensions whose sizes compiled predictions may keep dynamic, by
-    #: name, and their index in the query, see
-    #: :class:`~sdm.models.CompilationConfig`.
     supported_dynamic_dims: ClassVar[Mapping[str, int]] = {
         "rows": -2,
         "columns": -1,
@@ -486,7 +481,6 @@ class ICLModel(Model):
         r"""Predict unseen query examples.
 
         .. note::
-
             This method requires a prior call to :meth:`fit`.
 
         Args:
@@ -615,6 +609,20 @@ class ICLModel(Model):
             inference_mode("grad" if requires_grad else "inference"),
         ):
             return recipe_execution.transform_output(outs)
+
+    @property
+    def recipe(self) -> Recipe:
+        r"""The fitted recipe.
+
+        .. note::
+            This property requires a prior call to :meth:`fit`.
+        """
+        if self._cache is None:
+            raise RuntimeError(
+                f"{self.__class__.__name__!r} not yet fitted. Make sure to "
+                f"call '{self.__class__.__name__}.fit()' before."
+            )
+        return cast(RecipeExecution, self._cache["recipe_execution"]).recipe
 
     # Compiled Predictions ####################################################
 

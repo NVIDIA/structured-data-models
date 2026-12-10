@@ -48,6 +48,9 @@ python -m benchmark.tabular.talent.main \
   --dataset Bank_Customer_Churn_Dataset
 ```
 
+Pass `--compile` to run predictions compiled with `torch.compile`, after an untimed warm-up compiles them on synthetic data.
+Results are saved as `<model>-compile`.
+
 ## Fine-tuning
 
 Add `--finetune` to fine-tune every parameter of the selected `--model` on each dataset's training split before evaluating (see `benchmark/tabular/finetune.py`). Unlike TabArena/BeyondArena's dedicated `-ft` model choices, this is a flag applied to whichever model you picked. `--model kumo-tabular-small-ft` is `kumo-tabular-small` capped at 10 classes, for fine-tuning stability on multiclass datasets:

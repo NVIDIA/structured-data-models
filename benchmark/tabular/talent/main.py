@@ -24,6 +24,7 @@ from benchmark.tabular.talent.models import (
     MODEL_CONFIGS,
     UnsupportedDatasetError,
     register_sdm_method,
+    warmup_compile,
 )
 
 SEED_NUM = 15
@@ -72,6 +73,11 @@ parser.add_argument(
     help="'fp8' runs FP8 attention and 'sage' SageAttention2++-style INT8 "
     "attention on datasets large enough to benefit.",
 )
+parser.add_argument(
+    "--compile",
+    action="store_true",
+    help="Enable torch.compile. A warm-up step compiles the graphs first.",
+)
 args = parser.parse_args()
 if args.attention_backend != "torch" and args.finetune:
     raise ValueError(
@@ -79,6 +85,8 @@ if args.attention_backend != "torch" and args.finetune:
         "inference for now; drop --finetune or --attention-backend "
         f"{args.attention_backend}."
     )
+if args.compile and args.finetune:
+    raise ValueError("--compile is only supported for inference for now.")
 
 register_sdm_method()
 root = args.dataset_path.resolve()
@@ -117,6 +125,14 @@ config = {
 if args.attention_backend != "torch":
     model_label += f"-{args.attention_backend}"
     method += f"-{args.attention_backend.upper()}"
+if args.compile:
+    config["general"]["compile"] = True
+    model_label += "-compile"
+    method += "-Compiled"
+    with torch._dynamo.config.patch(fail_on_recompile_limit_hit=True):
+        warmup_compile(config)
+    # No timed fit or prediction may compile.
+    torch.compiler.set_stance("fail_on_recompile")
 
 failed = False
 for dataset in datasets:
