@@ -64,16 +64,12 @@ Homepage = "https://github.com/NVIDIA/structured-data-models"
 Repository = "https://github.com/NVIDIA/structured-data-models"
 Issues = "https://github.com/NVIDIA/structured-data-models/issues"
 
-[project.optional-dependencies]
-prior = [
-    "scikit-learn",
-]
-
 [dependency-groups]
 test-cpu = [
     "pytest",
     "pytest-cov",
     "pandas",
+    "scikit-learn",
     "pyg-lib; sys_platform == 'linux'",
     "transformers>=5.15",
     "accelerate",

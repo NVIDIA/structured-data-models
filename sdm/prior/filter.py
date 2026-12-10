@@ -29,6 +29,9 @@ def should_drop(
     one-hot encoding classification targets. A bootstrap test measures
     whether the probe improves on the baseline.
 
+    Enabling either filter requires ``scikit-learn``. Install it with
+    ``pip install scikit-learn``.
+
     Args:
         x: Features with shape ``[R, C]`` for rows and columns.
         y: Targets with shape ``[R]``; classification labels are
