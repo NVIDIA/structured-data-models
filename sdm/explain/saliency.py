@@ -52,7 +52,7 @@ class SaliencyExplainer:
 
         # "signal" attributions:
         out["signal"].numerical.squeeze()
-        # [1.2706, 1.1697, 1.8769]
+        # [5.7793, 4.3657, 7.9020]
 
         # "noise" attributions:
         out["noise"].numerical.squeeze()
@@ -106,11 +106,10 @@ class SaliencyExplainer:
             The gradients of shape ``[..., R, D]``.
         """
         input_callback = TrackInputGradients()
-        output_callback = TrackModelOutputs()
-        model.predict(
+        out = model.predict(
             x=x,
             related_tables=related_tables,
-            callbacks=[input_callback, output_callback],
+            callbacks=[input_callback],
         )
         if len(input_callback.inputs) != 1:
             raise RuntimeError(
@@ -119,7 +118,7 @@ class SaliencyExplainer:
 
         x, related_tables = input_callback.inputs[0]
         x_grad, *related_tables_grad = torch.autograd.grad(
-            outputs=output_callback.outputs[0][output].numerical.sum(),
+            outputs=out[output].numerical.sum(),
             inputs=[x.numerical]
             + (
                 [table.numerical for table in related_tables.tables.values()]
@@ -193,16 +192,3 @@ class TrackInputGradients(Callback):  # noqa: D101
             )
         self.inputs.append((x, related_tables))
         return x, related_tables
-
-
-class TrackModelOutputs(Callback):  # noqa: D101
-    def __init__(self) -> None:
-        self.outputs: list[TableTensor] = []
-
-    def on_model_forward_end(  # noqa: D102
-        self,
-        model: torch.nn.Module,
-        out: TableTensor,
-    ) -> TableTensor:
-        self.outputs.append(out)
-        return out
