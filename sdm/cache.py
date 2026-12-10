@@ -23,6 +23,18 @@ from torch import Tensor
 from sdm._memory import set_pinned_max_round_threshold
 from sdm.tensor.mixin import DeviceMixin
 
+_triton_dequantize_per_head: (
+    Callable[[Tensor, Tensor, torch.dtype], Tensor] | None
+) = None
+try:
+    from sdm._kernels.triton.fp8_dequantize import (
+        dequantize_per_head as _triton_dequantize_per_head_impl,
+    )
+except ImportError:
+    pass
+else:
+    _triton_dequantize_per_head = _triton_dequantize_per_head_impl
+
 
 def _mark_dynamic(
     tensor: Tensor,
@@ -173,6 +185,34 @@ class Float8Tensor(QuantizedTensor):
         return cls(qdata=qdata, scale=scale.float())
 
     def dequantize(self, dtype: torch.dtype) -> Tensor:  # noqa: D102
+        if (
+            _triton_dequantize_per_head is not None
+            and self.qdata.is_cuda
+            and not torch.compiler.is_compiling()
+            and type(self.qdata) is Tensor
+            and type(self.scale) is Tensor
+            and self.qdata.dim() == 4
+            and self.qdata.size(-1) == 64
+            and self.qdata.size(0) < 65536
+            and 1 << 20 <= self.qdata.numel() <= (1 << 31) - 2048
+            and self.scale.shape
+            == (self.qdata.size(0), 1, self.qdata.size(-2), 1)
+            and self.scale.device == self.qdata.device
+            and not self.qdata.is_neg()
+            and not self.scale.is_neg()
+            and dtype in {torch.float16, torch.bfloat16, torch.float32}
+            and not torch.is_grad_enabled()
+            and torch.autograd.forward_ad._current_level < 0
+            and not torch._C._are_functorch_transforms_active()
+            and not torch._C._len_torch_dispatch_stack()
+            and not torch._C._dispatch_tls_is_dispatch_key_included(
+                torch._C.DispatchKey.PreDispatch
+            )
+            and not torch._C._is_torch_function_mode_enabled()
+            and torch.cuda.get_device_capability(self.qdata.device) >= (8, 9)
+        ):
+            return _triton_dequantize_per_head(self.qdata, self.scale, dtype)
+
         # Fused attention kernels require channels with unit stride:
         qdata = self.qdata.to(dtype, memory_format=torch.contiguous_format)
         return qdata.mul_(self.scale)
