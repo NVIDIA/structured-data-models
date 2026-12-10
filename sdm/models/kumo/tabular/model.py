@@ -5,21 +5,31 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from typing import Any, ClassVar, Literal, cast
 
 import torch
 from torch import Tensor
 from torch.nn import Identity, Linear, ModuleDict
+from torch.nn.modules import module as torch_module
 
 from sdm import Recipe, RelatedTables, Stype, TableTensor, Task, TaskLike
 from sdm.cache import Cache
-from sdm.models import ECOC, CompilationConfig, ICLModel
+from sdm.models import ECOC, Callback, CompilationConfig, ICLModel
 from sdm.models._huggingface import download_checkpoint
 from sdm.models.kumo.tabular.icl import ICLBlock
 from sdm.models.kumo.tabular.recipe import default_recipe
 from sdm.models.kumo.tabular.row_embedding import RowEmbedding
-from sdm.nn.attention_backend import AttentionBackend, _per_group
+from sdm.nn.attention import SDPA
+from sdm.nn.attention_backend import (
+    AttentionBackend,
+    FlashAttention3Backend,
+    FP8AttentionBackend,
+    FP8DynamicAttentionBackend,
+    SageAttentionBackend,
+    TorchAttentionBackend,
+    _per_group,
+)
 
 MODEL_KWARGS: dict[str, dict[str, Any]] = {
     "small": {
@@ -65,6 +75,13 @@ MODEL_KWARGS: dict[str, dict[str, Any]] = {
 
 
 _QUANTILE_COLUMNS = tuple(f"q{i:03d}" for i in range(1, 1000))
+_BUILTIN_ATTENTION_BACKENDS = {
+    FlashAttention3Backend,
+    FP8AttentionBackend,
+    FP8DynamicAttentionBackend,
+    SageAttentionBackend,
+    TorchAttentionBackend,
+}
 
 
 class KumoTabular(ICLModel):
@@ -182,6 +199,96 @@ class KumoTabular(ICLModel):
             self._load_from_pretrained(size, device=device)
 
         self.eval()
+
+    def predict(
+        self,
+        x: Tensor | TableTensor,
+        related_tables: RelatedTables | None = None,
+        *,
+        callbacks: Sequence[Callback] | None = None,
+        query_batch_size: int | None = None,
+    ) -> TableTensor:
+        r"""Predict query rows, optionally splitting them into smaller batches.
+
+        With the default recipe and CPU-offloaded estimator caches, adjacent
+        query batches can share the same cache transfer on CUDA.
+        Accessing the fitted recipe keeps each query batch independent, so
+        callers can customize the processing steps.
+
+        Args:
+            x: Query features with shape ``[..., R, D]``.
+            related_tables: Related context passed to the underlying model.
+            callbacks: Callbacks applied to each model call.
+            query_batch_size: Maximum query rows in a batch, or ``None`` to
+                predict all rows together.
+
+        Returns:
+            Predictions for all query rows in their original order.
+        """
+        predict = super().predict
+        if query_batch_size is None:
+            return predict(x, related_tables, callbacks=callbacks)
+        if query_batch_size <= 0:
+            raise ValueError("'query_batch_size' must be positive")
+        if x.size(-2) <= query_batch_size:
+            return predict(x, related_tables, callbacks=callbacks)
+
+        chunks = x.split(query_batch_size, dim=-2)
+        requires_grad = (
+            x.numerical if isinstance(x, TableTensor) else x
+        ).requires_grad
+        # Bound the query rows prepared together during each cache transfer.
+        window = min(8, 1024 // query_batch_size)
+        if (
+            window <= 1
+            or self.training
+            or not self._can_reuse_query_cache()
+            or x.device.type != "cuda"
+            or related_tables is not None
+            or callbacks
+            or requires_grad
+            or type(self) is not KumoTabular
+            or "_forward" in vars(self)
+            or type(x) not in (Tensor, TableTensor)
+            or torch.compiler.is_compiling()
+            or torch._C._len_torch_dispatch_stack()
+            or torch._C._dispatch_tls_is_dispatch_key_included(
+                torch._C.DispatchKey.PreDispatch
+            )
+            or torch._C._is_torch_function_mode_enabled()
+            or torch_module._global_forward_pre_hooks
+            or torch_module._global_forward_hooks
+            or any(
+                module.training
+                or "forward" in vars(module)
+                or module._forward_pre_hooks
+                or module._forward_hooks
+                or (
+                    isinstance(module, SDPA)
+                    and (
+                        type(module.backend) not in _BUILTIN_ATTENTION_BACKENDS
+                        or "forward" in vars(module.backend)
+                        or "supports" in vars(module.backend)
+                    )
+                )
+                for module in self.modules()
+            )
+        ):
+            results = [
+                predict(chunk, related_tables, callbacks=callbacks)
+                for chunk in chunks
+            ]
+        else:
+            results = [
+                result
+                for start in range(0, len(chunks), window)
+                for result in self._predict_window(
+                    chunks[start : start + window]
+                )
+            ]
+        return cast(
+            TableTensor, torch.cat(cast(list[Tensor], results), dim=-2)
+        )
 
     def default_recipe(self) -> Recipe:
         r"""

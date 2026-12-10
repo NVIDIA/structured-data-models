@@ -46,6 +46,7 @@ class RecipeExecution:
 
     def __init__(self, recipe: Recipe) -> None:
         self.recipe = recipe
+        self._recipe_exposed = False
 
         self._related_processors: Mapping[str, EnsembleProcessor] | None = None
         self._related_locations: (

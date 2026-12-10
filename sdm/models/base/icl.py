@@ -375,6 +375,7 @@ class ICLModel(Model):
             recipe_execution=recipe_execution,
             kwargs=kwargs,
             num_batches=len(batches),
+            reuse_query_cache=offload_cache and recipe is None,
         )
         for i, batch in enumerate(batches):
             with inference_mode("no_grad"):
@@ -516,39 +517,15 @@ class ICLModel(Model):
             outs: list[TableTensor] = []
             start = 0
             for cache in caches:
-                x_schemas = cast(tuple[TableSchema, ...], cache["x_schemas"])
-                batch_queries = [
-                    self._prepare_query(
-                        query=query,
-                        x_schema=x_schema,
-                        related_tables_schema=cast(
-                            "RelatedTablesSchema | None",
-                            cache["related_tables_schema"],
-                        ),
-                        callbacks=callbacks,
-                    )
-                    for query, x_schema in zip(
-                        queries[start : start + len(x_schemas)],
-                        x_schemas,
-                        strict=True,
-                    )
-                ]
-                start += len(x_schemas)
-
-                outs += self._forward_batch(
-                    contexts=None,
-                    queries=batch_queries,
-                    cache=cache,
-                    categorical_mask=cast(Tensor, cache["categorical_mask"]),
-                    class_values=cast(
-                        "Sequence[tuple[Any, ...] | None] | None",
-                        cache["class_values"],
-                    ),
-                    callbacks=callbacks,
-                    requires_grad=requires_grad,
-                    generator=None,
-                    **cast(dict[str, Any], self._cache["kwargs"]),
+                values, start = self._predict_cache_batch(
+                    queries,
+                    start,
+                    cache,
+                    callbacks,
+                    requires_grad,
+                    cast(dict[str, Any], self._cache["kwargs"]),
                 )
+                outs.extend(values)
 
         # Regression: invert target before stacking estimator outputs.
         if cast(Cache, self._cache[0])["classes"] is None:
@@ -582,7 +559,101 @@ class ICLModel(Model):
         .. note::
             This property requires a prior call to :meth:`fit`.
         """
-        return self._recipe_execution.recipe
+        execution = self._recipe_execution
+        # Callers can replace recipe steps with order-dependent processors.
+        execution._recipe_exposed = True
+        return execution.recipe
+
+    def _can_reuse_query_cache(self) -> bool:
+        cache = self._cache
+        return (
+            cache is not None
+            and bool(cache.get("reuse_query_cache", False))
+            and not cast(
+                RecipeExecution, cache["recipe_execution"]
+            )._recipe_exposed
+        )
+
+    def _predict_cache_batch(
+        self,
+        queries: Sequence[MemberQuery],
+        start: int,
+        cache: Cache,
+        callbacks: Sequence[Callback],
+        requires_grad: bool,
+        options: dict[str, Any],
+    ) -> tuple[list[TableTensor], int]:
+        x_schemas = cast(tuple[TableSchema, ...], cache["x_schemas"])
+        stop = start + len(x_schemas)
+        related_schema = cast(
+            "RelatedTablesSchema | None", cache["related_tables_schema"]
+        )
+        batch_queries = [
+            self._prepare_query(query, x_schema, related_schema, callbacks)
+            for query, x_schema in zip(
+                queries[start:stop], x_schemas, strict=True
+            )
+        ]
+        values = self._forward_batch(
+            contexts=None,
+            queries=batch_queries,
+            cache=cache,
+            categorical_mask=cast(Tensor, cache["categorical_mask"]),
+            class_values=cast(
+                "Sequence[tuple[Any, ...] | None] | None",
+                cache["class_values"],
+            ),
+            callbacks=callbacks,
+            requires_grad=requires_grad,
+            generator=None,
+            **options,
+        )
+        return values, stop
+
+    @torch.inference_mode()
+    def _predict_window(
+        self, chunks: Sequence[Tensor | TableTensor]
+    ) -> list[TableTensor]:
+        """Reuse each estimator cache across a group of query chunks."""
+        if not chunks:
+            return []
+        if self.training or self._cache is None:
+            raise RuntimeError(
+                "Windowed prediction requires a fitted eval model"
+            )
+        device = chunks[0].device
+        cache = self._cache
+        recipe = cast(RecipeExecution, cache["recipe_execution"])
+        options = cast(dict[str, Any], cache["kwargs"])
+        batches = [
+            cast(Cache, cache[i])
+            for i in range(cast(int, cache["num_batches"]))
+        ]
+        if batches[0]["related_tables_schema"] is not None:
+            raise ValueError(
+                "Windowed prediction does not support related tables"
+            )
+
+        outs: list[list[TableTensor]] = [[] for _ in chunks]
+        with self._prefetch(items=batches, device=device) as caches:
+            with torch.amp.autocast(device.type, enabled=False):
+                queries = [recipe.transform(chunk, None) for chunk in chunks]
+            start = 0
+            for estimator_cache in caches:
+                stop = start
+                for query, out in zip(queries, outs, strict=True):
+                    values, stop = self._predict_cache_batch(
+                        query, start, estimator_cache, (), False, options
+                    )
+                    out.extend(values)
+                start = stop
+
+        with torch.amp.autocast(device.type, enabled=False):
+            if batches[0]["classes"] is None:
+                outs = [
+                    list(recipe.inverse_transform_target(out)) for out in outs
+                ]
+            return [recipe.transform_output(out) for out in outs]
 
     # Compiled Predictions ####################################################
 
