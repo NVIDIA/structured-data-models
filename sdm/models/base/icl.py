@@ -329,11 +329,9 @@ class ICLModel(Model):
             kv_cache_format: The format name for keys and values cached
                 for :meth:`predict`, or ``None`` to keep them as computed.
                 To list the supported formats, call
-                ``KVCacheFormat.list_registry()``. Pass a mapping keyed by
-                :attr:`attention_groups` to set per-group formats. Omitted
-                groups keep keys and values as computed. Unknown groups
-                raise a :class:`ValueError`. Models without attention groups
-                accept ``None`` only.
+                ``KVCacheFormat.list_registry()``. Pass a mapping to set per
+                attention group formats. Omitted groups keep keys and values as
+                computed.
             kwargs: Additional keyword arguments passed to the model.
         """
         if context_only_columns and not self.supports_context_only_columns:
@@ -521,10 +519,6 @@ class ICLModel(Model):
                 ).tables,
             )
 
-        recipe_execution = cast(
-            RecipeExecution,
-            self._cache["recipe_execution"],
-        )
         with self._prefetch(
             items=[
                 cast(Cache, self._cache[i])
@@ -542,7 +536,7 @@ class ICLModel(Model):
                     else "inference"
                 ),
             ):
-                queries = recipe_execution.transform(x, related_tables)
+                queries = self._recipe_execution.transform(x, related_tables)
 
             outs: list[TableTensor] = []
             start = 0
@@ -587,13 +581,24 @@ class ICLModel(Model):
                 torch.amp.autocast(x.device.type, enabled=False),
                 inference_mode("grad" if requires_grad else "inference"),
             ):
-                outs = list(recipe_execution.inverse_transform_target(outs))
+                outs = list(
+                    self._recipe_execution.inverse_transform_target(outs)
+                )
 
         with (
             torch.amp.autocast(x.device.type, enabled=False),
             inference_mode("grad" if requires_grad else "inference"),
         ):
-            return recipe_execution.transform_output(outs)
+            return self._recipe_execution.transform_output(outs)
+
+    @property
+    def _recipe_execution(self) -> RecipeExecution:
+        if self._cache is None:
+            raise RuntimeError(
+                f"{self.__class__.__name__!r} not yet fitted. Make sure to "
+                f"call '{self.__class__.__name__}.fit()' before."
+            )
+        return cast(RecipeExecution, self._cache["recipe_execution"])
 
     @property
     def recipe(self) -> Recipe:
@@ -602,12 +607,7 @@ class ICLModel(Model):
         .. note::
             This property requires a prior call to :meth:`fit`.
         """
-        if self._cache is None:
-            raise RuntimeError(
-                f"{self.__class__.__name__!r} not yet fitted. Make sure to "
-                f"call '{self.__class__.__name__}.fit()' before."
-            )
-        return cast(RecipeExecution, self._cache["recipe_execution"]).recipe
+        return self._recipe_execution.recipe
 
     # Compiled Predictions ####################################################
 
