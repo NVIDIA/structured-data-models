@@ -23,12 +23,12 @@ x_context = table[:500].drop_columns("MedHouseVal")
 y_context = table[:500, "MedHouseVal"]
 x_query = table[500:].drop_columns("MedHouseVal")
 output = "q500"  # Explain the predicted median.
+importance: dict[str, pd.Series] = {}
 
 model = sdm.models.TabICLv2(task="regression", device=device)
 model.fit(x_context, y_context)
 y_pred = model.predict(x_query)[output]
 
-importance: dict[str, pd.Series] = {}
 # Captum ######################################################################
 processor = model.recipe.features
 x = processor.transform(x_query)
@@ -41,8 +41,7 @@ def forward(values: torch.Tensor) -> torch.Tensor:  # [R, D] -> [R]
     return model.predict(table)[output].numerical.squeeze(-1)
 
 
-# Disable the recipe stages while attributing the model output:
-model.recipe.features = None
+model.recipe.features = None  # Don't pre-process features twice:
 attributions = {
     "Integrated Gradients": captum.attr.IntegratedGradients(forward).attribute(
         inputs=x.numerical,
@@ -99,9 +98,6 @@ importance["Partial Dependence"] = pd.Series(
         for name, (_, curve) in partial_dependence.items()
     }
 )
-
-# 2. Drop columns from both context and query (what each column adds when the
-# model refits its context and can fall back on the remaining columns):
 
 # Recontextualized Shapley ####################################################
 recontextualized = sdm.explain.RecontextualizedShapleyExplainer()(
