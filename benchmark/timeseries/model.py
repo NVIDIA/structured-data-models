@@ -18,6 +18,7 @@ class ModelConfig:
     max_context_size: int | None = None
     max_variates: int | None = None
     cross_learning: bool = False
+    max_batch_series: int | None = None
 
 
 MODEL_CONFIGS = {
@@ -29,6 +30,16 @@ MODEL_CONFIGS = {
         max_context_size=8_192,
         max_variates=None,
         cross_learning=True,
+    ),
+    "chronos3": ModelConfig(
+        name="Chronos3",
+        factory=lambda device: sdm.models.Chronos3(device=device),
+        autocast_dtype=torch.float16,
+        num_estimators=2,
+        max_context_size=32_768,
+        max_variates=None,
+        cross_learning=True,
+        max_batch_series=128,
     ),
     "timesfm3": ModelConfig(
         name="TimesFM3",
