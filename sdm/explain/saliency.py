@@ -105,19 +105,19 @@ class SaliencyExplainer:
         Returns:
             The gradients of shape ``[..., R, D]``.
         """
-        callback = TrackInputGradients()
+        input_callback = TrackInputGradients()
         output_callback = TrackModelOutputs()
         model.predict(
             x=x,
             related_tables=related_tables,
-            callbacks=[callback, output_callback],
+            callbacks=[input_callback, output_callback],
         )
-        if len(callback.inputs) != 1:
+        if len(input_callback.inputs) != 1:
             raise RuntimeError(
                 f"{self.__class__.__name__!r} requires exactly one estimator"
             )
 
-        x, related_tables = callback.inputs[0]
+        x, related_tables = input_callback.inputs[0]
         x_grad, *related_tables_grad = torch.autograd.grad(
             outputs=output_callback.outputs[0][output].numerical.sum(),
             inputs=[x.numerical]
