@@ -13,15 +13,6 @@ Alternatively, install from `main` via:
 pip install git+https://github.com/NVIDIA/structured-data-models.git
 ```
 
-## Optional Dependencies
-
-Install additional dependencies separately for the components you use.
-The dataset-quality filters in {py:func}`~sdm.prior.should_drop` require `scikit-learn` when `drop_trivial` or `drop_unlearnable` is enabled:
-
-```bash
-pip install scikit-learn
-```
-
 ```{note}
 For CUDA workloads, we highly recommend installing [`cudf`](https://docs.rapids.ai/install) as an additional dependency to keep dataframe-style operations on GPU and avoid unnecessary data movement.
 ```
