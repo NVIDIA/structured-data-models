@@ -3,6 +3,7 @@
 
 # ruff: noqa: D101, D102
 
+import math
 from collections.abc import Sequence
 from functools import partial
 from typing import Any, cast
@@ -156,13 +157,22 @@ class RowEmbedding(torch.nn.Module):
                 cache=cache,
             )  # [..., R, C, D]
         else:
-            buffer = torch.empty(
-                (*B, R, K + C, D),
-                device=x.device,
-                dtype=torch.get_autocast_dtype(x.device.type)
-                if torch.is_autocast_enabled(x.device.type)
-                else x.dtype,
-            )
+            dtype = _output_dtype(x)
+            try:
+                buffer = torch.empty(
+                    (*B, R, K + C, D),
+                    device=x.device,
+                    dtype=dtype,
+                )
+            except torch.OutOfMemoryError as error:
+                if cache is None or not cache.is_replaying:
+                    nbytes = math.prod(B) * R * (K + C) * D * dtype.itemsize
+                    error.add_note(
+                        "The per-row activations of the context need "
+                        f"{nbytes / 2**30:.1f} GiB. Pass offload=True to fit "
+                        "or to the one-shot call to keep them in host memory."
+                    )
+                raise
             buffer[..., :K, :] = self.readout_token.to(buffer.dtype)
             x = self.cell_embedding(
                 x=x,

@@ -483,3 +483,24 @@ def test_run_passes_without_embedding() -> None:
             device=device,
             workspace=workspace,
         )
+
+
+@onlyCUDA
+def test_host_workspace_out_of_memory() -> None:
+    device = torch.device("cuda", torch.cuda.current_device())
+
+    with (
+        HostWorkspace(device) as workspace,
+        pytest.raises(RuntimeError) as info,
+    ):
+        _OffloadedTensor(
+            rows=2**40,
+            row_shape=(4,),
+            dtype=torch.float32,
+            device=device,
+            workspace=workspace,
+            rows_per_chunk=1,
+        )
+    assert "Offloading needs 16384.0 GiB of free host memory." in (
+        info.value.__notes__
+    )
