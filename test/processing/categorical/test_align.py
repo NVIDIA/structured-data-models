@@ -429,6 +429,36 @@ def test_align_categories_all_missing_context_has_empty_vocabulary() -> None:
 
 
 @withCUDA
+def test_align_wide_binary_preserves_large_integer_values(
+    device: torch.device,
+) -> None:
+    limit = torch.iinfo(torch.int64).max
+    codes = torch.tensor([[0, 1, -1], [1, 0, 1]], device=device)
+    context = TableTensor(
+        categorical=CategoricalTensor(
+            code=codes.repeat(1, 24),
+            categories=(
+                torch.tensor([limit, limit - 1], device=device),
+                torch.tensor([-limit, limit], device=device),
+                torch.tensor([limit - 1, limit - 2], device=device),
+            )
+            * 24,
+        )
+    )
+    aligned = AlignCategories(sort_by="value").fit_transform(context)
+    fitted = AlignCategories(sort_by="value").fit(context)
+    query = fitted.transform(context)
+    expected = torch.tensor([[1, 1, -1], [0, 0, 0]], device=device)
+    assert torch.equal(aligned.categorical.code, expected.repeat(1, 24))
+    assert torch.equal(query.categorical.code, aligned.categorical.code)
+    assert [c.tolist() for c in query.categorical.categories[:3]] == [
+        [limit - 1, limit],
+        [-limit, limit],
+        [limit - 2],
+    ]
+
+
+@withCUDA
 @pytest.mark.parametrize("category_dtype", [torch.int8, torch.uint8])
 def test_align_wide_binary_columns(
     device: torch.device,

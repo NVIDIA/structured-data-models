@@ -22,6 +22,9 @@ from sdm.tensor.categorical import _iter_categories
 from sdm.tensor.var_len import _cat, _contiguous
 
 _UNSIGNED_DTYPES = frozenset({torch.uint16, torch.uint32, torch.uint64})
+_BINARY_INTEGER_DTYPES = frozenset(
+    {torch.uint8, torch.int8, torch.int16, torch.int32, torch.int64}
+)
 
 
 class AlignCategories(EnsembleProcessor):
@@ -180,7 +183,7 @@ class AlignCategories(EnsembleProcessor):
         ):
             return None
         dtype = categories[0].dtype
-        if dtype not in (torch.uint8, torch.int8) or any(
+        if dtype not in _BINARY_INTEGER_DTYPES or any(
             type(category) is not Tensor
             or category.dtype != dtype
             or category.device != codes.device
@@ -532,7 +535,7 @@ class AlignCategories(EnsembleProcessor):
         fitted_columns = [
             column for batch in fitted_categories for column in batch
         ]
-        if dtype not in (torch.int8, torch.uint8) or any(
+        if dtype not in _BINARY_INTEGER_DTYPES or any(
             type(column) is not Tensor
             or column.dtype != dtype
             or column.device != codes.device
