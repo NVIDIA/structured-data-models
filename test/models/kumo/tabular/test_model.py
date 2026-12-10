@@ -553,25 +553,42 @@ def _fit_predict(
     return model.predict(x_query)
 
 
+def _forward(
+    model: KumoTabular,
+    inputs: tuple[TableTensor, TableTensor, TableTensor],
+    offload: bool,
+) -> TableTensor:
+    x_context, target, x_query = inputs
+    return model(
+        x_context=x_context,
+        y_context=target,
+        x_query=x_query,
+        num_estimators=3,
+        estimator_batch_size=2,
+        generator=torch.Generator(x_query.device).manual_seed(0),
+        offload=offload,
+    )
+
+
 # More than 10 classes run through ECOC codebooks.
 @pytest.mark.parametrize("num_classes", [0, 3, 12])
-def test_fit_offload(
-    num_classes: int, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # Offload the 24 context rows in chunks of 2 rows:
+def test_offload(num_classes: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Offload the 24 context rows and run the 7 query rows of a one-shot call
+    # in chunks of 2 rows:
     monkeypatch.setenv("SDM_OFFLOAD_ROWS_PER_CHUNK", "2")
     model = _build("classification" if num_classes else "regression", "small")
     inputs = _offload_inputs(num_classes)
 
-    expected = _fit_predict(model, inputs, offload=False)
-    actual = _fit_predict(model, inputs, offload=True)
-    assert actual.columns == expected.columns
-    torch.testing.assert_close(
-        actual=actual.numerical,
-        expected=expected.numerical,
-        atol=1e-4,
-        rtol=1e-4,
-    )
+    for run in (_fit_predict, _forward):
+        expected = run(model, inputs, offload=False)
+        actual = run(model, inputs, offload=True)
+        assert actual.columns == expected.columns
+        torch.testing.assert_close(
+            actual=actual.numerical,
+            expected=expected.numerical,
+            atol=1e-4,
+            rtol=1e-4,
+        )
 
 
 @onlyCUDA
@@ -582,7 +599,7 @@ def test_fit_offload(
 # Offload all rows in one chunk or one row per chunk:
 @pytest.mark.parametrize("chunk_memory_fraction", ["0.05", "1e-9"])
 @pytest.mark.parametrize("num_classes", [0, 12])
-def test_fit_offload_autocast(
+def test_offload_autocast(
     dtype: torch.dtype,
     tol: float,
     chunk_memory_fraction: str,
@@ -597,15 +614,18 @@ def test_fit_offload_autocast(
     ).to(device)
     inputs = _offload_inputs(num_classes, device=device)
 
-    with torch.autocast("cuda", dtype=dtype, enabled=dtype != torch.float32):
-        expected = _fit_predict(model, inputs, offload=False)
-        actual = _fit_predict(model, inputs, offload=True)
-    torch.testing.assert_close(
-        actual=actual.numerical,
-        expected=expected.numerical,
-        atol=tol,
-        rtol=tol,
-    )
+    for run in (_fit_predict, _forward):
+        with torch.autocast(
+            "cuda", dtype=dtype, enabled=dtype != torch.float32
+        ):
+            expected = run(model, inputs, offload=False)
+            actual = run(model, inputs, offload=True)
+        torch.testing.assert_close(
+            actual=actual.numerical,
+            expected=expected.numerical,
+            atol=tol,
+            rtol=tol,
+        )
 
 
 @pytest.mark.parametrize("group", ["icl", "row_embedding"])
