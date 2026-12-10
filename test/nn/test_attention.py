@@ -25,6 +25,7 @@ from sdm.nn import (
     SoftplusScale,
     TransformerBlock,
 )
+from sdm.nn.attention import _AttentionState
 from sdm.nn.attention_backend import (
     AttentionBackend,
     FP8QueryScaleAttentionBackend,
@@ -372,6 +373,61 @@ def test_sdpa_lse_large_batch() -> None:
         expected=reference_lse(query.float(), key.float(), scale=8**-0.5),
         rtol=2e-3,
         atol=2e-3,
+    )
+
+
+def test_attention_state_merge() -> None:
+    module = SDPA(num_query_heads=4, num_key_value_heads=2)
+    query = torch.randn(2, 5, 4, 8)
+    key = torch.randn(2, 30, 2, 8)
+    value = torch.randn(2, 30, 2, 8)
+    a, b, c = (
+        _AttentionState(
+            *module(query, key[:, keys], value[:, keys], return_lse=True)
+        )
+        for keys in (slice(0, 7), slice(7, 8), slice(8, 30))
+    )
+
+    torch.testing.assert_close(a.merge(b), b.merge(a))
+    torch.testing.assert_close(a.merge(b).merge(c), a.merge(b.merge(c)))
+    torch.testing.assert_close(
+        actual=a.merge(b).merge(c),
+        expected=_AttentionState(*module(query, key, value, return_lse=True)),
+    )
+
+    # A state over no keys is the identity of merging:
+    empty = _AttentionState(
+        *module(query, key[:, :0], value[:, :0], return_lse=True)
+    )
+    torch.testing.assert_close(empty.merge(a), a, rtol=0, atol=0)
+    torch.testing.assert_close(a.merge(empty), a, rtol=0, atol=0)
+    torch.testing.assert_close(empty.merge(empty), empty, rtol=0, atol=0)
+
+    # Log-sum-exps beyond the float32 range of `exp` merge without overflow:
+    first = _AttentionState(
+        out=torch.ones(1, 1, 1), lse=torch.full((1, 1), 1000.0)
+    )
+    second = _AttentionState(
+        out=-torch.ones(1, 1, 1), lse=torch.full((1, 1), 1000.0)
+    )
+    merged = first.merge(second)
+    torch.testing.assert_close(merged.out, torch.zeros(1, 1, 1))
+    torch.testing.assert_close(
+        actual=merged.lse, expected=torch.full((1, 1), 2.0).log() + 1000.0
+    )
+
+    # Queries without keys in one state take the other state:
+    no_keys = torch.rand(2, 5, 4) < 0.5
+    partial = _AttentionState(
+        out=a.out.masked_fill(no_keys[..., None], 0.0),
+        lse=a.lse.masked_fill(no_keys, -torch.inf),
+    )
+    merged = partial.merge(b)
+    torch.testing.assert_close(
+        actual=merged.out[no_keys], expected=b.out[no_keys], rtol=0, atol=0
+    )
+    torch.testing.assert_close(
+        actual=merged.out[~no_keys], expected=a.merge(b).out[~no_keys]
     )
 
 
