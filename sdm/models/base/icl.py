@@ -4,6 +4,7 @@
 import abc
 import copy
 from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
+from contextlib import nullcontext
 from functools import partial
 from typing import Any, ClassVar, cast
 
@@ -29,6 +30,7 @@ from sdm.models.base.compile import (
     _call_compiled_model,
     compile_model,
 )
+from sdm.offload import HostWorkspace
 from sdm.processing.execution import (
     MemberContext,
     MemberQuery,
@@ -67,6 +69,9 @@ class ICLModel(Model):
 
     #: Whether this model supports additional related context.
     supports_related_tables: ClassVar[bool]
+
+    #: Whether :meth:`fit` accepts ``offload=True``.
+    supports_offload: ClassVar[bool] = False
 
     attention_groups: ClassVar[tuple[str, ...]] = ()
     supported_dynamic_dims: ClassVar[Mapping[str, int]] = {
@@ -292,6 +297,7 @@ class ICLModel(Model):
         estimator_batch_size: int | None = 1,
         callbacks: Sequence[Callback] | None = None,
         generator: torch.Generator | None = None,
+        offload: bool = False,
         **kwargs: Any,
     ) -> None:
         r"""Fit and cache in-context examples.
@@ -324,12 +330,24 @@ class ICLModel(Model):
             callbacks: Callbacks applied in sequence to this model call.
             generator: Pseudorandom number generator used for sampling during
                 pre-processing and model execution.
+            offload: Whether to keep the per-row activations of the context
+                in host memory and process them on the device in chunks of
+                rows, for contexts whose activations exceed device memory.
+                Slower, and needs about as much free host memory as those
+                activations. Results are unchanged up to rounding, and
+                :meth:`predict` runs as after a fit without offloading.
+                Requires :attr:`supports_offload`. Ignored on integrated
+                GPUs, which share memory with the CPU.
             kwargs: Additional keyword arguments passed to the model.
         """
         if context_only_columns and not self.supports_context_only_columns:
             raise ValueError(
                 f"{self.__class__.__name__!r} does not support context-only "
                 "columns"
+            )
+        if offload and not self.supports_offload:
+            raise ValueError(
+                f"{self.__class__.__name__!r} does not support offloading"
             )
         callbacks = () if callbacks is None else callbacks
         self.clear()
@@ -353,11 +371,10 @@ class ICLModel(Model):
         contexts = [
             self._prepare_context(context, callbacks) for context in contexts
         ]
-        # Integrated GPUs share system memory with the CPU.
         offload_cache = (
             x.is_cuda
             and len(contexts) > 1
-            and not torch.cuda.get_device_properties(x.device).is_integrated
+            and not _shares_host_memory(x.device)
         )
         if offload_cache:
             set_pinned_max_round_threshold(mb=1)
@@ -376,56 +393,65 @@ class ICLModel(Model):
             kwargs=kwargs,
             num_batches=len(batches),
         )
-        for i, batch in enumerate(batches):
-            with inference_mode("no_grad"):
-                context = _stack_context(contexts[batch])
-                categorical_mask = _categorical_mask(contexts[batch])
-                batch_cache = Cache(
-                    x_schemas=tuple(
-                        context.x.schema for context in contexts[batch]
-                    ),
-                    y_schema=context.y.schema,
-                    related_tables_schema=context.related_tables.schema
-                    if context.related_tables is not None
-                    else None,
-                    classes=(
-                        context.y.categorical.categories[0]
-                        if context.y.categorical.size(-1) > 0
-                        else None
-                    ),
-                    class_values=class_values[batch],
-                    categorical_mask=categorical_mask,
-                )
-                self._forward(
-                    x_context=context.x,
-                    y_context=context.y,
-                    x_query=None,
-                    x_context_only=context.x_context_only,
-                    related_context_tables=context.related_tables,
-                    related_query_tables=None,
-                    cache=batch_cache,
-                    generator=generator,
-                    categorical_mask=categorical_mask,
-                    **kwargs,
-                )
-
-            if offload_cache:
-                # Keep class labels on GPU for compiled prediction.
-                classes = batch_cache.pop("classes")
-                try:  # Copy to pinned CPU memory:
-                    batch_cache = batch_cache._apply_tensor(
-                        lambda tensor: torch.ops.aten._to_copy.default(
-                            tensor,
-                            device="cpu",
-                            pin_memory=True,
-                            non_blocking=True,  # Required for `pin_memory`.
-                        )
+        workspace = (
+            HostWorkspace(x.device)
+            if offload and not _shares_host_memory(x.device)
+            else nullcontext()
+        )
+        with workspace as workspace:
+            model_kwargs = kwargs
+            if workspace is not None:
+                model_kwargs = {**kwargs, "offload": workspace}
+            for i, batch in enumerate(batches):
+                with inference_mode("no_grad"):
+                    context = _stack_context(contexts[batch])
+                    categorical_mask = _categorical_mask(contexts[batch])
+                    batch_cache = Cache(
+                        x_schemas=tuple(
+                            context.x.schema for context in contexts[batch]
+                        ),
+                        y_schema=context.y.schema,
+                        related_tables_schema=context.related_tables.schema
+                        if context.related_tables is not None
+                        else None,
+                        classes=(
+                            context.y.categorical.categories[0]
+                            if context.y.categorical.size(-1) > 0
+                            else None
+                        ),
+                        class_values=class_values[batch],
+                        categorical_mask=categorical_mask,
                     )
-                finally:
-                    batch_cache["classes"] = classes
-                    torch.cuda.current_stream(x.device).synchronize()
+                    self._forward(
+                        x_context=context.x,
+                        y_context=context.y,
+                        x_query=None,
+                        x_context_only=context.x_context_only,
+                        related_context_tables=context.related_tables,
+                        related_query_tables=None,
+                        cache=batch_cache,
+                        generator=generator,
+                        categorical_mask=categorical_mask,
+                        **model_kwargs,
+                    )
 
-            cache[i] = batch_cache
+                if offload_cache:
+                    # Keep class labels on GPU for compiled prediction.
+                    classes = batch_cache.pop("classes")
+                    try:  # Copy to pinned CPU memory:
+                        batch_cache = batch_cache._apply_tensor(
+                            lambda tensor: torch.ops.aten._to_copy.default(
+                                tensor,
+                                device="cpu",
+                                pin_memory=True,
+                                non_blocking=True,  # Needed for `pin_memory`.
+                            )
+                        )
+                    finally:
+                        batch_cache["classes"] = classes
+                        torch.cuda.current_stream(x.device).synchronize()
+
+                cache[i] = batch_cache
 
         self._cache = cache.freeze()
 
@@ -657,6 +683,7 @@ class ICLModel(Model):
         generator: torch.Generator | None,
         *,
         categorical_mask: Tensor,
+        offload: HostWorkspace | None = None,
         **kwargs: Any,
     ) -> TableTensor:  # [..., R_query, *]
         r"""Run the model on preprocessed tables of one estimator batch.
@@ -686,6 +713,10 @@ class ICLModel(Model):
                 numerical feature columns that were categorical before
                 preprocessing. Passed on recording, replaying and uncached
                 calls alike.
+            offload: The host memory for this call if the caller asked to
+                offload, or ``None``. Always ``None`` without
+                :attr:`supports_offload`, when replaying a cache and on
+                integrated GPUs.
             kwargs: Additional keyword arguments passed by the caller.
 
         Returns:
@@ -937,6 +968,14 @@ class ICLModel(Model):
                     "Expected related context and query tables to share the "
                     "same schema"
                 )
+
+
+def _shares_host_memory(device: torch.device) -> bool:
+    # Integrated GPUs, including Apple silicon, share memory with the CPU.
+    return device.type == "mps" or (
+        device.type == "cuda"
+        and torch.cuda.get_device_properties(device).is_integrated
+    )
 
 
 def _stack(tables: Sequence[TableTensor]) -> TableTensor:
