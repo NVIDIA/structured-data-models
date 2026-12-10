@@ -454,21 +454,6 @@ class ICLModel(Model):
 
         self._cache = cache.freeze()
 
-    @property
-    def recipe(self) -> Recipe:
-        r"""The recipe fitted in :meth:`fit`.
-
-        .. note::
-
-            This property requires a prior call to :meth:`fit`.
-        """
-        if self._cache is None:
-            raise RuntimeError(
-                f"{self.__class__.__name__!r} not yet fitted. Make sure to "
-                f"call '{self.__class__.__name__}.fit()' before."
-            )
-        return cast(RecipeExecution, self._cache["recipe_execution"]).recipe
-
     def predict(
         self,
         x: Tensor | TableTensor,  # [..., R, D]
