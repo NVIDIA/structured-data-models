@@ -46,11 +46,8 @@ class CompilationConfig:
             models of the tasks do not share one limit on the number of
             compilations.
         dynamic_dims: The names of the dimensions whose sizes may change
-            without compiling again, among those the model supports, see
-            :attr:`~sdm.models.ICLModel.supported_dynamic_dims`, *e.g.*,
-            ``"rows"`` or ``"columns"`` of the query. With them, so may the
-            number of estimators of a batch. If ``None``, all supported
-            dimensions are dynamic; ``()`` makes all sizes static.
+            without compiling again, *e.g.*, ``"rows"`` or ``"columns"`` of the
+            query. If ``None``, all supported dimensions are dynamic.
     """
 
     torch_compile_kwargs: Mapping[str, Any] | None = None
@@ -78,7 +75,14 @@ def compile_model(
     kwargs = {"dynamic": False, "isolate_recompiles": True} | kwargs
     # A copy, as `torch.compile` removes entries of the options, which the
     # models of all tasks share.
-    if kwargs.get("options") is not None:
+    if (
+        kwargs.get("backend", "inductor") == "inductor"
+        and kwargs.get("mode") is None
+    ):
+        kwargs["options"] = {"allow_buffer_reuse": False} | dict(
+            kwargs.get("options") or {}
+        )
+    elif kwargs.get("options") is not None:
         kwargs["options"] = dict(kwargs["options"])
     return torch.compile(model, **kwargs)
 
