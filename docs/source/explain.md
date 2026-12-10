@@ -1,11 +1,10 @@
 # Explainability
 
 The [`sdm.explain`](api/explain) package provides methods for explaining predictions from an {py:class}`~sdm.models.ICLModel`.
-It includes both wrappers around external libraries such as [`shapiq`](https://shapiq.readthedocs.io), and native implementations that require no additional dependencies.
-Attribution methods from [`captum`](https://captum.ai/) can be used directly on a fitted model.
-See [`examples/tabular/explain.py`](https://github.com/NVIDIA/structured-data-models/blob/main/examples/tabular/explain.py) for a comparison of all methods on one dataset.
+It includes both wrappers around external libraries such as [`shapiq`](https://shapiq.readthedocs.io) as well as native implementations that require no additional dependencies.
+Attribution methods from [`captum`](https://captum.ai) can be used directly on any fitted model.
 
-All explainers follow a similar interface, but their arguments and return types vary by method.
+Explainers in [`sdm.explain`](api/explain) follow a similar interface, but their arguments and return types vary by method.
 Some explain preprocessed numerical features rather than raw inputs, and some require a fitted model.
 Once initialized, an explainer can be reused across different models and inputs:
 
@@ -27,6 +26,7 @@ explanation = explainer(model, x_query, output="True")
 | {py:class}`~sdm.explain.RecontextualizedShapleyExplainer` | The same, for a model that never sees the removed columns.        | In-context examples |
 | {py:class}`~sdm.explain.ICEExplainer`                     | How does the prediction of a row respond when one column changes? |                     |
 | {py:class}`~sdm.explain.PartialDependenceExplainer`       | How does the mean prediction respond when one column changes?     |                     |
+| [`CaptumExplainer`](https://captum.ai)                | How do individual features contribute to a prediction?    | Method-dependent                     |
 
 **Feature importances** measure each column's contribution to prediction quality on
 labeled queries:
@@ -35,6 +35,10 @@ labeled queries:
 | --------------------------------------------- | ----------------------------------------------------------- | ---------------------------------- |
 | {py:class}`~sdm.explain.PermutationExplainer` | How much does the fitted model rely on a column?            | Query labels                       |
 | {py:class}`~sdm.explain.LOCOExplainer`        | How much does including a column improve model performance? | Query labels + in-context examples |
+
+```{note}
+See [`examples/tabular/explain.py`](https://github.com/NVIDIA/structured-data-models/blob/main/examples/tabular/explain.py) for an example of all different methods.
+```
 
 ## Shapley Values
 
@@ -163,26 +167,27 @@ Larger values indicate greater local sensitivity.
 
 ## Captum
 
-[`captum`](https://captum.ai/) provides further attribution methods, *e.g.*, `IntegratedGradients`, `GradientShap` or `FeatureAblation`.
-They explain a forward function that maps a feature tensor to one output per row.
-This function can call {py:meth}`~sdm.models.ICLModel.predict` on raw inputs, or on features transformed by the fitted {py:attr}`~sdm.models.ICLModel.recipe`, *e.g.*, when preprocessing is not differentiable.
-To explain the model output on such features, fit a single estimator and disable the recipe stages during the attribution:
+[`Captum`](https://captum.ai) provides further attribution methods, *e.g.*, [`IntegratedGradients`](https://captum.ai/api/integrated_gradients), [`GradientShap`](https://captum.ai/api/gradient_shap) or [`FeatureAblation`](https://captum.ai/api/feature_ablation).
+These attribution methods explain the row-level output of a {py:meth}`sdm.models.ICLModel.predict` call, based on either raw or preprocessed inputs (whenever preprocessing is not differentiable):
 
 ```python
+from torch import Tensor
 from captum.attr import IntegratedGradients
 
 model.fit(x_context, y_context, num_estimators=1)
-x = model.recipe.features.transform(x_query)
 
-def forward(values):  # [R, D] -> [R]
+processor = model.recipe.features
+x = processor.transform(x_query)
+
+def forward(values: Tensor):
     table = sdm.TableTensor.from_tensor(values, columns=x.numerical_columns)
-    return model.predict(table)["True"].numerical[0].squeeze(-1)  # Logit of class "True".
+    return model.predict(table)["True"].numerical.squeeze(-1)
 
-recipe = model.recipe
-stages = recipe.features, recipe.target, recipe.output
-recipe.features = recipe.target = recipe.output = None
-attributions = IntegratedGradients(forward).attribute(x.numerical, baselines=0.0)
-recipe.features, recipe.target, recipe.output = stages
+try:
+    model.recipe.features = None
+    attr = IntegratedGradients(forward).attribute(x.numerical, baselines=0.0)
+finally:
+    model.recipe.features = processor
 ```
 
 The attributions refer to the preprocessed features in `x.numerical_columns`.

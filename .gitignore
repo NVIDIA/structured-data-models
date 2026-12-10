@@ -224,6 +224,7 @@ datasets.json
 
 # Tabular examples
 examples/tabular/tlp/data/
+examples/tabular/feature_importance.png
 
 # Time Series benchmarks
 gift_eval_out/
