@@ -8,6 +8,10 @@ from typing import ClassVar, TypeVar, cast
 import torch
 from torch import Tensor
 
+from sdm._kernels.cudnn_attention import (
+    cudnn_varlen_sdpa,
+    supports_cudnn_padding,
+)
 from sdm._kernels.flash_attention import flash_attention
 from sdm._kernels.fp8_attention import _triton_fp8_attention, fp8_attention
 from sdm._kernels.sage_attention import (
@@ -173,6 +177,57 @@ class TorchAttentionBackend(AttentionBackend):
             enable_gqa=enable_gqa,
             is_causal=is_causal,
             scale=scale,
+        )
+
+
+@AttentionBackend.register("cudnn")
+class CuDNNAttentionBackend(TorchAttentionBackend):
+    r"""cuDNN padding attention for FP16/BF16 CUDA inference.
+
+    Uses the optional cuDNN frontend when the call supplies key/value
+    lengths and an execution plan is available. Other calls use Torch.
+    Each native shape has a cached plan. Warm the shape before CUDA graph
+    capture to record the native path.
+    """
+
+    def forward(  # noqa: D102
+        self,
+        query: Tensor,
+        key: Tensor | QuantizedTensor,
+        value: Tensor | QuantizedTensor,
+        *,
+        attn_mask: Tensor | None,
+        seqused_key_value: Tensor | None,
+        is_causal: bool,
+        dropout_p: float,
+        scale: float | None,
+        query_scale: Tensor | None,
+    ) -> Tensor:
+        key, value = cast(Tensor, key), cast(Tensor, value)
+        if (
+            seqused_key_value is not None
+            and attn_mask is None
+            and not is_causal
+            and dropout_p == 0.0
+            and scale is None
+            and not torch.is_grad_enabled()
+            and supports_cudnn_padding(query, key, value, seqused_key_value)
+            and (
+                not torch.is_autocast_enabled(query.device.type)
+                or query.dtype == torch.get_autocast_dtype(query.device.type)
+            )
+        ):
+            return cudnn_varlen_sdpa(query, key, value, seqused_key_value)
+        return super().forward(
+            query,
+            key,
+            value,
+            attn_mask=attn_mask,
+            seqused_key_value=seqused_key_value,
+            is_causal=is_causal,
+            dropout_p=dropout_p,
+            scale=scale,
+            query_scale=query_scale,
         )
 
 

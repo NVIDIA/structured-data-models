@@ -87,7 +87,7 @@ jobs:
             --index-strategy=unsafe-best-match \
             --group=test \
             'numpy<2.5' \
-            .
+            '.[cudnn]'
 
       - name: GPU sanity check
         run: |
