@@ -16,10 +16,12 @@ table = sdm.TableTensor.from_pandas(
 )
 model = sdm.models.KumoTabular(device=device)
 for task, inner in model.models.items():
-    # Dynamic shapes, so that other sizes reuse the compiled model:
-    model.models[task] = torch.compile(inner, dynamic=True)
-# Compile `predict` only:
+    model.models[task] = torch.compile(inner)
+# Fits stay eager: compiled, they would add graphs of their own.
 model.fit = torch.compiler.set_stance("force_eager")(model.fit)
+# Predictions declare the dimensions of the model's inputs dynamic by name:
+dynamic = torch.compiler.config.patch(dynamic_sources=r"L\['(?!self')")
+model.predict = dynamic(model.predict)
 
 with torch.amp.autocast(device.type, torch.float16, enabled=table.is_cuda):
     model.fit(
@@ -29,9 +31,10 @@ with torch.amp.autocast(device.type, torch.float16, enabled=table.is_cuda):
     )
     model.predict(table[300:].drop_columns("target"))  # Compiles.
 
-    # Other query sizes reuse the compiled model (one row compiles again):
+    # Other query sizes reuse the compiled model:
     model.predict(table[300:350].drop_columns("target"))
-    model.predict(table[300:302].drop_columns("target"))
+    # Except one row, which compiled code specializes: predict two.
+    model.predict(table[300:302].drop_columns("target"))[:1]
 
     # So do fits on other numbers of context rows:
     model.fit(
