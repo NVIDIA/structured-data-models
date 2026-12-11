@@ -2,12 +2,13 @@
 # SPDX-License-Identifier: Apache-2.0
 
 from pathlib import Path
+from typing import cast
 
 import pytest
 import torch
 from torch import Tensor
 
-from sdm import CategoricalTensor, Stype, TableTensor
+from sdm import CategoricalTensor, StringTensor, Stype, TableTensor
 from sdm.models.kumo import KumoLabsTLP
 from sdm.models.kumo.tlp import lm as tlp_lm
 from sdm.models.kumo.tlp import model as tlp_model
@@ -65,6 +66,17 @@ def _context(device: torch.device) -> tuple[TableTensor, TableTensor]:
 
 def _query(device: torch.device) -> TableTensor:
     return _x([[2.5, 25.0], [4.0, float("nan")]], [1, 0], device)
+
+
+def _with_text(x: TableTensor, texts: list[str | None]) -> TableTensor:
+    text = StringTensor.from_list(texts, device=x.device).unsqueeze(-1)
+    return cast(
+        TableTensor,
+        torch.cat(
+            [x, TableTensor.from_tensor(text, columns=["event"])],
+            dim=-1,
+        ),
+    )
 
 
 @withCUDA
@@ -338,13 +350,13 @@ def test_query_descriptions_precede_their_rows(
     monkeypatch.setattr(model.lm, "embed", recording_embed)
 
     model(
-        x_context,
+        _with_text(x_context, ["Unused"] * 5),
         y_context,
-        _query(device),
-        query_descriptions=["A storm is passing ", None],
+        _with_text(_query(device), ["A storm is passing ", None]),
     )
 
     prompt = "".join(texts)
+    assert "Unused" not in prompt
     assert (
         " Query description: A storm is passing\n Query row: n0=2.5" in prompt
     )
