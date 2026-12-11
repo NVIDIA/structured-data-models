@@ -9,11 +9,12 @@ import torch
 from torch._dynamo.testing import CompileCounter
 
 from sdm import Recipe, TableTensor
-from sdm.cache import Cache, KVCacheEntry, QuantizedTensor
+from sdm.cache import Cache, Float8PerHead, KVCacheEntry, QuantizedTensor
 from sdm.models import CompilationConfig, TabICLv2
 from sdm.models.tabiclv2.model import _TabICLv2
 from sdm.models.tabiclv2.row_embedding import RowEmbedding
 from sdm.nn import Attention
+from sdm.nn.attention_backend import TorchAttentionBackend
 from sdm.testing import onlyCUDA, onlyFullTest, withCUDA
 
 
@@ -171,20 +172,14 @@ def test_num_estimators(
     model.clear()
 
 
-@pytest.mark.parametrize(
-    ("kv_cache_format", "row_embedding"),
-    [({"icl": "fp8_per_head"}, False), ("fp8_per_head", True)],
-)
-def test_fit_kv_cache_format(
-    kv_cache_format: str | dict[str, str],
-    row_embedding: bool,
-) -> None:
-    model = TabICLv2(pretrained=False)
-    model.fit(
-        x=torch.randn(5, 6),
-        y=torch.randn(5, 1),
-        kv_cache_format=kv_cache_format,
+@pytest.mark.parametrize("row_embedding", [False, True])
+def test_fit_kv_cache_format(row_embedding: bool) -> None:
+    backend = TorchAttentionBackend(kv_cache_format=Float8PerHead())
+    model = TabICLv2(
+        pretrained=False,
+        attention_backend=backend if row_embedding else {"icl": backend},
     )
+    model.fit(x=torch.randn(5, 6), y=torch.randn(5, 1))
 
     assert model._cache is not None
     quantized = {

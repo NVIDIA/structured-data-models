@@ -22,14 +22,13 @@ from sdm import (
 )
 from sdm._inference import inference_mode
 from sdm._memory import set_pinned_max_round_threshold
-from sdm.cache import Cache, KVCacheFormat
+from sdm.cache import Cache
 from sdm.models.base import Callback, Model
 from sdm.models.base.compile import (
     CompilationConfig,
     _call_compiled_model,
     compile_model,
 )
-from sdm.nn.attention_backend import _per_group
 from sdm.processing.execution import (
     MemberContext,
     MemberQuery,
@@ -293,7 +292,6 @@ class ICLModel(Model):
         estimator_batch_size: int | None = 1,
         callbacks: Sequence[Callback] | None = None,
         generator: torch.Generator | None = None,
-        kv_cache_format: str | Mapping[str, str] | None = None,
         **kwargs: Any,
     ) -> None:
         r"""Fit and cache in-context examples.
@@ -326,12 +324,6 @@ class ICLModel(Model):
             callbacks: Callbacks applied in sequence to this model call.
             generator: Pseudorandom number generator used for sampling during
                 pre-processing and model execution.
-            kv_cache_format: The format name for keys and values cached
-                for :meth:`predict`, or ``None`` to keep them as computed.
-                To list the supported formats, call
-                ``KVCacheFormat.list_registry()``. Pass a mapping to set per
-                attention group formats. Omitted groups keep keys and values as
-                computed.
             kwargs: Additional keyword arguments passed to the model.
         """
         if context_only_columns and not self.supports_context_only_columns:
@@ -339,23 +331,12 @@ class ICLModel(Model):
                 f"{self.__class__.__name__!r} does not support context-only "
                 "columns"
             )
-        if kv_cache_format is not None and not self.attention_groups:
-            raise ValueError(
-                f"{self.__class__.__name__!r} does not support K/V cache "
-                "formats"
+        if "kv_cache_format" in kwargs:
+            raise TypeError(
+                "Set the KV cache format through attention_backend."
             )
 
         callbacks = () if callbacks is None else callbacks
-        names: dict[str, str | None] = _per_group(
-            value=kv_cache_format,
-            groups=self.attention_groups,
-            default=None,
-        )
-        kv_cache_formats = {
-            group: KVCacheFormat.from_registry(name)
-            for group, name in names.items()
-        }
-
         self.clear()
 
         recipe_execution = RecipeExecution(
@@ -419,7 +400,6 @@ class ICLModel(Model):
                     ),
                     class_values=class_values[batch],
                     categorical_mask=categorical_mask,
-                    kv_cache_format=kv_cache_formats,
                 )
                 self._forward(
                     x_context=context.x,

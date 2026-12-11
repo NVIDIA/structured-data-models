@@ -16,7 +16,6 @@ from sdm.cache import (
     KVCacheEntry,
     KVCacheFormat,
     QuantizedTensor,
-    Unquantized,
     _fp8_scale,
 )
 from sdm.nn import QueryScaling
@@ -390,8 +389,8 @@ class Attention(torch.nn.Module):
                 :class:`~sdm.cache.KVCacheEntry` ``key_value`` is returned as
                 is.
             kv_cache_format: The storage format of the computed key and value
-                projections. Attention uses the stored values, as when
-                replaying them.
+                projections. ``None`` uses the attention backend's format.
+                Attention uses the stored values, as when replaying them.
 
         Returns:
             Tensor with shape ``[..., Q, C]`` when ``return_key_value`` is
@@ -450,7 +449,10 @@ class Attention(torch.nn.Module):
             # CUDA autocast runs RMSNorm in fp32, so cast explicitly before
             # caching: https://github.com/pytorch/pytorch/blob/v2.13.0/aten/src/ATen/autocast_mode.h#L875
             entry = KVCacheEntry(key=key.to(value.dtype), value=value)
-            entry = (kv_cache_format or Unquantized()).quantize(entry)
+            if kv_cache_format is None:
+                kv_cache_format = self.sdpa.backend.kv_cache_format
+            if kv_cache_format is not None:
+                entry = kv_cache_format.quantize(entry)
         else:
             entry = KVCacheEntry(key=key, value=value)
         key, value = entry.key, entry.value
@@ -702,8 +704,8 @@ class TransformerBlock(torch.nn.Module):
             return_key_value: Whether to return the computed key and value
                 projections alongside the block output.
             kv_cache_format: The storage format of the returned key and value
-                projections. Attention uses the stored values, as when
-                replaying them.
+                projections. ``None`` uses the attention backend's format.
+                Attention uses the stored values, as when replaying them.
             batch_size_limit: Maximum number of batch elements processed at
                 once. Only an integer limit applies in compiled code, which
                 would otherwise recompile when the number of chunks changes.

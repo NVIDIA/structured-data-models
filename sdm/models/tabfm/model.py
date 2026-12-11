@@ -71,8 +71,9 @@ class TabFM(ICLModel):
         accept_license: Whether to accept the `TabFM Non-Commercial License
             v1.0 <https://huggingface.co/google/tabfm-1.0.0-pytorch/blob/main/
             LICENSE>`__ without showing the interactive license prompt.
-        attention_backend: The name of the attention backend of all
-            attention layers. To list available attention backends, call
+        attention_backend: The backend or its name for all attention layers.
+            The backend also selects the storage format for fitted keys and
+            values. To list available backend names, call
             ``AttentionBackend.list_registry()``. A mapping sets it per layer
             group, ``"icl"`` (in-context learning) or ``"row_embedding"``;
             groups left out use ``"torch"``, and unknown groups raise a
@@ -119,7 +120,9 @@ class TabFM(ICLModel):
         task: TaskLike | Iterable[TaskLike] | None,
         pretrained: bool = True,
         accept_license: bool = False,
-        attention_backend: str | Mapping[str, str] = "torch",
+        attention_backend: str
+        | AttentionBackend
+        | Mapping[str, str | AttentionBackend] = "torch",
         device: torch.device | str | None = None,
         compilation_config: CompilationConfig | None = None,
     ) -> None:

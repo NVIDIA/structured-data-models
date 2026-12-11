@@ -137,8 +137,8 @@ class InducedTransformerBlock(torch.nn.Module):
             return_key_value: Whether to return the computed key and value
                 projections for the final attention site alongside the output.
             kv_cache_format: The storage format of the returned key and value
-                projections. Attention uses the stored values, as when
-                replaying them.
+                projections. ``None`` uses the attention backend's format.
+                Attention uses the stored values, as when replaying them.
             batch_size_limit: Maximum number of batch elements processed at
                 once.
             out: The output tensor.

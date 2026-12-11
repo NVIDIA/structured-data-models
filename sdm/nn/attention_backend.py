@@ -16,9 +16,11 @@ from sdm._kernels.sage_attention import (
 )
 from sdm._kernels.sdpa import sdpa
 from sdm.cache import (
+    Float8PerHead,
     Float8Tensor,
     Int8KeyFloat8Value,
     Int8Tensor,
+    KVCacheFormat,
     QuantizedTensor,
 )
 
@@ -30,10 +32,13 @@ class AttentionBackend(abc.ABC):
     r"""Base class for attention kernels of an attention layer.
 
     Attributes:
+        kv_cache_format: Storage format for cached key and value projections.
+            ``None`` keeps the projections as computed.
         use_query_scale: Whether fit stores a query scale for this layer and
             :meth:`forward` uses it.
     """
 
+    kv_cache_format: KVCacheFormat | None = None
     use_query_scale: bool = False
     _registry: ClassVar[dict[str, type["AttentionBackend"]]] = {}
 
@@ -118,7 +123,16 @@ class AttentionBackend(abc.ABC):
 
 @AttentionBackend.register("torch")
 class TorchAttentionBackend(AttentionBackend):
-    r"""Attention backend using PyTorch's scaled dot-product attention."""
+    r"""Attention backend using PyTorch's scaled dot-product attention.
+
+    Args:
+        kv_cache_format: Storage format for cached key and value projections.
+            ``None`` keeps the projections as computed. Quantized projections
+            are dequantized for attention.
+    """
+
+    def __init__(self, kv_cache_format: KVCacheFormat | None = None) -> None:
+        self.kv_cache_format = kv_cache_format
 
     def supports(  # noqa: D102
         self,
@@ -270,6 +284,8 @@ class FP8AttentionBackend(AttentionBackend):
     dropout and gradients.
     """
 
+    kv_cache_format = Float8PerHead()
+
     def supports(  # noqa: D102
         self,
         query: Tensor,
@@ -354,6 +370,8 @@ class SageAttentionBackend(AttentionBackend):
     head, and declines masks, padding, causal attention, dropout and
     gradients.
     """  # noqa: D205
+
+    kv_cache_format = Int8KeyFloat8Value()
 
     def supports(  # noqa: D102
         self,
