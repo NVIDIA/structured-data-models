@@ -1,0 +1,66 @@
+[
+  {
+    "shape": "128x16",
+    "eager": {
+      "wall_ms": 6.2146499985829,
+      "host_ms": 6.202906020916998
+    },
+    "graph_replay": {
+      "wall_ms": 2.981349010951817,
+      "host_ms": 0.09558408055454493
+    },
+    "graph_speedup": 2.0845093867754945,
+    "kernel_count": 999,
+    "profiled_kernel_ms": 3.124152,
+    "profiled_kernel_span_ms": 13.5202841796875,
+    "profiled_gpu_active_fraction": 0.23107147442164266
+  },
+  {
+    "shape": "512x16",
+    "eager": {
+      "wall_ms": 8.06942698545754,
+      "host_ms": 8.057890925556421
+    },
+    "graph_replay": {
+      "wall_ms": 5.590716027654707,
+      "host_ms": 0.238718930631876
+    },
+    "graph_speedup": 1.4433619853953923,
+    "kernel_count": 1000,
+    "profiled_kernel_ms": 5.82497,
+    "profiled_kernel_span_ms": 15.0879140625,
+    "profiled_gpu_active_fraction": 0.3860686093432606
+  },
+  {
+    "shape": "2048x64",
+    "eager": {
+      "wall_ms": 70.43584110215306,
+      "host_ms": 8.199619012884796
+    },
+    "graph_replay": {
+      "wall_ms": 67.98991293180734,
+      "host_ms": 0.17425499390810728
+    },
+    "graph_speedup": 1.0359748684014192,
+    "kernel_count": 1000,
+    "profiled_kernel_ms": 68.91547800000001,
+    "profiled_kernel_span_ms": 86.289951171875,
+    "profiled_gpu_active_fraction": 0.7986500984654866
+  },
+  {
+    "shape": "8192x64",
+    "eager": {
+      "wall_ms": 281.36066091246903,
+      "host_ms": 8.69430392049253
+    },
+    "graph_replay": {
+      "wall_ms": 278.96327700000256,
+      "host_ms": 0.17484696581959724
+    },
+    "graph_speedup": 1.0085939050410082,
+    "kernel_count": 999,
+    "profiled_kernel_ms": 283.893034,
+    "profiled_kernel_span_ms": 329.6306357421875,
+    "profiled_gpu_active_fraction": 0.8612459013731962
+  }
+]

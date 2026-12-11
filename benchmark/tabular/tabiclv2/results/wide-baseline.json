@@ -1,0 +1,1103 @@
+{
+  "environment": {
+    "torch": "2.14.0+cu130",
+    "cuda": "13.0",
+    "gpu": "NVIDIA GB10",
+    "python": "3.14.7",
+    "sdm_revision": "b2c4da85e22d15feaa7e792ef84fe8cccd73a65e",
+    "args": {
+      "rows": [
+        2048
+      ],
+      "columns": [
+        256
+      ],
+      "kinds": [
+        "numerical",
+        "categorical",
+        "mixed"
+      ],
+      "categories": [
+        16
+      ],
+      "classes": 2,
+      "task": "classification",
+      "repeats": 7,
+      "threads": 4,
+      "upstream": true,
+      "upstream_public": false,
+      "processors": true,
+      "variant": "baseline",
+      "column_chunk": 16,
+      "row_chunk": 256,
+      "profile": null,
+      "output": "/tmp/tabiclv2-wide-baseline.json"
+    },
+    "precision": "FP32 weights and preprocessing; FP16 CUDA autocast",
+    "sdm_diff": "",
+    "upstream_revision": "5cbfd7911897f727e858bafab0ebc4eca513a97c"
+  },
+  "cases": [
+    {
+      "rows": 2048,
+      "context_rows": 1536,
+      "columns": 256,
+      "kind": "numerical",
+      "categories": 0,
+      "classes": 2,
+      "task": "classification",
+      "sdm_public": {
+        "median_ms": 271.290507982485,
+        "min_ms": 270.2401439892128,
+        "samples_ms": [
+          335.1795570924878,
+          272.18266599811614,
+          270.2401439892128,
+          270.43527900241315,
+          271.290507982485,
+          270.9691970376298,
+          271.7172100674361
+        ],
+        "base_allocated_mib": 252.26025390625,
+        "peak_allocated_mib": 1687.07373046875,
+        "incremental_peak_mib": 1434.8134765625,
+        "peak_reserved_mib": 2532.0
+      },
+      "sdm_raw": {
+        "median_ms": 263.2877479773015,
+        "min_ms": 262.50376692041755,
+        "samples_ms": [
+          322.1947189886123,
+          266.38522604480386,
+          262.91439100168645,
+          262.94367003720254,
+          263.7482429854572,
+          263.2877479773015,
+          262.50376692041755
+        ],
+        "base_allocated_mib": 252.26025390625,
+        "peak_allocated_mib": 1683.04931640625,
+        "incremental_peak_mib": 1430.7890625,
+        "peak_reserved_mib": 2530.0
+      },
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 4.551199913024902,
+          "host_ms": 4.524127929471433,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 0.8538240194320679,
+          "host_ms": 0.8398690260946751,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0.inducing_block": {
+          "stream_ms": 10.21548843383789,
+          "host_ms": 0.9243489475920796,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0.output_block": {
+          "stream_ms": 32.57673645019531,
+          "host_ms": 0.3079030429944396,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0": {
+          "stream_ms": 42.7949104309082,
+          "host_ms": 1.303451950661838,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1.inducing_block": {
+          "stream_ms": 9.991552352905273,
+          "host_ms": 0.4535820335149765,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1.output_block": {
+          "stream_ms": 32.26643371582031,
+          "host_ms": 0.28127897530794144,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1": {
+          "stream_ms": 42.2606086730957,
+          "host_ms": 0.7820130558684468,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2.inducing_block": {
+          "stream_ms": 9.970080375671387,
+          "host_ms": 0.4263340961188078,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2.output_block": {
+          "stream_ms": 32.251102447509766,
+          "host_ms": 0.25959894992411137,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2": {
+          "stream_ms": 42.22390365600586,
+          "host_ms": 0.7315489929169416,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.0": {
+          "stream_ms": 53.01046371459961,
+          "host_ms": 0.559277948923409,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.1": {
+          "stream_ms": 53.08108901977539,
+          "host_ms": 0.4540950758382678,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.2": {
+          "stream_ms": 19.2728328704834,
+          "host_ms": 1.8253850284963846,
+          "calls": 1
+        },
+        "models.classification.row_embedding": {
+          "stream_ms": 255.75430297851562,
+          "host_ms": 6.0456430073827505,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.0": {
+          "stream_ms": 0.6543359756469727,
+          "host_ms": 0.47585403081029654,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.1": {
+          "stream_ms": 0.877951979637146,
+          "host_ms": 0.41814299765974283,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.2": {
+          "stream_ms": 0.738431990146637,
+          "host_ms": 0.39505399763584137,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.3": {
+          "stream_ms": 0.6492800116539001,
+          "host_ms": 0.40804699528962374,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.4": {
+          "stream_ms": 0.651423990726471,
+          "host_ms": 0.3782709827646613,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.5": {
+          "stream_ms": 0.6503679752349854,
+          "host_ms": 0.42620603926479816,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.6": {
+          "stream_ms": 0.6504319906234741,
+          "host_ms": 0.4160309908911586,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.7": {
+          "stream_ms": 0.6451519727706909,
+          "host_ms": 0.41185389272868633,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.8": {
+          "stream_ms": 0.6432639956474304,
+          "host_ms": 0.4923020023852587,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.9": {
+          "stream_ms": 0.6493759751319885,
+          "host_ms": 0.48609497025609016,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.10": {
+          "stream_ms": 0.6555520296096802,
+          "host_ms": 0.4341580206528306,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.11": {
+          "stream_ms": 0.3912320137023926,
+          "host_ms": 0.37473498377949,
+          "calls": 1
+        },
+        "models.classification.icl_block": {
+          "stream_ms": 7.955264091491699,
+          "host_ms": 6.428089924156666,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.3456000089645386,
+          "host_ms": 0.33639802131801844,
+          "calls": 1
+        }
+      },
+      "sdm_processors": {
+        "AlignCategories.fit_transform_ensemble": {
+          "stream_ms": 0.6090880036354065,
+          "host_ms": 0.5981259746477008,
+          "calls": 1
+        },
+        "ShuffleCategories.fit_transform_ensemble": {
+          "stream_ms": 0.5108159780502319,
+          "host_ms": 0.5008149892091751,
+          "calls": 1
+        },
+        "Sequential.fit_transform_ensemble": {
+          "stream_ms": 8.057983875274658,
+          "host_ms": 8.031653007492423,
+          "calls": 4
+        },
+        "StypeDispatch.fit_transform_ensemble": {
+          "stream_ms": 4.128319904208183,
+          "host_ms": 4.10984200425446,
+          "calls": 3
+        },
+        "ImputeMean.fit_transform": {
+          "stream_ms": 0.25222399830818176,
+          "host_ms": 0.24419103283435106,
+          "calls": 1
+        },
+        "EnsembleProcessorAdapter.fit_transform_ensemble": {
+          "stream_ms": 1.35801599919796,
+          "host_ms": 1.3279468985274434,
+          "calls": 5
+        },
+        "DropConstantColumns.fit_transform_ensemble": {
+          "stream_ms": 0.19276799261569977,
+          "host_ms": 0.18494401592761278,
+          "calls": 1
+        },
+        "Standardize.fit_transform": {
+          "stream_ms": 0.20028799772262573,
+          "host_ms": 0.1930389553308487,
+          "calls": 1
+        },
+        "Clip.transform": {
+          "stream_ms": 0.08304000273346901,
+          "host_ms": 0.07191894110292196,
+          "calls": 2
+        },
+        "Identity.transform": {
+          "stream_ms": 0.021023999899625778,
+          "host_ms": 0.010991934686899185,
+          "calls": 2
+        },
+        "Choice.fit_transform_ensemble": {
+          "stream_ms": 0.2690240144729614,
+          "host_ms": 0.2622070023790002,
+          "calls": 1
+        },
+        "ClipSigma.fit_transform": {
+          "stream_ms": 0.43462398648262024,
+          "host_ms": 0.42673491407185793,
+          "calls": 1
+        },
+        "ShuffleColumns.fit_transform_ensemble": {
+          "stream_ms": 0.5519359707832336,
+          "host_ms": 0.5420469678938389,
+          "calls": 1
+        },
+        "StypeDispatch.transform_ensemble": {
+          "stream_ms": 1.0025600139051676,
+          "host_ms": 0.9914039401337504,
+          "calls": 2
+        },
+        "ImputeMean.transform": {
+          "stream_ms": 0.05526399984955788,
+          "host_ms": 0.04955206532031298,
+          "calls": 1
+        },
+        "EnsembleProcessorAdapter.transform_ensemble": {
+          "stream_ms": 0.3577280007302761,
+          "host_ms": 0.3325110301375389,
+          "calls": 5
+        },
+        "DropConstantColumns.transform_ensemble": {
+          "stream_ms": 0.016127999871969223,
+          "host_ms": 0.011248048394918442,
+          "calls": 1
+        },
+        "Standardize.transform": {
+          "stream_ms": 0.04873599857091904,
+          "host_ms": 0.043328036554157734,
+          "calls": 1
+        },
+        "Choice.transform_ensemble": {
+          "stream_ms": 0.1873600035905838,
+          "host_ms": 0.18051103688776493,
+          "calls": 1
+        },
+        "ClipSigma.transform": {
+          "stream_ms": 0.09081599861383438,
+          "host_ms": 0.08484791032969952,
+          "calls": 1
+        },
+        "ShuffleColumns.transform_ensemble": {
+          "stream_ms": 0.263264000415802,
+          "host_ms": 0.2554879756644368,
+          "calls": 1
+        },
+        "Sequential.transform_ensemble": {
+          "stream_ms": 1.9325759410858154,
+          "host_ms": 1.9212570041418076,
+          "calls": 2
+        },
+        "TaskDispatch.transform": {
+          "stream_ms": 0.22825599275529385,
+          "host_ms": 0.21435192320495844,
+          "calls": 2
+        },
+        "AverageEstimators.transform": {
+          "stream_ms": 0.08566399663686752,
+          "host_ms": 0.07900700438767672,
+          "calls": 1
+        },
+        "Softmax.transform": {
+          "stream_ms": 0.06576000154018402,
+          "host_ms": 0.05945598240941763,
+          "calls": 1
+        },
+        "EnsembleProcessorAdapter.transform": {
+          "stream_ms": 0.1833920031785965,
+          "host_ms": 0.17807993572205305,
+          "calls": 1
+        },
+        "Sequential.transform": {
+          "stream_ms": 0.37808001041412354,
+          "host_ms": 0.37182297091931105,
+          "calls": 1
+        }
+      },
+      "upstream_raw": {
+        "median_ms": 488.0260860081762,
+        "min_ms": 484.1363849118352,
+        "samples_ms": [
+          487.8129520220682,
+          487.19415394589305,
+          489.04363403562456,
+          488.0260860081762,
+          484.1363849118352,
+          489.7136780200526,
+          493.1598890107125
+        ],
+        "base_allocated_mib": 252.26025390625,
+        "peak_allocated_mib": 1948.8544921875,
+        "incremental_peak_mib": 1696.59423828125,
+        "peak_reserved_mib": 2538.0
+      },
+      "raw_max_abs_error": 0.011501908302307129,
+      "raw_comparison": "probabilities",
+      "raw_prediction_agreement": 0.990234375
+    },
+    {
+      "rows": 2048,
+      "context_rows": 1536,
+      "columns": 256,
+      "kind": "categorical",
+      "categories": 16,
+      "classes": 2,
+      "task": "classification",
+      "sdm_public": {
+        "median_ms": 331.51766704395413,
+        "min_ms": 331.0027749976143,
+        "samples_ms": [
+          393.2377150049433,
+          331.0027749976143,
+          331.7925949813798,
+          333.8744760258123,
+          331.2778449617326,
+          331.0331399552524,
+          331.51766704395413
+        ],
+        "base_allocated_mib": 254.31494140625,
+        "peak_allocated_mib": 1689.7548828125,
+        "incremental_peak_mib": 1435.43994140625,
+        "peak_reserved_mib": 2530.0
+      },
+      "sdm_raw": {
+        "median_ms": 264.2394780414179,
+        "min_ms": 262.1259660227224,
+        "samples_ms": [
+          326.6463550971821,
+          263.7479139957577,
+          265.0629479903728,
+          264.3322949297726,
+          262.1259660227224,
+          263.0761070176959,
+          264.2394780414179
+        ],
+        "base_allocated_mib": 254.31494140625,
+        "peak_allocated_mib": 1685.10400390625,
+        "incremental_peak_mib": 1430.7890625,
+        "peak_reserved_mib": 2530.0
+      },
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 39.05353546142578,
+          "host_ms": 39.02064997237176,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 24.036447525024414,
+          "host_ms": 24.010077002458274,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0.inducing_block": {
+          "stream_ms": 9.927680015563965,
+          "host_ms": 1.5180420596152544,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0.output_block": {
+          "stream_ms": 33.39487838745117,
+          "host_ms": 0.3494389820843935,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0": {
+          "stream_ms": 43.32515335083008,
+          "host_ms": 1.953433034941554,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1.inducing_block": {
+          "stream_ms": 10.243712425231934,
+          "host_ms": 0.5387020064517856,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1.output_block": {
+          "stream_ms": 32.206912994384766,
+          "host_ms": 0.29283098410815,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1": {
+          "stream_ms": 42.453216552734375,
+          "host_ms": 0.8868930162861943,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2.inducing_block": {
+          "stream_ms": 10.019871711730957,
+          "host_ms": 0.6204620003700256,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2.output_block": {
+          "stream_ms": 33.67695999145508,
+          "host_ms": 0.3552300622686744,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2": {
+          "stream_ms": 43.69935989379883,
+          "host_ms": 1.0378679726272821,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.0": {
+          "stream_ms": 53.404640197753906,
+          "host_ms": 0.7209579925984144,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.1": {
+          "stream_ms": 52.640865325927734,
+          "host_ms": 0.47673494555056095,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.2": {
+          "stream_ms": 18.539487838745117,
+          "host_ms": 0.48435002099722624,
+          "calls": 1
+        },
+        "models.classification.row_embedding": {
+          "stream_ms": 257.2789001464844,
+          "host_ms": 6.071995012462139,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.0": {
+          "stream_ms": 0.6338880062103271,
+          "host_ms": 0.5423029651865363,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.1": {
+          "stream_ms": 0.6432639956474304,
+          "host_ms": 0.42507098987698555,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.2": {
+          "stream_ms": 0.641215980052948,
+          "host_ms": 0.42604701593518257,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.3": {
+          "stream_ms": 0.719327986240387,
+          "host_ms": 0.4227031022310257,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.4": {
+          "stream_ms": 1.0321279764175415,
+          "host_ms": 0.4389900714159012,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.5": {
+          "stream_ms": 0.6390720009803772,
+          "host_ms": 0.48094301018863916,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.6": {
+          "stream_ms": 0.6587200164794922,
+          "host_ms": 0.4357420839369297,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.7": {
+          "stream_ms": 0.8570560216903687,
+          "host_ms": 0.5065579898655415,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.8": {
+          "stream_ms": 0.7404159903526306,
+          "host_ms": 0.4881100030615926,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.9": {
+          "stream_ms": 0.6484159827232361,
+          "host_ms": 0.3880310105159879,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.10": {
+          "stream_ms": 0.6380159854888916,
+          "host_ms": 0.3475029952824116,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.11": {
+          "stream_ms": 0.3770560026168823,
+          "host_ms": 0.391133944503963,
+          "calls": 1
+        },
+        "models.classification.icl_block": {
+          "stream_ms": 8.325023651123047,
+          "host_ms": 6.222633994184434,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.3829439878463745,
+          "host_ms": 0.3732469631358981,
+          "calls": 1
+        }
+      },
+      "sdm_processors": {
+        "AlignCategories.fit_transform_ensemble": {
+          "stream_ms": 34.64515018463135,
+          "host_ms": 34.60276103578508,
+          "calls": 2
+        },
+        "ShuffleCategories.fit_transform_ensemble": {
+          "stream_ms": 0.5028160214424133,
+          "host_ms": 0.4933109739795327,
+          "calls": 1
+        },
+        "Sequential.fit_transform_ensemble": {
+          "stream_ms": 77.51769471168518,
+          "host_ms": 77.48277497012168,
+          "calls": 5
+        },
+        "StypeDispatch.fit_transform_ensemble": {
+          "stream_ms": 38.9392009973526,
+          "host_ms": 38.91857003327459,
+          "calls": 3
+        },
+        "ToNumerical.transform": {
+          "stream_ms": 0.38227200508117676,
+          "host_ms": 0.3672790480777621,
+          "calls": 2
+        },
+        "EnsembleProcessorAdapter.fit_transform_ensemble": {
+          "stream_ms": 1.6445439979434013,
+          "host_ms": 1.6092911828309298,
+          "calls": 6
+        },
+        "ImputeMean.fit_transform": {
+          "stream_ms": 0.25942400097846985,
+          "host_ms": 0.2518879482522607,
+          "calls": 1
+        },
+        "DropConstantColumns.fit_transform_ensemble": {
+          "stream_ms": 0.20764799416065216,
+          "host_ms": 0.2006549621000886,
+          "calls": 1
+        },
+        "Standardize.fit_transform": {
+          "stream_ms": 0.21846400201320648,
+          "host_ms": 0.21103990729898214,
+          "calls": 1
+        },
+        "Clip.transform": {
+          "stream_ms": 0.08697600290179253,
+          "host_ms": 0.07604807615280151,
+          "calls": 2
+        },
+        "Identity.transform": {
+          "stream_ms": 0.022304000332951546,
+          "host_ms": 0.01227203756570816,
+          "calls": 2
+        },
+        "Choice.fit_transform_ensemble": {
+          "stream_ms": 0.26128000020980835,
+          "host_ms": 0.254799029789865,
+          "calls": 1
+        },
+        "ClipSigma.fit_transform": {
+          "stream_ms": 0.461216002702713,
+          "host_ms": 0.45332591980695724,
+          "calls": 1
+        },
+        "ShuffleColumns.fit_transform_ensemble": {
+          "stream_ms": 0.5571200251579285,
+          "host_ms": 0.5474700592458248,
+          "calls": 1
+        },
+        "AlignCategories.transform_ensemble": {
+          "stream_ms": 22.92380714416504,
+          "host_ms": 22.89328200276941,
+          "calls": 1
+        },
+        "EnsembleProcessorAdapter.transform_ensemble": {
+          "stream_ms": 0.6479040049016476,
+          "host_ms": 0.6154859438538551,
+          "calls": 6
+        },
+        "Sequential.transform_ensemble": {
+          "stream_ms": 48.551744759082794,
+          "host_ms": 48.53503406047821,
+          "calls": 3
+        },
+        "StypeDispatch.transform_ensemble": {
+          "stream_ms": 24.359551787376404,
+          "host_ms": 24.348669918254018,
+          "calls": 2
+        },
+        "ImputeMean.transform": {
+          "stream_ms": 0.06028800085186958,
+          "host_ms": 0.05441601388156414,
+          "calls": 1
+        },
+        "DropConstantColumns.transform_ensemble": {
+          "stream_ms": 0.01587199978530407,
+          "host_ms": 0.011504045687615871,
+          "calls": 1
+        },
+        "Standardize.transform": {
+          "stream_ms": 0.059328000992536545,
+          "host_ms": 0.05465501453727484,
+          "calls": 1
+        },
+        "Choice.transform_ensemble": {
+          "stream_ms": 0.19273599982261658,
+          "host_ms": 0.18651201389729977,
+          "calls": 1
+        },
+        "ClipSigma.transform": {
+          "stream_ms": 0.12067200243473053,
+          "host_ms": 0.11433602776378393,
+          "calls": 1
+        },
+        "ShuffleColumns.transform_ensemble": {
+          "stream_ms": 0.2528960108757019,
+          "host_ms": 0.24467101320624352,
+          "calls": 1
+        },
+        "TaskDispatch.transform": {
+          "stream_ms": 0.26105600595474243,
+          "host_ms": 0.2486240118741989,
+          "calls": 2
+        },
+        "AverageEstimators.transform": {
+          "stream_ms": 0.10310400277376175,
+          "host_ms": 0.09619095362722874,
+          "calls": 1
+        },
+        "Softmax.transform": {
+          "stream_ms": 0.07027199864387512,
+          "host_ms": 0.06406405009329319,
+          "calls": 1
+        },
+        "EnsembleProcessorAdapter.transform": {
+          "stream_ms": 0.2107519954442978,
+          "host_ms": 0.2046719891950488,
+          "calls": 1
+        },
+        "Sequential.transform": {
+          "stream_ms": 0.45868799090385437,
+          "host_ms": 0.4502229858189821,
+          "calls": 1
+        }
+      },
+      "upstream_raw": {
+        "median_ms": 494.3247800692916,
+        "min_ms": 492.8142869612202,
+        "samples_ms": [
+          499.5720600709319,
+          496.6226619435474,
+          493.1356329470873,
+          496.51942891068757,
+          494.3247800692916,
+          494.0672910306603,
+          492.8142869612202
+        ],
+        "base_allocated_mib": 251.29931640625,
+        "peak_allocated_mib": 1947.8935546875,
+        "incremental_peak_mib": 1696.59423828125,
+        "peak_reserved_mib": 2652.0
+      },
+      "raw_max_abs_error": 0.02092653512954712,
+      "raw_comparison": "probabilities",
+      "raw_prediction_agreement": 0.99609375
+    },
+    {
+      "rows": 2048,
+      "context_rows": 1536,
+      "columns": 256,
+      "kind": "mixed",
+      "categories": 16,
+      "classes": 2,
+      "task": "classification",
+      "sdm_public": {
+        "median_ms": 302.67105100210756,
+        "min_ms": 299.7473969589919,
+        "samples_ms": [
+          363.86968893930316,
+          301.9132619956508,
+          299.7473969589919,
+          302.67105100210756,
+          300.594546017237,
+          304.43088500760496,
+          302.9278649482876
+        ],
+        "base_allocated_mib": 253.29931640625,
+        "peak_allocated_mib": 1688.1767578125,
+        "incremental_peak_mib": 1434.87744140625,
+        "peak_reserved_mib": 2532.0
+      },
+      "sdm_raw": {
+        "median_ms": 263.75895901583135,
+        "min_ms": 261.5038469666615,
+        "samples_ms": [
+          326.9166609970853,
+          263.75895901583135,
+          264.2474379390478,
+          262.87305809091777,
+          261.5038469666615,
+          265.6915440456942,
+          262.05035601742566
+        ],
+        "base_allocated_mib": 253.29931640625,
+        "peak_allocated_mib": 1684.08837890625,
+        "incremental_peak_mib": 1430.7890625,
+        "peak_reserved_mib": 2532.0
+      },
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 22.191776275634766,
+          "host_ms": 22.159475018270314,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 13.027071952819824,
+          "host_ms": 13.02352303173393,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0.inducing_block": {
+          "stream_ms": 10.711968421936035,
+          "host_ms": 1.2485230108723044,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0.output_block": {
+          "stream_ms": 33.12374496459961,
+          "host_ms": 0.3520629834383726,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0": {
+          "stream_ms": 43.838592529296875,
+          "host_ms": 1.6953380545601249,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1.inducing_block": {
+          "stream_ms": 10.659872055053711,
+          "host_ms": 0.512286089360714,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1.output_block": {
+          "stream_ms": 32.629024505615234,
+          "host_ms": 0.2860469976440072,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1": {
+          "stream_ms": 43.29155349731445,
+          "host_ms": 0.8495489601045847,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2.inducing_block": {
+          "stream_ms": 10.269120216369629,
+          "host_ms": 0.5479819374158978,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2.output_block": {
+          "stream_ms": 32.2204475402832,
+          "host_ms": 0.33463898580521345,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2": {
+          "stream_ms": 42.4920654296875,
+          "host_ms": 0.9339650860056281,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.0": {
+          "stream_ms": 52.96121597290039,
+          "host_ms": 0.7223659195005894,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.1": {
+          "stream_ms": 54.12684631347656,
+          "host_ms": 0.43226999696344137,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.2": {
+          "stream_ms": 18.622528076171875,
+          "host_ms": 0.4481429932639003,
+          "calls": 1
+        },
+        "models.classification.row_embedding": {
+          "stream_ms": 258.52227783203125,
+          "host_ms": 5.600541015155613,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.0": {
+          "stream_ms": 0.654367983341217,
+          "host_ms": 0.5487019661813974,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.1": {
+          "stream_ms": 0.6606720089912415,
+          "host_ms": 0.4257109249010682,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.2": {
+          "stream_ms": 0.6597440242767334,
+          "host_ms": 0.3555660368874669,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.3": {
+          "stream_ms": 0.6624959707260132,
+          "host_ms": 0.37769495975226164,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.4": {
+          "stream_ms": 0.6585279703140259,
+          "host_ms": 0.34703908022493124,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.5": {
+          "stream_ms": 0.6607040166854858,
+          "host_ms": 0.3902219468727708,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.6": {
+          "stream_ms": 0.6636480093002319,
+          "host_ms": 0.3874549875035882,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.7": {
+          "stream_ms": 0.6616320013999939,
+          "host_ms": 0.43534196447581053,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.8": {
+          "stream_ms": 0.6616640090942383,
+          "host_ms": 0.4381909966468811,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.9": {
+          "stream_ms": 0.659712016582489,
+          "host_ms": 0.41838199831545353,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.10": {
+          "stream_ms": 0.6583359837532043,
+          "host_ms": 0.5030699539929628,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.11": {
+          "stream_ms": 0.3760640025138855,
+          "host_ms": 0.7430380210280418,
+          "calls": 1
+        },
+        "models.classification.icl_block": {
+          "stream_ms": 7.734367847442627,
+          "host_ms": 7.3348539881408215,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.3692159950733185,
+          "host_ms": 0.3596630413085222,
+          "calls": 1
+        }
+      },
+      "sdm_processors": {
+        "AlignCategories.fit_transform_ensemble": {
+          "stream_ms": 17.380991220474243,
+          "host_ms": 17.34939601738006,
+          "calls": 2
+        },
+        "ShuffleCategories.fit_transform_ensemble": {
+          "stream_ms": 0.4999679923057556,
+          "host_ms": 0.49046194180846214,
+          "calls": 1
+        },
+        "Sequential.fit_transform_ensemble": {
+          "stream_ms": 42.76870334148407,
+          "host_ms": 42.73429908789694,
+          "calls": 5
+        },
+        "StypeDispatch.fit_transform_ensemble": {
+          "stream_ms": 21.593568325042725,
+          "host_ms": 21.573045989498496,
+          "calls": 3
+        },
+        "ToNumerical.transform": {
+          "stream_ms": 0.3324799984693527,
+          "host_ms": 0.31745503656566143,
+          "calls": 2
+        },
+        "EnsembleProcessorAdapter.fit_transform_ensemble": {
+          "stream_ms": 1.5916479974985123,
+          "host_ms": 1.5566969523206353,
+          "calls": 6
+        },
+        "ImputeMean.fit_transform": {
+          "stream_ms": 0.268095999956131,
+          "host_ms": 0.2604150213301182,
+          "calls": 1
+        },
+        "DropConstantColumns.fit_transform_ensemble": {
+          "stream_ms": 0.20070399343967438,
+          "host_ms": 0.19390403758734465,
+          "calls": 1
+        },
+        "Standardize.fit_transform": {
+          "stream_ms": 0.20812800526618958,
+          "host_ms": 0.20091095939278603,
+          "calls": 1
+        },
+        "Clip.transform": {
+          "stream_ms": 0.08592000231146812,
+          "host_ms": 0.07476704195141792,
+          "calls": 2
+        },
+        "Identity.transform": {
+          "stream_ms": 0.02175999991595745,
+          "host_ms": 0.011743977665901184,
+          "calls": 2
+        },
+        "Choice.fit_transform_ensemble": {
+          "stream_ms": 0.2730560004711151,
+          "host_ms": 0.2658390440046787,
+          "calls": 1
+        },
+        "ClipSigma.fit_transform": {
+          "stream_ms": 0.44630399346351624,
+          "host_ms": 0.4380790051072836,
+          "calls": 1
+        },
+        "ShuffleColumns.fit_transform_ensemble": {
+          "stream_ms": 0.5607360005378723,
+          "host_ms": 0.5508140893653035,
+          "calls": 1
+        },
+        "AlignCategories.transform_ensemble": {
+          "stream_ms": 11.638688087463379,
+          "host_ms": 11.61973609123379,
+          "calls": 1
+        },
+        "EnsembleProcessorAdapter.transform_ensemble": {
+          "stream_ms": 0.5743359923362732,
+          "host_ms": 0.5436307983472943,
+          "calls": 6
+        },
+        "Sequential.transform_ensemble": {
+          "stream_ms": 25.862880051136017,
+          "host_ms": 25.836934917606413,
+          "calls": 3
+        },
+        "StypeDispatch.transform_ensemble": {
+          "stream_ms": 13.04016000032425,
+          "host_ms": 13.028691057115793,
+          "calls": 2
+        },
+        "ImputeMean.transform": {
+          "stream_ms": 0.05644800141453743,
+          "host_ms": 0.05062401760369539,
+          "calls": 1
+        },
+        "DropConstantColumns.transform_ensemble": {
+          "stream_ms": 0.016095999628305435,
+          "host_ms": 0.01115200575441122,
+          "calls": 1
+        },
+        "Standardize.transform": {
+          "stream_ms": 0.05305600166320801,
+          "host_ms": 0.04822306800633669,
+          "calls": 1
+        },
+        "Choice.transform_ensemble": {
+          "stream_ms": 0.188960000872612,
+          "host_ms": 0.18190289847552776,
+          "calls": 1
+        },
+        "ClipSigma.transform": {
+          "stream_ms": 0.10947199910879135,
+          "host_ms": 0.10344001930207014,
+          "calls": 1
+        },
+        "ShuffleColumns.transform_ensemble": {
+          "stream_ms": 0.24425600469112396,
+          "host_ms": 0.23692694958299398,
+          "calls": 1
+        },
+        "TaskDispatch.transform": {
+          "stream_ms": 0.2516160048544407,
+          "host_ms": 0.23927981965243816,
+          "calls": 2
+        },
+        "AverageEstimators.transform": {
+          "stream_ms": 0.10470400005578995,
+          "host_ms": 0.09777501691132784,
+          "calls": 1
+        },
+        "Softmax.transform": {
+          "stream_ms": 0.07267200201749802,
+          "host_ms": 0.06640003994107246,
+          "calls": 1
+        },
+        "EnsembleProcessorAdapter.transform": {
+          "stream_ms": 0.20255999267101288,
+          "host_ms": 0.19644806161522865,
+          "calls": 1
+        },
+        "Sequential.transform": {
+          "stream_ms": 0.4558719992637634,
+          "host_ms": 0.44759910088032484,
+          "calls": 1
+        }
+      },
+      "upstream_raw": {
+        "median_ms": 491.48720200173557,
+        "min_ms": 490.0784579804167,
+        "samples_ms": [
+          490.92514405492693,
+          490.9593180054799,
+          490.0784579804167,
+          494.49007399380207,
+          492.6274389727041,
+          492.8429899737239,
+          491.48720200173557
+        ],
+        "base_allocated_mib": 251.28369140625,
+        "peak_allocated_mib": 1947.8779296875,
+        "incremental_peak_mib": 1696.59423828125,
+        "peak_reserved_mib": 2634.0
+      },
+      "raw_max_abs_error": 0.023193299770355225,
+      "raw_comparison": "probabilities",
+      "raw_prediction_agreement": 0.98828125
+    }
+  ]
+}

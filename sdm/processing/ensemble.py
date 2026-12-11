@@ -133,7 +133,8 @@ class EnsembleProcessor(Processor):
             return self
         if self.requires_fit:
             self._fit_ensemble(ensemble_table, generator=generator)
-            self._set_fitted(ensemble_table[0].device)
+            group_id, _ = ensemble_table._locations[0]
+            self._set_fitted(ensemble_table._groups[group_id].device)
         return self
 
     def transform_ensemble(
@@ -181,7 +182,8 @@ class EnsembleProcessor(Processor):
             generator=generator,
         )
         if self.requires_fit:
-            self._set_fitted(ensemble_table[0].device)
+            group_id, _ = ensemble_table._locations[0]
+            self._set_fitted(ensemble_table._groups[group_id].device)
         return output
 
 

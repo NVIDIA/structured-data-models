@@ -133,7 +133,7 @@ class Processor(torch.nn.Module, abc.ABC):
         self._set_buffer(
             "_fitted_state", torch.ones_like(self._fitted_state, device=device)
         )
-        self._update_fitted(True)
+        self.__fitted = True
 
     def _check_is_fitted(self) -> None:
         if not self.is_fitted:

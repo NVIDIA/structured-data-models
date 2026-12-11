@@ -540,3 +540,66 @@ def test_string_category_lookups_compile(compilation: None) -> None:
         actual=second,
         expected=torch.tensor([1, -1, -1], dtype=codes.dtype),
     )
+
+
+@withCUDA
+@pytest.mark.parametrize("sort_by", ["code", "frequency", "value"])
+@pytest.mark.parametrize("min_frequency", [1, 2])
+def test_align_categories_with_unequal_mixed_vocabularies(
+    device: torch.device,
+    sort_by: Literal["code", "frequency", "value"],
+    min_frequency: int,
+) -> None:
+    context = TableTensor(
+        categorical=CategoricalTensor(
+            code=torch.tensor(
+                [[0, -1, 0], [1, -1, 2], [0, -1, 0], [2, -1, -1]],
+                dtype=torch.int32,
+                device=device,
+            ),
+            categories=(
+                torch.tensor([30, 10, 20, 99], device=device),
+                torch.empty(0, dtype=torch.int64, device=device),
+                StringTensor.from_list(
+                    ["z", "y", "x", "q", "r"], device=device
+                ),
+            ),
+        ),
+    )
+    query = TableTensor(
+        categorical=CategoricalTensor(
+            code=torch.tensor(
+                [[0, -1, 0], [1, -1, 1], [2, -1, 2]],
+                dtype=torch.int32,
+                device=device,
+            ),
+            categories=(
+                torch.tensor([10, 99, 30], device=device),
+                torch.empty(0, dtype=torch.int64, device=device),
+                StringTensor.from_list(["z", "q", "x"], device=device),
+            ),
+        ),
+    )
+    processor = AlignCategories(sort_by, min_frequency=min_frequency)
+    fitted = processor.fit_transform(context)
+    predicted = processor.transform(query)
+    if min_frequency == 2:
+        expected_context = [[0, -1, 0], [-1, -1, -1], [0, -1, 0], [-1, -1, -1]]
+        expected_query = [[-1, -1, 0], [-1, -1, -1], [0, -1, -1]]
+        expected_categories = ([30], [], ["z"])
+    elif sort_by == "value":
+        expected_context = [[2, -1, 1], [0, -1, 0], [2, -1, 1], [1, -1, -1]]
+        expected_query = [[0, -1, 1], [-1, -1, -1], [2, -1, 0]]
+        expected_categories = ([10, 20, 30], [], ["x", "z"])
+    else:
+        expected_context = [[0, -1, 0], [1, -1, 1], [0, -1, 0], [2, -1, -1]]
+        expected_query = [[1, -1, 0], [-1, -1, -1], [0, -1, 1]]
+        expected_categories = ([30, 10, 20], [], ["z", "x"])
+    assert fitted.categorical.code.tolist() == expected_context
+    assert predicted.categorical.code.tolist() == expected_query
+    for actual, expected in zip(
+        fitted.categorical.categories,
+        expected_categories,
+        strict=True,
+    ):
+        assert actual.tolist() == expected

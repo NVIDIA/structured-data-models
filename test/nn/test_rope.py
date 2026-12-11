@@ -86,3 +86,25 @@ def test_partial_rope(
     assert torch.equal(output[..., 4:], x[..., 4:])
     expected_prefix = reference(x[..., :4])
     torch.testing.assert_close(output[..., :4], expected_prefix)
+
+
+@withCUDA
+@pytest.mark.parametrize("dtype", [torch.float16, torch.float32])
+def test_rope_repeated_lengths_and_parameter_updates(
+    device: torch.device,
+    dtype: torch.dtype,
+) -> None:
+    module = RotaryEmbedding(channels=16, layout="split_half", device=device)
+    with torch.inference_mode():
+        for length in (68, 4, 17, 128, 4):
+            x = torch.randn(2, length, 8, 16, device=device, dtype=dtype)
+            pos = torch.arange(length, device=device)
+            torch.testing.assert_close(module(x), module(x, pos=pos))
+        module.inv_freq.mul_(0.75)
+        torch.testing.assert_close(module(x), module(x, pos=pos))
+        state = module.state_dict()
+        restored = RotaryEmbedding(
+            channels=16, layout="split_half", device=device
+        )
+        restored.load_state_dict(state)
+        torch.testing.assert_close(restored(x), module(x, pos=pos))

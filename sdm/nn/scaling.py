@@ -6,11 +6,15 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import abc
+import math
 from typing import Any, cast
 
 import torch
 from torch import Tensor
 from torch.nn import GELU, Linear, Parameter, Sequential
+from torch.nn.modules import module as module_hooks
+
+from sdm._kernels import eager_transformer
 
 
 class QueryScaling(torch.nn.Module, abc.ABC):
@@ -118,6 +122,54 @@ class QASSMax(QueryScaling):
         key_len: Tensor | int,  # [..., 1] or [..., S] or scalar
     ) -> Tensor:  # [..., S, H, C]
         r""":meta private:"""  # noqa: D415
+        gate = self.gate
+        fused = (
+            isinstance(key_len, int)
+            and not module_hooks._global_forward_hooks
+            and not module_hooks._global_forward_pre_hooks
+            and query.dtype == torch.float16
+            and query.size(-1) in {16, 64}
+            and type(gate) is Sequential
+            and len(gate) == 3
+            and type(gate[0]) is Linear
+            and type(gate[1]) is GELU
+            and gate[1].approximate == "none"
+            and type(gate[2]) is Linear
+            and gate[0].out_features == 64
+            and gate[0].bias is not None
+            and gate[2].bias is not None
+            and gate[0].weight.shape == (64, query.size(-1))
+            and gate[2].weight.shape == (query.size(-1), 64)
+            and gate[0].bias.shape == (64,)
+            and gate[2].bias.shape == (query.size(-1),)
+            and all(
+                parameter.device == query.device
+                and parameter.dtype in {torch.float16, torch.float32}
+                and parameter.is_contiguous()
+                for parameter in gate.parameters()
+            )
+            and not any(
+                "forward" in layer.__dict__
+                or layer._forward_hooks
+                or layer._forward_pre_hooks
+                for layer in (gate, *gate)
+            )
+            and eager_transformer.supported(query)
+        )
+        if fused:
+            assert isinstance(key_len, int)
+            log_key_len = query.new_full(
+                (1,) * (query.dim() - 2), math.log(max(key_len, 1))
+            )
+            scale = self.scale(log_key_len.unsqueeze(-1))
+            return eager_transformer.qass(
+                query,
+                gate[0].weight,
+                gate[0].bias,
+                gate[2].weight,
+                gate[2].bias,
+                scale,
+            )
         if isinstance(key_len, Tensor):
             log_key_len = key_len.float().clamp(min=1.0).log().to(query.dtype)
         else:

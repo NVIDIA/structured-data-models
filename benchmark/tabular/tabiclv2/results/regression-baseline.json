@@ -1,0 +1,420 @@
+{
+  "environment": {
+    "torch": "2.14.0+cu130",
+    "cuda": "13.0",
+    "gpu": "NVIDIA GB10",
+    "python": "3.14.7",
+    "sdm_revision": "b2c4da85e22d15feaa7e792ef84fe8cccd73a65e",
+    "args": {
+      "rows": [
+        2048
+      ],
+      "columns": [
+        64
+      ],
+      "kinds": [
+        "numerical",
+        "categorical"
+      ],
+      "categories": [
+        16
+      ],
+      "classes": 2,
+      "task": "regression",
+      "repeats": 7,
+      "threads": 4,
+      "upstream": false,
+      "upstream_public": false,
+      "processors": false,
+      "variant": "baseline",
+      "column_chunk": 16,
+      "row_chunk": 256,
+      "profile": null,
+      "output": "/tmp/tabiclv2-regression-baseline.json"
+    },
+    "precision": "FP32 weights and preprocessing; FP16 CUDA autocast",
+    "sdm_diff": ""
+  },
+  "cases": [
+    {
+      "rows": 2048,
+      "context_rows": 1536,
+      "columns": 64,
+      "kind": "numerical",
+      "categories": 0,
+      "classes": 2,
+      "task": "regression",
+      "sdm_public": {
+        "median_ms": 79.08530998975039,
+        "min_ms": 77.64473895076662,
+        "samples_ms": [
+          98.01682108081877,
+          78.95732705947012,
+          78.60644801985472,
+          79.25271801650524,
+          79.08530998975039,
+          79.68425191938877,
+          77.64473895076662
+        ],
+        "base_allocated_mib": 144.9208984375,
+        "peak_allocated_mib": 520.35009765625,
+        "incremental_peak_mib": 375.42919921875,
+        "peak_reserved_mib": 732.0
+      },
+      "sdm_raw": {
+        "median_ms": 74.17196896858513,
+        "min_ms": 73.4013959299773,
+        "samples_ms": [
+          91.4048469858244,
+          75.68409095983952,
+          74.151232955046,
+          73.52982799056917,
+          74.80943901464343,
+          73.4013959299773,
+          74.17196896858513
+        ],
+        "base_allocated_mib": 144.9208984375,
+        "peak_allocated_mib": 519.33056640625,
+        "incremental_peak_mib": 374.40966796875,
+        "peak_reserved_mib": 732.0
+      },
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 3.6958398818969727,
+          "host_ms": 3.6301619838923216,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 0.7832319736480713,
+          "host_ms": 0.7897409377619624,
+          "calls": 1
+        },
+        "models.regression.row_embedding.col_layers.0.inducing_block": {
+          "stream_ms": 2.6692800521850586,
+          "host_ms": 0.7642050040885806,
+          "calls": 1
+        },
+        "models.regression.row_embedding.col_layers.0.output_block": {
+          "stream_ms": 8.158271789550781,
+          "host_ms": 0.3251029411330819,
+          "calls": 1
+        },
+        "models.regression.row_embedding.col_layers.0": {
+          "stream_ms": 10.832096099853516,
+          "host_ms": 1.1547800386324525,
+          "calls": 1
+        },
+        "models.regression.row_embedding.col_layers.1.inducing_block": {
+          "stream_ms": 2.5624639987945557,
+          "host_ms": 0.4715339746326208,
+          "calls": 1
+        },
+        "models.regression.row_embedding.col_layers.1.output_block": {
+          "stream_ms": 8.548352241516113,
+          "host_ms": 0.25843095500022173,
+          "calls": 1
+        },
+        "models.regression.row_embedding.col_layers.1": {
+          "stream_ms": 11.113727569580078,
+          "host_ms": 0.7774370023980737,
+          "calls": 1
+        },
+        "models.regression.row_embedding.col_layers.2.inducing_block": {
+          "stream_ms": 2.8078720569610596,
+          "host_ms": 0.4096140619367361,
+          "calls": 1
+        },
+        "models.regression.row_embedding.col_layers.2.output_block": {
+          "stream_ms": 8.231040000915527,
+          "host_ms": 0.2784630050882697,
+          "calls": 1
+        },
+        "models.regression.row_embedding.col_layers.2": {
+          "stream_ms": 11.041664123535156,
+          "host_ms": 0.7392930565401912,
+          "calls": 1
+        },
+        "models.regression.row_embedding.row_layers.0": {
+          "stream_ms": 14.360639572143555,
+          "host_ms": 0.40489400271326303,
+          "calls": 1
+        },
+        "models.regression.row_embedding.row_layers.1": {
+          "stream_ms": 13.916288375854492,
+          "host_ms": 0.3450070507824421,
+          "calls": 1
+        },
+        "models.regression.row_embedding.row_layers.2": {
+          "stream_ms": 5.297247886657715,
+          "host_ms": 0.4383180057629943,
+          "calls": 1
+        },
+        "models.regression.row_embedding": {
+          "stream_ms": 67.67298889160156,
+          "host_ms": 4.216192057356238,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.0": {
+          "stream_ms": 0.6318079829216003,
+          "host_ms": 0.42327900882810354,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.1": {
+          "stream_ms": 0.8284159898757935,
+          "host_ms": 0.37198199424892664,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.2": {
+          "stream_ms": 0.9668480157852173,
+          "host_ms": 0.3893589600920677,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.3": {
+          "stream_ms": 0.6973119974136353,
+          "host_ms": 0.3731990000233054,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.4": {
+          "stream_ms": 0.6472640037536621,
+          "host_ms": 0.33959897700697184,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.5": {
+          "stream_ms": 0.6411839723587036,
+          "host_ms": 0.32463797833770514,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.6": {
+          "stream_ms": 0.6410880088806152,
+          "host_ms": 0.3257909556850791,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.7": {
+          "stream_ms": 0.6413760185241699,
+          "host_ms": 0.37374196108430624,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.8": {
+          "stream_ms": 0.6441919803619385,
+          "host_ms": 0.3525110660120845,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.9": {
+          "stream_ms": 0.6502400040626526,
+          "host_ms": 0.4179980605840683,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.10": {
+          "stream_ms": 0.6503360271453857,
+          "host_ms": 0.3779190592467785,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.11": {
+          "stream_ms": 0.379040002822876,
+          "host_ms": 0.4143820842728019,
+          "calls": 1
+        },
+        "models.regression.icl_block": {
+          "stream_ms": 8.192959785461426,
+          "host_ms": 4.86479711253196,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.08051200211048126,
+          "host_ms": 0.577965984120965,
+          "calls": 1
+        }
+      }
+    },
+    {
+      "rows": 2048,
+      "context_rows": 1536,
+      "columns": 64,
+      "kind": "categorical",
+      "categories": 16,
+      "classes": 2,
+      "task": "regression",
+      "sdm_public": {
+        "median_ms": 95.15737602487206,
+        "min_ms": 92.90210402105004,
+        "samples_ms": [
+          113.67996095214039,
+          95.95047705806792,
+          92.99925691448152,
+          95.63532599713653,
+          92.90210402105004,
+          94.34382698964328,
+          95.15737602487206
+        ],
+        "base_allocated_mib": 144.9287109375,
+        "peak_allocated_mib": 520.390625,
+        "incremental_peak_mib": 375.4619140625,
+        "peak_reserved_mib": 732.0
+      },
+      "sdm_raw": {
+        "median_ms": 74.71060706302524,
+        "min_ms": 74.02176095638424,
+        "samples_ms": [
+          91.40606201253831,
+          74.97807801701128,
+          74.79415892157704,
+          74.09555302001536,
+          74.71060706302524,
+          74.05523408669978,
+          74.02176095638424
+        ],
+        "base_allocated_mib": 144.9287109375,
+        "peak_allocated_mib": 519.33837890625,
+        "incremental_peak_mib": 374.40966796875,
+        "peak_reserved_mib": 732.0
+      },
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 12.622112274169922,
+          "host_ms": 12.598127010278404,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 7.2315521240234375,
+          "host_ms": 7.212211959995329,
+          "calls": 1
+        },
+        "models.regression.row_embedding.col_layers.0.inducing_block": {
+          "stream_ms": 2.5561280250549316,
+          "host_ms": 0.8763809455558658,
+          "calls": 1
+        },
+        "models.regression.row_embedding.col_layers.0.output_block": {
+          "stream_ms": 8.1779203414917,
+          "host_ms": 0.3133899299427867,
+          "calls": 1
+        },
+        "models.regression.row_embedding.col_layers.0": {
+          "stream_ms": 10.745439529418945,
+          "host_ms": 1.2595789739862084,
+          "calls": 1
+        },
+        "models.regression.row_embedding.col_layers.1.inducing_block": {
+          "stream_ms": 2.95033597946167,
+          "host_ms": 0.4467020044103265,
+          "calls": 1
+        },
+        "models.regression.row_embedding.col_layers.1.output_block": {
+          "stream_ms": 8.451071739196777,
+          "host_ms": 0.26100699324160814,
+          "calls": 1
+        },
+        "models.regression.row_embedding.col_layers.1": {
+          "stream_ms": 11.435040473937988,
+          "host_ms": 0.7536769844591618,
+          "calls": 1
+        },
+        "models.regression.row_embedding.col_layers.2.inducing_block": {
+          "stream_ms": 2.5581440925598145,
+          "host_ms": 0.42684702202677727,
+          "calls": 1
+        },
+        "models.regression.row_embedding.col_layers.2.output_block": {
+          "stream_ms": 8.28662395477295,
+          "host_ms": 0.250800047069788,
+          "calls": 1
+        },
+        "models.regression.row_embedding.col_layers.2": {
+          "stream_ms": 10.848031997680664,
+          "host_ms": 0.7220129482448101,
+          "calls": 1
+        },
+        "models.regression.row_embedding.row_layers.0": {
+          "stream_ms": 14.322367668151855,
+          "host_ms": 0.40479900781065226,
+          "calls": 1
+        },
+        "models.regression.row_embedding.row_layers.1": {
+          "stream_ms": 13.806591987609863,
+          "host_ms": 0.40230201557278633,
+          "calls": 1
+        },
+        "models.regression.row_embedding.row_layers.2": {
+          "stream_ms": 5.2961602210998535,
+          "host_ms": 0.417517963796854,
+          "calls": 1
+        },
+        "models.regression.row_embedding": {
+          "stream_ms": 67.41292572021484,
+          "host_ms": 4.349774913862348,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.0": {
+          "stream_ms": 0.6236479878425598,
+          "host_ms": 0.4205740988254547,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.1": {
+          "stream_ms": 0.6318079829216003,
+          "host_ms": 0.3856950206682086,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.2": {
+          "stream_ms": 0.6267520189285278,
+          "host_ms": 0.3806380555033684,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.3": {
+          "stream_ms": 0.6379200220108032,
+          "host_ms": 0.36324700340628624,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.4": {
+          "stream_ms": 0.6238719820976257,
+          "host_ms": 0.32028602436184883,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.5": {
+          "stream_ms": 0.6287999749183655,
+          "host_ms": 0.3399190027266741,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.6": {
+          "stream_ms": 0.6269440054893494,
+          "host_ms": 0.3673260798677802,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.7": {
+          "stream_ms": 0.6287040114402771,
+          "host_ms": 0.3494389820843935,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.8": {
+          "stream_ms": 0.6327679753303528,
+          "host_ms": 0.37963001523166895,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.9": {
+          "stream_ms": 0.6288639903068542,
+          "host_ms": 0.3754550125449896,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.10": {
+          "stream_ms": 0.6319360136985779,
+          "host_ms": 0.36025396548211575,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.11": {
+          "stream_ms": 0.3798080086708069,
+          "host_ms": 0.39788708090782166,
+          "calls": 1
+        },
+        "models.regression.icl_block": {
+          "stream_ms": 7.479423999786377,
+          "host_ms": 4.8314209561795,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.07862400263547897,
+          "host_ms": 0.5299650365486741,
+          "calls": 1
+        }
+      }
+    }
+  ]
+}

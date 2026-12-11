@@ -1,0 +1,1306 @@
+{
+  "sdm_revision": "b2c4da85e",
+  "note": "Original raw model, FP16 autocast, GB10, 4 CPU threads. See README for the grid.",
+  "cases": [
+    {
+      "rows": 512,
+      "columns": 64,
+      "variant": "baseline",
+      "median_ms": 17.361318110488355,
+      "min_ms": 16.590203042142093,
+      "samples_ms": [
+        23.18750601261854,
+        17.35511003062129,
+        17.43323798291385,
+        17.384837963618338,
+        16.590203042142093,
+        17.361318110488355,
+        16.623931005597115
+      ],
+      "base_allocated_mib": 140.37158203125,
+      "peak_allocated_mib": 237.09375,
+      "incremental_peak_mib": 96.72216796875,
+      "peak_reserved_mib": 314.0
+    },
+    {
+      "rows": 512,
+      "columns": 64,
+      "variant": "stack",
+      "column_chunk": 8,
+      "row_chunk": 128,
+      "median_ms": 21.668907953426242,
+      "min_ms": 21.35017397813499,
+      "samples_ms": [
+        25.529364007525146,
+        22.268697037361562,
+        21.352252922952175,
+        21.668907953426242,
+        21.35017397813499
+      ],
+      "base_allocated_mib": 140.37158203125,
+      "peak_allocated_mib": 168.9052734375,
+      "incremental_peak_mib": 28.53369140625,
+      "peak_reserved_mib": 180.0
+    },
+    {
+      "rows": 512,
+      "columns": 64,
+      "variant": "stack",
+      "column_chunk": 8,
+      "row_chunk": 512,
+      "median_ms": 21.822891081683338,
+      "min_ms": 21.02838398423046,
+      "samples_ms": [
+        27.479080948978662,
+        21.960426005534828,
+        21.09135896898806,
+        21.822891081683338,
+        21.02838398423046
+      ],
+      "base_allocated_mib": 140.37158203125,
+      "peak_allocated_mib": 227.4052734375,
+      "incremental_peak_mib": 87.03369140625,
+      "peak_reserved_mib": 244.0
+    },
+    {
+      "rows": 512,
+      "columns": 64,
+      "variant": "stack",
+      "column_chunk": 8,
+      "row_chunk": 2048,
+      "median_ms": 21.010272088460624,
+      "min_ms": 20.954223931767046,
+      "samples_ms": [
+        27.931654010899365,
+        21.511772996746004,
+        21.010272088460624,
+        21.007408038713038,
+        20.954223931767046
+      ],
+      "base_allocated_mib": 140.37158203125,
+      "peak_allocated_mib": 227.4052734375,
+      "incremental_peak_mib": 87.03369140625,
+      "peak_reserved_mib": 244.0
+    },
+    {
+      "rows": 512,
+      "columns": 64,
+      "variant": "stack",
+      "column_chunk": 16,
+      "row_chunk": 128,
+      "median_ms": 17.79717206954956,
+      "min_ms": 17.014984041452408,
+      "samples_ms": [
+        20.484162960201502,
+        18.39356799609959,
+        17.014984041452408,
+        17.03348010778427,
+        17.79717206954956
+      ],
+      "base_allocated_mib": 140.37158203125,
+      "peak_allocated_mib": 168.9052734375,
+      "incremental_peak_mib": 28.53369140625,
+      "peak_reserved_mib": 180.0
+    },
+    {
+      "rows": 512,
+      "columns": 64,
+      "variant": "stack",
+      "column_chunk": 16,
+      "row_chunk": 512,
+      "median_ms": 16.97610504925251,
+      "min_ms": 16.595850931480527,
+      "samples_ms": [
+        21.574621088802814,
+        17.444742028601468,
+        16.97610504925251,
+        16.884297016076744,
+        16.595850931480527
+      ],
+      "base_allocated_mib": 140.37158203125,
+      "peak_allocated_mib": 227.4052734375,
+      "incremental_peak_mib": 87.03369140625,
+      "peak_reserved_mib": 244.0
+    },
+    {
+      "rows": 512,
+      "columns": 64,
+      "variant": "stack",
+      "column_chunk": 16,
+      "row_chunk": 2048,
+      "median_ms": 17.403093981556594,
+      "min_ms": 16.671994933858514,
+      "samples_ms": [
+        21.57017297577113,
+        17.47511001303792,
+        16.67365792673081,
+        16.671994933858514,
+        17.403093981556594
+      ],
+      "base_allocated_mib": 140.37158203125,
+      "peak_allocated_mib": 227.4052734375,
+      "incremental_peak_mib": 87.03369140625,
+      "peak_reserved_mib": 244.0
+    },
+    {
+      "rows": 512,
+      "columns": 64,
+      "variant": "stack",
+      "column_chunk": 32,
+      "row_chunk": 128,
+      "median_ms": 16.054030042141676,
+      "min_ms": 15.666192048229277,
+      "samples_ms": [
+        19.235915038734674,
+        16.054030042141676,
+        16.495243995450437,
+        15.666192048229277,
+        15.672864974476397
+      ],
+      "base_allocated_mib": 140.37158203125,
+      "peak_allocated_mib": 179.9677734375,
+      "incremental_peak_mib": 39.59619140625,
+      "peak_reserved_mib": 200.0
+    },
+    {
+      "rows": 512,
+      "columns": 64,
+      "variant": "stack",
+      "column_chunk": 32,
+      "row_chunk": 512,
+      "median_ms": 15.646048937924206,
+      "min_ms": 15.502610011026263,
+      "samples_ms": [
+        19.284057896584272,
+        15.646048937924206,
+        16.24138909392059,
+        15.525809023529291,
+        15.502610011026263
+      ],
+      "base_allocated_mib": 140.37158203125,
+      "peak_allocated_mib": 226.4052734375,
+      "incremental_peak_mib": 86.03369140625,
+      "peak_reserved_mib": 246.0
+    },
+    {
+      "rows": 512,
+      "columns": 64,
+      "variant": "stack",
+      "column_chunk": 32,
+      "row_chunk": 2048,
+      "median_ms": 16.312957042828202,
+      "min_ms": 16.07641391456127,
+      "samples_ms": [
+        19.806472002528608,
+        16.07641391456127,
+        16.383387963287532,
+        16.195516916923225,
+        16.312957042828202
+      ],
+      "base_allocated_mib": 140.37158203125,
+      "peak_allocated_mib": 226.4052734375,
+      "incremental_peak_mib": 86.03369140625,
+      "peak_reserved_mib": 246.0
+    },
+    {
+      "rows": 512,
+      "columns": 64,
+      "variant": "stack",
+      "column_chunk": 64,
+      "row_chunk": 128,
+      "median_ms": 15.701519907452166,
+      "min_ms": 15.238355030305684,
+      "samples_ms": [
+        20.484964014030993,
+        16.127838054671884,
+        15.238355030305684,
+        15.701519907452166,
+        15.59649792034179
+      ],
+      "base_allocated_mib": 140.37158203125,
+      "peak_allocated_mib": 209.4990234375,
+      "incremental_peak_mib": 69.12744140625,
+      "peak_reserved_mib": 252.0
+    },
+    {
+      "rows": 512,
+      "columns": 64,
+      "variant": "stack",
+      "column_chunk": 64,
+      "row_chunk": 512,
+      "median_ms": 15.960847027599812,
+      "min_ms": 15.455569955520332,
+      "samples_ms": [
+        21.09579194802791,
+        15.455569955520332,
+        15.776608022861183,
+        15.9974709386006,
+        15.960847027599812
+      ],
+      "base_allocated_mib": 140.37158203125,
+      "peak_allocated_mib": 227.4052734375,
+      "incremental_peak_mib": 87.03369140625,
+      "peak_reserved_mib": 296.0
+    },
+    {
+      "rows": 512,
+      "columns": 64,
+      "variant": "stack",
+      "column_chunk": 64,
+      "row_chunk": 2048,
+      "median_ms": 16.00697508547455,
+      "min_ms": 15.17184404656291,
+      "samples_ms": [
+        21.14217507187277,
+        16.11870201304555,
+        16.00697508547455,
+        15.17184404656291,
+        15.220163040794432
+      ],
+      "base_allocated_mib": 140.37158203125,
+      "peak_allocated_mib": 227.4052734375,
+      "incremental_peak_mib": 87.03369140625,
+      "peak_reserved_mib": 296.0
+    },
+    {
+      "rows": 2048,
+      "columns": 64,
+      "variant": "baseline",
+      "median_ms": 73.0320040602237,
+      "min_ms": 72.99640506971627,
+      "samples_ms": [
+        91.48958802688867,
+        74.45337099488825,
+        73.0320040602237,
+        74.09198198001832,
+        72.99640506971627,
+        73.0022129137069,
+        73.02510901354253
+      ],
+      "base_allocated_mib": 141.13330078125,
+      "peak_allocated_mib": 515.91796875,
+      "incremental_peak_mib": 374.78466796875,
+      "peak_reserved_mib": 732.0
+    },
+    {
+      "rows": 2048,
+      "columns": 64,
+      "variant": "stack",
+      "column_chunk": 8,
+      "row_chunk": 128,
+      "median_ms": 54.481765953823924,
+      "min_ms": 53.73732093721628,
+      "samples_ms": [
+        58.172142948023975,
+        53.7738970015198,
+        54.559972952120006,
+        53.73732093721628,
+        54.481765953823924
+      ],
+      "base_allocated_mib": 141.13330078125,
+      "peak_allocated_mib": 205.9482421875,
+      "incremental_peak_mib": 64.81494140625,
+      "peak_reserved_mib": 212.0
+    },
+    {
+      "rows": 2048,
+      "columns": 64,
+      "variant": "stack",
+      "column_chunk": 8,
+      "row_chunk": 512,
+      "median_ms": 54.897554917261004,
+      "min_ms": 53.25422098394483,
+      "samples_ms": [
+        59.275656938552856,
+        54.93937898427248,
+        54.897554917261004,
+        53.25422098394483,
+        54.04258402995765
+      ],
+      "base_allocated_mib": 141.13330078125,
+      "peak_allocated_mib": 255.6669921875,
+      "incremental_peak_mib": 114.53369140625,
+      "peak_reserved_mib": 276.0
+    },
+    {
+      "rows": 2048,
+      "columns": 64,
+      "variant": "stack",
+      "column_chunk": 8,
+      "row_chunk": 2048,
+      "median_ms": 61.709592933766544,
+      "min_ms": 61.66341796051711,
+      "samples_ms": [
+        69.89192799665034,
+        62.56154098082334,
+        61.66341796051711,
+        61.69887399300933,
+        61.709592933766544
+      ],
+      "base_allocated_mib": 141.13330078125,
+      "peak_allocated_mib": 483.1669921875,
+      "incremental_peak_mib": 342.03369140625,
+      "peak_reserved_mib": 518.0
+    },
+    {
+      "rows": 2048,
+      "columns": 64,
+      "variant": "stack",
+      "column_chunk": 16,
+      "row_chunk": 128,
+      "median_ms": 52.6084010489285,
+      "min_ms": 51.85845505911857,
+      "samples_ms": [
+        58.985449955798686,
+        52.62161802966148,
+        52.6084010489285,
+        52.601665956899524,
+        51.85845505911857
+      ],
+      "base_allocated_mib": 141.13330078125,
+      "peak_allocated_mib": 234.4482421875,
+      "incremental_peak_mib": 93.31494140625,
+      "peak_reserved_mib": 260.0
+    },
+    {
+      "rows": 2048,
+      "columns": 64,
+      "variant": "stack",
+      "column_chunk": 16,
+      "row_chunk": 512,
+      "median_ms": 53.15499100834131,
+      "min_ms": 52.3439550306648,
+      "samples_ms": [
+        60.61123195104301,
+        53.15499100834131,
+        53.13236603979021,
+        52.3439550306648,
+        53.15521394368261
+      ],
+      "base_allocated_mib": 141.13330078125,
+      "peak_allocated_mib": 255.6669921875,
+      "incremental_peak_mib": 114.53369140625,
+      "peak_reserved_mib": 322.0
+    },
+    {
+      "rows": 2048,
+      "columns": 64,
+      "variant": "stack",
+      "column_chunk": 16,
+      "row_chunk": 2048,
+      "median_ms": 61.51895597577095,
+      "min_ms": 60.987630975432694,
+      "samples_ms": [
+        71.75649295095354,
+        61.96757697034627,
+        61.51895597577095,
+        60.987630975432694,
+        61.46727700252086
+      ],
+      "base_allocated_mib": 141.13330078125,
+      "peak_allocated_mib": 483.1669921875,
+      "incremental_peak_mib": 342.03369140625,
+      "peak_reserved_mib": 566.0
+    },
+    {
+      "rows": 2048,
+      "columns": 64,
+      "variant": "stack",
+      "column_chunk": 32,
+      "row_chunk": 128,
+      "median_ms": 56.18593201506883,
+      "min_ms": 54.96829201001674,
+      "samples_ms": [
+        67.2391940606758,
+        56.18593201506883,
+        56.26145109999925,
+        54.96961995959282,
+        54.96829201001674
+      ],
+      "base_allocated_mib": 141.13330078125,
+      "peak_allocated_mib": 291.4482421875,
+      "incremental_peak_mib": 150.31494140625,
+      "peak_reserved_mib": 344.0
+    },
+    {
+      "rows": 2048,
+      "columns": 64,
+      "variant": "stack",
+      "column_chunk": 32,
+      "row_chunk": 512,
+      "median_ms": 55.98726205062121,
+      "min_ms": 55.101939011365175,
+      "samples_ms": [
+        66.54899008572102,
+        56.26831599511206,
+        55.97750097513199,
+        55.101939011365175,
+        55.98726205062121
+      ],
+      "base_allocated_mib": 141.13330078125,
+      "peak_allocated_mib": 291.4482421875,
+      "incremental_peak_mib": 150.31494140625,
+      "peak_reserved_mib": 344.0
+    },
+    {
+      "rows": 2048,
+      "columns": 64,
+      "variant": "stack",
+      "column_chunk": 32,
+      "row_chunk": 2048,
+      "median_ms": 64.59393003024161,
+      "min_ms": 64.35821892227978,
+      "samples_ms": [
+        78.23258393909782,
+        64.59393003024161,
+        66.05395302176476,
+        64.41106693819165,
+        64.35821892227978
+      ],
+      "base_allocated_mib": 141.13330078125,
+      "peak_allocated_mib": 483.1669921875,
+      "incremental_peak_mib": 342.03369140625,
+      "peak_reserved_mib": 650.0
+    },
+    {
+      "rows": 2048,
+      "columns": 64,
+      "variant": "stack",
+      "column_chunk": 64,
+      "row_chunk": 128,
+      "median_ms": 58.140016975812614,
+      "min_ms": 57.14442394673824,
+      "samples_ms": [
+        72.52385001629591,
+        58.140016975812614,
+        57.9296340001747,
+        57.14442394673824,
+        58.88734001200646
+      ],
+      "base_allocated_mib": 141.13330078125,
+      "peak_allocated_mib": 405.4482421875,
+      "incremental_peak_mib": 264.31494140625,
+      "peak_reserved_mib": 496.0
+    },
+    {
+      "rows": 2048,
+      "columns": 64,
+      "variant": "stack",
+      "column_chunk": 64,
+      "row_chunk": 512,
+      "median_ms": 58.33736003842205,
+      "min_ms": 57.45606904383749,
+      "samples_ms": [
+        72.75324093643576,
+        58.33736003842205,
+        57.47058195993304,
+        57.45606904383749,
+        59.09535591490567
+      ],
+      "base_allocated_mib": 141.13330078125,
+      "peak_allocated_mib": 405.4482421875,
+      "incremental_peak_mib": 264.31494140625,
+      "peak_reserved_mib": 496.0
+    },
+    {
+      "rows": 2048,
+      "columns": 64,
+      "variant": "stack",
+      "column_chunk": 64,
+      "row_chunk": 2048,
+      "median_ms": 65.03384804818779,
+      "min_ms": 64.96444100048393,
+      "samples_ms": [
+        82.93084404431283,
+        65.84917102009058,
+        64.96444100048393,
+        65.03384804818779,
+        64.97260101605207
+      ],
+      "base_allocated_mib": 141.13330078125,
+      "peak_allocated_mib": 483.1669921875,
+      "incremental_peak_mib": 342.03369140625,
+      "peak_reserved_mib": 734.0
+    },
+    {
+      "rows": 8192,
+      "columns": 64,
+      "variant": "baseline",
+      "median_ms": 295.8401719806716,
+      "min_ms": 292.0371079817414,
+      "samples_ms": [
+        351.10795102082193,
+        295.8401719806716,
+        296.88567004632205,
+        292.0371079817414,
+        297.88339394144714,
+        295.8092140033841,
+        293.88652299530804
+      ],
+      "base_allocated_mib": 144.18017578125,
+      "peak_allocated_mib": 1643.21484375,
+      "incremental_peak_mib": 1499.03466796875,
+      "peak_reserved_mib": 2470.0
+    },
+    {
+      "rows": 8192,
+      "columns": 64,
+      "variant": "stack",
+      "column_chunk": 8,
+      "row_chunk": 128,
+      "median_ms": 228.5703259985894,
+      "min_ms": 227.34868503175676,
+      "samples_ms": [
+        238.81514300592244,
+        229.93658890482038,
+        227.63933904934675,
+        227.34868503175676,
+        228.5703259985894
+      ],
+      "base_allocated_mib": 144.18017578125,
+      "peak_allocated_mib": 403.7451171875,
+      "incremental_peak_mib": 259.56494140625,
+      "peak_reserved_mib": 442.0
+    },
+    {
+      "rows": 8192,
+      "columns": 64,
+      "variant": "stack",
+      "column_chunk": 8,
+      "row_chunk": 512,
+      "median_ms": 225.9230469353497,
+      "min_ms": 225.32374097499996,
+      "samples_ms": [
+        241.6816889308393,
+        225.9230469353497,
+        226.54355608392507,
+        225.32374097499996,
+        225.4357230849564
+      ],
+      "base_allocated_mib": 144.18017578125,
+      "peak_allocated_mib": 403.7451171875,
+      "incremental_peak_mib": 259.56494140625,
+      "peak_reserved_mib": 444.0
+    },
+    {
+      "rows": 8192,
+      "columns": 64,
+      "variant": "stack",
+      "column_chunk": 8,
+      "row_chunk": 2048,
+      "median_ms": 263.8870159862563,
+      "min_ms": 260.74980408884585,
+      "samples_ms": [
+        275.0218129949644,
+        262.93257297948,
+        263.8870159862563,
+        260.74980408884585,
+        263.96890508476645
+      ],
+      "base_allocated_mib": 144.18017578125,
+      "peak_allocated_mib": 594.2138671875,
+      "incremental_peak_mib": 450.03369140625,
+      "peak_reserved_mib": 750.0
+    },
+    {
+      "rows": 8192,
+      "columns": 64,
+      "variant": "stack",
+      "column_chunk": 16,
+      "row_chunk": 128,
+      "median_ms": 235.23039009887725,
+      "min_ms": 233.98135893512517,
+      "samples_ms": [
+        253.28210706356913,
+        234.91807200480253,
+        235.23039009887725,
+        235.67786009516567,
+        233.98135893512517
+      ],
+      "base_allocated_mib": 144.18017578125,
+      "peak_allocated_mib": 515.2451171875,
+      "incremental_peak_mib": 371.06494140625,
+      "peak_reserved_mib": 616.0
+    },
+    {
+      "rows": 8192,
+      "columns": 64,
+      "variant": "stack",
+      "column_chunk": 16,
+      "row_chunk": 512,
+      "median_ms": 234.32193498592824,
+      "min_ms": 232.51789703499526,
+      "samples_ms": [
+        252.4561140453443,
+        234.32193498592824,
+        232.51789703499526,
+        233.15920599270612,
+        234.60516496561468
+      ],
+      "base_allocated_mib": 144.18017578125,
+      "peak_allocated_mib": 515.2451171875,
+      "incremental_peak_mib": 371.06494140625,
+      "peak_reserved_mib": 616.0
+    },
+    {
+      "rows": 8192,
+      "columns": 64,
+      "variant": "stack",
+      "column_chunk": 16,
+      "row_chunk": 2048,
+      "median_ms": 266.24160492792726,
+      "min_ms": 265.55808901321143,
+      "samples_ms": [
+        286.4316269988194,
+        266.82335999794304,
+        265.9844550071284,
+        266.24160492792726,
+        265.55808901321143
+      ],
+      "base_allocated_mib": 144.18017578125,
+      "peak_allocated_mib": 594.2138671875,
+      "incremental_peak_mib": 450.03369140625,
+      "peak_reserved_mib": 854.0
+    },
+    {
+      "rows": 8192,
+      "columns": 64,
+      "variant": "stack",
+      "column_chunk": 32,
+      "row_chunk": 128,
+      "median_ms": 235.93756393529475,
+      "min_ms": 233.98823104798794,
+      "samples_ms": [
+        260.2098820498213,
+        235.9840259887278,
+        235.56740605272353,
+        233.98823104798794,
+        235.93756393529475
+      ],
+      "base_allocated_mib": 144.18017578125,
+      "peak_allocated_mib": 740.2451171875,
+      "incremental_peak_mib": 596.06494140625,
+      "peak_reserved_mib": 918.0
+    },
+    {
+      "rows": 8192,
+      "columns": 64,
+      "variant": "stack",
+      "column_chunk": 32,
+      "row_chunk": 512,
+      "median_ms": 232.93702292721719,
+      "min_ms": 230.84983706939965,
+      "samples_ms": [
+        262.11339398287237,
+        232.93702292721719,
+        232.5501770246774,
+        233.0947519512847,
+        230.84983706939965
+      ],
+      "base_allocated_mib": 144.18017578125,
+      "peak_allocated_mib": 740.2451171875,
+      "incremental_peak_mib": 596.06494140625,
+      "peak_reserved_mib": 920.0
+    },
+    {
+      "rows": 8192,
+      "columns": 64,
+      "variant": "stack",
+      "column_chunk": 32,
+      "row_chunk": 2048,
+      "median_ms": 263.2670879829675,
+      "min_ms": 263.20864097215235,
+      "samples_ms": [
+        291.2357699824497,
+        263.54814099613577,
+        263.2670879829675,
+        263.23471998330206,
+        263.20864097215235
+      ],
+      "base_allocated_mib": 144.18017578125,
+      "peak_allocated_mib": 740.2451171875,
+      "incremental_peak_mib": 596.06494140625,
+      "peak_reserved_mib": 920.0
+    },
+    {
+      "rows": 8192,
+      "columns": 64,
+      "variant": "stack",
+      "column_chunk": 64,
+      "row_chunk": 128,
+      "median_ms": 232.96968499198556,
+      "min_ms": 231.79234890267253,
+      "samples_ms": [
+        280.15446302015334,
+        232.96968499198556,
+        232.19325800891966,
+        235.2458629757166,
+        231.79234890267253
+      ],
+      "base_allocated_mib": 144.18017578125,
+      "peak_allocated_mib": 1190.2451171875,
+      "incremental_peak_mib": 1046.06494140625,
+      "peak_reserved_mib": 1526.0
+    },
+    {
+      "rows": 8192,
+      "columns": 64,
+      "variant": "stack",
+      "column_chunk": 64,
+      "row_chunk": 512,
+      "median_ms": 233.27599000185728,
+      "min_ms": 231.55979195144027,
+      "samples_ms": [
+        280.20017698872834,
+        233.27599000185728,
+        234.36475195921957,
+        231.55979195144027,
+        232.60815406683832
+      ],
+      "base_allocated_mib": 144.18017578125,
+      "peak_allocated_mib": 1190.2451171875,
+      "incremental_peak_mib": 1046.06494140625,
+      "peak_reserved_mib": 1528.0
+    },
+    {
+      "rows": 8192,
+      "columns": 64,
+      "variant": "stack",
+      "column_chunk": 64,
+      "row_chunk": 2048,
+      "median_ms": 264.07475606538355,
+      "min_ms": 262.390302028507,
+      "samples_ms": [
+        310.67848205566406,
+        264.07475606538355,
+        262.390302028507,
+        263.286025961861,
+        264.8386559449136
+      ],
+      "base_allocated_mib": 144.18017578125,
+      "peak_allocated_mib": 1190.2451171875,
+      "incremental_peak_mib": 1046.06494140625,
+      "peak_reserved_mib": 1528.0
+    },
+    {
+      "rows": 2048,
+      "columns": 256,
+      "variant": "baseline",
+      "median_ms": 263.53980298154056,
+      "min_ms": 260.77332301065326,
+      "samples_ms": [
+        323.5036740079522,
+        260.77332301065326,
+        261.18962501641363,
+        263.62815394531935,
+        263.53980298154056,
+        262.728865025565,
+        266.71682589221746
+      ],
+      "base_allocated_mib": 144.13330078125,
+      "peak_allocated_mib": 1574.92236328125,
+      "incremental_peak_mib": 1430.7890625,
+      "peak_reserved_mib": 2430.0
+    },
+    {
+      "rows": 2048,
+      "columns": 256,
+      "variant": "stack",
+      "column_chunk": 8,
+      "row_chunk": 128,
+      "median_ms": 185.78995601274073,
+      "min_ms": 184.30668395012617,
+      "samples_ms": [
+        197.25878490135074,
+        184.30668395012617,
+        186.37841602321714,
+        185.78995601274073,
+        184.8541380604729
+      ],
+      "base_allocated_mib": 144.13330078125,
+      "peak_allocated_mib": 350.29638671875,
+      "incremental_peak_mib": 206.1630859375,
+      "peak_reserved_mib": 372.0
+    },
+    {
+      "rows": 2048,
+      "columns": 256,
+      "variant": "stack",
+      "column_chunk": 8,
+      "row_chunk": 512,
+      "median_ms": 218.54613500181586,
+      "min_ms": 217.54513296764344,
+      "samples_ms": [
+        230.2049300633371,
+        218.14408898353577,
+        218.8546770485118,
+        217.54513296764344,
+        218.54613500181586
+      ],
+      "base_allocated_mib": 144.13330078125,
+      "peak_allocated_mib": 572.17138671875,
+      "incremental_peak_mib": 428.0380859375,
+      "peak_reserved_mib": 624.0
+    },
+    {
+      "rows": 2048,
+      "columns": 256,
+      "variant": "stack",
+      "column_chunk": 8,
+      "row_chunk": 2048,
+      "median_ms": 217.647788929753,
+      "min_ms": 215.1313410140574,
+      "samples_ms": [
+        255.87857607752085,
+        217.647788929753,
+        215.1313410140574,
+        215.8571759937331,
+        218.56648998800665
+      ],
+      "base_allocated_mib": 144.13330078125,
+      "peak_allocated_mib": 1447.17138671875,
+      "incremental_peak_mib": 1303.0380859375,
+      "peak_reserved_mib": 1496.0
+    },
+    {
+      "rows": 2048,
+      "columns": 256,
+      "variant": "stack",
+      "column_chunk": 16,
+      "row_chunk": 128,
+      "median_ms": 178.61596995498985,
+      "min_ms": 176.96961294859648,
+      "samples_ms": [
+        190.8613870618865,
+        178.61596995498985,
+        176.98719701729715,
+        179.22622303012758,
+        176.96961294859648
+      ],
+      "base_allocated_mib": 144.13330078125,
+      "peak_allocated_mib": 350.29638671875,
+      "incremental_peak_mib": 206.1630859375,
+      "peak_reserved_mib": 424.0
+    },
+    {
+      "rows": 2048,
+      "columns": 256,
+      "variant": "stack",
+      "column_chunk": 16,
+      "row_chunk": 512,
+      "median_ms": 211.7552679264918,
+      "min_ms": 210.30151599552482,
+      "samples_ms": [
+        223.87707000598311,
+        211.7552679264918,
+        210.30151599552482,
+        211.03848796337843,
+        211.9048999156803
+      ],
+      "base_allocated_mib": 144.13330078125,
+      "peak_allocated_mib": 572.17138671875,
+      "incremental_peak_mib": 428.0380859375,
+      "peak_reserved_mib": 678.0
+    },
+    {
+      "rows": 2048,
+      "columns": 256,
+      "variant": "stack",
+      "column_chunk": 16,
+      "row_chunk": 2048,
+      "median_ms": 210.61076503247023,
+      "min_ms": 210.199246997945,
+      "samples_ms": [
+        246.97421700693667,
+        210.61076503247023,
+        210.58495703618973,
+        212.01696409843862,
+        210.199246997945
+      ],
+      "base_allocated_mib": 144.13330078125,
+      "peak_allocated_mib": 1447.17138671875,
+      "incremental_peak_mib": 1303.0380859375,
+      "peak_reserved_mib": 1550.0
+    },
+    {
+      "rows": 2048,
+      "columns": 256,
+      "variant": "stack",
+      "column_chunk": 32,
+      "row_chunk": 128,
+      "median_ms": 196.44166494254023,
+      "min_ms": 195.71272609755397,
+      "samples_ms": [
+        211.3886179868132,
+        196.6087829787284,
+        195.79403498210013,
+        196.44166494254023,
+        195.71272609755397
+      ],
+      "base_allocated_mib": 144.13330078125,
+      "peak_allocated_mib": 394.95263671875,
+      "incremental_peak_mib": 250.8193359375,
+      "peak_reserved_mib": 466.0
+    },
+    {
+      "rows": 2048,
+      "columns": 256,
+      "variant": "stack",
+      "column_chunk": 32,
+      "row_chunk": 512,
+      "median_ms": 225.67538497969508,
+      "min_ms": 224.35321693774313,
+      "samples_ms": [
+        242.92256496846676,
+        226.71522002201527,
+        225.67538497969508,
+        225.14846094418317,
+        224.35321693774313
+      ],
+      "base_allocated_mib": 144.13330078125,
+      "peak_allocated_mib": 572.17138671875,
+      "incremental_peak_mib": 428.0380859375,
+      "peak_reserved_mib": 764.0
+    },
+    {
+      "rows": 2048,
+      "columns": 256,
+      "variant": "stack",
+      "column_chunk": 32,
+      "row_chunk": 2048,
+      "median_ms": 225.86071491241455,
+      "min_ms": 223.35546498652548,
+      "samples_ms": [
+        258.7814199505374,
+        226.88907606061548,
+        225.86071491241455,
+        224.95203209109604,
+        223.35546498652548
+      ],
+      "base_allocated_mib": 144.13330078125,
+      "peak_allocated_mib": 1447.17138671875,
+      "incremental_peak_mib": 1303.0380859375,
+      "peak_reserved_mib": 1636.0
+    },
+    {
+      "rows": 2048,
+      "columns": 256,
+      "variant": "stack",
+      "column_chunk": 64,
+      "row_chunk": 128,
+      "median_ms": 201.27791399136186,
+      "min_ms": 199.60158795583993,
+      "samples_ms": [
+        221.4711409760639,
+        199.8191539896652,
+        201.27791399136186,
+        203.38203001301736,
+        199.60158795583993
+      ],
+      "base_allocated_mib": 144.13330078125,
+      "peak_allocated_mib": 508.95263671875,
+      "incremental_peak_mib": 364.8193359375,
+      "peak_reserved_mib": 610.0
+    },
+    {
+      "rows": 2048,
+      "columns": 256,
+      "variant": "stack",
+      "column_chunk": 64,
+      "row_chunk": 512,
+      "median_ms": 231.96735500823706,
+      "min_ms": 229.65287300758064,
+      "samples_ms": [
+        256.66234898380935,
+        231.52067000046372,
+        233.92265604343265,
+        229.65287300758064,
+        231.96735500823706
+      ],
+      "base_allocated_mib": 144.13330078125,
+      "peak_allocated_mib": 571.17138671875,
+      "incremental_peak_mib": 427.0380859375,
+      "peak_reserved_mib": 840.0
+    },
+    {
+      "rows": 2048,
+      "columns": 256,
+      "variant": "stack",
+      "column_chunk": 64,
+      "row_chunk": 2048,
+      "median_ms": 228.79633493721485,
+      "min_ms": 227.70394198596478,
+      "samples_ms": [
+        260.06746804341674,
+        228.79633493721485,
+        227.70394198596478,
+        228.47128205467016,
+        229.28442992269993
+      ],
+      "base_allocated_mib": 144.13330078125,
+      "peak_allocated_mib": 1447.17138671875,
+      "incremental_peak_mib": 1303.0380859375,
+      "peak_reserved_mib": 1780.0
+    },
+    {
+      "rows": 32768,
+      "columns": 16,
+      "variant": "baseline",
+      "median_ms": 617.2432049643248,
+      "min_ms": 616.5225309086964,
+      "samples_ms": [
+        672.6987899746746,
+        617.2432049643248,
+        619.303882936947,
+        617.0750019373372,
+        618.2299740612507,
+        617.1603329712525,
+        616.5225309086964
+      ],
+      "base_allocated_mib": 145.36767578125,
+      "peak_allocated_mib": 1917.4013671875,
+      "incremental_peak_mib": 1772.03369140625,
+      "peak_reserved_mib": 2640.0
+    },
+    {
+      "rows": 32768,
+      "columns": 16,
+      "variant": "stack",
+      "column_chunk": 8,
+      "row_chunk": 128,
+      "median_ms": 641.1811349680647,
+      "min_ms": 640.9040500875562,
+      "samples_ms": [
+        668.6603039270267,
+        641.1811349680647,
+        640.9040500875562,
+        641.1492199404165,
+        643.014985951595
+      ],
+      "base_allocated_mib": 145.36767578125,
+      "peak_allocated_mib": 771.931640625,
+      "incremental_peak_mib": 626.56396484375,
+      "peak_reserved_mib": 956.0
+    },
+    {
+      "rows": 32768,
+      "columns": 16,
+      "variant": "stack",
+      "column_chunk": 8,
+      "row_chunk": 512,
+      "median_ms": 548.4642368974164,
+      "min_ms": 547.8352779755369,
+      "samples_ms": [
+        577.1024699788541,
+        547.8352779755369,
+        548.2914519961923,
+        548.4642368974164,
+        549.2652570828795
+      ],
+      "base_allocated_mib": 145.36767578125,
+      "peak_allocated_mib": 771.931640625,
+      "incremental_peak_mib": 626.56396484375,
+      "peak_reserved_mib": 956.0
+    },
+    {
+      "rows": 32768,
+      "columns": 16,
+      "variant": "stack",
+      "column_chunk": 8,
+      "row_chunk": 2048,
+      "median_ms": 559.0326330857351,
+      "min_ms": 557.3018939467147,
+      "samples_ms": [
+        586.708395043388,
+        557.4692490044981,
+        559.0326330857351,
+        559.9987750174478,
+        557.3018939467147
+      ],
+      "base_allocated_mib": 145.36767578125,
+      "peak_allocated_mib": 771.931640625,
+      "incremental_peak_mib": 626.56396484375,
+      "peak_reserved_mib": 956.0
+    },
+    {
+      "rows": 32768,
+      "columns": 16,
+      "variant": "stack",
+      "column_chunk": 16,
+      "row_chunk": 128,
+      "median_ms": 642.0718290610239,
+      "min_ms": 640.7770810183138,
+      "samples_ms": [
+        691.4868069579825,
+        642.701325006783,
+        640.7770810183138,
+        641.7070128954947,
+        642.0718290610239
+      ],
+      "base_allocated_mib": 145.36767578125,
+      "peak_allocated_mib": 1220.431640625,
+      "incremental_peak_mib": 1075.06396484375,
+      "peak_reserved_mib": 1564.0
+    },
+    {
+      "rows": 32768,
+      "columns": 16,
+      "variant": "stack",
+      "column_chunk": 16,
+      "row_chunk": 512,
+      "median_ms": 550.8031689096242,
+      "min_ms": 549.9112989054993,
+      "samples_ms": [
+        598.3854880323634,
+        550.2857430838048,
+        549.9112989054993,
+        550.9588619461283,
+        550.8031689096242
+      ],
+      "base_allocated_mib": 145.36767578125,
+      "peak_allocated_mib": 1220.431640625,
+      "incremental_peak_mib": 1075.06396484375,
+      "peak_reserved_mib": 1564.0
+    },
+    {
+      "rows": 32768,
+      "columns": 16,
+      "variant": "stack",
+      "column_chunk": 16,
+      "row_chunk": 2048,
+      "median_ms": 561.8200269527733,
+      "min_ms": 559.8596340278164,
+      "samples_ms": [
+        609.243470011279,
+        559.8596340278164,
+        560.7261119876057,
+        561.8200269527733,
+        564.2902059480548
+      ],
+      "base_allocated_mib": 145.36767578125,
+      "peak_allocated_mib": 1220.431640625,
+      "incremental_peak_mib": 1075.06396484375,
+      "peak_reserved_mib": 1564.0
+    },
+    {
+      "rows": 32768,
+      "columns": 16,
+      "variant": "stack",
+      "column_chunk": 32,
+      "row_chunk": 128,
+      "median_ms": 643.3199050370604,
+      "min_ms": 642.3062889371067,
+      "samples_ms": [
+        691.7534989770502,
+        642.3062889371067,
+        643.3719809865579,
+        642.3549159662798,
+        643.3199050370604
+      ],
+      "base_allocated_mib": 145.36767578125,
+      "peak_allocated_mib": 1220.431640625,
+      "incremental_peak_mib": 1075.06396484375,
+      "peak_reserved_mib": 1564.0
+    },
+    {
+      "rows": 32768,
+      "columns": 16,
+      "variant": "stack",
+      "column_chunk": 32,
+      "row_chunk": 512,
+      "median_ms": 550.2891350770369,
+      "min_ms": 549.436914967373,
+      "samples_ms": [
+        596.1727469693869,
+        550.7786490488797,
+        549.9395990045741,
+        549.436914967373,
+        550.2891350770369
+      ],
+      "base_allocated_mib": 145.36767578125,
+      "peak_allocated_mib": 1220.431640625,
+      "incremental_peak_mib": 1075.06396484375,
+      "peak_reserved_mib": 1564.0
+    },
+    {
+      "rows": 32768,
+      "columns": 16,
+      "variant": "stack",
+      "column_chunk": 32,
+      "row_chunk": 2048,
+      "median_ms": 559.4764180714265,
+      "min_ms": 558.7206010241061,
+      "samples_ms": [
+        607.702019973658,
+        559.4764180714265,
+        559.2543880920857,
+        560.4189260629937,
+        558.7206010241061
+      ],
+      "base_allocated_mib": 145.36767578125,
+      "peak_allocated_mib": 1220.431640625,
+      "incremental_peak_mib": 1075.06396484375,
+      "peak_reserved_mib": 1564.0
+    },
+    {
+      "rows": 32768,
+      "columns": 16,
+      "variant": "stack",
+      "column_chunk": 64,
+      "row_chunk": 128,
+      "median_ms": 642.7624630741775,
+      "min_ms": 641.8212710414082,
+      "samples_ms": [
+        692.114059929736,
+        643.3682020287961,
+        642.7624630741775,
+        641.8212710414082,
+        642.078630044125
+      ],
+      "base_allocated_mib": 145.36767578125,
+      "peak_allocated_mib": 1220.431640625,
+      "incremental_peak_mib": 1075.06396484375,
+      "peak_reserved_mib": 1564.0
+    },
+    {
+      "rows": 32768,
+      "columns": 16,
+      "variant": "stack",
+      "column_chunk": 64,
+      "row_chunk": 512,
+      "median_ms": 550.1797359902412,
+      "min_ms": 549.3140949402004,
+      "samples_ms": [
+        599.7493469621986,
+        550.8391710463911,
+        549.8903769766912,
+        550.1797359902412,
+        549.3140949402004
+      ],
+      "base_allocated_mib": 145.36767578125,
+      "peak_allocated_mib": 1220.431640625,
+      "incremental_peak_mib": 1075.06396484375,
+      "peak_reserved_mib": 1564.0
+    },
+    {
+      "rows": 32768,
+      "columns": 16,
+      "variant": "stack",
+      "column_chunk": 64,
+      "row_chunk": 2048,
+      "median_ms": 560.3889849735424,
+      "min_ms": 558.7487689917907,
+      "samples_ms": [
+        606.4137830398977,
+        559.4926190096885,
+        560.5563420103863,
+        558.7487689917907,
+        560.3889849735424
+      ],
+      "base_allocated_mib": 145.36767578125,
+      "peak_allocated_mib": 1220.431640625,
+      "incremental_peak_mib": 1075.06396484375,
+      "peak_reserved_mib": 1564.0
+    }
+  ]
+}

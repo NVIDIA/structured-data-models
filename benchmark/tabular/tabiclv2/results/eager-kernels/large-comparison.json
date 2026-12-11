@@ -1,0 +1,48 @@
+[
+  {
+    "rows": 50000,
+    "columns": 64,
+    "context_rows": 37500,
+    "query_rows": 12500,
+    "original_ms": 2173.7501539755613,
+    "optimized_ms": 1166.5014969184995,
+    "speedup": 1.8634782378915675,
+    "original_peak_gib": 7.521351337432861,
+    "optimized_peak_gib": 1.343700885772705,
+    "memory_reduction": 5.597489305149675,
+    "original_stages_ms": {
+      "row_embedding": 1546.259033203125,
+      "icl_block": 624.5344848632812
+    },
+    "optimized_stages_ms": {
+      "row_embedding": 603.5048828125,
+      "icl_block": 564.84423828125
+    },
+    "max_abs_probability_delta": 0.005840599536895752,
+    "rms_probability_delta": 0.0013775945408269763,
+    "prediction_agreement": 0.9836000204086304
+  },
+  {
+    "rows": 100000,
+    "columns": 64,
+    "context_rows": 75000,
+    "query_rows": 25000,
+    "original_ms": 5222.281871945597,
+    "optimized_ms": 3273.0218110373244,
+    "speedup": 1.595553642305393,
+    "original_peak_gib": 8.351730823516846,
+    "optimized_peak_gib": 2.6868882179260254,
+    "memory_reduction": 3.1083283509142183,
+    "original_stages_ms": {
+      "row_embedding": 3035.246826171875,
+      "icl_block": 2197.376708984375
+    },
+    "optimized_stages_ms": {
+      "row_embedding": 1201.351318359375,
+      "icl_block": 2077.19189453125
+    },
+    "max_abs_probability_delta": 0.009765297174453735,
+    "rms_probability_delta": 0.002412811852991581,
+    "prediction_agreement": 0.9764400124549866
+  }
+]

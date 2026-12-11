@@ -1,0 +1,1435 @@
+{
+  "environment": {
+    "torch": "2.14.0+cu130",
+    "cuda": "13.0",
+    "gpu": "NVIDIA GB10",
+    "python": "3.14.7",
+    "sdm_revision": "b2c4da85e22d15feaa7e792ef84fe8cccd73a65e",
+    "args": {
+      "rows": [
+        512,
+        2048
+      ],
+      "columns": [
+        16,
+        64
+      ],
+      "kinds": [
+        "numerical",
+        "categorical"
+      ],
+      "categories": [
+        16
+      ],
+      "classes": 2,
+      "task": "regression",
+      "repeats": 5,
+      "threads": 4,
+      "upstream": true,
+      "upstream_public": false,
+      "processors": false,
+      "variant": "stack",
+      "column_chunk": 16,
+      "row_chunk": 128,
+      "profile": null,
+      "output": "/tmp/tabiclv2-regression.json"
+    },
+    "precision": "FP32 weights and preprocessing; FP16 CUDA autocast",
+    "sdm_diff": "diff --git a/sdm/models/tabiclv2/row_embedding.py b/sdm/models/tabiclv2/row_embedding.py\nindex 895da58f7..b311803cc 100644\n--- a/sdm/models/tabiclv2/row_embedding.py\n+++ b/sdm/models/tabiclv2/row_embedding.py\n@@ -226,7 +226,7 @@ class RowEmbedding(torch.nn.Module):\n         for i, row_layer in enumerate(self.row_layers):\n             x = row_layer(\n                 query=x[..., :K, :] if i == len(self.row_layers) - 1 else x,\n-                key_value=x,  # [..., R, K + C, D]\n+                key_value=x if i == len(self.row_layers) - 1 else None,\n                 batch_size_limit=\"auto\",\n                 out=None\n                 if torch.is_grad_enabled()\ndiff --git a/sdm/processing/categorical/align.py b/sdm/processing/categorical/align.py\nindex 5ab4ce665..ffc06683a 100644\n--- a/sdm/processing/categorical/align.py\n+++ b/sdm/processing/categorical/align.py\n@@ -86,117 +86,107 @@ class AlignCategories(EnsembleProcessor):\n         self.min_frequency = min_frequency\n         self._categories: BufferList[BufferList[Tensor]] = BufferList()\n \n-    def _fit_column(\n+    def _fit_columns(\n         self,\n-        input_categories: Tensor,\n-        codes: Tensor,\n+        table: TableTensor,\n         *,\n         align_codes: bool,\n-    ) -> tuple[tuple[Tensor, ...], Tensor | None]:\n+    ) -> tuple[tuple[tuple[Tensor, ...], ...], Tensor | None]:\n+        codes = table.categorical.code\n+        if codes.dim() == 2:\n+            codes = codes.unsqueeze(0)\n+        assert codes.dim() == 3 or codes.size(-1) == 0\n+        categories = tuple(_iter_categories(table.categorical))\n+        lengths = [category.numel() for category in categories]\n+        total = sum(lengths)\n         batch_size = codes.size(0)\n-        if input_categories.numel() == 0:\n-            aligned_codes = torch.full_like(codes, -1) if align_codes else None\n-            return (input_categories,) * batch_size, aligned_codes\n+        if total == 0:\n+            return (categories,) * batch_size, (\n+                torch.full_like(codes, -1) if align_codes else None\n+            )\n \n+        # Flatten column-local category codes into one disjoint vocabulary.\n+        boundaries = [0]\n+        for length in lengths:\n+            boundaries.append(boundaries[-1] + length)\n+        offsets = torch.tensor(boundaries, device=codes.device)\n         mask = codes >= 0\n-        indices = codes.clamp_min(0).long()\n-        # Count categories independently per batch: [B, N] -> [B, K].\n-        counts = codes.new_zeros((batch_size, input_categories.numel()))\n-        counts.scatter_add_(1, indices, mask.to(codes.dtype))\n-\n-        if self.sort_by == \"frequency\":\n-            order = counts.argsort(dim=1, descending=True, stable=True)\n-            ordered_categories = input_categories\n-        elif self.sort_by == \"value\":\n-            if (\n-                input_categories.is_cuda\n-                and input_categories.dtype in _UNSIGNED_DTYPES\n-            ):\n-                key = input_categories.to(torch.int64)\n-                if input_categories.dtype == torch.uint64:\n-                    # Map unsigned integer order onto signed integer order.\n-                    key = key.bitwise_xor(torch.iinfo(torch.int64).min)\n-                perm = key.argsort()\n-                ordered_categories = input_categories.index_select(0, perm)\n+        # Otherwise a code outside its vocabulary could map to another column.\n+        if (codes >= offsets.diff()).any():\n+            raise ValueError(\"Categorical code exceeds its column vocabulary\")\n+        indices = torch.where(mask, codes.long() + offsets[:-1], 0).flatten(1)\n+        counts = codes.new_zeros((batch_size, total))\n+        counts.scatter_add_(1, indices, mask.to(codes.dtype).flatten(1))\n+\n+        orders = []\n+        ordered_categories = []\n+        for i, category in enumerate(categories):\n+            if self.sort_by == \"frequency\":\n+                order = counts[:, boundaries[i] : boundaries[i + 1]].argsort(\n+                    dim=1,\n+                    descending=True,\n+                    stable=True,\n+                )\n+                ordered_categories.append(category)\n+            elif self.sort_by == \"value\":\n+                if category.is_cuda and category.dtype in _UNSIGNED_DTYPES:\n+                    key = category.to(torch.int64)\n+                    if category.dtype == torch.uint64:\n+                        key = key.bitwise_xor(torch.iinfo(torch.int64).min)\n+                    perm = key.argsort()\n+                    ordered_categories.append(category.index_select(0, perm))\n+                else:\n+                    ordered, perm = category.sort()\n+                    ordered_categories.append(ordered)\n+                order = perm.expand(batch_size, -1)\n             else:\n-                ordered_categories, perm = input_categories.sort()\n-            order = perm.expand(batch_size, -1)\n-        else:\n-            assert self.sort_by == \"code\"\n-            order = torch.arange(\n-                input_categories.numel(),\n-                device=codes.device,\n-            ).expand(batch_size, -1)\n-            ordered_categories = input_categories\n-\n+                assert self.sort_by == \"code\"\n+                order = torch.arange(lengths[i], device=codes.device).expand(\n+                    batch_size,\n+                    -1,\n+                )\n+                ordered_categories.append(category)\n+            orders.append(order + boundaries[i])\n+        order = torch.cat(orders, dim=1)\n         observed = counts.gather(1, order) >= self.min_frequency\n-        # Only ragged vocabularies require per-batch materialization.\n-        fitted_categories = []\n+        prefix = torch.nn.functional.pad(\n+            observed.cumsum(dim=1, dtype=codes.dtype),\n+            (1, 0),\n+        )\n+        column_prefix = prefix.index_select(1, offsets)\n+        # Ragged vocabulary sizes cross the API boundary together, once.\n+        kept = column_prefix.diff(dim=1).flatten().tolist()\n+        selected = order[observed].split(kept)\n+        categories_by_batch = []\n         for batch_index in range(batch_size):\n-            selected_indices = order[batch_index, observed[batch_index]]\n-            if (\n-                selected_indices.numel() == input_categories.numel()\n-                and self.sort_by != \"frequency\"\n-            ):\n-                fitted_categories.append(ordered_categories)\n-            elif (\n-                input_categories.dtype in _UNSIGNED_DTYPES\n-                and input_categories.is_cpu\n-            ):\n-                # PyTorch CPU index_select is not implemented for these dtypes.\n-                fitted_categories.append(input_categories[selected_indices])\n-            else:\n-                fitted_categories.append(\n-                    input_categories.index_select(0, selected_indices)\n-                )\n-\n+            batch_categories = []\n+            for i, category in enumerate(categories):\n+                index = batch_index * len(categories) + i\n+                if kept[index] == lengths[i] and self.sort_by != \"frequency\":\n+                    batch_categories.append(ordered_categories[i])\n+                else:\n+                    local = selected[index] - boundaries[i]\n+                    if category.dtype in _UNSIGNED_DTYPES and category.is_cpu:\n+                        batch_categories.append(category[local])\n+                    else:\n+                        batch_categories.append(\n+                            category.index_select(0, local)\n+                        )\n+            categories_by_batch.append(tuple(batch_categories))\n+        fitted_categories = tuple(categories_by_batch)\n         if not align_codes:\n-            return tuple(fitted_categories), None\n+            return fitted_categories, None\n \n-        rank = observed.cumsum(dim=1, dtype=codes.dtype) - 1\n+        starts = column_prefix[:, :-1].repeat_interleave(\n+            torch.tensor(lengths, device=codes.device),\n+            dim=1,\n+            output_size=total,\n+        )\n+        rank = prefix[:, 1:] - starts - 1\n         lookup = torch.full_like(counts, -1)\n         lookup.scatter_(1, order, torch.where(observed, rank, -1))\n-        aligned_codes = torch.where(mask, lookup.gather(1, indices), -1)\n-        return tuple(fitted_categories), aligned_codes\n-\n-    def _fit_columns(\n-        self,\n-        table: TableTensor,\n-        *,\n-        align_codes: bool,\n-    ) -> tuple[tuple[tuple[Tensor, ...], ...], Tensor | None]:\n-        codes = table.categorical.code\n-        if codes.dim() == 2:\n-            codes = codes.unsqueeze(0)\n-        assert codes.dim() == 3 or codes.size(-1) == 0\n-        aligned_codes = torch.full_like(codes, -1) if align_codes else None\n-\n-        # Accumulate ragged vocabularies in batch-major order: [batch][column].\n-        categories_by_batch: list[list[Tensor]] = [\n-            [] for _ in range(codes.size(0))\n-        ]\n-        for column_index, input_categories in enumerate(\n-            _iter_categories(table.categorical)\n-        ):\n-            fitted_categories, aligned_column_codes = self._fit_column(\n-                input_categories=input_categories,\n-                codes=codes[..., column_index],\n-                align_codes=align_codes,\n-            )\n-            if aligned_codes is not None:\n-                assert aligned_column_codes is not None\n-                aligned_codes[..., column_index] = aligned_column_codes\n-            for batch_categories, column_categories in zip(\n-                categories_by_batch,\n-                fitted_categories,\n-                strict=True,\n-            ):\n-                batch_categories.append(column_categories)\n-\n-        fitted_categories = tuple(\n-            tuple(batch_categories) for batch_categories in categories_by_batch\n-        )\n-        return fitted_categories, aligned_codes\n+        aligned = lookup.gather(1, indices).view_as(codes)\n+        return fitted_categories, torch.where(mask, aligned, -1)\n \n     def _fit_and_align(\n         self,\n@@ -359,8 +349,8 @@ class AlignCategories(EnsembleProcessor):\n             [category.numel() for category in input_categories]\n         )\n \n-    @staticmethod\n     def _category_lookup(\n+        self,\n         input_categories: Tensor,\n         fitted_categories: Tensor,\n         codes: Tensor,\n@@ -377,14 +367,17 @@ class AlignCategories(EnsembleProcessor):\n             comparable_categories = comparable_categories.to(torch.int64)\n             sorted_categories = sorted_categories.to(torch.int64)\n \n-        sorted_categories, perm = sorted_categories.sort()\n+        perm = None\n+        if self.sort_by != \"value\" or input_categories.dtype == torch.uint64:\n+            sorted_categories, perm = sorted_categories.sort()\n         position = torch.searchsorted(\n             sorted_categories,\n             comparable_categories,\n         )\n         position = position.clamp(max=sorted_categories.numel() - 1)\n         match = sorted_categories[position] == comparable_categories\n-        return torch.where(match, perm[position].to(codes.dtype), -1)\n+        result = position if perm is None else perm[position]\n+        return torch.where(match, result.to(codes.dtype), -1)\n \n     def _align_to_categories(\n         self,\n@@ -461,23 +454,38 @@ class AlignCategories(EnsembleProcessor):\n         ):\n             lookups_by_column[column_index][column_categories] = lookup\n \n-        for column_index, input_categories in enumerate(\n-            _iter_categories(table.categorical)\n-        ):\n-            if input_categories.numel() == 0:\n-                continue\n-            lookup_by_categories = lookups_by_column[column_index]\n-            lookups = [\n-                lookup_by_categories[batch_categories[column_index]]\n-                for batch_categories in fitted_categories\n-            ]\n-            column_codes = codes[..., column_index]\n-            mask = column_codes >= 0\n-            lookup = torch.stack(lookups)\n-            indices = column_codes.clamp_min(0).long()\n-            aligned_codes[..., column_index] = torch.where(\n+        categories = tuple(_iter_categories(table.categorical))\n+        lengths = [category.numel() for category in categories]\n+        total = sum(lengths)\n+        if total > 0:\n+            offsets = []\n+            offset = 0\n+            for length in lengths:\n+                offsets.append(offset)\n+                offset += length\n+            limits = torch.tensor(lengths, device=codes.device)\n+            if (codes >= limits).any():\n+                raise ValueError(\n+                    \"Categorical code exceeds its column vocabulary\"\n+                )\n+            lookup = torch.stack(\n+                [\n+                    torch.cat(\n+                        [\n+                            lookups_by_column[i][batch_categories[i]]\n+                            for i, length in enumerate(lengths)\n+                            if length > 0\n+                        ]\n+                    )\n+                    for batch_categories in fitted_categories\n+                ]\n+            )\n+            mask = codes >= 0\n+            indices = codes.long() + torch.tensor(offsets, device=codes.device)\n+            indices = torch.where(mask, indices, 0).flatten(1)\n+            aligned_codes = torch.where(\n                 mask,\n-                lookup.gather(1, indices),\n+                lookup.gather(1, indices).view_as(codes),\n                 -1,\n             )\n \n",
+    "upstream_revision": "5cbfd7911897f727e858bafab0ebc4eca513a97c"
+  },
+  "cases": [
+    {
+      "rows": 512,
+      "context_rows": 384,
+      "columns": 16,
+      "kind": "numerical",
+      "categories": 0,
+      "classes": 2,
+      "task": "regression",
+      "sdm_public": {
+        "median_ms": 14.080993016250432,
+        "min_ms": 13.817121973261237,
+        "samples_ms": [
+          18.98461999371648,
+          15.043376013636589,
+          14.080993016250432,
+          13.911041081883013,
+          13.817121973261237
+        ],
+        "base_allocated_mib": 255.9775390625,
+        "peak_allocated_mib": 273.806640625,
+        "incremental_peak_mib": 17.8291015625,
+        "peak_reserved_mib": 298.0
+      },
+      "sdm_raw": {
+        "median_ms": 9.425590047612786,
+        "min_ms": 8.978614932857454,
+        "samples_ms": [
+          12.926514027640224,
+          9.425590047612786,
+          9.645030018873513,
+          9.01451800018549,
+          8.978614932857454
+        ],
+        "base_allocated_mib": 255.9775390625,
+        "peak_allocated_mib": 273.72900390625,
+        "incremental_peak_mib": 17.75146484375,
+        "peak_reserved_mib": 298.0
+      },
+      "variant_logit_max_abs_error": 0.0078125,
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 3.5114240646362305,
+          "host_ms": 3.4910680260509253,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 0.7050560116767883,
+          "host_ms": 0.6922880420461297,
+          "calls": 1
+        },
+        "models.regression.row_embedding.col_layers.0": {
+          "stream_ms": 0.899071991443634,
+          "host_ms": 0.8047189330682158,
+          "calls": 1
+        },
+        "models.regression.row_embedding.col_layers.1": {
+          "stream_ms": 0.6370559930801392,
+          "host_ms": 0.5936160450801253,
+          "calls": 1
+        },
+        "models.regression.row_embedding.col_layers.2": {
+          "stream_ms": 0.5745919942855835,
+          "host_ms": 0.5482069682329893,
+          "calls": 1
+        },
+        "models.regression.row_embedding.row_layers.0": {
+          "stream_ms": 1.2809920012950897,
+          "host_ms": 1.2446530163288116,
+          "calls": 4
+        },
+        "models.regression.row_embedding.row_layers.1": {
+          "stream_ms": 1.2266239821910858,
+          "host_ms": 1.154398894868791,
+          "calls": 4
+        },
+        "models.regression.row_embedding.row_layers.2": {
+          "stream_ms": 1.3447999954223633,
+          "host_ms": 1.3848479138687253,
+          "calls": 4
+        },
+        "models.regression.row_embedding": {
+          "stream_ms": 6.393216133117676,
+          "host_ms": 6.387721048668027,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.0": {
+          "stream_ms": 0.4031040072441101,
+          "host_ms": 0.3782069543376565,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.1": {
+          "stream_ms": 0.37004798650741577,
+          "host_ms": 0.3483679611235857,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.2": {
+          "stream_ms": 0.3668160140514374,
+          "host_ms": 0.34460704773664474,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.3": {
+          "stream_ms": 0.35657599568367004,
+          "host_ms": 0.3347679739817977,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.4": {
+          "stream_ms": 0.3473599851131439,
+          "host_ms": 0.33011205960065126,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.5": {
+          "stream_ms": 0.35865598917007446,
+          "host_ms": 0.3361109411343932,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.6": {
+          "stream_ms": 0.3452799916267395,
+          "host_ms": 0.3286399878561497,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.7": {
+          "stream_ms": 0.34431999921798706,
+          "host_ms": 0.322159961797297,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.8": {
+          "stream_ms": 0.3668479919433594,
+          "host_ms": 0.32761599868535995,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.9": {
+          "stream_ms": 0.36083200573921204,
+          "host_ms": 0.31734397634863853,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.10": {
+          "stream_ms": 0.5824639797210693,
+          "host_ms": 0.3155509475618601,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.11": {
+          "stream_ms": 0.281823992729187,
+          "host_ms": 0.3466879716143012,
+          "calls": 1
+        },
+        "models.regression.icl_block": {
+          "stream_ms": 4.641056060791016,
+          "host_ms": 4.366171080619097,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.37942400574684143,
+          "host_ms": 0.3691840684041381,
+          "calls": 1
+        }
+      },
+      "upstream_raw": {
+        "median_ms": 17.885581008158624,
+        "min_ms": 17.72199699189514,
+        "samples_ms": [
+          18.441452062688768,
+          17.885581008158624,
+          17.72199699189514,
+          18.214941024780273,
+          17.75585301220417
+        ],
+        "base_allocated_mib": 256.953125,
+        "peak_allocated_mib": 292.41845703125,
+        "incremental_peak_mib": 35.46533203125,
+        "peak_reserved_mib": 318.0
+      },
+      "raw_max_abs_error": 0.0089111328125,
+      "raw_comparison": "quantiles"
+    },
+    {
+      "rows": 512,
+      "context_rows": 384,
+      "columns": 16,
+      "kind": "categorical",
+      "categories": 16,
+      "classes": 2,
+      "task": "regression",
+      "sdm_public": {
+        "median_ms": 16.560141928493977,
+        "min_ms": 16.23191894032061,
+        "samples_ms": [
+          21.921192994341254,
+          17.665390041656792,
+          16.560141928493977,
+          16.42228604760021,
+          16.23191894032061
+        ],
+        "base_allocated_mib": 257.9638671875,
+        "peak_allocated_mib": 275.80224609375,
+        "incremental_peak_mib": 17.83837890625,
+        "peak_reserved_mib": 300.0
+      },
+      "sdm_raw": {
+        "median_ms": 9.47979697957635,
+        "min_ms": 9.047191007994115,
+        "samples_ms": [
+          12.887155055068433,
+          9.47979697957635,
+          9.145030984655023,
+          9.50896495487541,
+          9.047191007994115
+        ],
+        "base_allocated_mib": 257.9638671875,
+        "peak_allocated_mib": 275.71533203125,
+        "incremental_peak_mib": 17.75146484375,
+        "peak_reserved_mib": 300.0
+      },
+      "variant_logit_max_abs_error": 0.015625,
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 4.614463806152344,
+          "host_ms": 4.597243038006127,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 1.7331839799880981,
+          "host_ms": 1.7208140343427658,
+          "calls": 1
+        },
+        "models.regression.row_embedding.col_layers.0": {
+          "stream_ms": 0.7387199997901917,
+          "host_ms": 0.6176630267873406,
+          "calls": 1
+        },
+        "models.regression.row_embedding.col_layers.1": {
+          "stream_ms": 0.5848320126533508,
+          "host_ms": 0.5518069956451654,
+          "calls": 1
+        },
+        "models.regression.row_embedding.col_layers.2": {
+          "stream_ms": 0.5745599865913391,
+          "host_ms": 0.5077120149508119,
+          "calls": 1
+        },
+        "models.regression.row_embedding.row_layers.0": {
+          "stream_ms": 1.348000019788742,
+          "host_ms": 1.1862198589369655,
+          "calls": 4
+        },
+        "models.regression.row_embedding.row_layers.1": {
+          "stream_ms": 1.205631971359253,
+          "host_ms": 1.1095841182395816,
+          "calls": 4
+        },
+        "models.regression.row_embedding.row_layers.2": {
+          "stream_ms": 1.2299520075321198,
+          "host_ms": 1.2937120627611876,
+          "calls": 4
+        },
+        "models.regression.row_embedding": {
+          "stream_ms": 5.946688175201416,
+          "host_ms": 5.81698608584702,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.0": {
+          "stream_ms": 0.3765760064125061,
+          "host_ms": 0.34526397939771414,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.1": {
+          "stream_ms": 0.29631999135017395,
+          "host_ms": 0.3247680142521858,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.2": {
+          "stream_ms": 0.2879039943218231,
+          "host_ms": 0.3148469841107726,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.3": {
+          "stream_ms": 0.3413119912147522,
+          "host_ms": 0.3236480988562107,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.4": {
+          "stream_ms": 0.33395200967788696,
+          "host_ms": 0.31063996721059084,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.5": {
+          "stream_ms": 0.3248319923877716,
+          "host_ms": 0.3119350876659155,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.6": {
+          "stream_ms": 0.3442879915237427,
+          "host_ms": 0.33012800849974155,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.7": {
+          "stream_ms": 0.32892799377441406,
+          "host_ms": 0.3076320281252265,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.8": {
+          "stream_ms": 0.324864000082016,
+          "host_ms": 0.30839897226542234,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.9": {
+          "stream_ms": 0.3278079926967621,
+          "host_ms": 0.3169759875163436,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.10": {
+          "stream_ms": 0.32899200916290283,
+          "host_ms": 0.3086879150941968,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.11": {
+          "stream_ms": 0.32262399792671204,
+          "host_ms": 0.3241590457037091,
+          "calls": 1
+        },
+        "models.regression.icl_block": {
+          "stream_ms": 4.06771183013916,
+          "host_ms": 4.145003040321171,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.3875199854373932,
+          "host_ms": 0.378127908334136,
+          "calls": 1
+        }
+      },
+      "upstream_raw": {
+        "median_ms": 17.60969392489642,
+        "min_ms": 17.532172962091863,
+        "samples_ms": [
+          18.330939929001033,
+          17.60969392489642,
+          17.532172962091863,
+          17.64977292623371,
+          17.55220501217991
+        ],
+        "base_allocated_mib": 257.9306640625,
+        "peak_allocated_mib": 293.39599609375,
+        "incremental_peak_mib": 35.46533203125,
+        "peak_reserved_mib": 320.0
+      },
+      "raw_max_abs_error": 0.015625,
+      "raw_comparison": "quantiles"
+    },
+    {
+      "rows": 512,
+      "context_rows": 384,
+      "columns": 64,
+      "kind": "numerical",
+      "categories": 0,
+      "classes": 2,
+      "task": "regression",
+      "sdm_public": {
+        "median_ms": 21.006345050409436,
+        "min_ms": 20.587880979292095,
+        "samples_ms": [
+          25.10590897873044,
+          21.21474500745535,
+          21.006345050409436,
+          20.66479402128607,
+          20.587880979292095
+        ],
+        "base_allocated_mib": 258.1494140625,
+        "peak_allocated_mib": 286.5732421875,
+        "incremental_peak_mib": 28.423828125,
+        "peak_reserved_mib": 300.0
+      },
+      "sdm_raw": {
+        "median_ms": 17.30396505445242,
+        "min_ms": 16.53100608382374,
+        "samples_ms": [
+          18.989579984918237,
+          17.374845105223358,
+          17.30396505445242,
+          16.53100608382374,
+          16.660702065564692
+        ],
+        "base_allocated_mib": 258.1494140625,
+        "peak_allocated_mib": 286.30810546875,
+        "incremental_peak_mib": 28.15869140625,
+        "peak_reserved_mib": 300.0
+      },
+      "variant_logit_max_abs_error": 0.005859375,
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 3.3428800106048584,
+          "host_ms": 3.324877005070448,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 0.7310720086097717,
+          "host_ms": 0.7074229652062058,
+          "calls": 1
+        },
+        "models.regression.row_embedding.col_layers.0": {
+          "stream_ms": 2.596384048461914,
+          "host_ms": 2.173868822865188,
+          "calls": 4
+        },
+        "models.regression.row_embedding.col_layers.1": {
+          "stream_ms": 2.5943040251731873,
+          "host_ms": 2.050349139608443,
+          "calls": 4
+        },
+        "models.regression.row_embedding.col_layers.2": {
+          "stream_ms": 2.3288320302963257,
+          "host_ms": 1.9921429920941591,
+          "calls": 4
+        },
+        "models.regression.row_embedding.row_layers.0": {
+          "stream_ms": 1.9896960258483887,
+          "host_ms": 1.2524639023467898,
+          "calls": 4
+        },
+        "models.regression.row_embedding.row_layers.1": {
+          "stream_ms": 1.9744639992713928,
+          "host_ms": 1.1764001101255417,
+          "calls": 4
+        },
+        "models.regression.row_embedding.row_layers.2": {
+          "stream_ms": 1.419551968574524,
+          "host_ms": 1.3489080592989922,
+          "calls": 4
+        },
+        "models.regression.row_embedding": {
+          "stream_ms": 13.424639701843262,
+          "host_ms": 10.875220061279833,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.0": {
+          "stream_ms": 0.3214719891548157,
+          "host_ms": 0.3607840044423938,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.1": {
+          "stream_ms": 0.29836800694465637,
+          "host_ms": 0.34211098682135344,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.2": {
+          "stream_ms": 0.294048011302948,
+          "host_ms": 0.3288319567218423,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.3": {
+          "stream_ms": 0.2961280047893524,
+          "host_ms": 0.3374560037627816,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.4": {
+          "stream_ms": 0.2971839904785156,
+          "host_ms": 0.3309430321678519,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.5": {
+          "stream_ms": 0.2971839904785156,
+          "host_ms": 0.32761599868535995,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.6": {
+          "stream_ms": 0.29919999837875366,
+          "host_ms": 0.32107101287692785,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.7": {
+          "stream_ms": 0.30131199955940247,
+          "host_ms": 0.3119839821010828,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.8": {
+          "stream_ms": 0.2951039969921112,
+          "host_ms": 0.3078880254179239,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.9": {
+          "stream_ms": 0.30025601387023926,
+          "host_ms": 0.31683093402534723,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.10": {
+          "stream_ms": 0.2990399897098541,
+          "host_ms": 0.31048001255840063,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.11": {
+          "stream_ms": 0.26339200139045715,
+          "host_ms": 0.32167998142540455,
+          "calls": 1
+        },
+        "models.regression.icl_block": {
+          "stream_ms": 3.6833600997924805,
+          "host_ms": 4.236874985508621,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.03062400035560131,
+          "host_ms": 0.3800949780270457,
+          "calls": 1
+        }
+      },
+      "upstream_raw": {
+        "median_ms": 38.9107100199908,
+        "min_ms": 38.521894020959735,
+        "samples_ms": [
+          39.56547693815082,
+          38.99182996246964,
+          38.9107100199908,
+          38.521894020959735,
+          38.77549397293478
+        ],
+        "base_allocated_mib": 258.1162109375,
+        "peak_allocated_mib": 379.39013671875,
+        "incremental_peak_mib": 121.27392578125,
+        "peak_reserved_mib": 430.0
+      },
+      "raw_max_abs_error": 0.005859375,
+      "raw_comparison": "quantiles"
+    },
+    {
+      "rows": 512,
+      "context_rows": 384,
+      "columns": 64,
+      "kind": "categorical",
+      "categories": 16,
+      "classes": 2,
+      "task": "regression",
+      "sdm_public": {
+        "median_ms": 26.65917098056525,
+        "min_ms": 25.792547967284918,
+        "samples_ms": [
+          30.103471013717353,
+          26.65917098056525,
+          26.684721931815147,
+          25.792547967284918,
+          25.994611904025078
+        ],
+        "base_allocated_mib": 258.2509765625,
+        "peak_allocated_mib": 286.70751953125,
+        "incremental_peak_mib": 28.45654296875,
+        "peak_reserved_mib": 300.0
+      },
+      "sdm_raw": {
+        "median_ms": 17.316204961389303,
+        "min_ms": 16.50871802121401,
+        "samples_ms": [
+          19.040011102333665,
+          17.481500981375575,
+          17.316204961389303,
+          16.52382197789848,
+          16.50871802121401
+        ],
+        "base_allocated_mib": 258.2509765625,
+        "peak_allocated_mib": 286.40966796875,
+        "incremental_peak_mib": 28.15869140625,
+        "peak_reserved_mib": 300.0
+      },
+      "variant_logit_max_abs_error": 0.015625,
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 6.117248058319092,
+          "host_ms": 6.099882069975138,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 3.500447988510132,
+          "host_ms": 3.486539935693145,
+          "calls": 1
+        },
+        "models.regression.row_embedding.col_layers.0": {
+          "stream_ms": 2.5097919702529907,
+          "host_ms": 2.1559661254286766,
+          "calls": 4
+        },
+        "models.regression.row_embedding.col_layers.1": {
+          "stream_ms": 2.3507519960403442,
+          "host_ms": 2.037149970419705,
+          "calls": 4
+        },
+        "models.regression.row_embedding.col_layers.2": {
+          "stream_ms": 2.3035839796066284,
+          "host_ms": 1.9951170543208718,
+          "calls": 4
+        },
+        "models.regression.row_embedding.row_layers.0": {
+          "stream_ms": 2.0030080378055573,
+          "host_ms": 1.188655965961516,
+          "calls": 4
+        },
+        "models.regression.row_embedding.row_layers.1": {
+          "stream_ms": 1.9766079783439636,
+          "host_ms": 1.1139169801026583,
+          "calls": 4
+        },
+        "models.regression.row_embedding.row_layers.2": {
+          "stream_ms": 1.4063359797000885,
+          "host_ms": 1.2846869649365544,
+          "calls": 4
+        },
+        "models.regression.row_embedding": {
+          "stream_ms": 13.000703811645508,
+          "host_ms": 10.637796018272638,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.0": {
+          "stream_ms": 0.3195840120315552,
+          "host_ms": 0.34236698411405087,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.1": {
+          "stream_ms": 0.3033280074596405,
+          "host_ms": 0.32521598041057587,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.2": {
+          "stream_ms": 0.3022080063819885,
+          "host_ms": 0.3228320274502039,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.3": {
+          "stream_ms": 0.2951360046863556,
+          "host_ms": 0.3215189790353179,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.4": {
+          "stream_ms": 0.2983039915561676,
+          "host_ms": 0.32441597431898117,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.5": {
+          "stream_ms": 0.30025601387023926,
+          "host_ms": 0.3177280304953456,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.6": {
+          "stream_ms": 0.3023039996623993,
+          "host_ms": 0.3167989198118448,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.7": {
+          "stream_ms": 0.2951680123806,
+          "host_ms": 0.31208002474159,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.8": {
+          "stream_ms": 0.29919999837875366,
+          "host_ms": 0.30732795130461454,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.9": {
+          "stream_ms": 0.2971839904785156,
+          "host_ms": 0.31177501659840345,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.10": {
+          "stream_ms": 0.3678080141544342,
+          "host_ms": 0.30835194047540426,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.11": {
+          "stream_ms": 0.3256640136241913,
+          "host_ms": 0.3221119986847043,
+          "calls": 1
+        },
+        "models.regression.icl_block": {
+          "stream_ms": 3.9012160301208496,
+          "host_ms": 4.153594956733286,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.09071999788284302,
+          "host_ms": 0.36777497734874487,
+          "calls": 1
+        }
+      },
+      "upstream_raw": {
+        "median_ms": 38.64605398848653,
+        "min_ms": 38.53160608559847,
+        "samples_ms": [
+          39.56690104678273,
+          38.53160608559847,
+          38.57040498405695,
+          38.64605398848653,
+          38.86406891979277
+        ],
+        "base_allocated_mib": 258.1240234375,
+        "peak_allocated_mib": 379.39794921875,
+        "incremental_peak_mib": 121.27392578125,
+        "peak_reserved_mib": 430.0
+      },
+      "raw_max_abs_error": 0.01171875,
+      "raw_comparison": "quantiles"
+    },
+    {
+      "rows": 2048,
+      "context_rows": 1536,
+      "columns": 16,
+      "kind": "numerical",
+      "categories": 0,
+      "classes": 2,
+      "task": "regression",
+      "sdm_public": {
+        "median_ms": 30.672750086523592,
+        "min_ms": 29.72348697949201,
+        "samples_ms": [
+          35.94047203660011,
+          30.672750086523592,
+          29.796415008604527,
+          30.867853900417686,
+          29.72348697949201
+        ],
+        "base_allocated_mib": 258.25341796875,
+        "peak_allocated_mib": 326.3369140625,
+        "incremental_peak_mib": 68.08349609375,
+        "peak_reserved_mib": 356.0
+      },
+      "sdm_raw": {
+        "median_ms": 26.59645094536245,
+        "min_ms": 25.81913908943534,
+        "samples_ms": [
+          32.341995975002646,
+          26.7159539507702,
+          25.87214799132198,
+          25.81913908943534,
+          26.59645094536245
+        ],
+        "base_allocated_mib": 258.25341796875,
+        "peak_allocated_mib": 326.0673828125,
+        "incremental_peak_mib": 67.81396484375,
+        "peak_reserved_mib": 356.0
+      },
+      "variant_logit_max_abs_error": 0.005859375,
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 3.320096015930176,
+          "host_ms": 3.3029880141839385,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 0.6881279945373535,
+          "host_ms": 0.6770719774067402,
+          "calls": 1
+        },
+        "models.regression.row_embedding.col_layers.0": {
+          "stream_ms": 1.8281279802322388,
+          "host_ms": 0.7460629567503929,
+          "calls": 1
+        },
+        "models.regression.row_embedding.col_layers.1": {
+          "stream_ms": 1.8034559488296509,
+          "host_ms": 0.6628640694543719,
+          "calls": 1
+        },
+        "models.regression.row_embedding.col_layers.2": {
+          "stream_ms": 1.8063679933547974,
+          "host_ms": 0.6781909614801407,
+          "calls": 1
+        },
+        "models.regression.row_embedding.row_layers.0": {
+          "stream_ms": 4.267647951841354,
+          "host_ms": 4.646549932658672,
+          "calls": 16
+        },
+        "models.regression.row_embedding.row_layers.1": {
+          "stream_ms": 4.189984008669853,
+          "host_ms": 4.522091243416071,
+          "calls": 16
+        },
+        "models.regression.row_embedding.row_layers.2": {
+          "stream_ms": 4.3218239694833755,
+          "host_ms": 5.3307340713217854,
+          "calls": 16
+        },
+        "models.regression.row_embedding": {
+          "stream_ms": 18.820608139038086,
+          "host_ms": 18.025740049779415,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.0": {
+          "stream_ms": 0.6624320149421692,
+          "host_ms": 0.3418559208512306,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.1": {
+          "stream_ms": 0.6555200219154358,
+          "host_ms": 0.31812803354114294,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.2": {
+          "stream_ms": 0.6648960113525391,
+          "host_ms": 0.3130550030618906,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.3": {
+          "stream_ms": 0.6684479713439941,
+          "host_ms": 0.3109279787167907,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.4": {
+          "stream_ms": 0.6596480011940002,
+          "host_ms": 0.30572793912142515,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.5": {
+          "stream_ms": 0.6727039813995361,
+          "host_ms": 0.2968469634652138,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.6": {
+          "stream_ms": 0.665727972984314,
+          "host_ms": 0.3133120480924845,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.7": {
+          "stream_ms": 0.6635519862174988,
+          "host_ms": 0.2969279885292053,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.8": {
+          "stream_ms": 0.6696959733963013,
+          "host_ms": 0.29798306059092283,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.9": {
+          "stream_ms": 0.6667519807815552,
+          "host_ms": 0.29876804910600185,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.10": {
+          "stream_ms": 0.6644160151481628,
+          "host_ms": 0.3004310419782996,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.11": {
+          "stream_ms": 0.3972800076007843,
+          "host_ms": 0.31999999191612005,
+          "calls": 1
+        },
+        "models.regression.icl_block": {
+          "stream_ms": 7.875648021697998,
+          "host_ms": 4.054986988194287,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.07763200253248215,
+          "host_ms": 0.3834720700979233,
+          "calls": 1
+        }
+      },
+      "upstream_raw": {
+        "median_ms": 45.93249293975532,
+        "min_ms": 45.510334079153836,
+        "samples_ms": [
+          46.94866796489805,
+          46.341165085323155,
+          45.510334079153836,
+          45.77239602804184,
+          45.93249293975532
+        ],
+        "base_allocated_mib": 261.05322265625,
+        "peak_allocated_mib": 392.4677734375,
+        "incremental_peak_mib": 131.41455078125,
+        "peak_reserved_mib": 428.0
+      },
+      "raw_max_abs_error": 0.0078125,
+      "raw_comparison": "quantiles"
+    },
+    {
+      "rows": 2048,
+      "context_rows": 1536,
+      "columns": 16,
+      "kind": "categorical",
+      "categories": 16,
+      "classes": 2,
+      "task": "regression",
+      "sdm_public": {
+        "median_ms": 32.43570798076689,
+        "min_ms": 32.392955967225134,
+        "samples_ms": [
+          38.519301102496684,
+          33.75300206243992,
+          32.43570798076689,
+          32.392955967225134,
+          32.398026902228594
+        ],
+        "base_allocated_mib": 264.11474609375,
+        "peak_allocated_mib": 332.20751953125,
+        "incremental_peak_mib": 68.0927734375,
+        "peak_reserved_mib": 370.0
+      },
+      "sdm_raw": {
+        "median_ms": 26.22504299506545,
+        "min_ms": 25.558770983479917,
+        "samples_ms": [
+          31.596541055478156,
+          26.374945999123156,
+          26.22504299506545,
+          25.558770983479917,
+          25.567698990926147
+        ],
+        "base_allocated_mib": 264.11474609375,
+        "peak_allocated_mib": 331.9287109375,
+        "incremental_peak_mib": 67.81396484375,
+        "peak_reserved_mib": 370.0
+      },
+      "variant_logit_max_abs_error": 0.015625,
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 4.745344161987305,
+          "host_ms": 4.728106898255646,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 1.737023949623108,
+          "host_ms": 1.724189962260425,
+          "calls": 1
+        },
+        "models.regression.row_embedding.col_layers.0": {
+          "stream_ms": 1.784127950668335,
+          "host_ms": 0.728303100913763,
+          "calls": 1
+        },
+        "models.regression.row_embedding.col_layers.1": {
+          "stream_ms": 1.7900480031967163,
+          "host_ms": 0.5905749276280403,
+          "calls": 1
+        },
+        "models.regression.row_embedding.col_layers.2": {
+          "stream_ms": 1.782912015914917,
+          "host_ms": 0.5918710958212614,
+          "calls": 1
+        },
+        "models.regression.row_embedding.row_layers.0": {
+          "stream_ms": 4.014815986156464,
+          "host_ms": 4.630733863450587,
+          "calls": 16
+        },
+        "models.regression.row_embedding.row_layers.1": {
+          "stream_ms": 4.0071680545806885,
+          "host_ms": 4.565639072097838,
+          "calls": 16
+        },
+        "models.regression.row_embedding.row_layers.2": {
+          "stream_ms": 3.8884479701519012,
+          "host_ms": 5.2825858583673835,
+          "calls": 16
+        },
+        "models.regression.row_embedding": {
+          "stream_ms": 17.8438720703125,
+          "host_ms": 17.832939978688955,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.0": {
+          "stream_ms": 0.6496639847755432,
+          "host_ms": 0.341039034537971,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.1": {
+          "stream_ms": 0.635968029499054,
+          "host_ms": 0.33265596721321344,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.2": {
+          "stream_ms": 0.6513599753379822,
+          "host_ms": 0.30980806332081556,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.3": {
+          "stream_ms": 0.6372799873352051,
+          "host_ms": 0.30939094722270966,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.4": {
+          "stream_ms": 0.6453440189361572,
+          "host_ms": 0.30707207042723894,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.5": {
+          "stream_ms": 0.6413440108299255,
+          "host_ms": 0.31150400172919035,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.6": {
+          "stream_ms": 0.6450880169868469,
+          "host_ms": 0.3011199878528714,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.7": {
+          "stream_ms": 0.642304003238678,
+          "host_ms": 0.30393607448786497,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.8": {
+          "stream_ms": 0.6412479877471924,
+          "host_ms": 0.296943006105721,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.9": {
+          "stream_ms": 0.6410880088806152,
+          "host_ms": 0.30305597465485334,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.10": {
+          "stream_ms": 0.6422719955444336,
+          "host_ms": 0.31912000849843025,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.11": {
+          "stream_ms": 0.3961920142173767,
+          "host_ms": 0.3289589658379555,
+          "calls": 1
+        },
+        "models.regression.icl_block": {
+          "stream_ms": 7.643360137939453,
+          "host_ms": 4.081003018654883,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.0735040009021759,
+          "host_ms": 0.3889120416715741,
+          "calls": 1
+        }
+      },
+      "upstream_raw": {
+        "median_ms": 51.8800689605996,
+        "min_ms": 51.52070999611169,
+        "samples_ms": [
+          51.70584504958242,
+          51.52070999611169,
+          52.17349296435714,
+          51.8800689605996,
+          52.09531704895198
+        ],
+        "base_allocated_mib": 264.17724609375,
+        "peak_allocated_mib": 394.646484375,
+        "incremental_peak_mib": 130.46923828125,
+        "peak_reserved_mib": 456.0
+      },
+      "raw_max_abs_error": 0.015625,
+      "raw_comparison": "quantiles"
+    },
+    {
+      "rows": 2048,
+      "context_rows": 1536,
+      "columns": 64,
+      "kind": "numerical",
+      "categories": 0,
+      "classes": 2,
+      "task": "regression",
+      "sdm_public": {
+        "median_ms": 56.58209591638297,
+        "min_ms": 56.074817082844675,
+        "samples_ms": [
+          64.23019897192717,
+          56.95947096683085,
+          56.49228801485151,
+          56.074817082844675,
+          56.58209591638297
+        ],
+        "base_allocated_mib": 265.05810546875,
+        "peak_allocated_mib": 359.017578125,
+        "incremental_peak_mib": 93.95947265625,
+        "peak_reserved_mib": 392.0
+      },
+      "sdm_raw": {
+        "median_ms": 51.473813015036285,
+        "min_ms": 51.37482099235058,
+        "samples_ms": [
+          58.486284920945764,
+          51.473813015036285,
+          53.11701097525656,
+          51.38675798662007,
+          51.37482099235058
+        ],
+        "base_allocated_mib": 265.05810546875,
+        "peak_allocated_mib": 357.998046875,
+        "incremental_peak_mib": 92.93994140625,
+        "peak_reserved_mib": 392.0
+      },
+      "variant_logit_max_abs_error": 0.0078125,
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 3.3405120372772217,
+          "host_ms": 3.3230039989575744,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 0.7253440022468567,
+          "host_ms": 0.7139829685911536,
+          "calls": 1
+        },
+        "models.regression.row_embedding.col_layers.0": {
+          "stream_ms": 7.141792058944702,
+          "host_ms": 2.454092144034803,
+          "calls": 4
+        },
+        "models.regression.row_embedding.col_layers.1": {
+          "stream_ms": 7.12227189540863,
+          "host_ms": 2.426926977932453,
+          "calls": 4
+        },
+        "models.regression.row_embedding.col_layers.2": {
+          "stream_ms": 7.133344054222107,
+          "host_ms": 2.355067990720272,
+          "calls": 4
+        },
+        "models.regression.row_embedding.row_layers.0": {
+          "stream_ms": 8.514176070690155,
+          "host_ms": 8.66171857342124,
+          "calls": 16
+        },
+        "models.regression.row_embedding.row_layers.1": {
+          "stream_ms": 8.730272054672241,
+          "host_ms": 7.404103991575539,
+          "calls": 16
+        },
+        "models.regression.row_embedding.row_layers.2": {
+          "stream_ms": 6.186112016439438,
+          "host_ms": 11.088323080912232,
+          "calls": 16
+        },
+        "models.regression.row_embedding": {
+          "stream_ms": 45.921024322509766,
+          "host_ms": 36.85527003835887,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.0": {
+          "stream_ms": 0.7233920097351074,
+          "host_ms": 0.3486389759927988,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.1": {
+          "stream_ms": 0.6707839965820312,
+          "host_ms": 0.5006240680813789,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.2": {
+          "stream_ms": 0.8705919981002808,
+          "host_ms": 0.4911350551992655,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.3": {
+          "stream_ms": 0.7413759827613831,
+          "host_ms": 0.32174389343708754,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.4": {
+          "stream_ms": 0.7507519721984863,
+          "host_ms": 0.5253910785540938,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.5": {
+          "stream_ms": 0.6800000071525574,
+          "host_ms": 0.48750301357358694,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.6": {
+          "stream_ms": 0.6770560145378113,
+          "host_ms": 0.3338240785524249,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.7": {
+          "stream_ms": 0.6583359837532043,
+          "host_ms": 0.5279990145936608,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.8": {
+          "stream_ms": 0.6696000099182129,
+          "host_ms": 0.49080001190304756,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.9": {
+          "stream_ms": 0.667743980884552,
+          "host_ms": 0.32636697869747877,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.10": {
+          "stream_ms": 0.665440022945404,
+          "host_ms": 0.5258079618215561,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.11": {
+          "stream_ms": 0.38288000226020813,
+          "host_ms": 0.5112149519845843,
+          "calls": 1
+        },
+        "models.regression.icl_block": {
+          "stream_ms": 8.346879959106445,
+          "host_ms": 5.712329060770571,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.07964800298213959,
+          "host_ms": 0.39617600850760937,
+          "calls": 1
+        }
+      },
+      "upstream_raw": {
+        "median_ms": 136.2286739749834,
+        "min_ms": 136.10523496754467,
+        "samples_ms": [
+          136.2261949107051,
+          136.2286739749834,
+          136.10523496754467,
+          136.23654597904533,
+          136.78568205796182
+        ],
+        "base_allocated_mib": 264.72998046875,
+        "peak_allocated_mib": 709.474609375,
+        "incremental_peak_mib": 444.74462890625,
+        "peak_reserved_mib": 870.0
+      },
+      "raw_max_abs_error": 0.015625,
+      "raw_comparison": "quantiles"
+    },
+    {
+      "rows": 2048,
+      "context_rows": 1536,
+      "columns": 64,
+      "kind": "categorical",
+      "categories": 16,
+      "classes": 2,
+      "task": "regression",
+      "sdm_public": {
+        "median_ms": 62.9635100485757,
+        "min_ms": 62.659046961925924,
+        "samples_ms": [
+          71.04540499858558,
+          63.438981072977185,
+          62.83450301270932,
+          62.9635100485757,
+          62.659046961925924
+        ],
+        "base_allocated_mib": 265.24560546875,
+        "peak_allocated_mib": 359.68896484375,
+        "incremental_peak_mib": 94.443359375,
+        "peak_reserved_mib": 398.0
+      },
+      "sdm_raw": {
+        "median_ms": 52.91880189906806,
+        "min_ms": 52.28537891525775,
+        "samples_ms": [
+          59.75082598160952,
+          52.49309097416699,
+          53.01200202666223,
+          52.91880189906806,
+          52.28537891525775
+        ],
+        "base_allocated_mib": 265.24560546875,
+        "peak_allocated_mib": 358.63671875,
+        "incremental_peak_mib": 93.39111328125,
+        "peak_reserved_mib": 396.0
+      },
+      "variant_logit_max_abs_error": 0.015625,
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 6.097536087036133,
+          "host_ms": 6.078889011405408,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 3.5215039253234863,
+          "host_ms": 3.5080600064247847,
+          "calls": 1
+        },
+        "models.regression.row_embedding.col_layers.0": {
+          "stream_ms": 7.729343891143799,
+          "host_ms": 2.711115055717528,
+          "calls": 4
+        },
+        "models.regression.row_embedding.col_layers.1": {
+          "stream_ms": 7.498688101768494,
+          "host_ms": 2.2910040570423007,
+          "calls": 4
+        },
+        "models.regression.row_embedding.col_layers.2": {
+          "stream_ms": 7.459935903549194,
+          "host_ms": 2.0630238577723503,
+          "calls": 4
+        },
+        "models.regression.row_embedding.row_layers.0": {
+          "stream_ms": 8.440384060144424,
+          "host_ms": 10.171827394515276,
+          "calls": 16
+        },
+        "models.regression.row_embedding.row_layers.1": {
+          "stream_ms": 8.114080041646957,
+          "host_ms": 7.4111620197072625,
+          "calls": 16
+        },
+        "models.regression.row_embedding.row_layers.2": {
+          "stream_ms": 5.841920018196106,
+          "host_ms": 10.616978048346937,
+          "calls": 16
+        },
+        "models.regression.row_embedding": {
+          "stream_ms": 46.15302276611328,
+          "host_ms": 37.74670709390193,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.0": {
+          "stream_ms": 0.6820480227470398,
+          "host_ms": 0.3516800934448838,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.1": {
+          "stream_ms": 0.6654719710350037,
+          "host_ms": 0.45380706433206797,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.2": {
+          "stream_ms": 0.66975998878479,
+          "host_ms": 0.4810240352526307,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.3": {
+          "stream_ms": 0.6674559712409973,
+          "host_ms": 0.3164950758218765,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.4": {
+          "stream_ms": 0.666592001914978,
+          "host_ms": 0.4990079905837774,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.5": {
+          "stream_ms": 0.6798719763755798,
+          "host_ms": 0.4890869604423642,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.6": {
+          "stream_ms": 0.66975998878479,
+          "host_ms": 0.31905598007142544,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.7": {
+          "stream_ms": 0.6664320230484009,
+          "host_ms": 0.4998230142518878,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.8": {
+          "stream_ms": 0.6738880276679993,
+          "host_ms": 0.49241504166275263,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.9": {
+          "stream_ms": 0.6604160070419312,
+          "host_ms": 0.30800001695752144,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.10": {
+          "stream_ms": 0.6606400012969971,
+          "host_ms": 0.5000479286536574,
+          "calls": 1
+        },
+        "models.regression.icl_block.layers.11": {
+          "stream_ms": 0.4095360040664673,
+          "host_ms": 0.512911006808281,
+          "calls": 1
+        },
+        "models.regression.icl_block": {
+          "stream_ms": 7.943359851837158,
+          "host_ms": 5.551258102059364,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.07862400263547897,
+          "host_ms": 0.385727034881711,
+          "calls": 1
+        }
+      },
+      "upstream_raw": {
+        "median_ms": 138.38289200793952,
+        "min_ms": 137.51146895810962,
+        "samples_ms": [
+          137.51146895810962,
+          138.28836497850716,
+          138.38289200793952,
+          138.61486001405865,
+          139.34767397586256
+        ],
+        "base_allocated_mib": 264.73779296875,
+        "peak_allocated_mib": 708.83203125,
+        "incremental_peak_mib": 444.09423828125,
+        "peak_reserved_mib": 870.0
+      },
+      "raw_max_abs_error": 0.015625,
+      "raw_comparison": "quantiles"
+    }
+  ]
+}

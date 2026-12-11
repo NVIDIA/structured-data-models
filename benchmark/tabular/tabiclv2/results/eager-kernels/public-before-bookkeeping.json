@@ -1,0 +1,1231 @@
+{
+  "environment": {
+    "torch": "2.14.0+cu130",
+    "cuda": "13.0",
+    "gpu": "NVIDIA GB10",
+    "python": "3.14.7",
+    "sdm_revision": "b2c4da85e22d15feaa7e792ef84fe8cccd73a65e",
+    "args": {
+      "shapes": [
+        "128x16",
+        "512x16",
+        "2048x64"
+      ],
+      "rows": [
+        512,
+        2048
+      ],
+      "columns": [
+        16,
+        64
+      ],
+      "kinds": [
+        "numerical",
+        "categorical"
+      ],
+      "categories": [
+        16
+      ],
+      "classes": 2,
+      "task": "classification",
+      "repeats": 9,
+      "threads": 4,
+      "upstream": false,
+      "kernels": [
+        "norm",
+        "rope",
+        "qass",
+        "dispatch",
+        "residual",
+        "ffn"
+      ],
+      "upstream_public": false,
+      "processors": false,
+      "variant": "adaptive",
+      "column_chunk": 16,
+      "row_chunk": 256,
+      "profile": null,
+      "output": "/tmp/tabiclv2-fused-public-before.json"
+    },
+    "precision": "FP32 weights and preprocessing; FP16 CUDA autocast",
+    "sdm_diff": "diff --git a/sdm/models/tabiclv2/row_embedding.py b/sdm/models/tabiclv2/row_embedding.py\nindex 895da58f7..b311803cc 100644\n--- a/sdm/models/tabiclv2/row_embedding.py\n+++ b/sdm/models/tabiclv2/row_embedding.py\n@@ -226,7 +226,7 @@ class RowEmbedding(torch.nn.Module):\n         for i, row_layer in enumerate(self.row_layers):\n             x = row_layer(\n                 query=x[..., :K, :] if i == len(self.row_layers) - 1 else x,\n-                key_value=x,  # [..., R, K + C, D]\n+                key_value=x if i == len(self.row_layers) - 1 else None,\n                 batch_size_limit=\"auto\",\n                 out=None\n                 if torch.is_grad_enabled()\ndiff --git a/sdm/processing/categorical/align.py b/sdm/processing/categorical/align.py\nindex 5ab4ce665..ffc06683a 100644\n--- a/sdm/processing/categorical/align.py\n+++ b/sdm/processing/categorical/align.py\n@@ -86,117 +86,107 @@ class AlignCategories(EnsembleProcessor):\n         self.min_frequency = min_frequency\n         self._categories: BufferList[BufferList[Tensor]] = BufferList()\n \n-    def _fit_column(\n+    def _fit_columns(\n         self,\n-        input_categories: Tensor,\n-        codes: Tensor,\n+        table: TableTensor,\n         *,\n         align_codes: bool,\n-    ) -> tuple[tuple[Tensor, ...], Tensor | None]:\n+    ) -> tuple[tuple[tuple[Tensor, ...], ...], Tensor | None]:\n+        codes = table.categorical.code\n+        if codes.dim() == 2:\n+            codes = codes.unsqueeze(0)\n+        assert codes.dim() == 3 or codes.size(-1) == 0\n+        categories = tuple(_iter_categories(table.categorical))\n+        lengths = [category.numel() for category in categories]\n+        total = sum(lengths)\n         batch_size = codes.size(0)\n-        if input_categories.numel() == 0:\n-            aligned_codes = torch.full_like(codes, -1) if align_codes else None\n-            return (input_categories,) * batch_size, aligned_codes\n+        if total == 0:\n+            return (categories,) * batch_size, (\n+                torch.full_like(codes, -1) if align_codes else None\n+            )\n \n+        # Flatten column-local category codes into one disjoint vocabulary.\n+        boundaries = [0]\n+        for length in lengths:\n+            boundaries.append(boundaries[-1] + length)\n+        offsets = torch.tensor(boundaries, device=codes.device)\n         mask = codes >= 0\n-        indices = codes.clamp_min(0).long()\n-        # Count categories independently per batch: [B, N] -> [B, K].\n-        counts = codes.new_zeros((batch_size, input_categories.numel()))\n-        counts.scatter_add_(1, indices, mask.to(codes.dtype))\n-\n-        if self.sort_by == \"frequency\":\n-            order = counts.argsort(dim=1, descending=True, stable=True)\n-            ordered_categories = input_categories\n-        elif self.sort_by == \"value\":\n-            if (\n-                input_categories.is_cuda\n-                and input_categories.dtype in _UNSIGNED_DTYPES\n-            ):\n-                key = input_categories.to(torch.int64)\n-                if input_categories.dtype == torch.uint64:\n-                    # Map unsigned integer order onto signed integer order.\n-                    key = key.bitwise_xor(torch.iinfo(torch.int64).min)\n-                perm = key.argsort()\n-                ordered_categories = input_categories.index_select(0, perm)\n+        # Otherwise a code outside its vocabulary could map to another column.\n+        if (codes >= offsets.diff()).any():\n+            raise ValueError(\"Categorical code exceeds its column vocabulary\")\n+        indices = torch.where(mask, codes.long() + offsets[:-1], 0).flatten(1)\n+        counts = codes.new_zeros((batch_size, total))\n+        counts.scatter_add_(1, indices, mask.to(codes.dtype).flatten(1))\n+\n+        orders = []\n+        ordered_categories = []\n+        for i, category in enumerate(categories):\n+            if self.sort_by == \"frequency\":\n+                order = counts[:, boundaries[i] : boundaries[i + 1]].argsort(\n+                    dim=1,\n+                    descending=True,\n+                    stable=True,\n+                )\n+                ordered_categories.append(category)\n+            elif self.sort_by == \"value\":\n+                if category.is_cuda and category.dtype in _UNSIGNED_DTYPES:\n+                    key = category.to(torch.int64)\n+                    if category.dtype == torch.uint64:\n+                        key = key.bitwise_xor(torch.iinfo(torch.int64).min)\n+                    perm = key.argsort()\n+                    ordered_categories.append(category.index_select(0, perm))\n+                else:\n+                    ordered, perm = category.sort()\n+                    ordered_categories.append(ordered)\n+                order = perm.expand(batch_size, -1)\n             else:\n-                ordered_categories, perm = input_categories.sort()\n-            order = perm.expand(batch_size, -1)\n-        else:\n-            assert self.sort_by == \"code\"\n-            order = torch.arange(\n-                input_categories.numel(),\n-                device=codes.device,\n-            ).expand(batch_size, -1)\n-            ordered_categories = input_categories\n-\n+                assert self.sort_by == \"code\"\n+                order = torch.arange(lengths[i], device=codes.device).expand(\n+                    batch_size,\n+                    -1,\n+                )\n+                ordered_categories.append(category)\n+            orders.append(order + boundaries[i])\n+        order = torch.cat(orders, dim=1)\n         observed = counts.gather(1, order) >= self.min_frequency\n-        # Only ragged vocabularies require per-batch materialization.\n-        fitted_categories = []\n+        prefix = torch.nn.functional.pad(\n+            observed.cumsum(dim=1, dtype=codes.dtype),\n+            (1, 0),\n+        )\n+        column_prefix = prefix.index_select(1, offsets)\n+        # Ragged vocabulary sizes cross the API boundary together, once.\n+        kept = column_prefix.diff(dim=1).flatten().tolist()\n+        selected = order[observed].split(kept)\n+        categories_by_batch = []\n         for batch_index in range(batch_size):\n-            selected_indices = order[batch_index, observed[batch_index]]\n-            if (\n-                selected_indices.numel() == input_categories.numel()\n-                and self.sort_by != \"frequency\"\n-            ):\n-                fitted_categories.append(ordered_categories)\n-            elif (\n-                input_categories.dtype in _UNSIGNED_DTYPES\n-                and input_categories.is_cpu\n-            ):\n-                # PyTorch CPU index_select is not implemented for these dtypes.\n-                fitted_categories.append(input_categories[selected_indices])\n-            else:\n-                fitted_categories.append(\n-                    input_categories.index_select(0, selected_indices)\n-                )\n-\n+            batch_categories = []\n+            for i, category in enumerate(categories):\n+                index = batch_index * len(categories) + i\n+                if kept[index] == lengths[i] and self.sort_by != \"frequency\":\n+                    batch_categories.append(ordered_categories[i])\n+                else:\n+                    local = selected[index] - boundaries[i]\n+                    if category.dtype in _UNSIGNED_DTYPES and category.is_cpu:\n+                        batch_categories.append(category[local])\n+                    else:\n+                        batch_categories.append(\n+                            category.index_select(0, local)\n+                        )\n+            categories_by_batch.append(tuple(batch_categories))\n+        fitted_categories = tuple(categories_by_batch)\n         if not align_codes:\n-            return tuple(fitted_categories), None\n+            return fitted_categories, None\n \n-        rank = observed.cumsum(dim=1, dtype=codes.dtype) - 1\n+        starts = column_prefix[:, :-1].repeat_interleave(\n+            torch.tensor(lengths, device=codes.device),\n+            dim=1,\n+            output_size=total,\n+        )\n+        rank = prefix[:, 1:] - starts - 1\n         lookup = torch.full_like(counts, -1)\n         lookup.scatter_(1, order, torch.where(observed, rank, -1))\n-        aligned_codes = torch.where(mask, lookup.gather(1, indices), -1)\n-        return tuple(fitted_categories), aligned_codes\n-\n-    def _fit_columns(\n-        self,\n-        table: TableTensor,\n-        *,\n-        align_codes: bool,\n-    ) -> tuple[tuple[tuple[Tensor, ...], ...], Tensor | None]:\n-        codes = table.categorical.code\n-        if codes.dim() == 2:\n-            codes = codes.unsqueeze(0)\n-        assert codes.dim() == 3 or codes.size(-1) == 0\n-        aligned_codes = torch.full_like(codes, -1) if align_codes else None\n-\n-        # Accumulate ragged vocabularies in batch-major order: [batch][column].\n-        categories_by_batch: list[list[Tensor]] = [\n-            [] for _ in range(codes.size(0))\n-        ]\n-        for column_index, input_categories in enumerate(\n-            _iter_categories(table.categorical)\n-        ):\n-            fitted_categories, aligned_column_codes = self._fit_column(\n-                input_categories=input_categories,\n-                codes=codes[..., column_index],\n-                align_codes=align_codes,\n-            )\n-            if aligned_codes is not None:\n-                assert aligned_column_codes is not None\n-                aligned_codes[..., column_index] = aligned_column_codes\n-            for batch_categories, column_categories in zip(\n-                categories_by_batch,\n-                fitted_categories,\n-                strict=True,\n-            ):\n-                batch_categories.append(column_categories)\n-\n-        fitted_categories = tuple(\n-            tuple(batch_categories) for batch_categories in categories_by_batch\n-        )\n-        return fitted_categories, aligned_codes\n+        aligned = lookup.gather(1, indices).view_as(codes)\n+        return fitted_categories, torch.where(mask, aligned, -1)\n \n     def _fit_and_align(\n         self,\n@@ -359,8 +349,8 @@ class AlignCategories(EnsembleProcessor):\n             [category.numel() for category in input_categories]\n         )\n \n-    @staticmethod\n     def _category_lookup(\n+        self,\n         input_categories: Tensor,\n         fitted_categories: Tensor,\n         codes: Tensor,\n@@ -377,14 +367,17 @@ class AlignCategories(EnsembleProcessor):\n             comparable_categories = comparable_categories.to(torch.int64)\n             sorted_categories = sorted_categories.to(torch.int64)\n \n-        sorted_categories, perm = sorted_categories.sort()\n+        perm = None\n+        if self.sort_by != \"value\" or input_categories.dtype == torch.uint64:\n+            sorted_categories, perm = sorted_categories.sort()\n         position = torch.searchsorted(\n             sorted_categories,\n             comparable_categories,\n         )\n         position = position.clamp(max=sorted_categories.numel() - 1)\n         match = sorted_categories[position] == comparable_categories\n-        return torch.where(match, perm[position].to(codes.dtype), -1)\n+        result = position if perm is None else perm[position]\n+        return torch.where(match, result.to(codes.dtype), -1)\n \n     def _align_to_categories(\n         self,\n@@ -461,23 +454,38 @@ class AlignCategories(EnsembleProcessor):\n         ):\n             lookups_by_column[column_index][column_categories] = lookup\n \n-        for column_index, input_categories in enumerate(\n-            _iter_categories(table.categorical)\n-        ):\n-            if input_categories.numel() == 0:\n-                continue\n-            lookup_by_categories = lookups_by_column[column_index]\n-            lookups = [\n-                lookup_by_categories[batch_categories[column_index]]\n-                for batch_categories in fitted_categories\n-            ]\n-            column_codes = codes[..., column_index]\n-            mask = column_codes >= 0\n-            lookup = torch.stack(lookups)\n-            indices = column_codes.clamp_min(0).long()\n-            aligned_codes[..., column_index] = torch.where(\n+        categories = tuple(_iter_categories(table.categorical))\n+        lengths = [category.numel() for category in categories]\n+        total = sum(lengths)\n+        if total > 0:\n+            offsets = []\n+            offset = 0\n+            for length in lengths:\n+                offsets.append(offset)\n+                offset += length\n+            limits = torch.tensor(lengths, device=codes.device)\n+            if (codes >= limits).any():\n+                raise ValueError(\n+                    \"Categorical code exceeds its column vocabulary\"\n+                )\n+            lookup = torch.stack(\n+                [\n+                    torch.cat(\n+                        [\n+                            lookups_by_column[i][batch_categories[i]]\n+                            for i, length in enumerate(lengths)\n+                            if length > 0\n+                        ]\n+                    )\n+                    for batch_categories in fitted_categories\n+                ]\n+            )\n+            mask = codes >= 0\n+            indices = codes.long() + torch.tensor(offsets, device=codes.device)\n+            indices = torch.where(mask, indices, 0).flatten(1)\n+            aligned_codes = torch.where(\n                 mask,\n-                lookup.gather(1, indices),\n+                lookup.gather(1, indices).view_as(codes),\n                 -1,\n             )\n \n"
+  },
+  "cases": [
+    {
+      "rows": 128,
+      "context_rows": 96,
+      "columns": 16,
+      "kind": "numerical",
+      "categories": 0,
+      "classes": 2,
+      "task": "classification",
+      "sdm_public": {
+        "median_ms": 9.308542939834297,
+        "min_ms": 9.245565976016223,
+        "samples_ms": [
+          12.933818972669542,
+          9.799532010219991,
+          9.373629931360483,
+          9.306638967245817,
+          9.297551005147398,
+          9.245565976016223,
+          9.247103007510304,
+          9.31367906741798,
+          9.308542939834297
+        ],
+        "base_allocated_mib": 190.99169921875,
+        "peak_allocated_mib": 197.9462890625,
+        "incremental_peak_mib": 6.95458984375,
+        "peak_reserved_mib": 212.0
+      },
+      "sdm_raw": {
+        "median_ms": 4.113803035579622,
+        "min_ms": 3.980314009822905,
+        "samples_ms": [
+          6.413549999706447,
+          4.501175950281322,
+          4.12295397836715,
+          4.0650819428265095,
+          4.126633983105421,
+          4.113803035579622,
+          4.0816739201545715,
+          4.010635078884661,
+          3.980314009822905
+        ],
+        "base_allocated_mib": 190.99169921875,
+        "peak_allocated_mib": 197.91552734375,
+        "incremental_peak_mib": 6.923828125,
+        "peak_reserved_mib": 212.0
+      },
+      "variant_logit_max_abs_error": 0.0,
+      "variant_probability_max_abs_error": 0.0,
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 4.471583843231201,
+          "host_ms": 4.449784988537431,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 0.718559980392456,
+          "host_ms": 0.7062519434839487,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0.inducing_block": {
+          "stream_ms": 0.7333440184593201,
+          "host_ms": 0.7200600812211633,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0.output_block": {
+          "stream_ms": 0.19596800208091736,
+          "host_ms": 0.18774298951029778,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0": {
+          "stream_ms": 0.9722880125045776,
+          "host_ms": 0.9659630013629794,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1.inducing_block": {
+          "stream_ms": 0.37327998876571655,
+          "host_ms": 0.36428601015359163,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1.output_block": {
+          "stream_ms": 0.1690559983253479,
+          "host_ms": 0.16014301218092442,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1": {
+          "stream_ms": 0.5755839943885803,
+          "host_ms": 0.5702850176021457,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2.inducing_block": {
+          "stream_ms": 0.34998399019241333,
+          "host_ms": 0.34163007512688637,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2.output_block": {
+          "stream_ms": 0.15254400670528412,
+          "host_ms": 0.14529505278915167,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2": {
+          "stream_ms": 0.5345600247383118,
+          "host_ms": 0.5290369736030698,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.0": {
+          "stream_ms": 0.1913280040025711,
+          "host_ms": 0.17604709137231112,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.1": {
+          "stream_ms": 0.17084799706935883,
+          "host_ms": 0.14612695667892694,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.2": {
+          "stream_ms": 0.21561600267887115,
+          "host_ms": 0.21343899425119162,
+          "calls": 1
+        },
+        "models.classification.row_embedding": {
+          "stream_ms": 2.98307204246521,
+          "host_ms": 2.9765450162813067,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.0": {
+          "stream_ms": 0.2632319927215576,
+          "host_ms": 0.25518296752125025,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.1": {
+          "stream_ms": 0.22332799434661865,
+          "host_ms": 0.21556706633418798,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.2": {
+          "stream_ms": 0.22124800086021423,
+          "host_ms": 0.21358300000429153,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.3": {
+          "stream_ms": 0.21660800278186798,
+          "host_ms": 0.2046390436589718,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.4": {
+          "stream_ms": 0.20483200252056122,
+          "host_ms": 0.19739102572202682,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.5": {
+          "stream_ms": 0.20547200739383698,
+          "host_ms": 0.19828695803880692,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.6": {
+          "stream_ms": 0.20812800526618958,
+          "host_ms": 0.2004470443353057,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.7": {
+          "stream_ms": 0.2094080001115799,
+          "host_ms": 0.20207895431667566,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.8": {
+          "stream_ms": 0.20508800446987152,
+          "host_ms": 0.19804690964519978,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.9": {
+          "stream_ms": 0.2024639993906021,
+          "host_ms": 0.19523093942552805,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.10": {
+          "stream_ms": 0.19840000569820404,
+          "host_ms": 0.19116699695587158,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.11": {
+          "stream_ms": 0.23548799753189087,
+          "host_ms": 0.21959899459034204,
+          "calls": 1
+        },
+        "models.classification.icl_block": {
+          "stream_ms": 2.834559917449951,
+          "host_ms": 2.827025018632412,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.2949120104312897,
+          "host_ms": 0.286111026071012,
+          "calls": 1
+        }
+      }
+    },
+    {
+      "rows": 128,
+      "context_rows": 96,
+      "columns": 16,
+      "kind": "categorical",
+      "categories": 16,
+      "classes": 2,
+      "task": "classification",
+      "sdm_public": {
+        "median_ms": 11.772449011914432,
+        "min_ms": 11.680866009555757,
+        "samples_ms": [
+          15.705388970673084,
+          12.3150700237602,
+          11.859520920552313,
+          11.774322018027306,
+          11.69512199703604,
+          11.772449011914432,
+          11.728881974704564,
+          11.680866009555757,
+          11.682161944918334
+        ],
+        "base_allocated_mib": 190.99658203125,
+        "peak_allocated_mib": 197.96044921875,
+        "incremental_peak_mib": 6.9638671875,
+        "peak_reserved_mib": 212.0
+      },
+      "sdm_raw": {
+        "median_ms": 4.086681990884244,
+        "min_ms": 3.9863629499450326,
+        "samples_ms": [
+          6.564556970261037,
+          4.352553049102426,
+          4.123497987166047,
+          4.070123075507581,
+          4.014938953332603,
+          4.086681990884244,
+          4.321114043705165,
+          4.024506080895662,
+          3.9863629499450326
+        ],
+        "base_allocated_mib": 190.99658203125,
+        "peak_allocated_mib": 197.92041015625,
+        "incremental_peak_mib": 6.923828125,
+        "peak_reserved_mib": 212.0
+      },
+      "variant_logit_max_abs_error": 0.0,
+      "variant_probability_max_abs_error": 0.0,
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 5.445568084716797,
+          "host_ms": 5.428116070106626,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 1.7959040403366089,
+          "host_ms": 1.7829190474003553,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0.inducing_block": {
+          "stream_ms": 0.4516800045967102,
+          "host_ms": 0.440094037912786,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0.output_block": {
+          "stream_ms": 0.1703999936580658,
+          "host_ms": 0.16279902774840593,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0": {
+          "stream_ms": 0.6612480282783508,
+          "host_ms": 0.6552289705723524,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1.inducing_block": {
+          "stream_ms": 0.3423680067062378,
+          "host_ms": 0.3337740199640393,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1.output_block": {
+          "stream_ms": 0.14918400347232819,
+          "host_ms": 0.14158303383737803,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1": {
+          "stream_ms": 0.5235840082168579,
+          "host_ms": 0.5180930020287633,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2.inducing_block": {
+          "stream_ms": 0.3346239924430847,
+          "host_ms": 0.3258379874750972,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2.output_block": {
+          "stream_ms": 0.14259199798107147,
+          "host_ms": 0.13540696818381548,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2": {
+          "stream_ms": 0.5070400238037109,
+          "host_ms": 0.5016609793528914,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.0": {
+          "stream_ms": 0.17219200730323792,
+          "host_ms": 0.14956702943891287,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.1": {
+          "stream_ms": 0.15689599514007568,
+          "host_ms": 0.132719986140728,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.2": {
+          "stream_ms": 0.17238399386405945,
+          "host_ms": 0.1770548988133669,
+          "calls": 1
+        },
+        "models.classification.row_embedding": {
+          "stream_ms": 2.4425599575042725,
+          "host_ms": 2.4360029492527246,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.0": {
+          "stream_ms": 0.24473600089550018,
+          "host_ms": 0.23639900609850883,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.1": {
+          "stream_ms": 0.20585599541664124,
+          "host_ms": 0.19836705178022385,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.2": {
+          "stream_ms": 0.200095996260643,
+          "host_ms": 0.1887190155684948,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.3": {
+          "stream_ms": 0.2006720006465912,
+          "host_ms": 0.18894299864768982,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.4": {
+          "stream_ms": 0.19776000082492828,
+          "host_ms": 0.1903030788525939,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.5": {
+          "stream_ms": 0.19327999651432037,
+          "host_ms": 0.18593494314700365,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.6": {
+          "stream_ms": 0.18995200097560883,
+          "host_ms": 0.1827030209824443,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.7": {
+          "stream_ms": 0.3111039996147156,
+          "host_ms": 0.30276691541075706,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.8": {
+          "stream_ms": 0.19993600249290466,
+          "host_ms": 0.19241508562117815,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.9": {
+          "stream_ms": 0.20080000162124634,
+          "host_ms": 0.19316701218485832,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.10": {
+          "stream_ms": 0.19103999435901642,
+          "host_ms": 0.18427101895213127,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.11": {
+          "stream_ms": 0.21743999421596527,
+          "host_ms": 0.20279898308217525,
+          "calls": 1
+        },
+        "models.classification.icl_block": {
+          "stream_ms": 2.7749760150909424,
+          "host_ms": 2.768305945210159,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.2935679852962494,
+          "host_ms": 0.28506992384791374,
+          "calls": 1
+        }
+      }
+    },
+    {
+      "rows": 512,
+      "context_rows": 384,
+      "columns": 16,
+      "kind": "numerical",
+      "categories": 0,
+      "classes": 2,
+      "task": "classification",
+      "sdm_public": {
+        "median_ms": 9.742620983161032,
+        "min_ms": 9.715117048472166,
+        "samples_ms": [
+          14.682931010611355,
+          10.640903026796877,
+          9.860155987553298,
+          9.911595028825104,
+          9.742620983161032,
+          9.727484080940485,
+          9.727292926982045,
+          9.71540401224047,
+          9.715117048472166
+        ],
+        "base_allocated_mib": 191.04541015625,
+        "peak_allocated_mib": 218.8134765625,
+        "incremental_peak_mib": 27.76806640625,
+        "peak_reserved_mib": 232.0
+      },
+      "sdm_raw": {
+        "median_ms": 4.453336936421692,
+        "min_ms": 4.398696939460933,
+        "samples_ms": [
+          8.074964978732169,
+          4.656295059248805,
+          4.4944079127162695,
+          4.453336936421692,
+          4.457143950276077,
+          4.404984996654093,
+          4.404088016599417,
+          4.398888908326626,
+          4.398696939460933
+        ],
+        "base_allocated_mib": 191.04541015625,
+        "peak_allocated_mib": 218.73486328125,
+        "incremental_peak_mib": 27.689453125,
+        "peak_reserved_mib": 232.0
+      },
+      "variant_logit_max_abs_error": 0.0,
+      "variant_probability_max_abs_error": 0.0,
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 4.114560127258301,
+          "host_ms": 4.096265998668969,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 0.6781759858131409,
+          "host_ms": 0.6676450138911605,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0.inducing_block": {
+          "stream_ms": 0.4347839951515198,
+          "host_ms": 0.4230539780110121,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0.output_block": {
+          "stream_ms": 0.21040000021457672,
+          "host_ms": 0.1660629641264677,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0": {
+          "stream_ms": 0.6765440106391907,
+          "host_ms": 0.6442210869863629,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1.inducing_block": {
+          "stream_ms": 0.3559359908103943,
+          "host_ms": 0.3489579539746046,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1.output_block": {
+          "stream_ms": 0.19702400267124176,
+          "host_ms": 0.1454390585422516,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1": {
+          "stream_ms": 0.5644479990005493,
+          "host_ms": 0.5392930470407009,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2.inducing_block": {
+          "stream_ms": 0.31494399905204773,
+          "host_ms": 0.3175820456817746,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2.output_block": {
+          "stream_ms": 0.18931199610233307,
+          "host_ms": 0.1353430561721325,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2": {
+          "stream_ms": 0.5152639746665955,
+          "host_ms": 0.4937569610774517,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.0": {
+          "stream_ms": 0.3598079979419708,
+          "host_ms": 0.15268696006387472,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.1": {
+          "stream_ms": 0.3584960103034973,
+          "host_ms": 0.1353430561721325,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.2": {
+          "stream_ms": 0.2898879945278168,
+          "host_ms": 0.17713499255478382,
+          "calls": 1
+        },
+        "models.classification.row_embedding": {
+          "stream_ms": 2.9484479427337646,
+          "host_ms": 2.462258911691606,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.0": {
+          "stream_ms": 0.1700800061225891,
+          "host_ms": 0.23927795700728893,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.1": {
+          "stream_ms": 0.16284799575805664,
+          "host_ms": 0.1962550450116396,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.2": {
+          "stream_ms": 0.16303999722003937,
+          "host_ms": 0.1964629627764225,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.3": {
+          "stream_ms": 0.16313600540161133,
+          "host_ms": 0.18559896852821112,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.4": {
+          "stream_ms": 0.16300800442695618,
+          "host_ms": 0.1836150186136365,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.5": {
+          "stream_ms": 0.15884800255298615,
+          "host_ms": 0.18311908934265375,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.6": {
+          "stream_ms": 0.1599999964237213,
+          "host_ms": 0.18403097055852413,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.7": {
+          "stream_ms": 0.15695999562740326,
+          "host_ms": 0.18758291844278574,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.8": {
+          "stream_ms": 0.15772800147533417,
+          "host_ms": 0.18223898950964212,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.9": {
+          "stream_ms": 0.19791999459266663,
+          "host_ms": 0.17935899086296558,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.10": {
+          "stream_ms": 0.19673599302768707,
+          "host_ms": 0.18161500338464975,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.11": {
+          "stream_ms": 0.23190400004386902,
+          "host_ms": 0.22435106802731752,
+          "calls": 1
+        },
+        "models.classification.icl_block": {
+          "stream_ms": 2.188256025314331,
+          "host_ms": 2.6514260098338127,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.28646400570869446,
+          "host_ms": 0.2780139911919832,
+          "calls": 1
+        }
+      }
+    },
+    {
+      "rows": 512,
+      "context_rows": 384,
+      "columns": 16,
+      "kind": "categorical",
+      "categories": 16,
+      "classes": 2,
+      "task": "classification",
+      "sdm_public": {
+        "median_ms": 12.104911962524056,
+        "min_ms": 12.076367973349988,
+        "samples_ms": [
+          17.163333017379045,
+          13.25599302072078,
+          12.304398929700255,
+          12.104911962524056,
+          12.100192019715905,
+          12.076912098564208,
+          12.094831909053028,
+          12.55458896048367,
+          12.076367973349988
+        ],
+        "base_allocated_mib": 191.05419921875,
+        "peak_allocated_mib": 218.83154296875,
+        "incremental_peak_mib": 27.77734375,
+        "peak_reserved_mib": 232.0
+      },
+      "sdm_raw": {
+        "median_ms": 4.446808015927672,
+        "min_ms": 4.383513005450368,
+        "samples_ms": [
+          8.007221040315926,
+          4.646008019335568,
+          4.471304011531174,
+          4.446808015927672,
+          4.423432983458042,
+          4.395033000037074,
+          4.4121521059423685,
+          5.065285018645227,
+          4.383513005450368
+        ],
+        "base_allocated_mib": 191.05419921875,
+        "peak_allocated_mib": 218.74365234375,
+        "incremental_peak_mib": 27.689453125,
+        "peak_reserved_mib": 232.0
+      },
+      "variant_logit_max_abs_error": 0.0,
+      "variant_probability_max_abs_error": 0.0,
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 5.58073616027832,
+          "host_ms": 5.562114994972944,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 1.754591941833496,
+          "host_ms": 1.7417179187759757,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0.inducing_block": {
+          "stream_ms": 0.4434239864349365,
+          "host_ms": 0.4315980477258563,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0.output_block": {
+          "stream_ms": 0.2085759937763214,
+          "host_ms": 0.1674559898674488,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0": {
+          "stream_ms": 0.6812800168991089,
+          "host_ms": 0.6516600260511041,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1.inducing_block": {
+          "stream_ms": 0.35017600655555725,
+          "host_ms": 0.3413580125197768,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1.output_block": {
+          "stream_ms": 0.195360004901886,
+          "host_ms": 0.14443194959312677,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1": {
+          "stream_ms": 0.5572159886360168,
+          "host_ms": 0.531790079548955,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2.inducing_block": {
+          "stream_ms": 0.31619200110435486,
+          "host_ms": 0.31699100509285927,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2.output_block": {
+          "stream_ms": 0.19129599630832672,
+          "host_ms": 0.13625493738800287,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2": {
+          "stream_ms": 0.5183680057525635,
+          "host_ms": 0.4940140061080456,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.0": {
+          "stream_ms": 0.35257598757743835,
+          "host_ms": 0.15703891403973103,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.1": {
+          "stream_ms": 0.35529598593711853,
+          "host_ms": 0.13663910795003176,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.2": {
+          "stream_ms": 0.2890560030937195,
+          "host_ms": 0.17521495465189219,
+          "calls": 1
+        },
+        "models.classification.row_embedding": {
+          "stream_ms": 2.932447910308838,
+          "host_ms": 2.4499549763277173,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.0": {
+          "stream_ms": 0.16809600591659546,
+          "host_ms": 0.23188604973256588,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.1": {
+          "stream_ms": 0.16492800414562225,
+          "host_ms": 0.19647902809083462,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.2": {
+          "stream_ms": 0.16303999722003937,
+          "host_ms": 0.1979670487344265,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.3": {
+          "stream_ms": 0.16313600540161133,
+          "host_ms": 0.18755102064460516,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.4": {
+          "stream_ms": 0.15673600137233734,
+          "host_ms": 0.18363096751272678,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.5": {
+          "stream_ms": 0.1568640023469925,
+          "host_ms": 0.17900706734508276,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.6": {
+          "stream_ms": 0.16009600460529327,
+          "host_ms": 0.1819829922169447,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.7": {
+          "stream_ms": 0.24063999950885773,
+          "host_ms": 0.3049420192837715,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.8": {
+          "stream_ms": 0.21289600431919098,
+          "host_ms": 0.1904949313029647,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.9": {
+          "stream_ms": 0.19785599410533905,
+          "host_ms": 0.18060696311295033,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.10": {
+          "stream_ms": 0.19193600118160248,
+          "host_ms": 0.17831893637776375,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.11": {
+          "stream_ms": 0.23900799453258514,
+          "host_ms": 0.2331979339942336,
+          "calls": 1
+        },
+        "models.classification.icl_block": {
+          "stream_ms": 2.3155200481414795,
+          "host_ms": 2.7748330030590296,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.28563201427459717,
+          "host_ms": 0.2775830216705799,
+          "calls": 1
+        }
+      }
+    },
+    {
+      "rows": 2048,
+      "context_rows": 1536,
+      "columns": 64,
+      "kind": "numerical",
+      "categories": 0,
+      "classes": 2,
+      "task": "classification",
+      "sdm_public": {
+        "median_ms": 32.11706201545894,
+        "min_ms": 31.491433968767524,
+        "samples_ms": [
+          41.39656503684819,
+          32.10022998973727,
+          31.646615942008793,
+          31.497736927121878,
+          31.491433968767524,
+          32.11706201545894,
+          32.265269896015525,
+          32.26542903576046,
+          32.6220829738304
+        ],
+        "base_allocated_mib": 192.01025390625,
+        "peak_allocated_mib": 287.78271484375,
+        "incremental_peak_mib": 95.7724609375,
+        "peak_reserved_mib": 302.0
+      },
+      "sdm_raw": {
+        "median_ms": 26.282069040462375,
+        "min_ms": 25.46176896430552,
+        "samples_ms": [
+          32.05071005504578,
+          26.994961081072688,
+          26.282069040462375,
+          25.482633034698665,
+          26.981616974808276,
+          25.46176896430552,
+          26.412163977511227,
+          25.837335037067533,
+          25.788535946048796
+        ],
+        "base_allocated_mib": 192.01025390625,
+        "peak_allocated_mib": 286.76220703125,
+        "incremental_peak_mib": 94.751953125,
+        "peak_reserved_mib": 300.0
+      },
+      "variant_logit_max_abs_error": 0.015625,
+      "variant_probability_max_abs_error": 0.003904104232788086,
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 4.703455924987793,
+          "host_ms": 4.677527002058923,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 0.7874879837036133,
+          "host_ms": 0.7747480412945151,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0.inducing_block": {
+          "stream_ms": 1.8739520013332367,
+          "host_ms": 1.987398019991815,
+          "calls": 4
+        },
+        "models.classification.row_embedding.col_layers.0.output_block": {
+          "stream_ms": 2.814687967300415,
+          "host_ms": 0.762796844355762,
+          "calls": 4
+        },
+        "models.classification.row_embedding.col_layers.0": {
+          "stream_ms": 4.720320045948029,
+          "host_ms": 2.9636009130626917,
+          "calls": 4
+        },
+        "models.classification.row_embedding.col_layers.1.inducing_block": {
+          "stream_ms": 1.2663999795913696,
+          "host_ms": 1.688887015916407,
+          "calls": 4
+        },
+        "models.classification.row_embedding.col_layers.1.output_block": {
+          "stream_ms": 2.7384960651397705,
+          "host_ms": 0.627869158051908,
+          "calls": 4
+        },
+        "models.classification.row_embedding.col_layers.1": {
+          "stream_ms": 4.015103995800018,
+          "host_ms": 2.497475012205541,
+          "calls": 4
+        },
+        "models.classification.row_embedding.col_layers.2.inducing_block": {
+          "stream_ms": 1.2590720057487488,
+          "host_ms": 1.486264169216156,
+          "calls": 4
+        },
+        "models.classification.row_embedding.col_layers.2.output_block": {
+          "stream_ms": 2.831200063228607,
+          "host_ms": 0.6058199796825647,
+          "calls": 4
+        },
+        "models.classification.row_embedding.col_layers.2": {
+          "stream_ms": 4.104128062725067,
+          "host_ms": 2.2634760243818164,
+          "calls": 4
+        },
+        "models.classification.row_embedding.row_layers.0": {
+          "stream_ms": 4.149663954973221,
+          "host_ms": 1.3415432767942548,
+          "calls": 8
+        },
+        "models.classification.row_embedding.row_layers.1": {
+          "stream_ms": 3.8741760551929474,
+          "host_ms": 1.2401199201121926,
+          "calls": 8
+        },
+        "models.classification.row_embedding.row_layers.2": {
+          "stream_ms": 1.9556479752063751,
+          "host_ms": 1.4831919688731432,
+          "calls": 8
+        },
+        "models.classification.row_embedding": {
+          "stream_ms": 24.040319442749023,
+          "host_ms": 13.184537994675338,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.0": {
+          "stream_ms": 0.3665919899940491,
+          "host_ms": 0.35852601286023855,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.1": {
+          "stream_ms": 0.36160001158714294,
+          "host_ms": 0.30623795464634895,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.2": {
+          "stream_ms": 0.3535360097885132,
+          "host_ms": 0.22945506498217583,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.3": {
+          "stream_ms": 0.35555198788642883,
+          "host_ms": 0.21705497056245804,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.4": {
+          "stream_ms": 0.35228800773620605,
+          "host_ms": 0.22057502064853907,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.5": {
+          "stream_ms": 0.3564159870147705,
+          "host_ms": 0.20404707174748182,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.6": {
+          "stream_ms": 0.35548800230026245,
+          "host_ms": 0.20740705076605082,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.7": {
+          "stream_ms": 0.35254400968551636,
+          "host_ms": 0.23804593365639448,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.8": {
+          "stream_ms": 0.3563520014286041,
+          "host_ms": 0.2089590998366475,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.9": {
+          "stream_ms": 0.35139200091362,
+          "host_ms": 0.21887896582484245,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.10": {
+          "stream_ms": 0.3596799969673157,
+          "host_ms": 0.21417508833110332,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.11": {
+          "stream_ms": 0.22435200214385986,
+          "host_ms": 0.29161502607166767,
+          "calls": 1
+        },
+        "models.classification.icl_block": {
+          "stream_ms": 4.265791893005371,
+          "host_ms": 3.336062072776258,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.3343999981880188,
+          "host_ms": 0.3250379813835025,
+          "calls": 1
+        }
+      }
+    },
+    {
+      "rows": 2048,
+      "context_rows": 1536,
+      "columns": 64,
+      "kind": "categorical",
+      "categories": 16,
+      "classes": 2,
+      "task": "classification",
+      "sdm_public": {
+        "median_ms": 38.62480295356363,
+        "min_ms": 38.098454009741545,
+        "samples_ms": [
+          45.5856790067628,
+          38.91528199892491,
+          38.149749976582825,
+          38.098454009741545,
+          38.32062904257327,
+          38.48158894106746,
+          38.668994908221066,
+          39.34502403717488,
+          38.62480295356363
+        ],
+        "base_allocated_mib": 192.04736328125,
+        "peak_allocated_mib": 287.8525390625,
+        "incremental_peak_mib": 95.80517578125,
+        "peak_reserved_mib": 302.0
+      },
+      "sdm_raw": {
+        "median_ms": 26.216436992399395,
+        "min_ms": 25.46557690948248,
+        "samples_ms": [
+          32.269877032376826,
+          26.3291570590809,
+          25.529192993417382,
+          26.201781001873314,
+          26.813201955519617,
+          26.54947596602142,
+          26.196948951110244,
+          25.46557690948248,
+          26.216436992399395
+        ],
+        "base_allocated_mib": 192.04736328125,
+        "peak_allocated_mib": 286.79931640625,
+        "incremental_peak_mib": 94.751953125,
+        "peak_reserved_mib": 302.0
+      },
+      "variant_logit_max_abs_error": 0.0703125,
+      "variant_probability_max_abs_error": 0.02569824457168579,
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 7.543039798736572,
+          "host_ms": 7.515207980759442,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 3.7341439723968506,
+          "host_ms": 3.7150679854676127,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0.inducing_block": {
+          "stream_ms": 1.5023359954357147,
+          "host_ms": 1.5928391367197037,
+          "calls": 4
+        },
+        "models.classification.row_embedding.col_layers.0.output_block": {
+          "stream_ms": 2.762880027294159,
+          "host_ms": 0.6612121360376477,
+          "calls": 4
+        },
+        "models.classification.row_embedding.col_layers.0": {
+          "stream_ms": 4.287328064441681,
+          "host_ms": 2.4598430609330535,
+          "calls": 4
+        },
+        "models.classification.row_embedding.col_layers.1.inducing_block": {
+          "stream_ms": 1.2203839719295502,
+          "host_ms": 1.7303589265793562,
+          "calls": 4
+        },
+        "models.classification.row_embedding.col_layers.1.output_block": {
+          "stream_ms": 2.6891199946403503,
+          "host_ms": 0.5995010724291205,
+          "calls": 4
+        },
+        "models.classification.row_embedding.col_layers.1": {
+          "stream_ms": 3.9198399782180786,
+          "host_ms": 2.5005791103467345,
+          "calls": 4
+        },
+        "models.classification.row_embedding.col_layers.2.inducing_block": {
+          "stream_ms": 1.2149759829044342,
+          "host_ms": 1.4169688802212477,
+          "calls": 4
+        },
+        "models.classification.row_embedding.col_layers.2.output_block": {
+          "stream_ms": 2.6727999448776245,
+          "host_ms": 0.630189897492528,
+          "calls": 4
+        },
+        "models.classification.row_embedding.col_layers.2": {
+          "stream_ms": 3.8979520201683044,
+          "host_ms": 2.214198000729084,
+          "calls": 4
+        },
+        "models.classification.row_embedding.row_layers.0": {
+          "stream_ms": 3.704576015472412,
+          "host_ms": 1.188440015539527,
+          "calls": 8
+        },
+        "models.classification.row_embedding.row_layers.1": {
+          "stream_ms": 3.6216319799423218,
+          "host_ms": 1.1311779962852597,
+          "calls": 8
+        },
+        "models.classification.row_embedding.row_layers.2": {
+          "stream_ms": 1.9347839951515198,
+          "host_ms": 1.5182960778474808,
+          "calls": 8
+        },
+        "models.classification.row_embedding": {
+          "stream_ms": 22.3022403717041,
+          "host_ms": 12.41412595845759,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.0": {
+          "stream_ms": 0.3614400029182434,
+          "host_ms": 0.4098539939150214,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.1": {
+          "stream_ms": 0.3595840036869049,
+          "host_ms": 0.23787003010511398,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.2": {
+          "stream_ms": 0.35760000348091125,
+          "host_ms": 0.24046306498348713,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.3": {
+          "stream_ms": 0.35548800230026245,
+          "host_ms": 0.2066069282591343,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.4": {
+          "stream_ms": 0.35654398798942566,
+          "host_ms": 0.21654297597706318,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.5": {
+          "stream_ms": 0.36051198840141296,
+          "host_ms": 0.19331101793795824,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.6": {
+          "stream_ms": 0.3596160113811493,
+          "host_ms": 0.2182710450142622,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.7": {
+          "stream_ms": 0.36160001158714294,
+          "host_ms": 0.22535899188369513,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.8": {
+          "stream_ms": 0.35654398798942566,
+          "host_ms": 0.20201492588967085,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.9": {
+          "stream_ms": 0.3564800024032593,
+          "host_ms": 0.21396693773567677,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.10": {
+          "stream_ms": 0.35446399450302124,
+          "host_ms": 0.20222296006977558,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.11": {
+          "stream_ms": 0.21823999285697937,
+          "host_ms": 0.2760150237008929,
+          "calls": 1
+        },
+        "models.classification.icl_block": {
+          "stream_ms": 4.272064208984375,
+          "host_ms": 3.2414549496024847,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.3131200075149536,
+          "host_ms": 0.30417495872825384,
+          "calls": 1
+        }
+      }
+    }
+  ]
+}

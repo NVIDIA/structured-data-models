@@ -1,0 +1,4905 @@
+{
+  "environment": {
+    "torch": "2.14.0+cu130",
+    "cuda": "13.0",
+    "gpu": "NVIDIA GB10",
+    "python": "3.14.7",
+    "sdm_revision": "b2c4da85e22d15feaa7e792ef84fe8cccd73a65e",
+    "args": {
+      "rows": [
+        512,
+        2048,
+        8192
+      ],
+      "columns": [
+        16,
+        64
+      ],
+      "kinds": [
+        "numerical",
+        "categorical",
+        "mixed"
+      ],
+      "categories": [
+        16,
+        4096
+      ],
+      "classes": 2,
+      "task": "classification",
+      "repeats": 7,
+      "threads": 4,
+      "upstream": false,
+      "upstream_public": false,
+      "processors": false,
+      "variant": "adaptive",
+      "column_chunk": 16,
+      "row_chunk": 256,
+      "profile": null,
+      "output": "/tmp/tabiclv2-adaptive.json"
+    },
+    "precision": "FP32 weights and preprocessing; FP16 CUDA autocast",
+    "sdm_diff": "diff --git a/sdm/models/tabiclv2/row_embedding.py b/sdm/models/tabiclv2/row_embedding.py\nindex 895da58f7..b311803cc 100644\n--- a/sdm/models/tabiclv2/row_embedding.py\n+++ b/sdm/models/tabiclv2/row_embedding.py\n@@ -226,7 +226,7 @@ class RowEmbedding(torch.nn.Module):\n         for i, row_layer in enumerate(self.row_layers):\n             x = row_layer(\n                 query=x[..., :K, :] if i == len(self.row_layers) - 1 else x,\n-                key_value=x,  # [..., R, K + C, D]\n+                key_value=x if i == len(self.row_layers) - 1 else None,\n                 batch_size_limit=\"auto\",\n                 out=None\n                 if torch.is_grad_enabled()\ndiff --git a/sdm/processing/categorical/align.py b/sdm/processing/categorical/align.py\nindex 5ab4ce665..ffc06683a 100644\n--- a/sdm/processing/categorical/align.py\n+++ b/sdm/processing/categorical/align.py\n@@ -86,117 +86,107 @@ class AlignCategories(EnsembleProcessor):\n         self.min_frequency = min_frequency\n         self._categories: BufferList[BufferList[Tensor]] = BufferList()\n \n-    def _fit_column(\n+    def _fit_columns(\n         self,\n-        input_categories: Tensor,\n-        codes: Tensor,\n+        table: TableTensor,\n         *,\n         align_codes: bool,\n-    ) -> tuple[tuple[Tensor, ...], Tensor | None]:\n+    ) -> tuple[tuple[tuple[Tensor, ...], ...], Tensor | None]:\n+        codes = table.categorical.code\n+        if codes.dim() == 2:\n+            codes = codes.unsqueeze(0)\n+        assert codes.dim() == 3 or codes.size(-1) == 0\n+        categories = tuple(_iter_categories(table.categorical))\n+        lengths = [category.numel() for category in categories]\n+        total = sum(lengths)\n         batch_size = codes.size(0)\n-        if input_categories.numel() == 0:\n-            aligned_codes = torch.full_like(codes, -1) if align_codes else None\n-            return (input_categories,) * batch_size, aligned_codes\n+        if total == 0:\n+            return (categories,) * batch_size, (\n+                torch.full_like(codes, -1) if align_codes else None\n+            )\n \n+        # Flatten column-local category codes into one disjoint vocabulary.\n+        boundaries = [0]\n+        for length in lengths:\n+            boundaries.append(boundaries[-1] + length)\n+        offsets = torch.tensor(boundaries, device=codes.device)\n         mask = codes >= 0\n-        indices = codes.clamp_min(0).long()\n-        # Count categories independently per batch: [B, N] -> [B, K].\n-        counts = codes.new_zeros((batch_size, input_categories.numel()))\n-        counts.scatter_add_(1, indices, mask.to(codes.dtype))\n-\n-        if self.sort_by == \"frequency\":\n-            order = counts.argsort(dim=1, descending=True, stable=True)\n-            ordered_categories = input_categories\n-        elif self.sort_by == \"value\":\n-            if (\n-                input_categories.is_cuda\n-                and input_categories.dtype in _UNSIGNED_DTYPES\n-            ):\n-                key = input_categories.to(torch.int64)\n-                if input_categories.dtype == torch.uint64:\n-                    # Map unsigned integer order onto signed integer order.\n-                    key = key.bitwise_xor(torch.iinfo(torch.int64).min)\n-                perm = key.argsort()\n-                ordered_categories = input_categories.index_select(0, perm)\n+        # Otherwise a code outside its vocabulary could map to another column.\n+        if (codes >= offsets.diff()).any():\n+            raise ValueError(\"Categorical code exceeds its column vocabulary\")\n+        indices = torch.where(mask, codes.long() + offsets[:-1], 0).flatten(1)\n+        counts = codes.new_zeros((batch_size, total))\n+        counts.scatter_add_(1, indices, mask.to(codes.dtype).flatten(1))\n+\n+        orders = []\n+        ordered_categories = []\n+        for i, category in enumerate(categories):\n+            if self.sort_by == \"frequency\":\n+                order = counts[:, boundaries[i] : boundaries[i + 1]].argsort(\n+                    dim=1,\n+                    descending=True,\n+                    stable=True,\n+                )\n+                ordered_categories.append(category)\n+            elif self.sort_by == \"value\":\n+                if category.is_cuda and category.dtype in _UNSIGNED_DTYPES:\n+                    key = category.to(torch.int64)\n+                    if category.dtype == torch.uint64:\n+                        key = key.bitwise_xor(torch.iinfo(torch.int64).min)\n+                    perm = key.argsort()\n+                    ordered_categories.append(category.index_select(0, perm))\n+                else:\n+                    ordered, perm = category.sort()\n+                    ordered_categories.append(ordered)\n+                order = perm.expand(batch_size, -1)\n             else:\n-                ordered_categories, perm = input_categories.sort()\n-            order = perm.expand(batch_size, -1)\n-        else:\n-            assert self.sort_by == \"code\"\n-            order = torch.arange(\n-                input_categories.numel(),\n-                device=codes.device,\n-            ).expand(batch_size, -1)\n-            ordered_categories = input_categories\n-\n+                assert self.sort_by == \"code\"\n+                order = torch.arange(lengths[i], device=codes.device).expand(\n+                    batch_size,\n+                    -1,\n+                )\n+                ordered_categories.append(category)\n+            orders.append(order + boundaries[i])\n+        order = torch.cat(orders, dim=1)\n         observed = counts.gather(1, order) >= self.min_frequency\n-        # Only ragged vocabularies require per-batch materialization.\n-        fitted_categories = []\n+        prefix = torch.nn.functional.pad(\n+            observed.cumsum(dim=1, dtype=codes.dtype),\n+            (1, 0),\n+        )\n+        column_prefix = prefix.index_select(1, offsets)\n+        # Ragged vocabulary sizes cross the API boundary together, once.\n+        kept = column_prefix.diff(dim=1).flatten().tolist()\n+        selected = order[observed].split(kept)\n+        categories_by_batch = []\n         for batch_index in range(batch_size):\n-            selected_indices = order[batch_index, observed[batch_index]]\n-            if (\n-                selected_indices.numel() == input_categories.numel()\n-                and self.sort_by != \"frequency\"\n-            ):\n-                fitted_categories.append(ordered_categories)\n-            elif (\n-                input_categories.dtype in _UNSIGNED_DTYPES\n-                and input_categories.is_cpu\n-            ):\n-                # PyTorch CPU index_select is not implemented for these dtypes.\n-                fitted_categories.append(input_categories[selected_indices])\n-            else:\n-                fitted_categories.append(\n-                    input_categories.index_select(0, selected_indices)\n-                )\n-\n+            batch_categories = []\n+            for i, category in enumerate(categories):\n+                index = batch_index * len(categories) + i\n+                if kept[index] == lengths[i] and self.sort_by != \"frequency\":\n+                    batch_categories.append(ordered_categories[i])\n+                else:\n+                    local = selected[index] - boundaries[i]\n+                    if category.dtype in _UNSIGNED_DTYPES and category.is_cpu:\n+                        batch_categories.append(category[local])\n+                    else:\n+                        batch_categories.append(\n+                            category.index_select(0, local)\n+                        )\n+            categories_by_batch.append(tuple(batch_categories))\n+        fitted_categories = tuple(categories_by_batch)\n         if not align_codes:\n-            return tuple(fitted_categories), None\n+            return fitted_categories, None\n \n-        rank = observed.cumsum(dim=1, dtype=codes.dtype) - 1\n+        starts = column_prefix[:, :-1].repeat_interleave(\n+            torch.tensor(lengths, device=codes.device),\n+            dim=1,\n+            output_size=total,\n+        )\n+        rank = prefix[:, 1:] - starts - 1\n         lookup = torch.full_like(counts, -1)\n         lookup.scatter_(1, order, torch.where(observed, rank, -1))\n-        aligned_codes = torch.where(mask, lookup.gather(1, indices), -1)\n-        return tuple(fitted_categories), aligned_codes\n-\n-    def _fit_columns(\n-        self,\n-        table: TableTensor,\n-        *,\n-        align_codes: bool,\n-    ) -> tuple[tuple[tuple[Tensor, ...], ...], Tensor | None]:\n-        codes = table.categorical.code\n-        if codes.dim() == 2:\n-            codes = codes.unsqueeze(0)\n-        assert codes.dim() == 3 or codes.size(-1) == 0\n-        aligned_codes = torch.full_like(codes, -1) if align_codes else None\n-\n-        # Accumulate ragged vocabularies in batch-major order: [batch][column].\n-        categories_by_batch: list[list[Tensor]] = [\n-            [] for _ in range(codes.size(0))\n-        ]\n-        for column_index, input_categories in enumerate(\n-            _iter_categories(table.categorical)\n-        ):\n-            fitted_categories, aligned_column_codes = self._fit_column(\n-                input_categories=input_categories,\n-                codes=codes[..., column_index],\n-                align_codes=align_codes,\n-            )\n-            if aligned_codes is not None:\n-                assert aligned_column_codes is not None\n-                aligned_codes[..., column_index] = aligned_column_codes\n-            for batch_categories, column_categories in zip(\n-                categories_by_batch,\n-                fitted_categories,\n-                strict=True,\n-            ):\n-                batch_categories.append(column_categories)\n-\n-        fitted_categories = tuple(\n-            tuple(batch_categories) for batch_categories in categories_by_batch\n-        )\n-        return fitted_categories, aligned_codes\n+        aligned = lookup.gather(1, indices).view_as(codes)\n+        return fitted_categories, torch.where(mask, aligned, -1)\n \n     def _fit_and_align(\n         self,\n@@ -359,8 +349,8 @@ class AlignCategories(EnsembleProcessor):\n             [category.numel() for category in input_categories]\n         )\n \n-    @staticmethod\n     def _category_lookup(\n+        self,\n         input_categories: Tensor,\n         fitted_categories: Tensor,\n         codes: Tensor,\n@@ -377,14 +367,17 @@ class AlignCategories(EnsembleProcessor):\n             comparable_categories = comparable_categories.to(torch.int64)\n             sorted_categories = sorted_categories.to(torch.int64)\n \n-        sorted_categories, perm = sorted_categories.sort()\n+        perm = None\n+        if self.sort_by != \"value\" or input_categories.dtype == torch.uint64:\n+            sorted_categories, perm = sorted_categories.sort()\n         position = torch.searchsorted(\n             sorted_categories,\n             comparable_categories,\n         )\n         position = position.clamp(max=sorted_categories.numel() - 1)\n         match = sorted_categories[position] == comparable_categories\n-        return torch.where(match, perm[position].to(codes.dtype), -1)\n+        result = position if perm is None else perm[position]\n+        return torch.where(match, result.to(codes.dtype), -1)\n \n     def _align_to_categories(\n         self,\n@@ -461,23 +454,38 @@ class AlignCategories(EnsembleProcessor):\n         ):\n             lookups_by_column[column_index][column_categories] = lookup\n \n-        for column_index, input_categories in enumerate(\n-            _iter_categories(table.categorical)\n-        ):\n-            if input_categories.numel() == 0:\n-                continue\n-            lookup_by_categories = lookups_by_column[column_index]\n-            lookups = [\n-                lookup_by_categories[batch_categories[column_index]]\n-                for batch_categories in fitted_categories\n-            ]\n-            column_codes = codes[..., column_index]\n-            mask = column_codes >= 0\n-            lookup = torch.stack(lookups)\n-            indices = column_codes.clamp_min(0).long()\n-            aligned_codes[..., column_index] = torch.where(\n+        categories = tuple(_iter_categories(table.categorical))\n+        lengths = [category.numel() for category in categories]\n+        total = sum(lengths)\n+        if total > 0:\n+            offsets = []\n+            offset = 0\n+            for length in lengths:\n+                offsets.append(offset)\n+                offset += length\n+            limits = torch.tensor(lengths, device=codes.device)\n+            if (codes >= limits).any():\n+                raise ValueError(\n+                    \"Categorical code exceeds its column vocabulary\"\n+                )\n+            lookup = torch.stack(\n+                [\n+                    torch.cat(\n+                        [\n+                            lookups_by_column[i][batch_categories[i]]\n+                            for i, length in enumerate(lengths)\n+                            if length > 0\n+                        ]\n+                    )\n+                    for batch_categories in fitted_categories\n+                ]\n+            )\n+            mask = codes >= 0\n+            indices = codes.long() + torch.tensor(offsets, device=codes.device)\n+            indices = torch.where(mask, indices, 0).flatten(1)\n+            aligned_codes = torch.where(\n                 mask,\n-                lookup.gather(1, indices),\n+                lookup.gather(1, indices).view_as(codes),\n                 -1,\n             )\n \n"
+  },
+  "cases": [
+    {
+      "rows": 512,
+      "context_rows": 384,
+      "columns": 16,
+      "kind": "numerical",
+      "categories": 0,
+      "classes": 2,
+      "task": "classification",
+      "sdm_public": {
+        "median_ms": 13.479299959726632,
+        "min_ms": 12.93230801820755,
+        "samples_ms": [
+          17.158924019895494,
+          13.729313970543444,
+          13.20147595833987,
+          13.653155067004263,
+          12.93230801820755,
+          13.023844105191529,
+          13.479299959726632
+        ],
+        "base_allocated_mib": 140.1865234375,
+        "peak_allocated_mib": 165.486328125,
+        "incremental_peak_mib": 25.2998046875,
+        "peak_reserved_mib": 180.0
+      },
+      "sdm_raw": {
+        "median_ms": 7.780815940350294,
+        "min_ms": 7.705247029662132,
+        "samples_ms": [
+          10.374153964221478,
+          7.830943097360432,
+          7.731775986030698,
+          8.354173973202705,
+          7.734350976534188,
+          7.780815940350294,
+          7.705247029662132
+        ],
+        "base_allocated_mib": 140.1865234375,
+        "peak_allocated_mib": 165.40771484375,
+        "incremental_peak_mib": 25.22119140625,
+        "peak_reserved_mib": 180.0
+      },
+      "variant_logit_max_abs_error": 0.0,
+      "variant_probability_max_abs_error": 0.0,
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 4.3697919845581055,
+          "host_ms": 4.346982925198972,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 0.7172480225563049,
+          "host_ms": 0.7043980294838548,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0": {
+          "stream_ms": 1.0027519464492798,
+          "host_ms": 0.8443500846624374,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1": {
+          "stream_ms": 0.654528021812439,
+          "host_ms": 0.61193504370749,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2": {
+          "stream_ms": 0.7316160202026367,
+          "host_ms": 0.5956790409982204,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.0": {
+          "stream_ms": 0.8530240058898926,
+          "host_ms": 0.36940700374543667,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.1": {
+          "stream_ms": 0.8500480055809021,
+          "host_ms": 0.3166230162605643,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.2": {
+          "stream_ms": 0.5192639827728271,
+          "host_ms": 0.35844696685671806,
+          "calls": 1
+        },
+        "models.classification.row_embedding": {
+          "stream_ms": 4.870783805847168,
+          "host_ms": 3.4750959603115916,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.0": {
+          "stream_ms": 0.401856005191803,
+          "host_ms": 0.3724310081452131,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.1": {
+          "stream_ms": 0.38918399810791016,
+          "host_ms": 0.3374560037627816,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.2": {
+          "stream_ms": 0.31407999992370605,
+          "host_ms": 0.32972695771604776,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.3": {
+          "stream_ms": 0.3824639916419983,
+          "host_ms": 0.32841507345438004,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.4": {
+          "stream_ms": 0.3052479922771454,
+          "host_ms": 0.3199350321665406,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.5": {
+          "stream_ms": 0.2961919903755188,
+          "host_ms": 0.3138079773634672,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.6": {
+          "stream_ms": 0.30025601387023926,
+          "host_ms": 0.33231894485652447,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.7": {
+          "stream_ms": 0.28911998867988586,
+          "host_ms": 0.31751906499266624,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.8": {
+          "stream_ms": 0.2940160036087036,
+          "host_ms": 0.32230408396571875,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.9": {
+          "stream_ms": 0.2972800135612488,
+          "host_ms": 0.4539990331977606,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.10": {
+          "stream_ms": 0.2951360046863556,
+          "host_ms": 0.3263190155848861,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.11": {
+          "stream_ms": 0.25622400641441345,
+          "host_ms": 0.34387095365673304,
+          "calls": 1
+        },
+        "models.classification.icl_block": {
+          "stream_ms": 3.9013121128082275,
+          "host_ms": 4.4169670436531305,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.294048011302948,
+          "host_ms": 0.28481497429311275,
+          "calls": 1
+        }
+      }
+    },
+    {
+      "rows": 512,
+      "context_rows": 384,
+      "columns": 16,
+      "kind": "categorical",
+      "categories": 16,
+      "classes": 2,
+      "task": "classification",
+      "sdm_public": {
+        "median_ms": 15.766077907755971,
+        "min_ms": 15.175375039689243,
+        "samples_ms": [
+          19.60667804814875,
+          16.182877006940544,
+          15.319199999794364,
+          15.175375039689243,
+          15.191055950708687,
+          15.766077907755971,
+          15.957357943989336
+        ],
+        "base_allocated_mib": 140.1982421875,
+        "peak_allocated_mib": 165.50732421875,
+        "incremental_peak_mib": 25.30908203125,
+        "peak_reserved_mib": 180.0
+      },
+      "sdm_raw": {
+        "median_ms": 7.870223023928702,
+        "min_ms": 7.752847042866051,
+        "samples_ms": [
+          10.763145051896572,
+          7.857775082811713,
+          7.774655940011144,
+          7.752847042866051,
+          7.870223023928702,
+          8.24367895256728,
+          7.878927048295736
+        ],
+        "base_allocated_mib": 140.1982421875,
+        "peak_allocated_mib": 165.41943359375,
+        "incremental_peak_mib": 25.22119140625,
+        "peak_reserved_mib": 180.0
+      },
+      "variant_logit_max_abs_error": 0.0,
+      "variant_probability_max_abs_error": 0.0,
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 5.271552085876465,
+          "host_ms": 5.254565039649606,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 1.730944037437439,
+          "host_ms": 1.7180759459733963,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0": {
+          "stream_ms": 0.8358399868011475,
+          "host_ms": 0.6694389740005136,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1": {
+          "stream_ms": 0.6760320067405701,
+          "host_ms": 0.5731990095227957,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2": {
+          "stream_ms": 0.6679040193557739,
+          "host_ms": 0.5388458957895637,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.0": {
+          "stream_ms": 0.6881920099258423,
+          "host_ms": 0.3305280115455389,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.1": {
+          "stream_ms": 0.6853439807891846,
+          "host_ms": 0.29331096448004246,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.2": {
+          "stream_ms": 0.5231040120124817,
+          "host_ms": 0.334382988512516,
+          "calls": 1
+        },
+        "models.classification.row_embedding": {
+          "stream_ms": 4.272160053253174,
+          "host_ms": 3.0517049599438906,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.0": {
+          "stream_ms": 0.30819201469421387,
+          "host_ms": 0.3368629841133952,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.1": {
+          "stream_ms": 0.30137598514556885,
+          "host_ms": 0.3100479952991009,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.2": {
+          "stream_ms": 0.2961919903755188,
+          "host_ms": 0.31071901321411133,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.3": {
+          "stream_ms": 0.2991040050983429,
+          "host_ms": 0.301870983093977,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.4": {
+          "stream_ms": 0.3001599907875061,
+          "host_ms": 0.2944159787148237,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.5": {
+          "stream_ms": 0.2982720136642456,
+          "host_ms": 0.29742298647761345,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.6": {
+          "stream_ms": 0.29398399591445923,
+          "host_ms": 0.30422303825616837,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.7": {
+          "stream_ms": 0.29846400022506714,
+          "host_ms": 0.29483099933713675,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.8": {
+          "stream_ms": 0.2959679961204529,
+          "host_ms": 0.29630400240421295,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.9": {
+          "stream_ms": 0.29996800422668457,
+          "host_ms": 0.304702902212739,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.10": {
+          "stream_ms": 0.30348798632621765,
+          "host_ms": 0.29230304062366486,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.11": {
+          "stream_ms": 0.2611519992351532,
+          "host_ms": 0.31072006095200777,
+          "calls": 1
+        },
+        "models.classification.icl_block": {
+          "stream_ms": 3.6289279460906982,
+          "host_ms": 3.95579996984452,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.28092798590660095,
+          "host_ms": 0.27179194148629904,
+          "calls": 1
+        }
+      }
+    },
+    {
+      "rows": 512,
+      "context_rows": 384,
+      "columns": 16,
+      "kind": "categorical",
+      "categories": 4096,
+      "classes": 2,
+      "task": "classification",
+      "sdm_public": {
+        "median_ms": 15.944718034006655,
+        "min_ms": 15.536829945631325,
+        "samples_ms": [
+          20.050278049893677,
+          16.380636021494865,
+          15.916013973765075,
+          16.277980990707874,
+          15.944718034006655,
+          15.543727087788284,
+          15.536829945631325
+        ],
+        "base_allocated_mib": 140.25537109375,
+        "peak_allocated_mib": 165.603515625,
+        "incremental_peak_mib": 25.34814453125,
+        "peak_reserved_mib": 180.0
+      },
+      "sdm_raw": {
+        "median_ms": 7.904942962341011,
+        "min_ms": 7.787934970110655,
+        "samples_ms": [
+          10.462202015332878,
+          7.904942962341011,
+          7.817679084837437,
+          7.809023023582995,
+          8.513518027029932,
+          7.787934970110655,
+          7.959487033076584
+        ],
+        "base_allocated_mib": 140.25537109375,
+        "peak_allocated_mib": 165.4765625,
+        "incremental_peak_mib": 25.22119140625,
+        "peak_reserved_mib": 180.0
+      },
+      "variant_logit_max_abs_error": 0.0,
+      "variant_probability_max_abs_error": 0.0,
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 5.744448184967041,
+          "host_ms": 5.727411946281791,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 1.7383040189743042,
+          "host_ms": 1.7258200095966458,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0": {
+          "stream_ms": 0.8461120128631592,
+          "host_ms": 0.6798550020903349,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1": {
+          "stream_ms": 0.6750400066375732,
+          "host_ms": 0.5696789594367146,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2": {
+          "stream_ms": 0.6707839965820312,
+          "host_ms": 0.5395510233938694,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.0": {
+          "stream_ms": 0.6860479712486267,
+          "host_ms": 0.3346879966557026,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.1": {
+          "stream_ms": 0.6758720278739929,
+          "host_ms": 0.292607001028955,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.2": {
+          "stream_ms": 0.5121279954910278,
+          "host_ms": 0.32636697869747877,
+          "calls": 1
+        },
+        "models.classification.row_embedding": {
+          "stream_ms": 4.254432201385498,
+          "host_ms": 3.049209015443921,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.0": {
+          "stream_ms": 0.3094080090522766,
+          "host_ms": 0.34566305112093687,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.1": {
+          "stream_ms": 0.3041920065879822,
+          "host_ms": 0.3137600142508745,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.2": {
+          "stream_ms": 0.3012160062789917,
+          "host_ms": 0.30319904908537865,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.3": {
+          "stream_ms": 0.3023679852485657,
+          "host_ms": 0.31017500441521406,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.4": {
+          "stream_ms": 0.29708799719810486,
+          "host_ms": 0.31249597668647766,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.5": {
+          "stream_ms": 0.2972800135612488,
+          "host_ms": 0.29982300475239754,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.6": {
+          "stream_ms": 0.30025601387023926,
+          "host_ms": 0.3060150193050504,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.7": {
+          "stream_ms": 0.3012799918651581,
+          "host_ms": 0.2982880687341094,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.8": {
+          "stream_ms": 0.3012160062789917,
+          "host_ms": 0.2960959682241082,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.9": {
+          "stream_ms": 0.2971839904785156,
+          "host_ms": 0.30158297158777714,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.10": {
+          "stream_ms": 0.3054080009460449,
+          "host_ms": 0.29915093909949064,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.11": {
+          "stream_ms": 0.2654399871826172,
+          "host_ms": 0.31161599326878786,
+          "calls": 1
+        },
+        "models.classification.icl_block": {
+          "stream_ms": 3.6567039489746094,
+          "host_ms": 4.00048797018826,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.2844479978084564,
+          "host_ms": 0.2754080342128873,
+          "calls": 1
+        }
+      }
+    },
+    {
+      "rows": 512,
+      "context_rows": 384,
+      "columns": 16,
+      "kind": "mixed",
+      "categories": 16,
+      "classes": 2,
+      "task": "classification",
+      "sdm_public": {
+        "median_ms": 14.850799925625324,
+        "min_ms": 14.711264986544847,
+        "samples_ms": [
+          19.134295056574047,
+          15.487358905375004,
+          14.850799925625324,
+          14.711264986544847,
+          15.477663022466004,
+          14.714864082634449,
+          14.810911961831152
+        ],
+        "base_allocated_mib": 140.197265625,
+        "peak_allocated_mib": 165.50244140625,
+        "incremental_peak_mib": 25.30517578125,
+        "peak_reserved_mib": 180.0
+      },
+      "sdm_raw": {
+        "median_ms": 8.099902071990073,
+        "min_ms": 7.6551520032808185,
+        "samples_ms": [
+          10.327049996703863,
+          8.24524590279907,
+          7.98727897927165,
+          7.659022929146886,
+          8.409069967456162,
+          7.6551520032808185,
+          8.099902071990073
+        ],
+        "base_allocated_mib": 140.197265625,
+        "peak_allocated_mib": 165.41845703125,
+        "incremental_peak_mib": 25.22119140625,
+        "peak_reserved_mib": 180.0
+      },
+      "variant_logit_max_abs_error": 0.0,
+      "variant_probability_max_abs_error": 0.0,
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 5.078400135040283,
+          "host_ms": 5.062054027803242,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 1.4922879934310913,
+          "host_ms": 1.4771480346098542,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0": {
+          "stream_ms": 1.0629760026931763,
+          "host_ms": 0.6626220420002937,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1": {
+          "stream_ms": 0.7386239767074585,
+          "host_ms": 0.5686549702659249,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2": {
+          "stream_ms": 0.6951360106468201,
+          "host_ms": 0.5387990968301892,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.0": {
+          "stream_ms": 0.678879976272583,
+          "host_ms": 0.3208309644833207,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.1": {
+          "stream_ms": 0.6738560199737549,
+          "host_ms": 0.2894229255616665,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.2": {
+          "stream_ms": 0.515936017036438,
+          "host_ms": 0.3381440183147788,
+          "calls": 1
+        },
+        "models.classification.row_embedding": {
+          "stream_ms": 4.5535359382629395,
+          "host_ms": 3.025098005309701,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.0": {
+          "stream_ms": 0.3023039996623993,
+          "host_ms": 0.33190404064953327,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.1": {
+          "stream_ms": 0.3031359910964966,
+          "host_ms": 0.3098869929090142,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.2": {
+          "stream_ms": 0.29817599058151245,
+          "host_ms": 0.3062710165977478,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.3": {
+          "stream_ms": 0.29423999786376953,
+          "host_ms": 0.29974395874887705,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.4": {
+          "stream_ms": 0.2869119942188263,
+          "host_ms": 0.29585498850792646,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.5": {
+          "stream_ms": 0.2890239953994751,
+          "host_ms": 0.3004309255629778,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.6": {
+          "stream_ms": 0.28787198662757874,
+          "host_ms": 0.2933120122179389,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.7": {
+          "stream_ms": 0.2901119887828827,
+          "host_ms": 0.2961748978123069,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.8": {
+          "stream_ms": 0.29209598898887634,
+          "host_ms": 0.29451109003275633,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.9": {
+          "stream_ms": 0.29414400458335876,
+          "host_ms": 0.29355206061154604,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.10": {
+          "stream_ms": 0.2961280047893524,
+          "host_ms": 0.29894302133470774,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.11": {
+          "stream_ms": 0.2664960026741028,
+          "host_ms": 0.30764704570174217,
+          "calls": 1
+        },
+        "models.classification.icl_block": {
+          "stream_ms": 3.57475209236145,
+          "host_ms": 3.9306150283664465,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.2720000147819519,
+          "host_ms": 0.26257592253386974,
+          "calls": 1
+        }
+      }
+    },
+    {
+      "rows": 512,
+      "context_rows": 384,
+      "columns": 16,
+      "kind": "mixed",
+      "categories": 4096,
+      "classes": 2,
+      "task": "classification",
+      "sdm_public": {
+        "median_ms": 15.583166969008744,
+        "min_ms": 14.913807972334325,
+        "samples_ms": [
+          19.298278028145432,
+          15.747357974760234,
+          14.981935964897275,
+          15.779085922986269,
+          15.583166969008744,
+          14.913807972334325,
+          14.952192083001137
+        ],
+        "base_allocated_mib": 140.22607421875,
+        "peak_allocated_mib": 165.55078125,
+        "incremental_peak_mib": 25.32470703125,
+        "peak_reserved_mib": 180.0
+      },
+      "sdm_raw": {
+        "median_ms": 7.783439010381699,
+        "min_ms": 7.647247985005379,
+        "samples_ms": [
+          10.349513962864876,
+          7.783439010381699,
+          7.647247985005379,
+          7.685967022553086,
+          8.43511801213026,
+          7.656047004275024,
+          7.9597270814701915
+        ],
+        "base_allocated_mib": 140.22607421875,
+        "peak_allocated_mib": 165.447265625,
+        "incremental_peak_mib": 25.22119140625,
+        "peak_reserved_mib": 180.0
+      },
+      "variant_logit_max_abs_error": 0.0,
+      "variant_probability_max_abs_error": 0.0,
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 5.258080005645752,
+          "host_ms": 5.241155973635614,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 1.50547194480896,
+          "host_ms": 1.4928450109437108,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0": {
+          "stream_ms": 0.8449599742889404,
+          "host_ms": 0.6725749699398875,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1": {
+          "stream_ms": 0.6719359755516052,
+          "host_ms": 0.5731350975111127,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2": {
+          "stream_ms": 0.6718720197677612,
+          "host_ms": 0.5394549807533622,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.0": {
+          "stream_ms": 0.6830400228500366,
+          "host_ms": 0.33012800849974155,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.1": {
+          "stream_ms": 0.6759999990463257,
+          "host_ms": 0.2944309962913394,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.2": {
+          "stream_ms": 0.5202239751815796,
+          "host_ms": 0.32791891135275364,
+          "calls": 1
+        },
+        "models.classification.row_embedding": {
+          "stream_ms": 4.262847900390625,
+          "host_ms": 3.0502009904012084,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.0": {
+          "stream_ms": 0.3146879971027374,
+          "host_ms": 0.33219100441783667,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.1": {
+          "stream_ms": 0.29795199632644653,
+          "host_ms": 0.31070399563759565,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.2": {
+          "stream_ms": 0.2910720109939575,
+          "host_ms": 0.30792003963142633,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.3": {
+          "stream_ms": 0.2971839904785156,
+          "host_ms": 0.3053110558539629,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.4": {
+          "stream_ms": 0.29206401109695435,
+          "host_ms": 0.3006228944286704,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.5": {
+          "stream_ms": 0.2940160036087036,
+          "host_ms": 0.2974240342155099,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.6": {
+          "stream_ms": 0.3012799918651581,
+          "host_ms": 0.31038292217999697,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.7": {
+          "stream_ms": 0.30025601387023926,
+          "host_ms": 0.29769493266940117,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.8": {
+          "stream_ms": 0.29820799827575684,
+          "host_ms": 0.2958719851449132,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.9": {
+          "stream_ms": 0.29820799827575684,
+          "host_ms": 0.3006228944286704,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.10": {
+          "stream_ms": 0.29820799827575684,
+          "host_ms": 0.2954869996756315,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.11": {
+          "stream_ms": 0.2592960000038147,
+          "host_ms": 0.30574400443583727,
+          "calls": 1
+        },
+        "models.classification.icl_block": {
+          "stream_ms": 3.614720106124878,
+          "host_ms": 3.966424032114446,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.2802239954471588,
+          "host_ms": 0.272256089374423,
+          "calls": 1
+        }
+      }
+    },
+    {
+      "rows": 512,
+      "context_rows": 384,
+      "columns": 64,
+      "kind": "numerical",
+      "categories": 0,
+      "classes": 2,
+      "task": "classification",
+      "sdm_public": {
+        "median_ms": 21.861984045244753,
+        "min_ms": 21.544097922742367,
+        "samples_ms": [
+          30.10017506312579,
+          22.374975960701704,
+          21.655488992109895,
+          21.561330067925155,
+          21.861984045244753,
+          21.544097922742367,
+          21.942225052043796
+        ],
+        "base_allocated_mib": 140.3837890625,
+        "peak_allocated_mib": 227.3720703125,
+        "incremental_peak_mib": 86.98828125,
+        "peak_reserved_mib": 324.0
+      },
+      "sdm_raw": {
+        "median_ms": 16.780172009021044,
+        "min_ms": 15.914493938907981,
+        "samples_ms": [
+          23.186829988844693,
+          16.882298979908228,
+          16.885963967069983,
+          15.914493938907981,
+          16.365883988328278,
+          16.27719693351537,
+          16.780172009021044
+        ],
+        "base_allocated_mib": 140.3837890625,
+        "peak_allocated_mib": 227.10595703125,
+        "incremental_peak_mib": 86.72216796875,
+        "peak_reserved_mib": 322.0
+      },
+      "variant_logit_max_abs_error": 0.0,
+      "variant_probability_max_abs_error": 0.0,
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 4.1071038246154785,
+          "host_ms": 4.089990979991853,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 0.7112320065498352,
+          "host_ms": 0.6999189499765635,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0": {
+          "stream_ms": 2.273535966873169,
+          "host_ms": 0.6771510234102607,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1": {
+          "stream_ms": 2.2877440452575684,
+          "host_ms": 0.5719179753214121,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2": {
+          "stream_ms": 2.3594560623168945,
+          "host_ms": 0.5501429550349712,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.0": {
+          "stream_ms": 2.605056047439575,
+          "host_ms": 0.3486069617792964,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.1": {
+          "stream_ms": 2.3983359336853027,
+          "host_ms": 0.2985919127240777,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.2": {
+          "stream_ms": 1.1858240365982056,
+          "host_ms": 0.3444949397817254,
+          "calls": 1
+        },
+        "models.classification.row_embedding": {
+          "stream_ms": 13.346464157104492,
+          "host_ms": 3.106410033069551,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.0": {
+          "stream_ms": 0.33484798669815063,
+          "host_ms": 0.34054298885166645,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.1": {
+          "stream_ms": 0.3115839958190918,
+          "host_ms": 0.6234539905562997,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.2": {
+          "stream_ms": 0.3176960051059723,
+          "host_ms": 0.3222239902243018,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.3": {
+          "stream_ms": 0.3084160089492798,
+          "host_ms": 0.3265109844505787,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.4": {
+          "stream_ms": 0.306335985660553,
+          "host_ms": 0.29745500069111586,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.5": {
+          "stream_ms": 0.30131199955940247,
+          "host_ms": 0.2956161042675376,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.6": {
+          "stream_ms": 0.3062399923801422,
+          "host_ms": 0.3182709915563464,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.7": {
+          "stream_ms": 0.30963200330734253,
+          "host_ms": 0.30255899764597416,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.8": {
+          "stream_ms": 0.30742400884628296,
+          "host_ms": 0.29771204572170973,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.9": {
+          "stream_ms": 0.3095040023326874,
+          "host_ms": 0.29569596517831087,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.10": {
+          "stream_ms": 0.3113600015640259,
+          "host_ms": 0.3086390206590295,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.11": {
+          "stream_ms": 0.2715519964694977,
+          "host_ms": 0.3181109204888344,
+          "calls": 1
+        },
+        "models.classification.icl_block": {
+          "stream_ms": 3.7702720165252686,
+          "host_ms": 4.372806055471301,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.29068800806999207,
+          "host_ms": 0.2816150663420558,
+          "calls": 1
+        }
+      }
+    },
+    {
+      "rows": 512,
+      "context_rows": 384,
+      "columns": 64,
+      "kind": "categorical",
+      "categories": 16,
+      "classes": 2,
+      "task": "classification",
+      "sdm_public": {
+        "median_ms": 27.752899914048612,
+        "min_ms": 26.97088592685759,
+        "samples_ms": [
+          35.61526699922979,
+          28.7781780352816,
+          26.97088592685759,
+          27.752899914048612,
+          27.7690920047462,
+          27.073925943113863,
+          27.570101083256304
+        ],
+        "base_allocated_mib": 140.3916015625,
+        "peak_allocated_mib": 227.41259765625,
+        "incremental_peak_mib": 87.02099609375,
+        "peak_reserved_mib": 324.0
+      },
+      "sdm_raw": {
+        "median_ms": 16.71813998837024,
+        "min_ms": 16.11118100117892,
+        "samples_ms": [
+          23.081790073774755,
+          16.185260959900916,
+          16.949914977885783,
+          16.71813998837024,
+          16.162524931132793,
+          16.11118100117892,
+          16.766700078733265
+        ],
+        "base_allocated_mib": 140.3916015625,
+        "peak_allocated_mib": 227.11376953125,
+        "incremental_peak_mib": 86.72216796875,
+        "peak_reserved_mib": 324.0
+      },
+      "variant_logit_max_abs_error": 0.0,
+      "variant_probability_max_abs_error": 0.0,
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 6.663936138153076,
+          "host_ms": 6.645777029916644,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 3.43340802192688,
+          "host_ms": 3.4192888997495174,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0": {
+          "stream_ms": 2.3164799213409424,
+          "host_ms": 0.6869749631732702,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1": {
+          "stream_ms": 2.291935920715332,
+          "host_ms": 0.5833100294694304,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2": {
+          "stream_ms": 2.303328037261963,
+          "host_ms": 0.5454870406538248,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.0": {
+          "stream_ms": 2.1422080993652344,
+          "host_ms": 0.37939101457595825,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.1": {
+          "stream_ms": 2.141279935836792,
+          "host_ms": 0.29980705585330725,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.2": {
+          "stream_ms": 1.0751680135726929,
+          "host_ms": 0.3364000003784895,
+          "calls": 1
+        },
+        "models.classification.row_embedding": {
+          "stream_ms": 12.509471893310547,
+          "host_ms": 3.155882004648447,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.0": {
+          "stream_ms": 0.3115200102329254,
+          "host_ms": 0.3535989671945572,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.1": {
+          "stream_ms": 0.3002240061759949,
+          "host_ms": 0.31705491710454226,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.2": {
+          "stream_ms": 0.29814401268959045,
+          "host_ms": 0.3052150132134557,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.3": {
+          "stream_ms": 0.30239999294281006,
+          "host_ms": 0.31393603421747684,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.4": {
+          "stream_ms": 0.2951360046863556,
+          "host_ms": 0.4582230467349291,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.5": {
+          "stream_ms": 0.3031359910964966,
+          "host_ms": 0.3055189736187458,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.6": {
+          "stream_ms": 0.29734399914741516,
+          "host_ms": 0.2955349627882242,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.7": {
+          "stream_ms": 0.29414400458335876,
+          "host_ms": 0.3051200183108449,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.8": {
+          "stream_ms": 0.2961600124835968,
+          "host_ms": 0.3009280189871788,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.9": {
+          "stream_ms": 0.29820799827575684,
+          "host_ms": 0.29659096617251635,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.10": {
+          "stream_ms": 0.2961600124835968,
+          "host_ms": 0.30899106059223413,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.11": {
+          "stream_ms": 0.25916799902915955,
+          "host_ms": 0.31740800477564335,
+          "calls": 1
+        },
+        "models.classification.icl_block": {
+          "stream_ms": 3.624864101409912,
+          "host_ms": 4.186565987765789,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.2797119915485382,
+          "host_ms": 0.27033593505620956,
+          "calls": 1
+        }
+      }
+    },
+    {
+      "rows": 512,
+      "context_rows": 384,
+      "columns": 64,
+      "kind": "categorical",
+      "categories": 4096,
+      "classes": 2,
+      "task": "classification",
+      "sdm_public": {
+        "median_ms": 28.83470500819385,
+        "min_ms": 28.028804110363126,
+        "samples_ms": [
+          37.01342409476638,
+          30.015119002200663,
+          28.370963060297072,
+          28.420449933037162,
+          28.99200189858675,
+          28.83470500819385,
+          28.028804110363126
+        ],
+        "base_allocated_mib": 140.61865234375,
+        "peak_allocated_mib": 227.7958984375,
+        "incremental_peak_mib": 87.17724609375,
+        "peak_reserved_mib": 324.0
+      },
+      "sdm_raw": {
+        "median_ms": 16.39580400660634,
+        "min_ms": 16.143437009304762,
+        "samples_ms": [
+          23.823547991923988,
+          16.903644078411162,
+          16.39580400660634,
+          17.053562914952636,
+          16.143437009304762,
+          16.168765956535935,
+          16.160332947038114
+        ],
+        "base_allocated_mib": 140.61865234375,
+        "peak_allocated_mib": 227.3408203125,
+        "incremental_peak_mib": 86.72216796875,
+        "peak_reserved_mib": 324.0
+      },
+      "variant_logit_max_abs_error": 0.0,
+      "variant_probability_max_abs_error": 0.0,
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 8.178496360778809,
+          "host_ms": 8.197246002964675,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 3.438431978225708,
+          "host_ms": 3.424535971134901,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0": {
+          "stream_ms": 2.317728042602539,
+          "host_ms": 0.6766860606148839,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1": {
+          "stream_ms": 2.3111679553985596,
+          "host_ms": 0.5738069303333759,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2": {
+          "stream_ms": 2.3132479190826416,
+          "host_ms": 0.5377590423449874,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.0": {
+          "stream_ms": 2.1566081047058105,
+          "host_ms": 0.35238289274275303,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.1": {
+          "stream_ms": 2.1454079151153564,
+          "host_ms": 0.29230292420834303,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.2": {
+          "stream_ms": 1.0886399745941162,
+          "host_ms": 0.33780804369598627,
+          "calls": 1
+        },
+        "models.classification.row_embedding": {
+          "stream_ms": 12.569952011108398,
+          "host_ms": 3.0958499992266297,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.0": {
+          "stream_ms": 0.3112959861755371,
+          "host_ms": 0.3421440487727523,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.1": {
+          "stream_ms": 0.30035200715065,
+          "host_ms": 0.3130709519609809,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.2": {
+          "stream_ms": 0.29206401109695435,
+          "host_ms": 0.3112470731139183,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.3": {
+          "stream_ms": 0.295199990272522,
+          "host_ms": 0.3096959553658962,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.4": {
+          "stream_ms": 0.29919999837875366,
+          "host_ms": 0.4999340744689107,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.5": {
+          "stream_ms": 0.29600000381469727,
+          "host_ms": 0.30671991407871246,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.6": {
+          "stream_ms": 0.30031999945640564,
+          "host_ms": 0.2937270328402519,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.7": {
+          "stream_ms": 0.3041599988937378,
+          "host_ms": 0.30783889815211296,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.8": {
+          "stream_ms": 0.3004480004310608,
+          "host_ms": 0.30217599123716354,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.9": {
+          "stream_ms": 0.29820799827575684,
+          "host_ms": 0.2935189986601472,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.10": {
+          "stream_ms": 0.2970559895038605,
+          "host_ms": 0.30347099527716637,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.11": {
+          "stream_ms": 0.2654080092906952,
+          "host_ms": 0.32865500543266535,
+          "calls": 1
+        },
+        "models.classification.icl_block": {
+          "stream_ms": 3.6330559253692627,
+          "host_ms": 4.208374070003629,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.2800639867782593,
+          "host_ms": 0.2707990352064371,
+          "calls": 1
+        }
+      }
+    },
+    {
+      "rows": 512,
+      "context_rows": 384,
+      "columns": 64,
+      "kind": "mixed",
+      "categories": 16,
+      "classes": 2,
+      "task": "classification",
+      "sdm_public": {
+        "median_ms": 25.632200064137578,
+        "min_ms": 24.735690094530582,
+        "samples_ms": [
+          33.5704869357869,
+          25.931095937266946,
+          25.632200064137578,
+          26.10315999481827,
+          25.577815948054194,
+          24.735690094530582,
+          25.540072936564684
+        ],
+        "base_allocated_mib": 140.3876953125,
+        "peak_allocated_mib": 227.39306640625,
+        "incremental_peak_mib": 87.00537109375,
+        "peak_reserved_mib": 324.0
+      },
+      "sdm_raw": {
+        "median_ms": 16.80852402932942,
+        "min_ms": 15.964829013682902,
+        "samples_ms": [
+          22.84086204599589,
+          16.957595013082027,
+          16.80852402932942,
+          16.122716944664717,
+          16.84644294437021,
+          15.96691005397588,
+          15.964829013682902
+        ],
+        "base_allocated_mib": 140.3876953125,
+        "peak_allocated_mib": 227.10986328125,
+        "incremental_peak_mib": 86.72216796875,
+        "peak_reserved_mib": 324.0
+      },
+      "variant_logit_max_abs_error": 0.0,
+      "variant_probability_max_abs_error": 0.0,
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 5.864128112792969,
+          "host_ms": 5.846724030561745,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 2.3750720024108887,
+          "host_ms": 2.345899003557861,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0": {
+          "stream_ms": 2.480384111404419,
+          "host_ms": 0.6655340548604727,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1": {
+          "stream_ms": 2.380064010620117,
+          "host_ms": 0.5787829868495464,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2": {
+          "stream_ms": 2.2486720085144043,
+          "host_ms": 0.5453110206872225,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.0": {
+          "stream_ms": 2.18937611579895,
+          "host_ms": 0.3319509560242295,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.1": {
+          "stream_ms": 2.1853439807891846,
+          "host_ms": 0.29812706634402275,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.2": {
+          "stream_ms": 1.102944016456604,
+          "host_ms": 0.347758992575109,
+          "calls": 1
+        },
+        "models.classification.row_embedding": {
+          "stream_ms": 12.821248054504395,
+          "host_ms": 3.0820569954812527,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.0": {
+          "stream_ms": 0.3112640082836151,
+          "host_ms": 0.32956700306385756,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.1": {
+          "stream_ms": 0.31254398822784424,
+          "host_ms": 0.3194879973307252,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.2": {
+          "stream_ms": 0.3023679852485657,
+          "host_ms": 0.313087017275393,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.3": {
+          "stream_ms": 0.3012480139732361,
+          "host_ms": 0.3046229248866439,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.4": {
+          "stream_ms": 0.2971839904785156,
+          "host_ms": 0.29728002846241,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.5": {
+          "stream_ms": 0.3002240061759949,
+          "host_ms": 0.3078549634665251,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.6": {
+          "stream_ms": 0.30422401428222656,
+          "host_ms": 0.2902389969676733,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.7": {
+          "stream_ms": 0.30028799176216125,
+          "host_ms": 0.2925599692389369,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.8": {
+          "stream_ms": 0.2994239926338196,
+          "host_ms": 0.3097269218415022,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.9": {
+          "stream_ms": 0.29923200607299805,
+          "host_ms": 0.2954229712486267,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.10": {
+          "stream_ms": 0.29609599709510803,
+          "host_ms": 0.28879998717457056,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.11": {
+          "stream_ms": 0.2632960081100464,
+          "host_ms": 0.3275669878348708,
+          "calls": 1
+        },
+        "models.classification.icl_block": {
+          "stream_ms": 3.6585919857025146,
+          "host_ms": 3.971352009102702,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.27859199047088623,
+          "host_ms": 0.2700790064409375,
+          "calls": 1
+        }
+      }
+    },
+    {
+      "rows": 512,
+      "context_rows": 384,
+      "columns": 64,
+      "kind": "mixed",
+      "categories": 4096,
+      "classes": 2,
+      "task": "classification",
+      "sdm_public": {
+        "median_ms": 26.46122290752828,
+        "min_ms": 25.735192000865936,
+        "samples_ms": [
+          34.1962460661307,
+          27.495827991515398,
+          25.82576801069081,
+          26.46122290752828,
+          26.505285990424454,
+          25.74963995721191,
+          25.735192000865936
+        ],
+        "base_allocated_mib": 140.50146484375,
+        "peak_allocated_mib": 227.5849609375,
+        "incremental_peak_mib": 87.08349609375,
+        "peak_reserved_mib": 324.0
+      },
+      "sdm_raw": {
+        "median_ms": 16.76145102828741,
+        "min_ms": 15.959148993715644,
+        "samples_ms": [
+          22.826557978987694,
+          16.960458946414292,
+          16.798635944724083,
+          16.76145102828741,
+          16.760827973484993,
+          15.983324963599443,
+          15.959148993715644
+        ],
+        "base_allocated_mib": 140.50146484375,
+        "peak_allocated_mib": 227.2236328125,
+        "incremental_peak_mib": 86.72216796875,
+        "peak_reserved_mib": 324.0
+      },
+      "variant_logit_max_abs_error": 0.0,
+      "variant_probability_max_abs_error": 0.0,
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 6.612864017486572,
+          "host_ms": 6.59568200353533,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 2.3877439498901367,
+          "host_ms": 2.374459058046341,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0": {
+          "stream_ms": 2.284543991088867,
+          "host_ms": 0.6773429922759533,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1": {
+          "stream_ms": 2.275808095932007,
+          "host_ms": 0.5858860677108169,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2": {
+          "stream_ms": 2.282304048538208,
+          "host_ms": 0.5407989956438541,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.0": {
+          "stream_ms": 2.1557440757751465,
+          "host_ms": 0.3487829817458987,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.1": {
+          "stream_ms": 2.1607680320739746,
+          "host_ms": 0.2959839766845107,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.2": {
+          "stream_ms": 1.1151360273361206,
+          "host_ms": 0.3331840271130204,
+          "calls": 1
+        },
+        "models.classification.row_embedding": {
+          "stream_ms": 12.515104293823242,
+          "host_ms": 3.1010019592940807,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.0": {
+          "stream_ms": 0.3094399869441986,
+          "host_ms": 0.3468149807304144,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.1": {
+          "stream_ms": 0.30108800530433655,
+          "host_ms": 0.3114070277661085,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.2": {
+          "stream_ms": 0.30422401428222656,
+          "host_ms": 0.30431896448135376,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.3": {
+          "stream_ms": 0.3012799918651581,
+          "host_ms": 0.30472001526504755,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.4": {
+          "stream_ms": 0.29817599058151245,
+          "host_ms": 0.2971990033984184,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.5": {
+          "stream_ms": 0.29500800371170044,
+          "host_ms": 0.295903068035841,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.6": {
+          "stream_ms": 0.29308798909187317,
+          "host_ms": 0.29969599563628435,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.7": {
+          "stream_ms": 0.3012799918651581,
+          "host_ms": 0.3037109272554517,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.8": {
+          "stream_ms": 0.2961600124835968,
+          "host_ms": 0.2964469604194164,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.9": {
+          "stream_ms": 0.2941119968891144,
+          "host_ms": 0.2966080792248249,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.10": {
+          "stream_ms": 0.30323201417922974,
+          "host_ms": 0.2968150656670332,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.11": {
+          "stream_ms": 0.2664960026741028,
+          "host_ms": 0.3242549719288945,
+          "calls": 1
+        },
+        "models.classification.icl_block": {
+          "stream_ms": 3.6360960006713867,
+          "host_ms": 3.9717030012980103,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.27404800057411194,
+          "host_ms": 0.2655349671840668,
+          "calls": 1
+        }
+      }
+    },
+    {
+      "rows": 2048,
+      "context_rows": 1536,
+      "columns": 16,
+      "kind": "numerical",
+      "categories": 0,
+      "classes": 2,
+      "task": "classification",
+      "sdm_public": {
+        "median_ms": 28.505921945907176,
+        "min_ms": 27.65438798815012,
+        "samples_ms": [
+          36.17115400265902,
+          29.21705599874258,
+          27.700180071406066,
+          27.6576989563182,
+          28.539441991597414,
+          27.65438798815012,
+          28.505921945907176
+        ],
+        "base_allocated_mib": 140.39990234375,
+        "peak_allocated_mib": 242.4541015625,
+        "incremental_peak_mib": 102.05419921875,
+        "peak_reserved_mib": 312.0
+      },
+      "sdm_raw": {
+        "median_ms": 23.060829960741103,
+        "min_ms": 22.25351904053241,
+        "samples_ms": [
+          29.8118389910087,
+          23.687548004090786,
+          22.746479022316635,
+          23.344348999671638,
+          22.25351904053241,
+          23.060829960741103,
+          23.03060598205775
+        ],
+        "base_allocated_mib": 140.39990234375,
+        "peak_allocated_mib": 242.18359375,
+        "incremental_peak_mib": 101.78369140625,
+        "peak_reserved_mib": 312.0
+      },
+      "variant_logit_max_abs_error": 0.0,
+      "variant_probability_max_abs_error": 0.0,
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 3.9966399669647217,
+          "host_ms": 3.9805829292163253,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 0.6744959950447083,
+          "host_ms": 0.6599510088562965,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0": {
+          "stream_ms": 2.0960640907287598,
+          "host_ms": 0.6975500145927072,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1": {
+          "stream_ms": 2.1064960956573486,
+          "host_ms": 0.570526928640902,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2": {
+          "stream_ms": 2.097248077392578,
+          "host_ms": 0.5392469465732574,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.0": {
+          "stream_ms": 3.1128320693969727,
+          "host_ms": 0.35131105687469244,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.1": {
+          "stream_ms": 3.1131839752197266,
+          "host_ms": 0.29486301355063915,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.2": {
+          "stream_ms": 2.314624071121216,
+          "host_ms": 0.3356320085003972,
+          "calls": 1
+        },
+        "models.classification.row_embedding": {
+          "stream_ms": 15.187328338623047,
+          "host_ms": 3.1120419735088944,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.0": {
+          "stream_ms": 0.7024959921836853,
+          "host_ms": 0.32278394792228937,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.1": {
+          "stream_ms": 0.6513919830322266,
+          "host_ms": 0.30707090627402067,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.2": {
+          "stream_ms": 0.8172159790992737,
+          "host_ms": 0.30134292319417,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.3": {
+          "stream_ms": 0.708736002445221,
+          "host_ms": 0.291823991574347,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.4": {
+          "stream_ms": 0.6900799870491028,
+          "host_ms": 0.2863189438357949,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.5": {
+          "stream_ms": 0.6381120085716248,
+          "host_ms": 0.2912950003519654,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.6": {
+          "stream_ms": 0.6421759724617004,
+          "host_ms": 0.29235193505883217,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.7": {
+          "stream_ms": 0.6453120112419128,
+          "host_ms": 0.2866230206564069,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.8": {
+          "stream_ms": 0.6441280245780945,
+          "host_ms": 0.2861589891836047,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.9": {
+          "stream_ms": 0.6432639956474304,
+          "host_ms": 0.29547198209911585,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.10": {
+          "stream_ms": 0.6409279704093933,
+          "host_ms": 0.2904150169342756,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.11": {
+          "stream_ms": 0.37996798753738403,
+          "host_ms": 0.3096469445154071,
+          "calls": 1
+        },
+        "models.classification.icl_block": {
+          "stream_ms": 7.9431681632995605,
+          "host_ms": 3.871398977935314,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.2800000011920929,
+          "host_ms": 0.27107109781354666,
+          "calls": 1
+        }
+      }
+    },
+    {
+      "rows": 2048,
+      "context_rows": 1536,
+      "columns": 16,
+      "kind": "categorical",
+      "categories": 16,
+      "classes": 2,
+      "task": "classification",
+      "sdm_public": {
+        "median_ms": 31.450970913283527,
+        "min_ms": 30.797788058407605,
+        "samples_ms": [
+          39.143322966992855,
+          32.10805798880756,
+          31.420410959981382,
+          31.519643031060696,
+          31.450970913283527,
+          30.893436982296407,
+          30.797788058407605
+        ],
+        "base_allocated_mib": 140.43115234375,
+        "peak_allocated_mib": 242.49462890625,
+        "incremental_peak_mib": 102.0634765625,
+        "peak_reserved_mib": 312.0
+      },
+      "sdm_raw": {
+        "median_ms": 23.15698901657015,
+        "min_ms": 22.356463014148176,
+        "samples_ms": [
+          30.0505900522694,
+          23.174845962785184,
+          23.219133028760552,
+          23.15698901657015,
+          23.155917995609343,
+          22.356463014148176,
+          22.365519078448415
+        ],
+        "base_allocated_mib": 140.43115234375,
+        "peak_allocated_mib": 242.21484375,
+        "incremental_peak_mib": 101.78369140625,
+        "peak_reserved_mib": 312.0
+      },
+      "variant_logit_max_abs_error": 0.0,
+      "variant_probability_max_abs_error": 0.0,
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 5.315040111541748,
+          "host_ms": 5.296723917126656,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 1.738368034362793,
+          "host_ms": 1.7252280376851559,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0": {
+          "stream_ms": 2.1331839561462402,
+          "host_ms": 0.6928140064701438,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1": {
+          "stream_ms": 2.1391360759735107,
+          "host_ms": 0.5762710934504867,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2": {
+          "stream_ms": 2.1342720985412598,
+          "host_ms": 0.5442861001938581,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.0": {
+          "stream_ms": 3.1335999965667725,
+          "host_ms": 0.3466079942882061,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.1": {
+          "stream_ms": 3.1354880332946777,
+          "host_ms": 0.2994389506056905,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.2": {
+          "stream_ms": 2.0265920162200928,
+          "host_ms": 0.33814297057688236,
+          "calls": 1
+        },
+        "models.classification.row_embedding": {
+          "stream_ms": 14.996992111206055,
+          "host_ms": 3.113241051323712,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.0": {
+          "stream_ms": 0.6295679807662964,
+          "host_ms": 0.350590911693871,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.1": {
+          "stream_ms": 0.6340159773826599,
+          "host_ms": 0.308272079564631,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.2": {
+          "stream_ms": 0.6360639929771423,
+          "host_ms": 0.3129120450466871,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.3": {
+          "stream_ms": 0.6328960061073303,
+          "host_ms": 0.30747102573513985,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.4": {
+          "stream_ms": 0.625823974609375,
+          "host_ms": 0.2861269749701023,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.5": {
+          "stream_ms": 0.6257280111312866,
+          "host_ms": 0.2882719272747636,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.6": {
+          "stream_ms": 0.6258559823036194,
+          "host_ms": 0.30235107988119125,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.7": {
+          "stream_ms": 0.7147840261459351,
+          "host_ms": 0.28487900272011757,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.8": {
+          "stream_ms": 0.8193600177764893,
+          "host_ms": 0.2848480362445116,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.9": {
+          "stream_ms": 0.78438401222229,
+          "host_ms": 0.2921749837696552,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.10": {
+          "stream_ms": 0.6433600187301636,
+          "host_ms": 0.29567896854132414,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.11": {
+          "stream_ms": 0.38729599118232727,
+          "host_ms": 0.3136160084977746,
+          "calls": 1
+        },
+        "models.classification.icl_block": {
+          "stream_ms": 7.953536033630371,
+          "host_ms": 3.9543589809909463,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.28598400950431824,
+          "host_ms": 0.2765760291367769,
+          "calls": 1
+        }
+      }
+    },
+    {
+      "rows": 2048,
+      "context_rows": 1536,
+      "columns": 16,
+      "kind": "categorical",
+      "categories": 4096,
+      "classes": 2,
+      "task": "classification",
+      "sdm_public": {
+        "median_ms": 31.0827000066638,
+        "min_ms": 30.862221028655767,
+        "samples_ms": [
+          39.74224999547005,
+          31.880010035820305,
+          31.181372003629804,
+          31.01748402696103,
+          30.931900022551417,
+          31.0827000066638,
+          30.862221028655767
+        ],
+        "base_allocated_mib": 140.62646484375,
+        "peak_allocated_mib": 242.84326171875,
+        "incremental_peak_mib": 102.216796875,
+        "peak_reserved_mib": 312.0
+      },
+      "sdm_raw": {
+        "median_ms": 22.960013011470437,
+        "min_ms": 22.355278953909874,
+        "samples_ms": [
+          29.309008037671447,
+          23.312813020311296,
+          22.960013011470437,
+          23.145965998992324,
+          22.355278953909874,
+          22.39545399788767,
+          22.53105491399765
+        ],
+        "base_allocated_mib": 140.62646484375,
+        "peak_allocated_mib": 242.41015625,
+        "incremental_peak_mib": 101.78369140625,
+        "peak_reserved_mib": 312.0
+      },
+      "variant_logit_max_abs_error": 0.0,
+      "variant_probability_max_abs_error": 0.0,
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 5.646143913269043,
+          "host_ms": 5.628147977404296,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 1.7383359670639038,
+          "host_ms": 1.7247960204258561,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0": {
+          "stream_ms": 2.1310720443725586,
+          "host_ms": 0.6796789821237326,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1": {
+          "stream_ms": 2.133984088897705,
+          "host_ms": 0.5609099753201008,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2": {
+          "stream_ms": 2.5939199924468994,
+          "host_ms": 0.5457750521600246,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.0": {
+          "stream_ms": 3.3898561000823975,
+          "host_ms": 0.3511989489197731,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.1": {
+          "stream_ms": 3.1985599994659424,
+          "host_ms": 0.307520036585629,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.2": {
+          "stream_ms": 2.015360116958618,
+          "host_ms": 0.337455072440207,
+          "calls": 1
+        },
+        "models.classification.row_embedding": {
+          "stream_ms": 15.754400253295898,
+          "host_ms": 3.096585045568645,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.0": {
+          "stream_ms": 0.6318079829216003,
+          "host_ms": 0.3395829116925597,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.1": {
+          "stream_ms": 0.6442880034446716,
+          "host_ms": 0.3102710470557213,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.2": {
+          "stream_ms": 0.6411200165748596,
+          "host_ms": 0.3043829929083586,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.3": {
+          "stream_ms": 0.6370559930801392,
+          "host_ms": 0.3001919249072671,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.4": {
+          "stream_ms": 0.6441599726676941,
+          "host_ms": 0.2959350822493434,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.5": {
+          "stream_ms": 0.6422399878501892,
+          "host_ms": 0.288718962110579,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.6": {
+          "stream_ms": 0.6380159854888916,
+          "host_ms": 0.2906719455495477,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.7": {
+          "stream_ms": 0.639136016368866,
+          "host_ms": 0.29044703114777803,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.8": {
+          "stream_ms": 0.6369600296020508,
+          "host_ms": 0.28558296617120504,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.9": {
+          "stream_ms": 0.6452800035476685,
+          "host_ms": 0.2849120646715164,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.10": {
+          "stream_ms": 0.6298559904098511,
+          "host_ms": 0.2910550683736801,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.11": {
+          "stream_ms": 0.38416001200675964,
+          "host_ms": 0.31879893504083157,
+          "calls": 1
+        },
+        "models.classification.icl_block": {
+          "stream_ms": 7.5016961097717285,
+          "host_ms": 3.9047750178724527,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.2864319980144501,
+          "host_ms": 0.27702399529516697,
+          "calls": 1
+        }
+      }
+    },
+    {
+      "rows": 2048,
+      "context_rows": 1536,
+      "columns": 16,
+      "kind": "mixed",
+      "categories": 16,
+      "classes": 2,
+      "task": "classification",
+      "sdm_public": {
+        "median_ms": 30.2359500201419,
+        "min_ms": 29.380480060353875,
+        "samples_ms": [
+          37.990555982105434,
+          30.252445954829454,
+          30.263980966992676,
+          30.2359500201419,
+          29.382622917182744,
+          30.13134200591594,
+          29.380480060353875
+        ],
+        "base_allocated_mib": 140.43017578125,
+        "peak_allocated_mib": 242.48974609375,
+        "incremental_peak_mib": 102.0595703125,
+        "peak_reserved_mib": 312.0
+      },
+      "sdm_raw": {
+        "median_ms": 22.840333986096084,
+        "min_ms": 22.335694986395538,
+        "samples_ms": [
+          29.48891103733331,
+          23.210508981719613,
+          22.335694986395538,
+          23.203500895760953,
+          22.551581962034106,
+          22.840333986096084,
+          22.486063069663942
+        ],
+        "base_allocated_mib": 140.43017578125,
+        "peak_allocated_mib": 242.2138671875,
+        "incremental_peak_mib": 101.78369140625,
+        "peak_reserved_mib": 312.0
+      },
+      "variant_logit_max_abs_error": 0.0,
+      "variant_probability_max_abs_error": 0.0,
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 5.123167991638184,
+          "host_ms": 5.105333053506911,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 1.5004479885101318,
+          "host_ms": 1.486876979470253,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0": {
+          "stream_ms": 2.1392319202423096,
+          "host_ms": 0.6909749936312437,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1": {
+          "stream_ms": 2.142400026321411,
+          "host_ms": 0.5815179320052266,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2": {
+          "stream_ms": 2.143359899520874,
+          "host_ms": 0.5373429739847779,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.0": {
+          "stream_ms": 3.1140799522399902,
+          "host_ms": 0.3475830890238285,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.1": {
+          "stream_ms": 3.1080639362335205,
+          "host_ms": 0.2974560484290123,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.2": {
+          "stream_ms": 2.009023904800415,
+          "host_ms": 0.33513596281409264,
+          "calls": 1
+        },
+        "models.classification.row_embedding": {
+          "stream_ms": 14.947456359863281,
+          "host_ms": 3.1071450794115663,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.0": {
+          "stream_ms": 0.6347200274467468,
+          "host_ms": 0.34140702337026596,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.1": {
+          "stream_ms": 0.6360960006713867,
+          "host_ms": 0.30143908224999905,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.2": {
+          "stream_ms": 0.636896014213562,
+          "host_ms": 0.29993499629199505,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.3": {
+          "stream_ms": 0.6339840292930603,
+          "host_ms": 0.31324801966547966,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.4": {
+          "stream_ms": 0.6388800144195557,
+          "host_ms": 0.29246299527585506,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.5": {
+          "stream_ms": 0.6410880088806152,
+          "host_ms": 0.28726295568048954,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.6": {
+          "stream_ms": 0.6276479959487915,
+          "host_ms": 0.3012799425050616,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.7": {
+          "stream_ms": 0.641215980052948,
+          "host_ms": 0.30686298850923777,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.8": {
+          "stream_ms": 0.6389120221138,
+          "host_ms": 0.285887042991817,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.9": {
+          "stream_ms": 0.6391040086746216,
+          "host_ms": 0.29148790054023266,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.10": {
+          "stream_ms": 0.631775975227356,
+          "host_ms": 0.2863189438357949,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.11": {
+          "stream_ms": 0.3697279989719391,
+          "host_ms": 0.31004694756120443,
+          "calls": 1
+        },
+        "models.classification.icl_block": {
+          "stream_ms": 7.465888023376465,
+          "host_ms": 3.9206789806485176,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.28121599555015564,
+          "host_ms": 0.27195096481591463,
+          "calls": 1
+        }
+      }
+    },
+    {
+      "rows": 2048,
+      "context_rows": 1536,
+      "columns": 16,
+      "kind": "mixed",
+      "categories": 4096,
+      "classes": 2,
+      "task": "classification",
+      "sdm_public": {
+        "median_ms": 30.744891962967813,
+        "min_ms": 29.50137492734939,
+        "samples_ms": [
+          38.722218945622444,
+          31.136203091591597,
+          29.676271020434797,
+          30.383372912183404,
+          30.744891962967813,
+          29.50137492734939,
+          30.751132988370955
+        ],
+        "base_allocated_mib": 140.5283203125,
+        "peak_allocated_mib": 242.6650390625,
+        "incremental_peak_mib": 102.13671875,
+        "peak_reserved_mib": 312.0
+      },
+      "sdm_raw": {
+        "median_ms": 22.987741976976395,
+        "min_ms": 22.355374065227807,
+        "samples_ms": [
+          29.106511967256665,
+          23.299884982407093,
+          22.39927905611694,
+          23.151661036536098,
+          22.355374065227807,
+          22.987741976976395,
+          22.377054090611637
+        ],
+        "base_allocated_mib": 140.5283203125,
+        "peak_allocated_mib": 242.31201171875,
+        "incremental_peak_mib": 101.78369140625,
+        "peak_reserved_mib": 312.0
+      },
+      "variant_logit_max_abs_error": 0.0,
+      "variant_probability_max_abs_error": 0.0,
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 5.298367977142334,
+          "host_ms": 5.281283985823393,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 1.4865920543670654,
+          "host_ms": 1.4739650068804622,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0": {
+          "stream_ms": 2.144320011138916,
+          "host_ms": 0.684077967889607,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1": {
+          "stream_ms": 2.1524159908294678,
+          "host_ms": 0.5674869753420353,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2": {
+          "stream_ms": 2.1637120246887207,
+          "host_ms": 0.5514390068128705,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.0": {
+          "stream_ms": 3.102720022201538,
+          "host_ms": 0.3533910494297743,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.1": {
+          "stream_ms": 3.116192102432251,
+          "host_ms": 0.29739097226411104,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.2": {
+          "stream_ms": 2.025599956512451,
+          "host_ms": 0.33355189952999353,
+          "calls": 1
+        },
+        "models.classification.row_embedding": {
+          "stream_ms": 15.000032424926758,
+          "host_ms": 3.096585045568645,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.0": {
+          "stream_ms": 0.6399999856948853,
+          "host_ms": 0.33932796213775873,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.1": {
+          "stream_ms": 0.6330559849739075,
+          "host_ms": 0.3122549969702959,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.2": {
+          "stream_ms": 0.6359360218048096,
+          "host_ms": 0.30246295500546694,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.3": {
+          "stream_ms": 0.658623993396759,
+          "host_ms": 0.29827107209712267,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.4": {
+          "stream_ms": 0.7040640115737915,
+          "host_ms": 0.2938880352303386,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.5": {
+          "stream_ms": 0.94268798828125,
+          "host_ms": 0.2935510128736496,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.6": {
+          "stream_ms": 0.6431679725646973,
+          "host_ms": 0.2926230663433671,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.7": {
+          "stream_ms": 0.644320011138916,
+          "host_ms": 0.2964800223708153,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.8": {
+          "stream_ms": 0.8334720134735107,
+          "host_ms": 0.2885590074583888,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.9": {
+          "stream_ms": 0.7048640251159668,
+          "host_ms": 0.2852629404515028,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.10": {
+          "stream_ms": 0.64547199010849,
+          "host_ms": 0.2874559722840786,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.11": {
+          "stream_ms": 0.3832319974899292,
+          "host_ms": 0.32686302438378334,
+          "calls": 1
+        },
+        "models.classification.icl_block": {
+          "stream_ms": 8.165184020996094,
+          "host_ms": 3.9235440781340003,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.2722879946231842,
+          "host_ms": 0.26361492928117514,
+          "calls": 1
+        }
+      }
+    },
+    {
+      "rows": 2048,
+      "context_rows": 1536,
+      "columns": 64,
+      "kind": "numerical",
+      "categories": 0,
+      "classes": 2,
+      "task": "classification",
+      "sdm_public": {
+        "median_ms": 56.38521909713745,
+        "min_ms": 55.44622999150306,
+        "samples_ms": [
+          64.98852802906185,
+          56.951537961140275,
+          57.27171304170042,
+          55.55842199828476,
+          56.289922911673784,
+          56.38521909713745,
+          55.44622999150306
+        ],
+        "base_allocated_mib": 141.17919921875,
+        "peak_allocated_mib": 235.5146484375,
+        "incremental_peak_mib": 94.33544921875,
+        "peak_reserved_mib": 262.0
+      },
+      "sdm_raw": {
+        "median_ms": 50.95318297389895,
+        "min_ms": 50.10622495319694,
+        "samples_ms": [
+          57.93214391451329,
+          51.48385395295918,
+          51.00265599321574,
+          50.17107294406742,
+          50.10622495319694,
+          50.95318297389895,
+          50.12731300666928
+        ],
+        "base_allocated_mib": 141.17919921875,
+        "peak_allocated_mib": 234.494140625,
+        "incremental_peak_mib": 93.31494140625,
+        "peak_reserved_mib": 260.0
+      },
+      "variant_logit_max_abs_error": 0.015625,
+      "variant_probability_max_abs_error": 0.0039057135581970215,
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 4.1671037673950195,
+          "host_ms": 4.148838925175369,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 0.7048320174217224,
+          "host_ms": 0.6936619756743312,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0": {
+          "stream_ms": 7.381088018417358,
+          "host_ms": 2.7503148885443807,
+          "calls": 4
+        },
+        "models.classification.row_embedding.col_layers.1": {
+          "stream_ms": 7.1871360540390015,
+          "host_ms": 2.3964099818840623,
+          "calls": 4
+        },
+        "models.classification.row_embedding.col_layers.2": {
+          "stream_ms": 7.1839998960494995,
+          "host_ms": 2.323034917935729,
+          "calls": 4
+        },
+        "models.classification.row_embedding.row_layers.0": {
+          "stream_ms": 7.949119985103607,
+          "host_ms": 4.97432507108897,
+          "calls": 8
+        },
+        "models.classification.row_embedding.row_layers.1": {
+          "stream_ms": 7.907487988471985,
+          "host_ms": 4.340374958701432,
+          "calls": 8
+        },
+        "models.classification.row_embedding.row_layers.2": {
+          "stream_ms": 4.587840020656586,
+          "host_ms": 8.185662096366286,
+          "calls": 8
+        },
+        "models.classification.row_embedding": {
+          "stream_ms": 43.150142669677734,
+          "host_ms": 27.048356016166508,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.0": {
+          "stream_ms": 0.6728320121765137,
+          "host_ms": 0.47398300375789404,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.1": {
+          "stream_ms": 0.6728960275650024,
+          "host_ms": 0.9689260041341186,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.2": {
+          "stream_ms": 0.6831679940223694,
+          "host_ms": 1.0847179219126701,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.3": {
+          "stream_ms": 0.6800959706306458,
+          "host_ms": 0.4755669506266713,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.4": {
+          "stream_ms": 0.6895359754562378,
+          "host_ms": 0.9767489973455667,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.5": {
+          "stream_ms": 0.6778560280799866,
+          "host_ms": 1.0021899361163378,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.6": {
+          "stream_ms": 0.6719359755516052,
+          "host_ms": 0.4695190582424402,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.7": {
+          "stream_ms": 0.6790080070495605,
+          "host_ms": 1.0653899516910315,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.8": {
+          "stream_ms": 0.6812160015106201,
+          "host_ms": 0.9886689949780703,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.9": {
+          "stream_ms": 0.6820799708366394,
+          "host_ms": 0.4703189479187131,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.10": {
+          "stream_ms": 0.6770880222320557,
+          "host_ms": 1.0207339655607939,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.11": {
+          "stream_ms": 0.41791999340057373,
+          "host_ms": 1.0095330653712153,
+          "calls": 1
+        },
+        "models.classification.icl_block": {
+          "stream_ms": 7.998208045959473,
+          "host_ms": 10.633063968271017,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.2898879945278168,
+          "host_ms": 0.28073496650904417,
+          "calls": 1
+        }
+      }
+    },
+    {
+      "rows": 2048,
+      "context_rows": 1536,
+      "columns": 64,
+      "kind": "categorical",
+      "categories": 16,
+      "classes": 2,
+      "task": "classification",
+      "sdm_public": {
+        "median_ms": 62.12160596624017,
+        "min_ms": 61.15682399831712,
+        "samples_ms": [
+          70.85000304505229,
+          61.893638921901584,
+          61.15682399831712,
+          61.174296075478196,
+          62.26458202581853,
+          62.77443701401353,
+          62.12160596624017
+        ],
+        "base_allocated_mib": 141.18701171875,
+        "peak_allocated_mib": 235.55517578125,
+        "incremental_peak_mib": 94.3681640625,
+        "peak_reserved_mib": 262.0
+      },
+      "sdm_raw": {
+        "median_ms": 50.7607189938426,
+        "min_ms": 50.00556807499379,
+        "samples_ms": [
+          58.526957989670336,
+          50.06574501749128,
+          50.86295900400728,
+          50.7607189938426,
+          51.44292500335723,
+          50.02436903305352,
+          50.00556807499379
+        ],
+        "base_allocated_mib": 141.18701171875,
+        "peak_allocated_mib": 234.501953125,
+        "incremental_peak_mib": 93.31494140625,
+        "peak_reserved_mib": 260.0
+      },
+      "variant_logit_max_abs_error": 0.109375,
+      "variant_probability_max_abs_error": 0.0317324697971344,
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 6.835775852203369,
+          "host_ms": 6.817553075961769,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 3.5117759704589844,
+          "host_ms": 3.498312085866928,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0": {
+          "stream_ms": 7.576832056045532,
+          "host_ms": 2.5690969778224826,
+          "calls": 4
+        },
+        "models.classification.row_embedding.col_layers.1": {
+          "stream_ms": 7.559711813926697,
+          "host_ms": 2.177051967009902,
+          "calls": 4
+        },
+        "models.classification.row_embedding.col_layers.2": {
+          "stream_ms": 7.377279996871948,
+          "host_ms": 2.1231789141893387,
+          "calls": 4
+        },
+        "models.classification.row_embedding.row_layers.0": {
+          "stream_ms": 8.511359989643097,
+          "host_ms": 5.742881912738085,
+          "calls": 8
+        },
+        "models.classification.row_embedding.row_layers.1": {
+          "stream_ms": 8.015424072742462,
+          "host_ms": 4.355638870038092,
+          "calls": 8
+        },
+        "models.classification.row_embedding.row_layers.2": {
+          "stream_ms": 4.625983953475952,
+          "host_ms": 8.780907955951989,
+          "calls": 8
+        },
+        "models.classification.row_embedding": {
+          "stream_ms": 44.63158416748047,
+          "host_ms": 27.756610070355237,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.0": {
+          "stream_ms": 0.6830719709396362,
+          "host_ms": 0.4752309760078788,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.1": {
+          "stream_ms": 0.6748800277709961,
+          "host_ms": 0.9781420230865479,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.2": {
+          "stream_ms": 0.6800959706306458,
+          "host_ms": 1.0678370017558336,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.3": {
+          "stream_ms": 0.6851199865341187,
+          "host_ms": 0.4829749232158065,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.4": {
+          "stream_ms": 0.684224009513855,
+          "host_ms": 0.9438539855182171,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.5": {
+          "stream_ms": 0.6830719709396362,
+          "host_ms": 1.0022689821198583,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.6": {
+          "stream_ms": 0.6770880222320557,
+          "host_ms": 0.526510993950069,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.7": {
+          "stream_ms": 0.6851840019226074,
+          "host_ms": 1.474621007218957,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.8": {
+          "stream_ms": 0.6770240068435669,
+          "host_ms": 0.9914060356095433,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.9": {
+          "stream_ms": 0.6738880276679993,
+          "host_ms": 0.47923100646585226,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.10": {
+          "stream_ms": 0.6800640225410461,
+          "host_ms": 1.2695490149781108,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.11": {
+          "stream_ms": 0.470335990190506,
+          "host_ms": 1.0856779990717769,
+          "calls": 1
+        },
+        "models.classification.icl_block": {
+          "stream_ms": 8.076319694519043,
+          "host_ms": 11.403782991692424,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.2728320062160492,
+          "host_ms": 0.2831199672073126,
+          "calls": 1
+        }
+      }
+    },
+    {
+      "rows": 2048,
+      "context_rows": 1536,
+      "columns": 64,
+      "kind": "categorical",
+      "categories": 4096,
+      "classes": 2,
+      "task": "classification",
+      "sdm_public": {
+        "median_ms": 64.86590299755335,
+        "min_ms": 63.226578989997506,
+        "samples_ms": [
+          72.31905497610569,
+          65.35230192821473,
+          64.94212802499533,
+          64.30604797787964,
+          64.20510506723076,
+          64.86590299755335,
+          63.226578989997506
+        ],
+        "base_allocated_mib": 141.96630859375,
+        "peak_allocated_mib": 236.94384765625,
+        "incremental_peak_mib": 94.9775390625,
+        "peak_reserved_mib": 264.0
+      },
+      "sdm_raw": {
+        "median_ms": 51.23193399049342,
+        "min_ms": 50.41065497789532,
+        "samples_ms": [
+          58.424029033631086,
+          50.82060699351132,
+          51.249101059511304,
+          51.23193399049342,
+          50.468478933908045,
+          51.855643978342414,
+          50.41065497789532
+        ],
+        "base_allocated_mib": 141.96630859375,
+        "peak_allocated_mib": 235.28125,
+        "incremental_peak_mib": 93.31494140625,
+        "peak_reserved_mib": 262.0
+      },
+      "variant_logit_max_abs_error": 0.015625,
+      "variant_probability_max_abs_error": 0.00390625,
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 8.586943626403809,
+          "host_ms": 8.564396994188428,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 3.5971519947052,
+          "host_ms": 3.5827920073643327,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0": {
+          "stream_ms": 7.856480002403259,
+          "host_ms": 2.318809973075986,
+          "calls": 4
+        },
+        "models.classification.row_embedding.col_layers.1": {
+          "stream_ms": 7.3907201290130615,
+          "host_ms": 2.1648909896612167,
+          "calls": 4
+        },
+        "models.classification.row_embedding.col_layers.2": {
+          "stream_ms": 7.709855794906616,
+          "host_ms": 2.1963469916954637,
+          "calls": 4
+        },
+        "models.classification.row_embedding.row_layers.0": {
+          "stream_ms": 8.417951941490173,
+          "host_ms": 5.951602943241596,
+          "calls": 8
+        },
+        "models.classification.row_embedding.row_layers.1": {
+          "stream_ms": 7.965792000293732,
+          "host_ms": 4.693156806752086,
+          "calls": 8
+        },
+        "models.classification.row_embedding.row_layers.2": {
+          "stream_ms": 4.80678403377533,
+          "host_ms": 8.812618907541037,
+          "calls": 8
+        },
+        "models.classification.row_embedding": {
+          "stream_ms": 45.15363311767578,
+          "host_ms": 28.22444902267307,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.0": {
+          "stream_ms": 0.6870719790458679,
+          "host_ms": 0.47932693269103765,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.1": {
+          "stream_ms": 0.6812160015106201,
+          "host_ms": 0.9338540257886052,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.2": {
+          "stream_ms": 0.6840320229530334,
+          "host_ms": 1.0707819601520896,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.3": {
+          "stream_ms": 0.6893119812011719,
+          "host_ms": 0.5516150267794728,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.4": {
+          "stream_ms": 0.6860799789428711,
+          "host_ms": 1.39233295340091,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.5": {
+          "stream_ms": 0.6872320175170898,
+          "host_ms": 1.0174060007557273,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.6": {
+          "stream_ms": 0.6809599995613098,
+          "host_ms": 0.5723509239032865,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.7": {
+          "stream_ms": 0.6893119812011719,
+          "host_ms": 1.2278850190341473,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.8": {
+          "stream_ms": 0.6828799843788147,
+          "host_ms": 1.0425419313833117,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.9": {
+          "stream_ms": 0.6884160041809082,
+          "host_ms": 0.4849419929087162,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.10": {
+          "stream_ms": 0.6882240176200867,
+          "host_ms": 1.0088300332427025,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.11": {
+          "stream_ms": 0.42396798729896545,
+          "host_ms": 1.0017580352723598,
+          "calls": 1
+        },
+        "models.classification.icl_block": {
+          "stream_ms": 8.07910442352295,
+          "host_ms": 11.445509968325496,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.2910720109939575,
+          "host_ms": 0.28129504062235355,
+          "calls": 1
+        }
+      }
+    },
+    {
+      "rows": 2048,
+      "context_rows": 1536,
+      "columns": 64,
+      "kind": "mixed",
+      "categories": 16,
+      "classes": 2,
+      "task": "classification",
+      "sdm_public": {
+        "median_ms": 60.69770408794284,
+        "min_ms": 59.83160901814699,
+        "samples_ms": [
+          70.35704294685274,
+          60.64626399893314,
+          60.69770408794284,
+          59.83160901814699,
+          60.61794399283826,
+          61.495334026403725,
+          60.713000013493
+        ],
+        "base_allocated_mib": 141.18310546875,
+        "peak_allocated_mib": 235.53564453125,
+        "incremental_peak_mib": 94.3525390625,
+        "peak_reserved_mib": 262.0
+      },
+      "sdm_raw": {
+        "median_ms": 51.20626906864345,
+        "min_ms": 50.238847034052014,
+        "samples_ms": [
+          57.16998397838324,
+          51.21036502532661,
+          50.238847034052014,
+          51.321964943781495,
+          51.20626906864345,
+          50.45723100192845,
+          50.26747100055218
+        ],
+        "base_allocated_mib": 141.18310546875,
+        "peak_allocated_mib": 234.498046875,
+        "incremental_peak_mib": 93.31494140625,
+        "peak_reserved_mib": 260.0
+      },
+      "variant_logit_max_abs_error": 0.171875,
+      "variant_probability_max_abs_error": 0.07794752717018127,
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 6.188928127288818,
+          "host_ms": 6.1695699114352465,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 2.422879934310913,
+          "host_ms": 2.40940204821527,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0": {
+          "stream_ms": 7.615679860115051,
+          "host_ms": 2.6716890279203653,
+          "calls": 4
+        },
+        "models.classification.row_embedding.col_layers.1": {
+          "stream_ms": 7.752447843551636,
+          "host_ms": 2.2807150380685925,
+          "calls": 4
+        },
+        "models.classification.row_embedding.col_layers.2": {
+          "stream_ms": 7.299615979194641,
+          "host_ms": 2.225916017778218,
+          "calls": 4
+        },
+        "models.classification.row_embedding.row_layers.0": {
+          "stream_ms": 8.275392055511475,
+          "host_ms": 5.849412176758051,
+          "calls": 8
+        },
+        "models.classification.row_embedding.row_layers.1": {
+          "stream_ms": 8.386879920959473,
+          "host_ms": 4.464901168830693,
+          "calls": 8
+        },
+        "models.classification.row_embedding.row_layers.2": {
+          "stream_ms": 4.61379200220108,
+          "host_ms": 8.586062118411064,
+          "calls": 8
+        },
+        "models.classification.row_embedding": {
+          "stream_ms": 45.09734344482422,
+          "host_ms": 28.11265701893717,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.0": {
+          "stream_ms": 0.6758720278739929,
+          "host_ms": 0.47497497871518135,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.1": {
+          "stream_ms": 0.6832000017166138,
+          "host_ms": 0.9737899526953697,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.2": {
+          "stream_ms": 0.6872000098228455,
+          "host_ms": 1.0680450359359384,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.3": {
+          "stream_ms": 0.6882879734039307,
+          "host_ms": 0.4761749878525734,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.4": {
+          "stream_ms": 0.6880959868431091,
+          "host_ms": 0.9621580829843879,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.5": {
+          "stream_ms": 0.6882879734039307,
+          "host_ms": 1.0050380369648337,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.6": {
+          "stream_ms": 0.6881279945373535,
+          "host_ms": 0.4693269729614258,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.7": {
+          "stream_ms": 0.686240017414093,
+          "host_ms": 1.204172964207828,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.8": {
+          "stream_ms": 0.6882240176200867,
+          "host_ms": 1.2917729327455163,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.9": {
+          "stream_ms": 0.6822080016136169,
+          "host_ms": 0.48786995466798544,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.10": {
+          "stream_ms": 0.6851199865341187,
+          "host_ms": 1.2514209374785423,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.11": {
+          "stream_ms": 0.4025599956512451,
+          "host_ms": 1.1288619134575129,
+          "calls": 1
+        },
+        "models.classification.icl_block": {
+          "stream_ms": 8.055808067321777,
+          "host_ms": 11.47447107359767,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.29574400186538696,
+          "host_ms": 0.2859189407899976,
+          "calls": 1
+        }
+      }
+    },
+    {
+      "rows": 2048,
+      "context_rows": 1536,
+      "columns": 64,
+      "kind": "mixed",
+      "categories": 4096,
+      "classes": 2,
+      "task": "classification",
+      "sdm_public": {
+        "median_ms": 62.211523996666074,
+        "min_ms": 61.64013396482915,
+        "samples_ms": [
+          70.40443294681609,
+          63.09816206339747,
+          62.211523996666074,
+          62.54808302037418,
+          61.64013396482915,
+          61.741876997984946,
+          61.74154102336615
+        ],
+        "base_allocated_mib": 141.57275390625,
+        "peak_allocated_mib": 236.23095703125,
+        "incremental_peak_mib": 94.658203125,
+        "peak_reserved_mib": 264.0
+      },
+      "sdm_raw": {
+        "median_ms": 50.59180594980717,
+        "min_ms": 49.76966301910579,
+        "samples_ms": [
+          59.01573901064694,
+          50.77535705640912,
+          51.47814005613327,
+          49.76966301910579,
+          50.59180594980717,
+          49.775935942307115,
+          49.797695013694465
+        ],
+        "base_allocated_mib": 141.57275390625,
+        "peak_allocated_mib": 234.8876953125,
+        "incremental_peak_mib": 93.31494140625,
+        "peak_reserved_mib": 262.0
+      },
+      "variant_logit_max_abs_error": 0.015625,
+      "variant_probability_max_abs_error": 0.00390625,
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 6.7136640548706055,
+          "host_ms": 6.695793010294437,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 2.4256958961486816,
+          "host_ms": 2.4125860072672367,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0": {
+          "stream_ms": 7.510879993438721,
+          "host_ms": 2.682889229618013,
+          "calls": 4
+        },
+        "models.classification.row_embedding.col_layers.1": {
+          "stream_ms": 7.640255928039551,
+          "host_ms": 2.28141900151968,
+          "calls": 4
+        },
+        "models.classification.row_embedding.col_layers.2": {
+          "stream_ms": 7.197344064712524,
+          "host_ms": 2.1780430106446147,
+          "calls": 4
+        },
+        "models.classification.row_embedding.row_layers.0": {
+          "stream_ms": 8.285760045051575,
+          "host_ms": 5.918162991292775,
+          "calls": 8
+        },
+        "models.classification.row_embedding.row_layers.1": {
+          "stream_ms": 7.893087983131409,
+          "host_ms": 4.383301944471896,
+          "calls": 8
+        },
+        "models.classification.row_embedding.row_layers.2": {
+          "stream_ms": 4.674495875835419,
+          "host_ms": 8.230348001234233,
+          "calls": 8
+        },
+        "models.classification.row_embedding": {
+          "stream_ms": 44.34617614746094,
+          "host_ms": 27.75227406527847,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.0": {
+          "stream_ms": 0.6800320148468018,
+          "host_ms": 0.47903903760015965,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.1": {
+          "stream_ms": 0.6698240041732788,
+          "host_ms": 0.9716619970276952,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.2": {
+          "stream_ms": 0.6679040193557739,
+          "host_ms": 1.0666210437193513,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.3": {
+          "stream_ms": 0.6717119812965393,
+          "host_ms": 0.47846301458775997,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.4": {
+          "stream_ms": 0.6749759912490845,
+          "host_ms": 0.9583979845046997,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.5": {
+          "stream_ms": 0.6697279810905457,
+          "host_ms": 0.9994530119001865,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.6": {
+          "stream_ms": 0.743615984916687,
+          "host_ms": 0.4812149563804269,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.7": {
+          "stream_ms": 1.0200639963150024,
+          "host_ms": 1.0568939615041018,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.8": {
+          "stream_ms": 0.6687359809875488,
+          "host_ms": 0.9787660092115402,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.9": {
+          "stream_ms": 0.7374719977378845,
+          "host_ms": 0.548158073797822,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.10": {
+          "stream_ms": 0.8267840147018433,
+          "host_ms": 1.398637075908482,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.11": {
+          "stream_ms": 0.5067200064659119,
+          "host_ms": 1.0743009625002742,
+          "calls": 1
+        },
+        "models.classification.icl_block": {
+          "stream_ms": 8.664480209350586,
+          "host_ms": 11.144454940222204,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.2943359911441803,
+          "host_ms": 0.284382957033813,
+          "calls": 1
+        }
+      }
+    },
+    {
+      "rows": 8192,
+      "context_rows": 6144,
+      "columns": 16,
+      "kind": "numerical",
+      "categories": 0,
+      "classes": 2,
+      "task": "classification",
+      "sdm_public": {
+        "median_ms": 100.16902105417103,
+        "min_ms": 98.47129706759006,
+        "samples_ms": [
+          110.3843420278281,
+          100.49425205215812,
+          99.94596603792161,
+          100.16902105417103,
+          99.09201494883746,
+          98.47129706759006,
+          100.66370794083923
+        ],
+        "base_allocated_mib": 141.24365234375,
+        "peak_allocated_mib": 299.345703125,
+        "incremental_peak_mib": 158.10205078125,
+        "peak_reserved_mib": 350.0
+      },
+      "sdm_raw": {
+        "median_ms": 94.97578407172114,
+        "min_ms": 93.38575601577759,
+        "samples_ms": [
+          102.75151010137051,
+          93.91045896336436,
+          95.97781300544739,
+          93.38575601577759,
+          95.6146459793672,
+          94.97578407172114,
+          93.89073099009693
+        ],
+        "base_allocated_mib": 141.24365234375,
+        "peak_allocated_mib": 298.3076171875,
+        "incremental_peak_mib": 157.06396484375,
+        "peak_reserved_mib": 348.0
+      },
+      "variant_logit_max_abs_error": 0.015625,
+      "variant_probability_max_abs_error": 0.0038962066173553467,
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 4.08841609954834,
+          "host_ms": 4.070005961693823,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 0.6683840155601501,
+          "host_ms": 0.6575830047950149,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0": {
+          "stream_ms": 8.745728015899658,
+          "host_ms": 1.3933409936726093,
+          "calls": 2
+        },
+        "models.classification.row_embedding.col_layers.1": {
+          "stream_ms": 8.827327728271484,
+          "host_ms": 1.1291168630123138,
+          "calls": 2
+        },
+        "models.classification.row_embedding.col_layers.2": {
+          "stream_ms": 8.804928302764893,
+          "host_ms": 1.2176770251244307,
+          "calls": 2
+        },
+        "models.classification.row_embedding.row_layers.0": {
+          "stream_ms": 11.393184006214142,
+          "host_ms": 10.247417958453298,
+          "calls": 16
+        },
+        "models.classification.row_embedding.row_layers.1": {
+          "stream_ms": 10.922111868858337,
+          "host_ms": 11.21663034427911,
+          "calls": 16
+        },
+        "models.classification.row_embedding.row_layers.2": {
+          "stream_ms": 8.616320013999939,
+          "host_ms": 17.813480109907687,
+          "calls": 16
+        },
+        "models.classification.row_embedding": {
+          "stream_ms": 58.62886428833008,
+          "host_ms": 46.57557501923293,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.0": {
+          "stream_ms": 3.543936014175415,
+          "host_ms": 0.46796700917184353,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.1": {
+          "stream_ms": 3.4461119174957275,
+          "host_ms": 0.692334957420826,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.2": {
+          "stream_ms": 3.1691839694976807,
+          "host_ms": 0.7201909320428967,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.3": {
+          "stream_ms": 3.1654720306396484,
+          "host_ms": 0.4709269851446152,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.4": {
+          "stream_ms": 3.156064033508301,
+          "host_ms": 0.6726380670443177,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.5": {
+          "stream_ms": 3.1531200408935547,
+          "host_ms": 0.6983659695833921,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.6": {
+          "stream_ms": 3.158112049102783,
+          "host_ms": 0.4719669232144952,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.7": {
+          "stream_ms": 3.1643199920654297,
+          "host_ms": 0.7123349932953715,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.8": {
+          "stream_ms": 3.1734399795532227,
+          "host_ms": 0.6809900514781475,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.9": {
+          "stream_ms": 3.1601920127868652,
+          "host_ms": 0.47310302034020424,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.10": {
+          "stream_ms": 3.2647359371185303,
+          "host_ms": 0.7026699604466558,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.11": {
+          "stream_ms": 1.159168004989624,
+          "host_ms": 0.6559030152857304,
+          "calls": 1
+        },
+        "models.classification.icl_block": {
+          "stream_ms": 37.027713775634766,
+          "host_ms": 7.851711008697748,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.2911680042743683,
+          "host_ms": 0.2830560551956296,
+          "calls": 1
+        }
+      }
+    },
+    {
+      "rows": 8192,
+      "context_rows": 6144,
+      "columns": 16,
+      "kind": "categorical",
+      "categories": 16,
+      "classes": 2,
+      "task": "classification",
+      "sdm_public": {
+        "median_ms": 102.87498100660741,
+        "min_ms": 101.75303206779063,
+        "samples_ms": [
+          113.6636930750683,
+          103.42629195656627,
+          102.78714098967612,
+          102.87498100660741,
+          103.31384500022978,
+          102.16557397507131,
+          101.75303206779063
+        ],
+        "base_allocated_mib": 141.36279296875,
+        "peak_allocated_mib": 299.47412109375,
+        "incremental_peak_mib": 158.111328125,
+        "peak_reserved_mib": 350.0
+      },
+      "sdm_raw": {
+        "median_ms": 95.64605297055095,
+        "min_ms": 93.1363309500739,
+        "samples_ms": [
+          104.2343860026449,
+          95.92325193807483,
+          93.1363309500739,
+          96.09165205620229,
+          95.64605297055095,
+          95.29141406528652,
+          95.47454898711294
+        ],
+        "base_allocated_mib": 141.36279296875,
+        "peak_allocated_mib": 298.4267578125,
+        "incremental_peak_mib": 157.06396484375,
+        "peak_reserved_mib": 348.0
+      },
+      "variant_logit_max_abs_error": 0.43359375,
+      "variant_probability_max_abs_error": 0.15222132205963135,
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 5.406239986419678,
+          "host_ms": 5.389490979723632,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 1.7326079607009888,
+          "host_ms": 1.7177880508825183,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0": {
+          "stream_ms": 8.733472347259521,
+          "host_ms": 1.4391158474609256,
+          "calls": 2
+        },
+        "models.classification.row_embedding.col_layers.1": {
+          "stream_ms": 8.759712219238281,
+          "host_ms": 1.180252991616726,
+          "calls": 2
+        },
+        "models.classification.row_embedding.col_layers.2": {
+          "stream_ms": 8.768064022064209,
+          "host_ms": 1.295772846788168,
+          "calls": 2
+        },
+        "models.classification.row_embedding.row_layers.0": {
+          "stream_ms": 11.51603215932846,
+          "host_ms": 10.417849058285356,
+          "calls": 16
+        },
+        "models.classification.row_embedding.row_layers.1": {
+          "stream_ms": 11.147936165332794,
+          "host_ms": 10.730229201726615,
+          "calls": 16
+        },
+        "models.classification.row_embedding.row_layers.2": {
+          "stream_ms": 8.868992030620575,
+          "host_ms": 17.93573598843068,
+          "calls": 16
+        },
+        "models.classification.row_embedding": {
+          "stream_ms": 59.14771270751953,
+          "host_ms": 46.557524939998984,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.0": {
+          "stream_ms": 3.5011520385742188,
+          "host_ms": 0.46655896585434675,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.1": {
+          "stream_ms": 3.410048007965088,
+          "host_ms": 0.6962059997022152,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.2": {
+          "stream_ms": 3.195136070251465,
+          "host_ms": 0.7542859530076385,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.3": {
+          "stream_ms": 3.1948800086975098,
+          "host_ms": 0.5220950115472078,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.4": {
+          "stream_ms": 3.1992321014404297,
+          "host_ms": 1.0212459601461887,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.5": {
+          "stream_ms": 3.204224109649658,
+          "host_ms": 0.766429933719337,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.6": {
+          "stream_ms": 3.4582080841064453,
+          "host_ms": 0.4655029624700546,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.7": {
+          "stream_ms": 3.496000051498413,
+          "host_ms": 0.7369900122284889,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.8": {
+          "stream_ms": 3.2021119594573975,
+          "host_ms": 0.6828620098531246,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.9": {
+          "stream_ms": 3.197119951248169,
+          "host_ms": 0.4658870166167617,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.10": {
+          "stream_ms": 3.190880060195923,
+          "host_ms": 0.7057100301608443,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.11": {
+          "stream_ms": 1.1592639684677124,
+          "host_ms": 0.6574230501428246,
+          "calls": 1
+        },
+        "models.classification.icl_block": {
+          "stream_ms": 37.72118377685547,
+          "host_ms": 8.377101039513946,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.2888000011444092,
+          "host_ms": 0.27990294620394707,
+          "calls": 1
+        }
+      }
+    },
+    {
+      "rows": 8192,
+      "context_rows": 6144,
+      "columns": 16,
+      "kind": "categorical",
+      "categories": 4096,
+      "classes": 2,
+      "task": "classification",
+      "sdm_public": {
+        "median_ms": 103.04736299440265,
+        "min_ms": 102.51481994055212,
+        "samples_ms": [
+          114.29437797050923,
+          103.99443295318633,
+          102.57941205054522,
+          103.04736299440265,
+          102.69045201130211,
+          102.51481994055212,
+          103.76686498057097
+        ],
+        "base_allocated_mib": 141.79345703125,
+        "peak_allocated_mib": 300.2890625,
+        "incremental_peak_mib": 158.49560546875,
+        "peak_reserved_mib": 352.0
+      },
+      "sdm_raw": {
+        "median_ms": 94.11891899071634,
+        "min_ms": 93.03146391175687,
+        "samples_ms": [
+          102.94278699439019,
+          95.10677307844162,
+          93.87003909796476,
+          93.2534170569852,
+          94.11891899071634,
+          94.55837402492762,
+          93.03146391175687
+        ],
+        "base_allocated_mib": 141.79345703125,
+        "peak_allocated_mib": 298.857421875,
+        "incremental_peak_mib": 157.06396484375,
+        "peak_reserved_mib": 350.0
+      },
+      "variant_logit_max_abs_error": 0.015625,
+      "variant_probability_max_abs_error": 0.00390625,
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 5.865471839904785,
+          "host_ms": 5.848867003805935,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 1.7725119590759277,
+          "host_ms": 1.7526199808344245,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0": {
+          "stream_ms": 8.765472412109375,
+          "host_ms": 1.4514679787680507,
+          "calls": 2
+        },
+        "models.classification.row_embedding.col_layers.1": {
+          "stream_ms": 8.780288219451904,
+          "host_ms": 1.2794539798051119,
+          "calls": 2
+        },
+        "models.classification.row_embedding.col_layers.2": {
+          "stream_ms": 8.773759841918945,
+          "host_ms": 1.2998048914596438,
+          "calls": 2
+        },
+        "models.classification.row_embedding.row_layers.0": {
+          "stream_ms": 11.271456003189087,
+          "host_ms": 10.66648808773607,
+          "calls": 16
+        },
+        "models.classification.row_embedding.row_layers.1": {
+          "stream_ms": 11.043615996837616,
+          "host_ms": 10.334743768908083,
+          "calls": 16
+        },
+        "models.classification.row_embedding.row_layers.2": {
+          "stream_ms": 8.548992037773132,
+          "host_ms": 17.79333525337279,
+          "calls": 16
+        },
+        "models.classification.row_embedding": {
+          "stream_ms": 58.46335983276367,
+          "host_ms": 46.30485293455422,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.0": {
+          "stream_ms": 3.372096061706543,
+          "host_ms": 0.47319894656538963,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.1": {
+          "stream_ms": 3.6191680431365967,
+          "host_ms": 0.6948939990252256,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.2": {
+          "stream_ms": 3.3148159980773926,
+          "host_ms": 0.7314060349017382,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.3": {
+          "stream_ms": 3.180608034133911,
+          "host_ms": 0.47406309749931097,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.4": {
+          "stream_ms": 3.161184072494507,
+          "host_ms": 0.6806069286540151,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.5": {
+          "stream_ms": 3.159264087677002,
+          "host_ms": 0.7066229591146111,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.6": {
+          "stream_ms": 3.178623914718628,
+          "host_ms": 0.4747349303215742,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.7": {
+          "stream_ms": 3.4489920139312744,
+          "host_ms": 0.7236460223793983,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.8": {
+          "stream_ms": 3.457024097442627,
+          "host_ms": 0.686845974996686,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.9": {
+          "stream_ms": 3.1735999584198,
+          "host_ms": 0.472254934720695,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.10": {
+          "stream_ms": 3.172447919845581,
+          "host_ms": 0.7040780037641525,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.11": {
+          "stream_ms": 1.1725759506225586,
+          "host_ms": 0.6551989354193211,
+          "calls": 1
+        },
+        "models.classification.icl_block": {
+          "stream_ms": 37.729248046875,
+          "host_ms": 7.918477989733219,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.2898240089416504,
+          "host_ms": 0.28060702607035637,
+          "calls": 1
+        }
+      }
+    },
+    {
+      "rows": 8192,
+      "context_rows": 6144,
+      "columns": 16,
+      "kind": "mixed",
+      "categories": 16,
+      "classes": 2,
+      "task": "classification",
+      "sdm_public": {
+        "median_ms": 102.63182502239943,
+        "min_ms": 101.75270796753466,
+        "samples_ms": [
+          112.01554897706956,
+          102.18393907416612,
+          101.75270796753466,
+          103.33396797068417,
+          102.91140992194414,
+          102.63182502239943,
+          102.50659508164972
+        ],
+        "base_allocated_mib": 141.36181640625,
+        "peak_allocated_mib": 299.46923828125,
+        "incremental_peak_mib": 158.107421875,
+        "peak_reserved_mib": 350.0
+      },
+      "sdm_raw": {
+        "median_ms": 94.49531696736813,
+        "min_ms": 94.11235700827092,
+        "samples_ms": [
+          104.16687792167068,
+          94.11235700827092,
+          94.49531696736813,
+          94.61192297749221,
+          95.82070494070649,
+          94.4139399798587,
+          94.47165299206972
+        ],
+        "base_allocated_mib": 141.36181640625,
+        "peak_allocated_mib": 298.42578125,
+        "incremental_peak_mib": 157.06396484375,
+        "peak_reserved_mib": 348.0
+      },
+      "variant_logit_max_abs_error": 0.171875,
+      "variant_probability_max_abs_error": 0.05330529808998108,
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 5.475391864776611,
+          "host_ms": 5.453876103274524,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 1.4831039905548096,
+          "host_ms": 1.4705079374834895,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0": {
+          "stream_ms": 8.456223964691162,
+          "host_ms": 1.4792290749028325,
+          "calls": 2
+        },
+        "models.classification.row_embedding.col_layers.1": {
+          "stream_ms": 8.809919834136963,
+          "host_ms": 1.2164609506726265,
+          "calls": 2
+        },
+        "models.classification.row_embedding.col_layers.2": {
+          "stream_ms": 8.660352230072021,
+          "host_ms": 1.2578850146383047,
+          "calls": 2
+        },
+        "models.classification.row_embedding.row_layers.0": {
+          "stream_ms": 11.652575969696045,
+          "host_ms": 10.028584860265255,
+          "calls": 16
+        },
+        "models.classification.row_embedding.row_layers.1": {
+          "stream_ms": 11.31331205368042,
+          "host_ms": 10.612629121169448,
+          "calls": 16
+        },
+        "models.classification.row_embedding.row_layers.2": {
+          "stream_ms": 8.421312034130096,
+          "host_ms": 18.180230865254998,
+          "calls": 16
+        },
+        "models.classification.row_embedding": {
+          "stream_ms": 58.56291198730469,
+          "host_ms": 46.216499991714954,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.0": {
+          "stream_ms": 3.1856958866119385,
+          "host_ms": 0.4744309699162841,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.1": {
+          "stream_ms": 3.182687997817993,
+          "host_ms": 0.8120299316942692,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.2": {
+          "stream_ms": 3.1816959381103516,
+          "host_ms": 0.8274379651993513,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.3": {
+          "stream_ms": 3.210400104522705,
+          "host_ms": 0.5549589404836297,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.4": {
+          "stream_ms": 3.189984083175659,
+          "host_ms": 0.6726220017299056,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.5": {
+          "stream_ms": 3.1857919692993164,
+          "host_ms": 0.6910379743203521,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.6": {
+          "stream_ms": 3.1961278915405273,
+          "host_ms": 0.46955107245594263,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.7": {
+          "stream_ms": 3.1899518966674805,
+          "host_ms": 0.7008789107203484,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.8": {
+          "stream_ms": 3.4806718826293945,
+          "host_ms": 0.6787020247429609,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.9": {
+          "stream_ms": 3.465536117553711,
+          "host_ms": 0.46319898683577776,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.10": {
+          "stream_ms": 3.1867520809173584,
+          "host_ms": 0.7003819337114692,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.11": {
+          "stream_ms": 1.1562559604644775,
+          "host_ms": 0.640766927972436,
+          "calls": 1
+        },
+        "models.classification.icl_block": {
+          "stream_ms": 37.12092971801758,
+          "host_ms": 8.13324493356049,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.29148799180984497,
+          "host_ms": 0.2824150724336505,
+          "calls": 1
+        }
+      }
+    },
+    {
+      "rows": 8192,
+      "context_rows": 6144,
+      "columns": 16,
+      "kind": "mixed",
+      "categories": 4096,
+      "classes": 2,
+      "task": "classification",
+      "sdm_public": {
+        "median_ms": 102.39537700545043,
+        "min_ms": 101.61109105683863,
+        "samples_ms": [
+          112.972151953727,
+          102.53409703727812,
+          102.51892800442874,
+          101.9885620335117,
+          102.39537700545043,
+          102.13867307174951,
+          101.61109105683863
+        ],
+        "base_allocated_mib": 141.5771484375,
+        "peak_allocated_mib": 299.876953125,
+        "incremental_peak_mib": 158.2998046875,
+        "peak_reserved_mib": 350.0
+      },
+      "sdm_raw": {
+        "median_ms": 95.12363304384053,
+        "min_ms": 92.43530302774161,
+        "samples_ms": [
+          104.12508400622755,
+          95.4875840106979,
+          93.88307598419487,
+          95.34660901408643,
+          92.43530302774161,
+          95.12363304384053,
+          94.10966793075204
+        ],
+        "base_allocated_mib": 141.5771484375,
+        "peak_allocated_mib": 298.64111328125,
+        "incremental_peak_mib": 157.06396484375,
+        "peak_reserved_mib": 350.0
+      },
+      "variant_logit_max_abs_error": 0.015625,
+      "variant_probability_max_abs_error": 0.00390625,
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 5.890848159790039,
+          "host_ms": 5.871057976037264,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 1.5089279413223267,
+          "host_ms": 1.495548989623785,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0": {
+          "stream_ms": 8.788320064544678,
+          "host_ms": 1.4803330413997173,
+          "calls": 2
+        },
+        "models.classification.row_embedding.col_layers.1": {
+          "stream_ms": 8.57923173904419,
+          "host_ms": 1.2304448755457997,
+          "calls": 2
+        },
+        "models.classification.row_embedding.col_layers.2": {
+          "stream_ms": 8.51248025894165,
+          "host_ms": 1.3228290481492877,
+          "calls": 2
+        },
+        "models.classification.row_embedding.row_layers.0": {
+          "stream_ms": 10.96483200788498,
+          "host_ms": 10.362952947616577,
+          "calls": 16
+        },
+        "models.classification.row_embedding.row_layers.1": {
+          "stream_ms": 10.737600028514862,
+          "host_ms": 10.253190295770764,
+          "calls": 16
+        },
+        "models.classification.row_embedding.row_layers.2": {
+          "stream_ms": 8.362016201019287,
+          "host_ms": 16.98146667331457,
+          "calls": 16
+        },
+        "models.classification.row_embedding": {
+          "stream_ms": 57.1890869140625,
+          "host_ms": 45.16679095104337,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.0": {
+          "stream_ms": 3.1487679481506348,
+          "host_ms": 0.47403108328580856,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.1": {
+          "stream_ms": 3.1592960357666016,
+          "host_ms": 0.6890069926157594,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.2": {
+          "stream_ms": 3.1642560958862305,
+          "host_ms": 0.7131020538508892,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.3": {
+          "stream_ms": 3.1684160232543945,
+          "host_ms": 0.47404703218489885,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.4": {
+          "stream_ms": 3.1653120517730713,
+          "host_ms": 0.6744300480931997,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.5": {
+          "stream_ms": 3.391648054122925,
+          "host_ms": 0.6950859678909183,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.6": {
+          "stream_ms": 3.332063913345337,
+          "host_ms": 0.46795106027275324,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.7": {
+          "stream_ms": 3.1634879112243652,
+          "host_ms": 0.7067349506542087,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.8": {
+          "stream_ms": 3.156928062438965,
+          "host_ms": 0.6742869736626744,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.9": {
+          "stream_ms": 3.1592319011688232,
+          "host_ms": 0.4701910074800253,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.10": {
+          "stream_ms": 3.1712639331817627,
+          "host_ms": 0.6986379157751799,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.11": {
+          "stream_ms": 1.172544002532959,
+          "host_ms": 0.6533580599352717,
+          "calls": 1
+        },
+        "models.classification.icl_block": {
+          "stream_ms": 36.67548751831055,
+          "host_ms": 7.825181004591286,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.29443201422691345,
+          "host_ms": 0.2751030260697007,
+          "calls": 1
+        }
+      }
+    },
+    {
+      "rows": 8192,
+      "context_rows": 6144,
+      "columns": 64,
+      "kind": "numerical",
+      "categories": 0,
+      "classes": 2,
+      "task": "classification",
+      "sdm_public": {
+        "median_ms": 227.13037603534758,
+        "min_ms": 226.39269998762757,
+        "samples_ms": [
+          243.4800990158692,
+          226.39269998762757,
+          228.0387100763619,
+          227.29013592470437,
+          226.67329001706094,
+          227.13037603534758,
+          226.70794394798577
+        ],
+        "base_allocated_mib": 144.36083984375,
+        "peak_allocated_mib": 406.4638671875,
+        "incremental_peak_mib": 262.10302734375,
+        "peak_reserved_mib": 472.0
+      },
+      "sdm_raw": {
+        "median_ms": 218.64911308512092,
+        "min_ms": 217.8038830170408,
+        "samples_ms": [
+          231.923692044802,
+          220.14824603684247,
+          217.8038830170408,
+          218.41951401438564,
+          218.36053696461022,
+          218.64911308512092,
+          219.44901393726468
+        ],
+        "base_allocated_mib": 144.36083984375,
+        "peak_allocated_mib": 403.92578125,
+        "incremental_peak_mib": 259.56494140625,
+        "peak_reserved_mib": 442.0
+      },
+      "variant_logit_max_abs_error": 0.0078125,
+      "variant_probability_max_abs_error": 0.0039061903953552246,
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 4.291103839874268,
+          "host_ms": 4.271925892680883,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 0.7147200107574463,
+          "host_ms": 0.7035980233922601,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0": {
+          "stream_ms": 34.59580755233765,
+          "host_ms": 14.951100223697722,
+          "calls": 8
+        },
+        "models.classification.row_embedding.col_layers.1": {
+          "stream_ms": 34.0981764793396,
+          "host_ms": 15.947802923619747,
+          "calls": 8
+        },
+        "models.classification.row_embedding.col_layers.2": {
+          "stream_ms": 33.791871547698975,
+          "host_ms": 16.252646106295288,
+          "calls": 8
+        },
+        "models.classification.row_embedding.row_layers.0": {
+          "stream_ms": 31.63817596435547,
+          "host_ms": 35.451229312457144,
+          "calls": 32
+        },
+        "models.classification.row_embedding.row_layers.1": {
+          "stream_ms": 31.225536108016968,
+          "host_ms": 26.114114793017507,
+          "calls": 32
+        },
+        "models.classification.row_embedding.row_layers.2": {
+          "stream_ms": 18.017600059509277,
+          "host_ms": 49.63308293372393,
+          "calls": 32
+        },
+        "models.classification.row_embedding": {
+          "stream_ms": 187.136474609375,
+          "host_ms": 171.24708101619035,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.0": {
+          "stream_ms": 3.1600639820098877,
+          "host_ms": 0.46894303523004055,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.1": {
+          "stream_ms": 3.150144100189209,
+          "host_ms": 0.9504620684310794,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.2": {
+          "stream_ms": 3.1570239067077637,
+          "host_ms": 1.061661052517593,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.3": {
+          "stream_ms": 3.1591999530792236,
+          "host_ms": 0.46628701966255903,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.4": {
+          "stream_ms": 3.1550400257110596,
+          "host_ms": 0.9449259378015995,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.5": {
+          "stream_ms": 3.16540789604187,
+          "host_ms": 0.9917099960148335,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.6": {
+          "stream_ms": 3.1816959381103516,
+          "host_ms": 0.4715349059551954,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.7": {
+          "stream_ms": 3.1674559116363525,
+          "host_ms": 1.0444449726492167,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.8": {
+          "stream_ms": 3.4387199878692627,
+          "host_ms": 0.9574060095474124,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.9": {
+          "stream_ms": 3.3342719078063965,
+          "host_ms": 0.46401494182646275,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.10": {
+          "stream_ms": 3.173504114151001,
+          "host_ms": 1.0091490112245083,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.11": {
+          "stream_ms": 1.181823968887329,
+          "host_ms": 0.9064299520105124,
+          "calls": 1
+        },
+        "models.classification.icl_block": {
+          "stream_ms": 36.754398345947266,
+          "host_ms": 10.414055897854269,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.3112959861755371,
+          "host_ms": 0.3018080024048686,
+          "calls": 1
+        }
+      }
+    },
+    {
+      "rows": 8192,
+      "context_rows": 6144,
+      "columns": 64,
+      "kind": "categorical",
+      "categories": 16,
+      "classes": 2,
+      "task": "classification",
+      "sdm_public": {
+        "median_ms": 232.81419498380274,
+        "min_ms": 230.89299898128957,
+        "samples_ms": [
+          251.12469599116594,
+          232.81419498380274,
+          232.51281992997974,
+          230.89299898128957,
+          232.594002969563,
+          232.99804900307208,
+          233.93914999905974
+        ],
+        "base_allocated_mib": 144.36865234375,
+        "peak_allocated_mib": 406.00439453125,
+        "incremental_peak_mib": 261.6357421875,
+        "peak_reserved_mib": 464.0
+      },
+      "sdm_raw": {
+        "median_ms": 222.90520707610995,
+        "min_ms": 221.29612299613655,
+        "samples_ms": [
+          238.28597099054605,
+          222.90520707610995,
+          222.91634290013462,
+          221.29612299613655,
+          222.03684109263122,
+          222.19911101274192,
+          222.98133396543562
+        ],
+        "base_allocated_mib": 144.36865234375,
+        "peak_allocated_mib": 401.93359375,
+        "incremental_peak_mib": 257.56494140625,
+        "peak_reserved_mib": 470.0
+      },
+      "variant_logit_max_abs_error": 0.1875,
+      "variant_probability_max_abs_error": 0.05526430904865265,
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 6.940127849578857,
+          "host_ms": 6.92083197645843,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 3.799839973449707,
+          "host_ms": 3.7842789897695184,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0": {
+          "stream_ms": 33.60550403594971,
+          "host_ms": 14.912988059222698,
+          "calls": 8
+        },
+        "models.classification.row_embedding.col_layers.1": {
+          "stream_ms": 34.019360065460205,
+          "host_ms": 16.05664996895939,
+          "calls": 8
+        },
+        "models.classification.row_embedding.col_layers.2": {
+          "stream_ms": 33.80028820037842,
+          "host_ms": 16.193657997064292,
+          "calls": 8
+        },
+        "models.classification.row_embedding.row_layers.0": {
+          "stream_ms": 32.28652811050415,
+          "host_ms": 35.563403042033315,
+          "calls": 32
+        },
+        "models.classification.row_embedding.row_layers.1": {
+          "stream_ms": 31.803296089172363,
+          "host_ms": 26.227267109788954,
+          "calls": 32
+        },
+        "models.classification.row_embedding.row_layers.2": {
+          "stream_ms": 18.58655995130539,
+          "host_ms": 49.883508938364685,
+          "calls": 32
+        },
+        "models.classification.row_embedding": {
+          "stream_ms": 187.9054718017578,
+          "host_ms": 171.77099210675806,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.0": {
+          "stream_ms": 3.2030720710754395,
+          "host_ms": 0.472254934720695,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.1": {
+          "stream_ms": 3.181727886199951,
+          "host_ms": 0.9850689675658941,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.2": {
+          "stream_ms": 3.18176007270813,
+          "host_ms": 1.0774059919640422,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.3": {
+          "stream_ms": 3.1889920234680176,
+          "host_ms": 0.47235097736120224,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.4": {
+          "stream_ms": 3.1735360622406006,
+          "host_ms": 0.9633420268073678,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.5": {
+          "stream_ms": 3.182784080505371,
+          "host_ms": 1.0105730034410954,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.6": {
+          "stream_ms": 3.176608085632324,
+          "host_ms": 0.467102974653244,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.7": {
+          "stream_ms": 3.1817920207977295,
+          "host_ms": 1.063117990270257,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.8": {
+          "stream_ms": 3.18886399269104,
+          "host_ms": 0.9806689340621233,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.9": {
+          "stream_ms": 3.475680112838745,
+          "host_ms": 0.47404703218489885,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.10": {
+          "stream_ms": 3.4715518951416016,
+          "host_ms": 1.02617300581187,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.11": {
+          "stream_ms": 1.1735999584197998,
+          "host_ms": 0.9172139689326286,
+          "calls": 1
+        },
+        "models.classification.icl_block": {
+          "stream_ms": 37.10649490356445,
+          "host_ms": 10.566039010882378,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.3022719919681549,
+          "host_ms": 0.292078941129148,
+          "calls": 1
+        }
+      }
+    },
+    {
+      "rows": 8192,
+      "context_rows": 6144,
+      "columns": 64,
+      "kind": "categorical",
+      "categories": 4096,
+      "classes": 2,
+      "task": "classification",
+      "sdm_public": {
+        "median_ms": 234.06131891533732,
+        "min_ms": 231.661292957142,
+        "samples_ms": [
+          253.6477689864114,
+          234.06131891533732,
+          231.661292957142,
+          232.84012195654213,
+          233.71428006794304,
+          234.32819708250463,
+          234.3282289803028
+        ],
+        "base_allocated_mib": 147.36083984375,
+        "peak_allocated_mib": 411.03271484375,
+        "incremental_peak_mib": 263.671875,
+        "peak_reserved_mib": 472.0
+      },
+      "sdm_raw": {
+        "median_ms": 223.80727692507207,
+        "min_ms": 222.82902302686125,
+        "samples_ms": [
+          237.72724298760295,
+          223.21886208374053,
+          223.80727692507207,
+          224.17618799954653,
+          222.82902302686125,
+          223.79399498458952,
+          224.08925800118595
+        ],
+        "base_allocated_mib": 147.36083984375,
+        "peak_allocated_mib": 405.92578125,
+        "incremental_peak_mib": 258.56494140625,
+        "peak_reserved_mib": 470.0
+      },
+      "variant_logit_max_abs_error": 0.0234375,
+      "variant_probability_max_abs_error": 0.00390625,
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 9.356927871704102,
+          "host_ms": 9.332488989457488,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 3.637376070022583,
+          "host_ms": 3.6224389914423227,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0": {
+          "stream_ms": 33.600735664367676,
+          "host_ms": 14.143694890663028,
+          "calls": 8
+        },
+        "models.classification.row_embedding.col_layers.1": {
+          "stream_ms": 33.21084785461426,
+          "host_ms": 15.285704866982996,
+          "calls": 8
+        },
+        "models.classification.row_embedding.col_layers.2": {
+          "stream_ms": 33.21548843383789,
+          "host_ms": 15.60682593844831,
+          "calls": 8
+        },
+        "models.classification.row_embedding.row_layers.0": {
+          "stream_ms": 32.6723837852478,
+          "host_ms": 35.51168995909393,
+          "calls": 32
+        },
+        "models.classification.row_embedding.row_layers.1": {
+          "stream_ms": 32.070848166942596,
+          "host_ms": 26.751259109005332,
+          "calls": 32
+        },
+        "models.classification.row_embedding.row_layers.2": {
+          "stream_ms": 18.67801606655121,
+          "host_ms": 50.10133434552699,
+          "calls": 32
+        },
+        "models.classification.row_embedding": {
+          "stream_ms": 187.1847686767578,
+          "host_ms": 170.99897097796202,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.0": {
+          "stream_ms": 3.205087900161743,
+          "host_ms": 0.4755189875140786,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.1": {
+          "stream_ms": 3.1664960384368896,
+          "host_ms": 0.9886849438771605,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.2": {
+          "stream_ms": 3.1723198890686035,
+          "host_ms": 1.0765420738607645,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.3": {
+          "stream_ms": 3.1723520755767822,
+          "host_ms": 0.4677260294556618,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.4": {
+          "stream_ms": 3.174527883529663,
+          "host_ms": 0.9753259364515543,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.5": {
+          "stream_ms": 3.17142391204834,
+          "host_ms": 1.017645001411438,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.6": {
+          "stream_ms": 3.176608085632324,
+          "host_ms": 0.47657510731369257,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.7": {
+          "stream_ms": 3.17142391204834,
+          "host_ms": 1.0588609147816896,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.8": {
+          "stream_ms": 3.1735360622406006,
+          "host_ms": 0.988846062682569,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.9": {
+          "stream_ms": 3.2410240173339844,
+          "host_ms": 0.47006295062601566,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.10": {
+          "stream_ms": 3.6527678966522217,
+          "host_ms": 1.0310859652236104,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.11": {
+          "stream_ms": 1.2298879623413086,
+          "host_ms": 0.9321409743279219,
+          "calls": 1
+        },
+        "models.classification.icl_block": {
+          "stream_ms": 37.026817321777344,
+          "host_ms": 10.608837939798832,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.31193599104881287,
+          "host_ms": 0.3026390913873911,
+          "calls": 1
+        }
+      }
+    },
+    {
+      "rows": 8192,
+      "context_rows": 6144,
+      "columns": 64,
+      "kind": "mixed",
+      "categories": 16,
+      "classes": 2,
+      "task": "classification",
+      "sdm_public": {
+        "median_ms": 231.62462702021003,
+        "min_ms": 230.79714307095855,
+        "samples_ms": [
+          248.90799494460225,
+          231.63342906627804,
+          230.9148219646886,
+          230.79714307095855,
+          232.20462701283395,
+          231.62462702021003,
+          230.97120504826307
+        ],
+        "base_allocated_mib": 144.36474609375,
+        "peak_allocated_mib": 406.98486328125,
+        "incremental_peak_mib": 262.6201171875,
+        "peak_reserved_mib": 474.0
+      },
+      "sdm_raw": {
+        "median_ms": 223.706996999681,
+        "min_ms": 223.1991090811789,
+        "samples_ms": [
+          237.10371600463986,
+          223.43203809577972,
+          224.22240395098925,
+          223.706996999681,
+          223.1991090811789,
+          224.01606698986143,
+          223.5853479942307
+        ],
+        "base_allocated_mib": 144.36474609375,
+        "peak_allocated_mib": 402.9296875,
+        "incremental_peak_mib": 258.56494140625,
+        "peak_reserved_mib": 472.0
+      },
+      "variant_logit_max_abs_error": 0.203125,
+      "variant_probability_max_abs_error": 0.062077492475509644,
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 6.115200042724609,
+          "host_ms": 6.095009041018784,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 2.742687940597534,
+          "host_ms": 2.726664999499917,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0": {
+          "stream_ms": 34.953311920166016,
+          "host_ms": 14.491308946162462,
+          "calls": 8
+        },
+        "models.classification.row_embedding.col_layers.1": {
+          "stream_ms": 33.89078378677368,
+          "host_ms": 16.173845157027245,
+          "calls": 8
+        },
+        "models.classification.row_embedding.col_layers.2": {
+          "stream_ms": 34.11231994628906,
+          "host_ms": 16.15188189316541,
+          "calls": 8
+        },
+        "models.classification.row_embedding.row_layers.0": {
+          "stream_ms": 32.56316810846329,
+          "host_ms": 36.08827805146575,
+          "calls": 32
+        },
+        "models.classification.row_embedding.row_layers.1": {
+          "stream_ms": 31.64515197277069,
+          "host_ms": 26.158287189900875,
+          "calls": 32
+        },
+        "models.classification.row_embedding.row_layers.2": {
+          "stream_ms": 18.437247931957245,
+          "host_ms": 49.90016482770443,
+          "calls": 32
+        },
+        "models.classification.row_embedding": {
+          "stream_ms": 189.4005126953125,
+          "host_ms": 172.3677939735353,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.0": {
+          "stream_ms": 3.194783926010132,
+          "host_ms": 0.47751807142049074,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.1": {
+          "stream_ms": 3.195103883743286,
+          "host_ms": 1.0083019733428955,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.2": {
+          "stream_ms": 3.215456008911133,
+          "host_ms": 1.0761889861896634,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.3": {
+          "stream_ms": 3.204319953918457,
+          "host_ms": 0.5481269909068942,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.4": {
+          "stream_ms": 3.214463949203491,
+          "host_ms": 1.3906039530411363,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.5": {
+          "stream_ms": 3.2186880111694336,
+          "host_ms": 1.0190849425271153,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.6": {
+          "stream_ms": 3.2053439617156982,
+          "host_ms": 0.534591032192111,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.7": {
+          "stream_ms": 3.277247905731201,
+          "host_ms": 1.2578690657392144,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.8": {
+          "stream_ms": 3.7179839611053467,
+          "host_ms": 1.060317037627101,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.9": {
+          "stream_ms": 3.3269119262695312,
+          "host_ms": 0.4872789140790701,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.10": {
+          "stream_ms": 3.2103679180145264,
+          "host_ms": 1.0166860884055495,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.11": {
+          "stream_ms": 1.1902079582214355,
+          "host_ms": 0.9175969753414392,
+          "calls": 1
+        },
+        "models.classification.icl_block": {
+          "stream_ms": 37.50899124145508,
+          "host_ms": 11.486195027828217,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.30953601002693176,
+          "host_ms": 0.3001920413225889,
+          "calls": 1
+        }
+      }
+    },
+    {
+      "rows": 8192,
+      "context_rows": 6144,
+      "columns": 64,
+      "kind": "mixed",
+      "categories": 4096,
+      "classes": 2,
+      "task": "classification",
+      "sdm_public": {
+        "median_ms": 232.25015494972467,
+        "min_ms": 231.17044393438846,
+        "samples_ms": [
+          250.01735903788358,
+          232.25015494972467,
+          232.16481204144657,
+          233.10496902558953,
+          231.18217196315527,
+          232.59224893990904,
+          231.17044393438846
+        ],
+        "base_allocated_mib": 145.22607421875,
+        "peak_allocated_mib": 408.6142578125,
+        "incremental_peak_mib": 263.38818359375,
+        "peak_reserved_mib": 480.0
+      },
+      "sdm_raw": {
+        "median_ms": 220.78594099730253,
+        "min_ms": 219.22871097922325,
+        "samples_ms": [
+          234.17913902085274,
+          220.29560594819486,
+          221.7228829395026,
+          220.78594099730253,
+          221.6278249397874,
+          220.27800499927253,
+          219.22871097922325
+        ],
+        "base_allocated_mib": 145.22607421875,
+        "peak_allocated_mib": 402.791015625,
+        "incremental_peak_mib": 257.56494140625,
+        "peak_reserved_mib": 442.0
+      },
+      "variant_logit_max_abs_error": 0.0234375,
+      "variant_probability_max_abs_error": 0.00390625,
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 7.554783821105957,
+          "host_ms": 7.530461065471172,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 2.4948480129241943,
+          "host_ms": 2.4807939771562815,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0": {
+          "stream_ms": 33.41215991973877,
+          "host_ms": 14.47308307979256,
+          "calls": 8
+        },
+        "models.classification.row_embedding.col_layers.1": {
+          "stream_ms": 33.9704327583313,
+          "host_ms": 15.718647046014667,
+          "calls": 8
+        },
+        "models.classification.row_embedding.col_layers.2": {
+          "stream_ms": 33.813599586486816,
+          "host_ms": 16.098695690743625,
+          "calls": 8
+        },
+        "models.classification.row_embedding.row_layers.0": {
+          "stream_ms": 32.04614394903183,
+          "host_ms": 35.201144171878695,
+          "calls": 32
+        },
+        "models.classification.row_embedding.row_layers.1": {
+          "stream_ms": 31.616704046726227,
+          "host_ms": 26.149712270125747,
+          "calls": 32
+        },
+        "models.classification.row_embedding.row_layers.2": {
+          "stream_ms": 18.089568078517914,
+          "host_ms": 49.930592882446945,
+          "calls": 32
+        },
+        "models.classification.row_embedding": {
+          "stream_ms": 186.67050170898438,
+          "host_ms": 170.4862411133945,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.0": {
+          "stream_ms": 3.197983980178833,
+          "host_ms": 0.4769749939441681,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.1": {
+          "stream_ms": 3.185823917388916,
+          "host_ms": 0.9875979740172625,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.2": {
+          "stream_ms": 3.194943904876709,
+          "host_ms": 1.0826530633494258,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.3": {
+          "stream_ms": 3.1858880519866943,
+          "host_ms": 0.4774220287799835,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.4": {
+          "stream_ms": 3.1805760860443115,
+          "host_ms": 0.9760459652170539,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.5": {
+          "stream_ms": 3.179680109024048,
+          "host_ms": 1.0106690460816026,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.6": {
+          "stream_ms": 3.1897919178009033,
+          "host_ms": 0.4702709848061204,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.7": {
+          "stream_ms": 3.1848959922790527,
+          "host_ms": 1.0749889770522714,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.8": {
+          "stream_ms": 3.1865921020507812,
+          "host_ms": 0.9885419858619571,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.9": {
+          "stream_ms": 3.4735360145568848,
+          "host_ms": 0.4698859993368387,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.10": {
+          "stream_ms": 3.557408094406128,
+          "host_ms": 1.0270379716530442,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.11": {
+          "stream_ms": 1.2023040056228638,
+          "host_ms": 0.9235020261257887,
+          "calls": 1
+        },
+        "models.classification.icl_block": {
+          "stream_ms": 37.23868942260742,
+          "host_ms": 10.61738096177578,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.30582401156425476,
+          "host_ms": 0.29655895195901394,
+          "calls": 1
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,63 @@
+{
+  "environment": {
+    "torch": "2.14.0+cu130",
+    "python": "3.14.7",
+    "gpu": "NVIDIA GB10",
+    "revision": "b2c4da85e22d15feaa7e792ef84fe8cccd73a65e",
+    "sdm_diff": "",
+    "precision": "FP32 weights, FP16 CUDA autocast",
+    "scope": "raw model, numerical features, one table/estimator",
+    "warmups": 2,
+    "repeats": 3
+  },
+  "cases": [
+    {
+      "rows": 50000,
+      "columns": 64,
+      "context_rows": 37500,
+      "query_rows": 12500,
+      "raw": {
+        "median_ms": 2173.7501539755613,
+        "min_ms": 2172.0825319644064,
+        "samples_ms": [
+          2437.7473359927535,
+          2173.7501539755613,
+          2172.0825319644064
+        ],
+        "base_allocated_mib": 152.7060546875,
+        "peak_allocated_mib": 7854.56982421875,
+        "incremental_peak_mib": 7701.86376953125,
+        "peak_reserved_mib": 12058.0
+      },
+      "diagnostic_stage_ms": {
+        "row_embedding": 1546.259033203125,
+        "icl_block": 624.5344848632812
+      },
+      "finite": true
+    },
+    {
+      "rows": 100000,
+      "columns": 64,
+      "context_rows": 75000,
+      "query_rows": 25000,
+      "raw": {
+        "median_ms": 5222.281871945597,
+        "min_ms": 5218.197741894983,
+        "samples_ms": [
+          5419.8908030521125,
+          5222.281871945597,
+          5218.197741894983
+        ],
+        "base_allocated_mib": 165.29443359375,
+        "peak_allocated_mib": 8717.466796875,
+        "incremental_peak_mib": 8552.17236328125,
+        "peak_reserved_mib": 11354.0
+      },
+      "diagnostic_stage_ms": {
+        "row_embedding": 3035.246826171875,
+        "icl_block": 2197.376708984375
+      },
+      "finite": true
+    }
+  ]
+}

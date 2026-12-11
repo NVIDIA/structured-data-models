@@ -8,6 +8,8 @@ from typing import Any, Literal
 import torch
 from torch import Tensor
 
+from sdm._kernels import eager_transformer
+
 
 class RotaryEmbedding(torch.nn.Module):
     r"""Rotary Positional Embedding (RoPE) from the `"RoFormer: Enhanced
@@ -62,6 +64,8 @@ class RotaryEmbedding(torch.nn.Module):
             inv_freq,
             requires_grad=requires_grad,
         )
+        self.register_buffer("_cached_tables", None, persistent=False)
+        self._table_stamp: tuple[Any, ...] | None = None
 
     def forward(
         self,
@@ -83,6 +87,33 @@ class RotaryEmbedding(torch.nn.Module):
             raise ValueError(
                 f"Expected {self.channels} channels (got {x.size(-1)})"
             )
+        if (
+            pos is None
+            and self.layout == "split_half"
+            and self.rotary_channels == self.channels
+            and self.channels in {16, 32, 64, 128, 256}
+            and self.inv_freq.device == x.device
+            and self.inv_freq.dtype in {torch.float16, torch.float32}
+            and self.inv_freq.shape == (self.rotary_channels // 2,)
+            and self.inv_freq.is_contiguous()
+            and eager_transformer.supported(x)
+        ):
+            tracked = not self.inv_freq.is_inference()
+            stamp = (
+                self.inv_freq.data_ptr(),
+                self.inv_freq._version if tracked else None,
+                self.inv_freq.dtype,
+                self.inv_freq.device,
+            )
+            if not tracked or stamp != self._table_stamp:
+                self._cached_tables = None
+                self._table_stamp = stamp
+            out, table = eager_transformer.rotary(
+                x, self.inv_freq, self._cached_tables
+            )
+            if table is not self._cached_tables:
+                self._cached_tables = table
+            return out
         if pos is None:
             pos = torch.arange(
                 x.size(-3),

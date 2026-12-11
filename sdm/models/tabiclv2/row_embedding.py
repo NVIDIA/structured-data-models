@@ -13,6 +13,7 @@ import torch
 from torch import Tensor
 from torch.nn import Embedding, LayerNorm, ModuleList, Parameter
 
+from sdm._kernels import eager_transformer
 from sdm.cache import Cache, KVCacheEntry
 from sdm.models.tabiclv2.block import TabICLv2TransformerBlock
 from sdm.nn import InducedTransformerBlock, RotaryEmbedding
@@ -111,6 +112,18 @@ class RowEmbedding(torch.nn.Module):
         generator: torch.Generator | None = None,
     ) -> Tensor:  # [..., R, K * D]
         *B, R, C = x.size()
+        if (
+            cache is None
+            and type(self.norm) is LayerNorm
+            and train_mask is None
+            and max_keys is None
+            and (num_classes is None or num_classes <= self.num_classes)
+            and x.numel() >= 65_536
+            and torch.is_autocast_enabled(x.device.type)
+            and torch.get_autocast_dtype(x.device.type) == torch.float16
+            and eager_transformer.supported(x)
+        ):
+            return self._forward_chunked(x, y)
         R_train = y.size(-1)
         G, D = self.lin.in_features, self.lin.out_features
         K = self.readout_token.size(-2)
@@ -226,7 +239,7 @@ class RowEmbedding(torch.nn.Module):
         for i, row_layer in enumerate(self.row_layers):
             x = row_layer(
                 query=x[..., :K, :] if i == len(self.row_layers) - 1 else x,
-                key_value=x,  # [..., R, K + C, D]
+                key_value=x if i == len(self.row_layers) - 1 else None,
                 batch_size_limit="auto",
                 out=None
                 if torch.is_grad_enabled()
@@ -236,6 +249,63 @@ class RowEmbedding(torch.nn.Module):
             )  # [..., R, K + C, D] or [..., R, K, D]
 
         return self.norm(x).view(*B, R, K * D)  # [..., R, K * D]
+
+    def _forward_chunked(self, x: Tensor, y: Tensor) -> Tensor:
+        *batch, rows, columns = x.shape
+        train = y.size(-1)
+        group, channels = self.lin.in_features, self.lin.out_features
+        readouts = self.readout_token.size(0)
+        # Bound each stack's working set by the device's last-level cache.
+        cache_bytes = torch.cuda.get_device_properties(x.device).L2_cache_size
+        cells_per_chunk = cache_bytes // (3 * channels * 2)
+        column_chunk = max(8, min(columns, cells_per_chunk // rows))
+        row_chunk = min(512, max(128, cells_per_chunk // (2 * columns)))
+        shifts = 2 ** torch.arange(group, device=x.device)
+        index = (
+            torch.arange(columns, device=x.device)[:, None] + shifts
+        ) % columns
+        grouped = x[..., index].transpose(-2, -3)  # [..., C, R, G]
+        if self.y_emb is not None:
+            labels = self.y_emb(y).unsqueeze(-3)
+        else:
+            assert self.y_lin is not None
+            labels = self.y_lin(y.unsqueeze(-1)).unsqueeze(-3)
+        cells = torch.empty(
+            (*batch, rows, readouts + columns, channels),
+            device=x.device,
+            dtype=torch.float16,
+        )
+        for start in range(0, columns, column_chunk):
+            end = min(start + column_chunk, columns)
+            state = self.lin(grouped[..., start:end, :, :].contiguous())
+            state[..., :train, :] += labels.to(state.dtype)
+            for layer in self.col_layers:
+                state = layer(
+                    query=state, key_value=state[..., :train, :], out=state
+                )
+            cells[..., readouts + start : readouts + end, :] = state.transpose(
+                -2, -3
+            )
+        del state, labels, grouped
+        # CUDA autocast keeps the final LayerNorm output in FP32 before the
+        # dataset block adds target embeddings. Preserve that rounding point.
+        result = torch.empty(
+            (*batch, rows, readouts * channels),
+            device=x.device,
+            dtype=torch.float32,
+        )
+        for start in range(0, rows, row_chunk):
+            end = min(start + row_chunk, rows)
+            state = cells[..., start:end, :, :]
+            state[..., :readouts, :] = self.readout_token
+            for i, layer in enumerate(self.row_layers):
+                last = i == len(self.row_layers) - 1
+                query = state[..., :readouts, :] if last else state
+                state = layer(
+                    query=query, key_value=state if last else None, out=query
+                )
+            result[..., start:end, :] = self.norm(state).flatten(-2)
+        return result
 
 
 def _mixed_radix_bases(num_classes: int, max_classes: int) -> list[int]:

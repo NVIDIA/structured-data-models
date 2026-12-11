@@ -10,9 +10,42 @@ from typing import Any, cast
 
 import torch
 from torch.nn import GELU, LayerNorm, Linear, Sequential
+from torch.nn.modules import module as module_hooks
 
+from sdm._kernels.eager_transformer import layer_norm_cast, linear_gelu
 from sdm.nn import QASSMax, RotaryEmbedding, TransformerBlock
 from sdm.nn.attention_backend import AttentionBackend
+
+
+class _LayerNorm(LayerNorm):
+    def forward(self, input: torch.Tensor) -> torch.Tensor:  # noqa: A002
+        return layer_norm_cast(input, self.weight, self.bias, self.eps)
+
+
+class _MLP(Sequential):
+    def forward(self, input: torch.Tensor) -> torch.Tensor:  # noqa: A002
+        if len(self) != 4:
+            return super().forward(input)
+        norm, first, activation, last = self
+        if (
+            not torch.is_grad_enabled()
+            and input.is_cuda
+            and torch.is_autocast_enabled("cuda")
+            and torch.get_autocast_dtype("cuda") == torch.float16
+            and not module_hooks._global_forward_hooks
+            and not module_hooks._global_forward_pre_hooks
+            and type(first) is Linear
+            and type(activation) is GELU
+            and activation.approximate == "none"
+            and not any(
+                "forward" in layer.__dict__
+                or layer._forward_hooks
+                or layer._forward_pre_hooks
+                for layer in (first, activation)
+            )
+        ):
+            return last(linear_gelu(norm(input), first.weight, first.bias))
+        return super().forward(input)
 
 
 class TabICLv2TransformerBlock(TransformerBlock):
@@ -29,9 +62,9 @@ class TabICLv2TransformerBlock(TransformerBlock):
     ) -> None:
         factory_kwargs: dict[str, Any] = {"device": device, "dtype": dtype}
 
-        norm = LayerNorm(channels, bias=norm_bias, **factory_kwargs)
-        mlp = Sequential(
-            LayerNorm(channels, bias=norm_bias, **factory_kwargs),
+        norm = _LayerNorm(channels, bias=norm_bias, **factory_kwargs)
+        mlp = _MLP(
+            _LayerNorm(channels, bias=norm_bias, **factory_kwargs),
             Linear(channels, 2 * channels, **factory_kwargs),
             GELU(),
             Linear(2 * channels, channels, **factory_kwargs),

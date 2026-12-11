@@ -1,0 +1,4027 @@
+{
+  "environment": {
+    "torch": "2.14.0+cu130",
+    "cuda": "13.0",
+    "gpu": "NVIDIA GB10",
+    "python": "3.14.7",
+    "sdm_revision": "b2c4da85e22d15feaa7e792ef84fe8cccd73a65e",
+    "args": {
+      "rows": [
+        512,
+        2048,
+        8192
+      ],
+      "columns": [
+        16,
+        64
+      ],
+      "kinds": [
+        "numerical",
+        "categorical"
+      ],
+      "categories": [
+        16
+      ],
+      "classes": 2,
+      "task": "classification",
+      "repeats": 7,
+      "threads": 4,
+      "upstream": false,
+      "upstream_public": false,
+      "processors": true,
+      "variant": "baseline",
+      "column_chunk": 16,
+      "row_chunk": 256,
+      "profile": null,
+      "output": "/tmp/tabiclv2-library.json"
+    },
+    "precision": "FP32 weights and preprocessing; FP16 CUDA autocast",
+    "sdm_diff": "diff --git a/sdm/models/tabiclv2/row_embedding.py b/sdm/models/tabiclv2/row_embedding.py\nindex 895da58f7..b311803cc 100644\n--- a/sdm/models/tabiclv2/row_embedding.py\n+++ b/sdm/models/tabiclv2/row_embedding.py\n@@ -226,7 +226,7 @@ class RowEmbedding(torch.nn.Module):\n         for i, row_layer in enumerate(self.row_layers):\n             x = row_layer(\n                 query=x[..., :K, :] if i == len(self.row_layers) - 1 else x,\n-                key_value=x,  # [..., R, K + C, D]\n+                key_value=x if i == len(self.row_layers) - 1 else None,\n                 batch_size_limit=\"auto\",\n                 out=None\n                 if torch.is_grad_enabled()\ndiff --git a/sdm/processing/categorical/align.py b/sdm/processing/categorical/align.py\nindex 5ab4ce665..ffc06683a 100644\n--- a/sdm/processing/categorical/align.py\n+++ b/sdm/processing/categorical/align.py\n@@ -86,117 +86,107 @@ class AlignCategories(EnsembleProcessor):\n         self.min_frequency = min_frequency\n         self._categories: BufferList[BufferList[Tensor]] = BufferList()\n \n-    def _fit_column(\n+    def _fit_columns(\n         self,\n-        input_categories: Tensor,\n-        codes: Tensor,\n+        table: TableTensor,\n         *,\n         align_codes: bool,\n-    ) -> tuple[tuple[Tensor, ...], Tensor | None]:\n+    ) -> tuple[tuple[tuple[Tensor, ...], ...], Tensor | None]:\n+        codes = table.categorical.code\n+        if codes.dim() == 2:\n+            codes = codes.unsqueeze(0)\n+        assert codes.dim() == 3 or codes.size(-1) == 0\n+        categories = tuple(_iter_categories(table.categorical))\n+        lengths = [category.numel() for category in categories]\n+        total = sum(lengths)\n         batch_size = codes.size(0)\n-        if input_categories.numel() == 0:\n-            aligned_codes = torch.full_like(codes, -1) if align_codes else None\n-            return (input_categories,) * batch_size, aligned_codes\n+        if total == 0:\n+            return (categories,) * batch_size, (\n+                torch.full_like(codes, -1) if align_codes else None\n+            )\n \n+        # Flatten column-local category codes into one disjoint vocabulary.\n+        boundaries = [0]\n+        for length in lengths:\n+            boundaries.append(boundaries[-1] + length)\n+        offsets = torch.tensor(boundaries, device=codes.device)\n         mask = codes >= 0\n-        indices = codes.clamp_min(0).long()\n-        # Count categories independently per batch: [B, N] -> [B, K].\n-        counts = codes.new_zeros((batch_size, input_categories.numel()))\n-        counts.scatter_add_(1, indices, mask.to(codes.dtype))\n-\n-        if self.sort_by == \"frequency\":\n-            order = counts.argsort(dim=1, descending=True, stable=True)\n-            ordered_categories = input_categories\n-        elif self.sort_by == \"value\":\n-            if (\n-                input_categories.is_cuda\n-                and input_categories.dtype in _UNSIGNED_DTYPES\n-            ):\n-                key = input_categories.to(torch.int64)\n-                if input_categories.dtype == torch.uint64:\n-                    # Map unsigned integer order onto signed integer order.\n-                    key = key.bitwise_xor(torch.iinfo(torch.int64).min)\n-                perm = key.argsort()\n-                ordered_categories = input_categories.index_select(0, perm)\n+        # Otherwise a code outside its vocabulary could map to another column.\n+        if (codes >= offsets.diff()).any():\n+            raise ValueError(\"Categorical code exceeds its column vocabulary\")\n+        indices = torch.where(mask, codes.long() + offsets[:-1], 0).flatten(1)\n+        counts = codes.new_zeros((batch_size, total))\n+        counts.scatter_add_(1, indices, mask.to(codes.dtype).flatten(1))\n+\n+        orders = []\n+        ordered_categories = []\n+        for i, category in enumerate(categories):\n+            if self.sort_by == \"frequency\":\n+                order = counts[:, boundaries[i] : boundaries[i + 1]].argsort(\n+                    dim=1,\n+                    descending=True,\n+                    stable=True,\n+                )\n+                ordered_categories.append(category)\n+            elif self.sort_by == \"value\":\n+                if category.is_cuda and category.dtype in _UNSIGNED_DTYPES:\n+                    key = category.to(torch.int64)\n+                    if category.dtype == torch.uint64:\n+                        key = key.bitwise_xor(torch.iinfo(torch.int64).min)\n+                    perm = key.argsort()\n+                    ordered_categories.append(category.index_select(0, perm))\n+                else:\n+                    ordered, perm = category.sort()\n+                    ordered_categories.append(ordered)\n+                order = perm.expand(batch_size, -1)\n             else:\n-                ordered_categories, perm = input_categories.sort()\n-            order = perm.expand(batch_size, -1)\n-        else:\n-            assert self.sort_by == \"code\"\n-            order = torch.arange(\n-                input_categories.numel(),\n-                device=codes.device,\n-            ).expand(batch_size, -1)\n-            ordered_categories = input_categories\n-\n+                assert self.sort_by == \"code\"\n+                order = torch.arange(lengths[i], device=codes.device).expand(\n+                    batch_size,\n+                    -1,\n+                )\n+                ordered_categories.append(category)\n+            orders.append(order + boundaries[i])\n+        order = torch.cat(orders, dim=1)\n         observed = counts.gather(1, order) >= self.min_frequency\n-        # Only ragged vocabularies require per-batch materialization.\n-        fitted_categories = []\n+        prefix = torch.nn.functional.pad(\n+            observed.cumsum(dim=1, dtype=codes.dtype),\n+            (1, 0),\n+        )\n+        column_prefix = prefix.index_select(1, offsets)\n+        # Ragged vocabulary sizes cross the API boundary together, once.\n+        kept = column_prefix.diff(dim=1).flatten().tolist()\n+        selected = order[observed].split(kept)\n+        categories_by_batch = []\n         for batch_index in range(batch_size):\n-            selected_indices = order[batch_index, observed[batch_index]]\n-            if (\n-                selected_indices.numel() == input_categories.numel()\n-                and self.sort_by != \"frequency\"\n-            ):\n-                fitted_categories.append(ordered_categories)\n-            elif (\n-                input_categories.dtype in _UNSIGNED_DTYPES\n-                and input_categories.is_cpu\n-            ):\n-                # PyTorch CPU index_select is not implemented for these dtypes.\n-                fitted_categories.append(input_categories[selected_indices])\n-            else:\n-                fitted_categories.append(\n-                    input_categories.index_select(0, selected_indices)\n-                )\n-\n+            batch_categories = []\n+            for i, category in enumerate(categories):\n+                index = batch_index * len(categories) + i\n+                if kept[index] == lengths[i] and self.sort_by != \"frequency\":\n+                    batch_categories.append(ordered_categories[i])\n+                else:\n+                    local = selected[index] - boundaries[i]\n+                    if category.dtype in _UNSIGNED_DTYPES and category.is_cpu:\n+                        batch_categories.append(category[local])\n+                    else:\n+                        batch_categories.append(\n+                            category.index_select(0, local)\n+                        )\n+            categories_by_batch.append(tuple(batch_categories))\n+        fitted_categories = tuple(categories_by_batch)\n         if not align_codes:\n-            return tuple(fitted_categories), None\n+            return fitted_categories, None\n \n-        rank = observed.cumsum(dim=1, dtype=codes.dtype) - 1\n+        starts = column_prefix[:, :-1].repeat_interleave(\n+            torch.tensor(lengths, device=codes.device),\n+            dim=1,\n+            output_size=total,\n+        )\n+        rank = prefix[:, 1:] - starts - 1\n         lookup = torch.full_like(counts, -1)\n         lookup.scatter_(1, order, torch.where(observed, rank, -1))\n-        aligned_codes = torch.where(mask, lookup.gather(1, indices), -1)\n-        return tuple(fitted_categories), aligned_codes\n-\n-    def _fit_columns(\n-        self,\n-        table: TableTensor,\n-        *,\n-        align_codes: bool,\n-    ) -> tuple[tuple[tuple[Tensor, ...], ...], Tensor | None]:\n-        codes = table.categorical.code\n-        if codes.dim() == 2:\n-            codes = codes.unsqueeze(0)\n-        assert codes.dim() == 3 or codes.size(-1) == 0\n-        aligned_codes = torch.full_like(codes, -1) if align_codes else None\n-\n-        # Accumulate ragged vocabularies in batch-major order: [batch][column].\n-        categories_by_batch: list[list[Tensor]] = [\n-            [] for _ in range(codes.size(0))\n-        ]\n-        for column_index, input_categories in enumerate(\n-            _iter_categories(table.categorical)\n-        ):\n-            fitted_categories, aligned_column_codes = self._fit_column(\n-                input_categories=input_categories,\n-                codes=codes[..., column_index],\n-                align_codes=align_codes,\n-            )\n-            if aligned_codes is not None:\n-                assert aligned_column_codes is not None\n-                aligned_codes[..., column_index] = aligned_column_codes\n-            for batch_categories, column_categories in zip(\n-                categories_by_batch,\n-                fitted_categories,\n-                strict=True,\n-            ):\n-                batch_categories.append(column_categories)\n-\n-        fitted_categories = tuple(\n-            tuple(batch_categories) for batch_categories in categories_by_batch\n-        )\n-        return fitted_categories, aligned_codes\n+        aligned = lookup.gather(1, indices).view_as(codes)\n+        return fitted_categories, torch.where(mask, aligned, -1)\n \n     def _fit_and_align(\n         self,\n@@ -359,8 +349,8 @@ class AlignCategories(EnsembleProcessor):\n             [category.numel() for category in input_categories]\n         )\n \n-    @staticmethod\n     def _category_lookup(\n+        self,\n         input_categories: Tensor,\n         fitted_categories: Tensor,\n         codes: Tensor,\n@@ -377,14 +367,17 @@ class AlignCategories(EnsembleProcessor):\n             comparable_categories = comparable_categories.to(torch.int64)\n             sorted_categories = sorted_categories.to(torch.int64)\n \n-        sorted_categories, perm = sorted_categories.sort()\n+        perm = None\n+        if self.sort_by != \"value\" or input_categories.dtype == torch.uint64:\n+            sorted_categories, perm = sorted_categories.sort()\n         position = torch.searchsorted(\n             sorted_categories,\n             comparable_categories,\n         )\n         position = position.clamp(max=sorted_categories.numel() - 1)\n         match = sorted_categories[position] == comparable_categories\n-        return torch.where(match, perm[position].to(codes.dtype), -1)\n+        result = position if perm is None else perm[position]\n+        return torch.where(match, result.to(codes.dtype), -1)\n \n     def _align_to_categories(\n         self,\n@@ -461,23 +454,38 @@ class AlignCategories(EnsembleProcessor):\n         ):\n             lookups_by_column[column_index][column_categories] = lookup\n \n-        for column_index, input_categories in enumerate(\n-            _iter_categories(table.categorical)\n-        ):\n-            if input_categories.numel() == 0:\n-                continue\n-            lookup_by_categories = lookups_by_column[column_index]\n-            lookups = [\n-                lookup_by_categories[batch_categories[column_index]]\n-                for batch_categories in fitted_categories\n-            ]\n-            column_codes = codes[..., column_index]\n-            mask = column_codes >= 0\n-            lookup = torch.stack(lookups)\n-            indices = column_codes.clamp_min(0).long()\n-            aligned_codes[..., column_index] = torch.where(\n+        categories = tuple(_iter_categories(table.categorical))\n+        lengths = [category.numel() for category in categories]\n+        total = sum(lengths)\n+        if total > 0:\n+            offsets = []\n+            offset = 0\n+            for length in lengths:\n+                offsets.append(offset)\n+                offset += length\n+            limits = torch.tensor(lengths, device=codes.device)\n+            if (codes >= limits).any():\n+                raise ValueError(\n+                    \"Categorical code exceeds its column vocabulary\"\n+                )\n+            lookup = torch.stack(\n+                [\n+                    torch.cat(\n+                        [\n+                            lookups_by_column[i][batch_categories[i]]\n+                            for i, length in enumerate(lengths)\n+                            if length > 0\n+                        ]\n+                    )\n+                    for batch_categories in fitted_categories\n+                ]\n+            )\n+            mask = codes >= 0\n+            indices = codes.long() + torch.tensor(offsets, device=codes.device)\n+            indices = torch.where(mask, indices, 0).flatten(1)\n+            aligned_codes = torch.where(\n                 mask,\n-                lookup.gather(1, indices),\n+                lookup.gather(1, indices).view_as(codes),\n                 -1,\n             )\n \n"
+  },
+  "cases": [
+    {
+      "rows": 512,
+      "context_rows": 384,
+      "columns": 16,
+      "kind": "numerical",
+      "categories": 0,
+      "classes": 2,
+      "task": "classification",
+      "sdm_public": {
+        "median_ms": 13.52444605436176,
+        "min_ms": 12.77646399103105,
+        "samples_ms": [
+          17.104416037909687,
+          13.633982045575976,
+          12.899999972432852,
+          13.52444605436176,
+          12.77646399103105,
+          12.827008962631226,
+          13.777501066215336
+        ],
+        "base_allocated_mib": 140.1865234375,
+        "peak_allocated_mib": 165.486328125,
+        "incremental_peak_mib": 25.2998046875,
+        "peak_reserved_mib": 180.0
+      },
+      "sdm_raw": {
+        "median_ms": 7.851218921132386,
+        "min_ms": 7.596003939397633,
+        "samples_ms": [
+          10.334137943573296,
+          7.750354940071702,
+          7.996882079169154,
+          7.851218921132386,
+          7.602899917401373,
+          8.285664953291416,
+          7.596003939397633
+        ],
+        "base_allocated_mib": 140.1865234375,
+        "peak_allocated_mib": 165.40771484375,
+        "incremental_peak_mib": 25.22119140625,
+        "peak_reserved_mib": 180.0
+      },
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 4.177184104919434,
+          "host_ms": 4.155328962951899,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 0.7019519805908203,
+          "host_ms": 0.690109096467495,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0.inducing_block": {
+          "stream_ms": 0.5528320074081421,
+          "host_ms": 0.5411980673670769,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0.output_block": {
+          "stream_ms": 0.40643200278282166,
+          "host_ms": 0.24665507953613997,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0": {
+          "stream_ms": 0.988864004611969,
+          "host_ms": 0.8413249161094427,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1.inducing_block": {
+          "stream_ms": 0.2820799946784973,
+          "host_ms": 0.3635670291259885,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1.output_block": {
+          "stream_ms": 0.38150399923324585,
+          "host_ms": 0.21827092859894037,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1": {
+          "stream_ms": 0.6658560037612915,
+          "host_ms": 0.6228620186448097,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2.inducing_block": {
+          "stream_ms": 0.28224000334739685,
+          "host_ms": 0.34643092658370733,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2.output_block": {
+          "stream_ms": 0.37296000123023987,
+          "host_ms": 0.21699198987334967,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2": {
+          "stream_ms": 0.6576640009880066,
+          "host_ms": 0.6026700139045715,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.0": {
+          "stream_ms": 0.6698560118675232,
+          "host_ms": 0.3210859140381217,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.1": {
+          "stream_ms": 0.66975998878479,
+          "host_ms": 0.30188693199306726,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.2": {
+          "stream_ms": 0.5193279981613159,
+          "host_ms": 0.3445269539952278,
+          "calls": 1
+        },
+        "models.classification.row_embedding": {
+          "stream_ms": 4.3566718101501465,
+          "host_ms": 3.322836011648178,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.0": {
+          "stream_ms": 0.3012160062789917,
+          "host_ms": 0.34412695094943047,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.1": {
+          "stream_ms": 0.29308798909187317,
+          "host_ms": 0.3191189607605338,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.2": {
+          "stream_ms": 0.2940160036087036,
+          "host_ms": 0.31198293436318636,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.3": {
+          "stream_ms": 0.29228800535202026,
+          "host_ms": 0.3140140324831009,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.4": {
+          "stream_ms": 0.2950719892978668,
+          "host_ms": 0.30611094553023577,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.5": {
+          "stream_ms": 0.28598400950431824,
+          "host_ms": 0.3062869654968381,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.6": {
+          "stream_ms": 0.2890560030937195,
+          "host_ms": 0.3046869533136487,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.7": {
+          "stream_ms": 0.2839359939098358,
+          "host_ms": 0.3068950027227402,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.8": {
+          "stream_ms": 0.2890239953994751,
+          "host_ms": 0.30150299426168203,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.9": {
+          "stream_ms": 0.2921279966831207,
+          "host_ms": 0.30393502674996853,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.10": {
+          "stream_ms": 0.2889919877052307,
+          "host_ms": 0.3182709915563464,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.11": {
+          "stream_ms": 0.24694399535655975,
+          "host_ms": 0.3171190619468689,
+          "calls": 1
+        },
+        "models.classification.icl_block": {
+          "stream_ms": 3.5216000080108643,
+          "host_ms": 4.075600067153573,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.2828480005264282,
+          "host_ms": 0.27459091506898403,
+          "calls": 1
+        }
+      },
+      "sdm_processors": {
+        "AlignCategories.fit_transform_ensemble": {
+          "stream_ms": 0.631168007850647,
+          "host_ms": 0.6195330061018467,
+          "calls": 1
+        },
+        "ShuffleCategories.fit_transform_ensemble": {
+          "stream_ms": 0.4235840141773224,
+          "host_ms": 0.4138869699090719,
+          "calls": 1
+        },
+        "Sequential.fit_transform_ensemble": {
+          "stream_ms": 6.836927890777588,
+          "host_ms": 6.810455117374659,
+          "calls": 4
+        },
+        "StypeDispatch.fit_transform_ensemble": {
+          "stream_ms": 3.509600064717233,
+          "host_ms": 3.4923871280625463,
+          "calls": 3
+        },
+        "ImputeMean.fit_transform": {
+          "stream_ms": 0.15478399395942688,
+          "host_ms": 0.14750298578292131,
+          "calls": 1
+        },
+        "EnsembleProcessorAdapter.fit_transform_ensemble": {
+          "stream_ms": 1.057695996016264,
+          "host_ms": 1.0272770887240767,
+          "calls": 5
+        },
+        "DropConstantColumns.fit_transform_ensemble": {
+          "stream_ms": 0.14176000654697418,
+          "host_ms": 0.13505492825061083,
+          "calls": 1
+        },
+        "Standardize.fit_transform": {
+          "stream_ms": 0.15760000050067902,
+          "host_ms": 0.15052803792059422,
+          "calls": 1
+        },
+        "Clip.transform": {
+          "stream_ms": 0.06838399916887283,
+          "host_ms": 0.05755200982093811,
+          "calls": 2
+        },
+        "Identity.transform": {
+          "stream_ms": 0.020480000413954258,
+          "host_ms": 0.01055991742759943,
+          "calls": 2
+        },
+        "Choice.fit_transform_ensemble": {
+          "stream_ms": 0.23004800081253052,
+          "host_ms": 0.22324698511511087,
+          "calls": 1
+        },
+        "ClipSigma.fit_transform": {
+          "stream_ms": 0.34172800183296204,
+          "host_ms": 0.33367902506142855,
+          "calls": 1
+        },
+        "ShuffleColumns.fit_transform_ensemble": {
+          "stream_ms": 0.4449920058250427,
+          "host_ms": 0.43539004400372505,
+          "calls": 1
+        },
+        "StypeDispatch.transform_ensemble": {
+          "stream_ms": 0.8543360140174627,
+          "host_ms": 0.8433889597654343,
+          "calls": 2
+        },
+        "ImputeMean.transform": {
+          "stream_ms": 0.04553600028157234,
+          "host_ms": 0.03915198612958193,
+          "calls": 1
+        },
+        "EnsembleProcessorAdapter.transform_ensemble": {
+          "stream_ms": 0.3228799980133772,
+          "host_ms": 0.29195204842835665,
+          "calls": 5
+        },
+        "DropConstantColumns.transform_ensemble": {
+          "stream_ms": 0.014783999882638454,
+          "host_ms": 0.009664101526141167,
+          "calls": 1
+        },
+        "Standardize.transform": {
+          "stream_ms": 0.038943998515605927,
+          "host_ms": 0.0347519526258111,
+          "calls": 1
+        },
+        "Choice.transform_ensemble": {
+          "stream_ms": 0.1664000004529953,
+          "host_ms": 0.16012706328183413,
+          "calls": 1
+        },
+        "ClipSigma.transform": {
+          "stream_ms": 0.07308799773454666,
+          "host_ms": 0.06736000068485737,
+          "calls": 1
+        },
+        "ShuffleColumns.transform_ensemble": {
+          "stream_ms": 0.19439999759197235,
+          "host_ms": 0.18755090422928333,
+          "calls": 1
+        },
+        "Sequential.transform_ensemble": {
+          "stream_ms": 1.642304003238678,
+          "host_ms": 1.630473998375237,
+          "calls": 2
+        },
+        "TaskDispatch.transform": {
+          "stream_ms": 0.201536001637578,
+          "host_ms": 0.1906869001686573,
+          "calls": 2
+        },
+        "AverageEstimators.transform": {
+          "stream_ms": 0.07689599692821503,
+          "host_ms": 0.07078389171510935,
+          "calls": 1
+        },
+        "Softmax.transform": {
+          "stream_ms": 0.053119998425245285,
+          "host_ms": 0.047103967517614365,
+          "calls": 1
+        },
+        "EnsembleProcessorAdapter.transform": {
+          "stream_ms": 0.16495999693870544,
+          "host_ms": 0.15950296074151993,
+          "calls": 1
+        },
+        "Sequential.transform": {
+          "stream_ms": 0.33820798993110657,
+          "host_ms": 0.33227098174393177,
+          "calls": 1
+        }
+      }
+    },
+    {
+      "rows": 512,
+      "context_rows": 384,
+      "columns": 16,
+      "kind": "categorical",
+      "categories": 16,
+      "classes": 2,
+      "task": "classification",
+      "sdm_public": {
+        "median_ms": 15.591158997267485,
+        "min_ms": 15.181384049355984,
+        "samples_ms": [
+          19.50543199200183,
+          16.909905010834336,
+          15.261287102475762,
+          15.181384049355984,
+          15.229734941385686,
+          15.591158997267485,
+          15.874213073402643
+        ],
+        "base_allocated_mib": 140.1884765625,
+        "peak_allocated_mib": 165.49755859375,
+        "incremental_peak_mib": 25.30908203125,
+        "peak_reserved_mib": 180.0
+      },
+      "sdm_raw": {
+        "median_ms": 7.667651982046664,
+        "min_ms": 7.545492029748857,
+        "samples_ms": [
+          10.403368971310556,
+          7.667651982046664,
+          7.58305995259434,
+          8.191346074454486,
+          7.5487400172278285,
+          8.277809014543891,
+          7.545492029748857
+        ],
+        "base_allocated_mib": 140.1884765625,
+        "peak_allocated_mib": 165.40966796875,
+        "incremental_peak_mib": 25.22119140625,
+        "peak_reserved_mib": 180.0
+      },
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 5.373983860015869,
+          "host_ms": 5.353931919671595,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 1.744928002357483,
+          "host_ms": 1.7309540417045355,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0.inducing_block": {
+          "stream_ms": 0.441567987203598,
+          "host_ms": 0.4308780189603567,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0.output_block": {
+          "stream_ms": 0.40854400396347046,
+          "host_ms": 0.23983896244317293,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0": {
+          "stream_ms": 0.8755840063095093,
+          "host_ms": 0.7232929347082973,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1.inducing_block": {
+          "stream_ms": 0.29020801186561584,
+          "host_ms": 0.3588789841160178,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1.output_block": {
+          "stream_ms": 0.3803200125694275,
+          "host_ms": 0.21865498274564743,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1": {
+          "stream_ms": 0.6729599833488464,
+          "host_ms": 0.6219020579010248,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2.inducing_block": {
+          "stream_ms": 0.282368004322052,
+          "host_ms": 0.34921395126730204,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2.output_block": {
+          "stream_ms": 0.4025920033454895,
+          "host_ms": 0.3294069319963455,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2": {
+          "stream_ms": 0.6872640252113342,
+          "host_ms": 0.7204769644886255,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.0": {
+          "stream_ms": 0.6769599914550781,
+          "host_ms": 0.3261910751461983,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.1": {
+          "stream_ms": 0.6668480038642883,
+          "host_ms": 0.3018710995092988,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.2": {
+          "stream_ms": 0.5132160186767578,
+          "host_ms": 0.33540697768330574,
+          "calls": 1
+        },
+        "models.classification.row_embedding": {
+          "stream_ms": 4.282976150512695,
+          "host_ms": 3.3286280231550336,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.0": {
+          "stream_ms": 0.30108800530433655,
+          "host_ms": 0.3315509529784322,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.1": {
+          "stream_ms": 0.28908801078796387,
+          "host_ms": 0.335389981046319,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.2": {
+          "stream_ms": 0.28390398621559143,
+          "host_ms": 0.3051350358873606,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.3": {
+          "stream_ms": 0.28598400950431824,
+          "host_ms": 0.30236702878028154,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.4": {
+          "stream_ms": 0.2919679880142212,
+          "host_ms": 0.3061270108446479,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.5": {
+          "stream_ms": 0.28591999411582947,
+          "host_ms": 0.302847009152174,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.6": {
+          "stream_ms": 0.2850239872932434,
+          "host_ms": 0.3013419918715954,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.7": {
+          "stream_ms": 0.27878400683403015,
+          "host_ms": 0.30947092454880476,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.8": {
+          "stream_ms": 0.286080002784729,
+          "host_ms": 0.2996310358867049,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.9": {
+          "stream_ms": 0.2808000147342682,
+          "host_ms": 0.2960310084745288,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.10": {
+          "stream_ms": 0.2889919877052307,
+          "host_ms": 0.3080309834331274,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.11": {
+          "stream_ms": 0.25305598974227905,
+          "host_ms": 0.31906994991004467,
+          "calls": 1
+        },
+        "models.classification.icl_block": {
+          "stream_ms": 3.4815359115600586,
+          "host_ms": 4.012672929093242,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.28911998867988586,
+          "host_ms": 0.28051098342984915,
+          "calls": 1
+        }
+      },
+      "sdm_processors": {
+        "AlignCategories.fit_transform_ensemble": {
+          "stream_ms": 1.5236160159111023,
+          "host_ms": 1.5013380907475948,
+          "calls": 2
+        },
+        "ShuffleCategories.fit_transform_ensemble": {
+          "stream_ms": 0.42467200756073,
+          "host_ms": 0.4150059539824724,
+          "calls": 1
+        },
+        "Sequential.fit_transform_ensemble": {
+          "stream_ms": 9.294847965240479,
+          "host_ms": 9.262027917429805,
+          "calls": 5
+        },
+        "StypeDispatch.fit_transform_ensemble": {
+          "stream_ms": 4.800256013870239,
+          "host_ms": 4.782718955539167,
+          "calls": 3
+        },
+        "ToNumerical.transform": {
+          "stream_ms": 0.25756800174713135,
+          "host_ms": 0.24292792659252882,
+          "calls": 2
+        },
+        "EnsembleProcessorAdapter.fit_transform_ensemble": {
+          "stream_ms": 1.2227839939296246,
+          "host_ms": 1.1899461969733238,
+          "calls": 6
+        },
+        "ImputeMean.fit_transform": {
+          "stream_ms": 0.1600320041179657,
+          "host_ms": 0.15272002201527357,
+          "calls": 1
+        },
+        "DropConstantColumns.fit_transform_ensemble": {
+          "stream_ms": 0.14291200041770935,
+          "host_ms": 0.13480009511113167,
+          "calls": 1
+        },
+        "Standardize.fit_transform": {
+          "stream_ms": 0.16444799304008484,
+          "host_ms": 0.15851098578423262,
+          "calls": 1
+        },
+        "Clip.transform": {
+          "stream_ms": 0.06832000240683556,
+          "host_ms": 0.0575199956074357,
+          "calls": 2
+        },
+        "Identity.transform": {
+          "stream_ms": 0.021631999872624874,
+          "host_ms": 0.011135940439999104,
+          "calls": 2
+        },
+        "Choice.fit_transform_ensemble": {
+          "stream_ms": 0.22495999932289124,
+          "host_ms": 0.21868699695914984,
+          "calls": 1
+        },
+        "ClipSigma.fit_transform": {
+          "stream_ms": 0.3386560082435608,
+          "host_ms": 0.3310699248686433,
+          "calls": 1
+        },
+        "ShuffleColumns.fit_transform_ensemble": {
+          "stream_ms": 0.4310399889945984,
+          "host_ms": 0.421967008151114,
+          "calls": 1
+        },
+        "AlignCategories.transform_ensemble": {
+          "stream_ms": 0.8712639808654785,
+          "host_ms": 0.861132051795721,
+          "calls": 1
+        },
+        "EnsembleProcessorAdapter.transform_ensemble": {
+          "stream_ms": 0.46982399746775627,
+          "host_ms": 0.43799798004329205,
+          "calls": 6
+        },
+        "Sequential.transform_ensemble": {
+          "stream_ms": 3.838304102420807,
+          "host_ms": 3.818738041445613,
+          "calls": 3
+        },
+        "StypeDispatch.transform_ensemble": {
+          "stream_ms": 1.9957440495491028,
+          "host_ms": 1.9826641073450446,
+          "calls": 2
+        },
+        "ImputeMean.transform": {
+          "stream_ms": 0.043455999344587326,
+          "host_ms": 0.037776073440909386,
+          "calls": 1
+        },
+        "DropConstantColumns.transform_ensemble": {
+          "stream_ms": 0.014208000153303146,
+          "host_ms": 0.009168055839836597,
+          "calls": 1
+        },
+        "Standardize.transform": {
+          "stream_ms": 0.041760001331567764,
+          "host_ms": 0.03636803012341261,
+          "calls": 1
+        },
+        "Choice.transform_ensemble": {
+          "stream_ms": 0.16182400286197662,
+          "host_ms": 0.1555680064484477,
+          "calls": 1
+        },
+        "ClipSigma.transform": {
+          "stream_ms": 0.0759039968252182,
+          "host_ms": 0.07006304804235697,
+          "calls": 1
+        },
+        "ShuffleColumns.transform_ensemble": {
+          "stream_ms": 0.19465599954128265,
+          "host_ms": 0.1878399634733796,
+          "calls": 1
+        },
+        "TaskDispatch.transform": {
+          "stream_ms": 0.20239999517798424,
+          "host_ms": 0.19111891742795706,
+          "calls": 2
+        },
+        "AverageEstimators.transform": {
+          "stream_ms": 0.07817599922418594,
+          "host_ms": 0.07196806836873293,
+          "calls": 1
+        },
+        "Softmax.transform": {
+          "stream_ms": 0.05193600058555603,
+          "host_ms": 0.046064029447734356,
+          "calls": 1
+        },
+        "EnsembleProcessorAdapter.transform": {
+          "stream_ms": 0.16419200599193573,
+          "host_ms": 0.1584310084581375,
+          "calls": 1
+        },
+        "Sequential.transform": {
+          "stream_ms": 0.3388800024986267,
+          "host_ms": 0.33286307007074356,
+          "calls": 1
+        }
+      }
+    },
+    {
+      "rows": 512,
+      "context_rows": 384,
+      "columns": 64,
+      "kind": "numerical",
+      "categories": 0,
+      "classes": 2,
+      "task": "classification",
+      "sdm_public": {
+        "median_ms": 21.627840003930032,
+        "min_ms": 21.468625054694712,
+        "samples_ms": [
+          30.46001505572349,
+          23.18434603512287,
+          22.440557018853724,
+          21.544351940974593,
+          21.54633600730449,
+          21.627840003930032,
+          21.468625054694712
+        ],
+        "base_allocated_mib": 140.3740234375,
+        "peak_allocated_mib": 227.3623046875,
+        "incremental_peak_mib": 86.98828125,
+        "peak_reserved_mib": 324.0
+      },
+      "sdm_raw": {
+        "median_ms": 16.73405000474304,
+        "min_ms": 15.890053007751703,
+        "samples_ms": [
+          22.998683038167655,
+          17.45619100984186,
+          16.82625792454928,
+          15.893028932623565,
+          16.73405000474304,
+          15.890053007751703,
+          15.950580942444503
+        ],
+        "base_allocated_mib": 140.3740234375,
+        "peak_allocated_mib": 227.09619140625,
+        "incremental_peak_mib": 86.72216796875,
+        "peak_reserved_mib": 322.0
+      },
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 4.158944129943848,
+          "host_ms": 4.142000922001898,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 0.7113919854164124,
+          "host_ms": 0.7007650565356016,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0.inducing_block": {
+          "stream_ms": 0.704800009727478,
+          "host_ms": 0.45396597124636173,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0.output_block": {
+          "stream_ms": 1.6130880117416382,
+          "host_ms": 0.23772695567458868,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0": {
+          "stream_ms": 2.32041597366333,
+          "host_ms": 0.7453410653397441,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1.inducing_block": {
+          "stream_ms": 0.6855999827384949,
+          "host_ms": 0.36334292963147163,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1.output_block": {
+          "stream_ms": 1.6253119707107544,
+          "host_ms": 0.2218709560111165,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1": {
+          "stream_ms": 2.3132479190826416,
+          "host_ms": 0.6267339922487736,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2.inducing_block": {
+          "stream_ms": 0.7114560008049011,
+          "host_ms": 0.34314999356865883,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2.output_block": {
+          "stream_ms": 1.6109119653701782,
+          "host_ms": 0.21943997126072645,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2": {
+          "stream_ms": 2.32476806640625,
+          "host_ms": 0.6043980829417706,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.0": {
+          "stream_ms": 2.210848093032837,
+          "host_ms": 0.34630298614501953,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.1": {
+          "stream_ms": 2.1925439834594727,
+          "host_ms": 0.294559053145349,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.2": {
+          "stream_ms": 1.0906239748001099,
+          "host_ms": 0.33553503453731537,
+          "calls": 1
+        },
+        "models.classification.row_embedding": {
+          "stream_ms": 12.694944381713867,
+          "host_ms": 3.2550599426031113,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.0": {
+          "stream_ms": 0.3235839903354645,
+          "host_ms": 0.3546070074662566,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.1": {
+          "stream_ms": 0.3043839931488037,
+          "host_ms": 0.6671649171039462,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.2": {
+          "stream_ms": 0.30028799176216125,
+          "host_ms": 0.3475509583950043,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.3": {
+          "stream_ms": 0.3041920065879822,
+          "host_ms": 0.3150389529764652,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.4": {
+          "stream_ms": 0.2942720055580139,
+          "host_ms": 0.3148630494251847,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.5": {
+          "stream_ms": 0.30035200715065,
+          "host_ms": 0.3177579492330551,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.6": {
+          "stream_ms": 0.2991040050983429,
+          "host_ms": 0.3111989935860038,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.7": {
+          "stream_ms": 0.2951039969921112,
+          "host_ms": 0.4706860054284334,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.8": {
+          "stream_ms": 0.3022400140762329,
+          "host_ms": 0.3234070027247071,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.9": {
+          "stream_ms": 0.30137598514556885,
+          "host_ms": 0.32431900035589933,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.10": {
+          "stream_ms": 0.3000960052013397,
+          "host_ms": 0.309038907289505,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.11": {
+          "stream_ms": 0.267551988363266,
+          "host_ms": 0.34719903487712145,
+          "calls": 1
+        },
+        "models.classification.icl_block": {
+          "stream_ms": 3.665695905685425,
+          "host_ms": 4.72905405331403,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.3049919903278351,
+          "host_ms": 0.2954229712486267,
+          "calls": 1
+        }
+      },
+      "sdm_processors": {
+        "AlignCategories.fit_transform_ensemble": {
+          "stream_ms": 0.7113919854164124,
+          "host_ms": 0.6998219760134816,
+          "calls": 1
+        },
+        "ShuffleCategories.fit_transform_ensemble": {
+          "stream_ms": 0.43647998571395874,
+          "host_ms": 0.4264939343556762,
+          "calls": 1
+        },
+        "Sequential.fit_transform_ensemble": {
+          "stream_ms": 7.145376205444336,
+          "host_ms": 7.166421972215176,
+          "calls": 4
+        },
+        "StypeDispatch.fit_transform_ensemble": {
+          "stream_ms": 3.6505919713526964,
+          "host_ms": 3.6726100370287895,
+          "calls": 3
+        },
+        "ImputeMean.fit_transform": {
+          "stream_ms": 0.16697600483894348,
+          "host_ms": 0.160672003403306,
+          "calls": 1
+        },
+        "EnsembleProcessorAdapter.fit_transform_ensemble": {
+          "stream_ms": 1.1076799966394901,
+          "host_ms": 1.0788768995553255,
+          "calls": 5
+        },
+        "DropConstantColumns.fit_transform_ensemble": {
+          "stream_ms": 0.16044799983501434,
+          "host_ms": 0.15342410188168287,
+          "calls": 1
+        },
+        "Standardize.fit_transform": {
+          "stream_ms": 0.16809600591659546,
+          "host_ms": 0.15787198208272457,
+          "calls": 1
+        },
+        "Clip.transform": {
+          "stream_ms": 0.06697599962353706,
+          "host_ms": 0.060399994254112244,
+          "calls": 2
+        },
+        "Identity.transform": {
+          "stream_ms": 0.026463999412953854,
+          "host_ms": 0.010895892046391964,
+          "calls": 2
+        },
+        "Choice.fit_transform_ensemble": {
+          "stream_ms": 0.23401600122451782,
+          "host_ms": 0.227662967517972,
+          "calls": 1
+        },
+        "ClipSigma.fit_transform": {
+          "stream_ms": 0.3688960075378418,
+          "host_ms": 0.3610230050981045,
+          "calls": 1
+        },
+        "ShuffleColumns.fit_transform_ensemble": {
+          "stream_ms": 0.4505600035190582,
+          "host_ms": 0.4412139533087611,
+          "calls": 1
+        },
+        "StypeDispatch.transform_ensemble": {
+          "stream_ms": 0.8769280007109046,
+          "host_ms": 0.8659650338813663,
+          "calls": 2
+        },
+        "ImputeMean.transform": {
+          "stream_ms": 0.04732799902558327,
+          "host_ms": 0.04167994484305382,
+          "calls": 1
+        },
+        "EnsembleProcessorAdapter.transform_ensemble": {
+          "stream_ms": 0.3190720025449991,
+          "host_ms": 0.2940001431852579,
+          "calls": 5
+        },
+        "DropConstantColumns.transform_ensemble": {
+          "stream_ms": 0.0144640002399683,
+          "host_ms": 0.009551993571221828,
+          "calls": 1
+        },
+        "Standardize.transform": {
+          "stream_ms": 0.04198399931192398,
+          "host_ms": 0.03662402741611004,
+          "calls": 1
+        },
+        "Choice.transform_ensemble": {
+          "stream_ms": 0.16476799547672272,
+          "host_ms": 0.15871901996433735,
+          "calls": 1
+        },
+        "ClipSigma.transform": {
+          "stream_ms": 0.07500799745321274,
+          "host_ms": 0.06910390220582485,
+          "calls": 1
+        },
+        "ShuffleColumns.transform_ensemble": {
+          "stream_ms": 0.210207998752594,
+          "host_ms": 0.20324706565588713,
+          "calls": 1
+        },
+        "Sequential.transform_ensemble": {
+          "stream_ms": 1.6750720143318176,
+          "host_ms": 1.6645221039652824,
+          "calls": 2
+        },
+        "TaskDispatch.transform": {
+          "stream_ms": 0.19529600534588099,
+          "host_ms": 0.18447893671691418,
+          "calls": 2
+        },
+        "AverageEstimators.transform": {
+          "stream_ms": 0.07747200131416321,
+          "host_ms": 0.07123197428882122,
+          "calls": 1
+        },
+        "Softmax.transform": {
+          "stream_ms": 0.04940799996256828,
+          "host_ms": 0.043823965825140476,
+          "calls": 1
+        },
+        "EnsembleProcessorAdapter.transform": {
+          "stream_ms": 0.15919999778270721,
+          "host_ms": 0.15379092656075954,
+          "calls": 1
+        },
+        "Sequential.transform": {
+          "stream_ms": 0.32867199182510376,
+          "host_ms": 0.32287801150232553,
+          "calls": 1
+        }
+      }
+    },
+    {
+      "rows": 512,
+      "context_rows": 384,
+      "columns": 64,
+      "kind": "categorical",
+      "categories": 16,
+      "classes": 2,
+      "task": "classification",
+      "sdm_public": {
+        "median_ms": 27.579706045798957,
+        "min_ms": 26.81102103088051,
+        "samples_ms": [
+          35.85785103496164,
+          28.794549056328833,
+          27.765225037001073,
+          26.84215607587248,
+          27.579706045798957,
+          27.086427086032927,
+          26.81102103088051
+        ],
+        "base_allocated_mib": 140.3818359375,
+        "peak_allocated_mib": 227.40283203125,
+        "incremental_peak_mib": 87.02099609375,
+        "peak_reserved_mib": 324.0
+      },
+      "sdm_raw": {
+        "median_ms": 16.147651942446828,
+        "min_ms": 15.99966804496944,
+        "samples_ms": [
+          23.246810073032975,
+          16.147651942446828,
+          16.92886499222368,
+          16.90064207650721,
+          15.99966804496944,
+          16.031300998292863,
+          16.01710799150169
+        ],
+        "base_allocated_mib": 140.3818359375,
+        "peak_allocated_mib": 227.10400390625,
+        "incremental_peak_mib": 86.72216796875,
+        "peak_reserved_mib": 324.0
+      },
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 6.78707218170166,
+          "host_ms": 6.767398910596967,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 3.5337600708007812,
+          "host_ms": 3.52000305429101,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0.inducing_block": {
+          "stream_ms": 0.7129920125007629,
+          "host_ms": 0.453470041975379,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0.output_block": {
+          "stream_ms": 1.577280044555664,
+          "host_ms": 0.2529909834265709,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0": {
+          "stream_ms": 2.2926080226898193,
+          "host_ms": 0.7600130047649145,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1.inducing_block": {
+          "stream_ms": 0.6867520213127136,
+          "host_ms": 0.3679030342027545,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1.output_block": {
+          "stream_ms": 1.5751680135726929,
+          "host_ms": 0.2243350027129054,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1": {
+          "stream_ms": 2.2644801139831543,
+          "host_ms": 0.6357899401336908,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2.inducing_block": {
+          "stream_ms": 0.6907839775085449,
+          "host_ms": 0.3572620917111635,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2.output_block": {
+          "stream_ms": 1.5842880010604858,
+          "host_ms": 0.21425599697977304,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2": {
+          "stream_ms": 2.277631998062134,
+          "host_ms": 0.6120140897110105,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.0": {
+          "stream_ms": 2.2150719165802,
+          "host_ms": 0.3553749993443489,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.1": {
+          "stream_ms": 2.2929279804229736,
+          "host_ms": 0.3130550030618906,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.2": {
+          "stream_ms": 1.4524799585342407,
+          "host_ms": 0.33785507548600435,
+          "calls": 1
+        },
+        "models.classification.row_embedding": {
+          "stream_ms": 13.074591636657715,
+          "host_ms": 3.313810913823545,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.0": {
+          "stream_ms": 0.3093760013580322,
+          "host_ms": 0.35828689578920603,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.1": {
+          "stream_ms": 0.3054719865322113,
+          "host_ms": 0.3206710098311305,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.2": {
+          "stream_ms": 0.3002240061759949,
+          "host_ms": 0.31521404162049294,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.3": {
+          "stream_ms": 0.3582080006599426,
+          "host_ms": 0.3230230649933219,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.4": {
+          "stream_ms": 0.4280959963798523,
+          "host_ms": 0.30404701828956604,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.5": {
+          "stream_ms": 0.30847999453544617,
+          "host_ms": 0.29423891101032495,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.6": {
+          "stream_ms": 0.389631986618042,
+          "host_ms": 0.30236702878028154,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.7": {
+          "stream_ms": 0.31648001074790955,
+          "host_ms": 0.30899106059223413,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.8": {
+          "stream_ms": 0.29820799827575684,
+          "host_ms": 0.29318302404135466,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.9": {
+          "stream_ms": 0.29417601227760315,
+          "host_ms": 0.3035190748050809,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.10": {
+          "stream_ms": 0.30320000648498535,
+          "host_ms": 0.3181749489158392,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.11": {
+          "stream_ms": 0.2531839907169342,
+          "host_ms": 0.3182539949193597,
+          "calls": 1
+        },
+        "models.classification.icl_block": {
+          "stream_ms": 3.9402880668640137,
+          "host_ms": 4.073280957527459,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.2829119861125946,
+          "host_ms": 0.274303019978106,
+          "calls": 1
+        }
+      },
+      "sdm_processors": {
+        "AlignCategories.fit_transform_ensemble": {
+          "stream_ms": 2.7274559140205383,
+          "host_ms": 2.7041499270126224,
+          "calls": 2
+        },
+        "ShuffleCategories.fit_transform_ensemble": {
+          "stream_ms": 0.43539199233055115,
+          "host_ms": 0.4263190785422921,
+          "calls": 1
+        },
+        "Sequential.fit_transform_ensemble": {
+          "stream_ms": 11.960928082466125,
+          "host_ms": 11.928965104743838,
+          "calls": 5
+        },
+        "StypeDispatch.fit_transform_ensemble": {
+          "stream_ms": 6.135967969894409,
+          "host_ms": 6.116425036452711,
+          "calls": 3
+        },
+        "ToNumerical.transform": {
+          "stream_ms": 0.26816000044345856,
+          "host_ms": 0.25396794080734253,
+          "calls": 2
+        },
+        "EnsembleProcessorAdapter.fit_transform_ensemble": {
+          "stream_ms": 1.263872005045414,
+          "host_ms": 1.2182829668745399,
+          "calls": 6
+        },
+        "ImputeMean.fit_transform": {
+          "stream_ms": 0.1648319959640503,
+          "host_ms": 0.15782390255481005,
+          "calls": 1
+        },
+        "DropConstantColumns.fit_transform_ensemble": {
+          "stream_ms": 0.15052799880504608,
+          "host_ms": 0.14350400306284428,
+          "calls": 1
+        },
+        "Standardize.fit_transform": {
+          "stream_ms": 0.15852800011634827,
+          "host_ms": 0.15201501082628965,
+          "calls": 1
+        },
+        "Clip.transform": {
+          "stream_ms": 0.07129600271582603,
+          "host_ms": 0.059935031458735466,
+          "calls": 2
+        },
+        "Identity.transform": {
+          "stream_ms": 0.021247999742627144,
+          "host_ms": 0.010767951607704163,
+          "calls": 2
+        },
+        "Choice.fit_transform_ensemble": {
+          "stream_ms": 0.231455996632576,
+          "host_ms": 0.2249759854748845,
+          "calls": 1
+        },
+        "ClipSigma.fit_transform": {
+          "stream_ms": 0.34838399291038513,
+          "host_ms": 0.3408310003578663,
+          "calls": 1
+        },
+        "ShuffleColumns.fit_transform_ensemble": {
+          "stream_ms": 0.45603200793266296,
+          "host_ms": 0.4462059587240219,
+          "calls": 1
+        },
+        "AlignCategories.transform_ensemble": {
+          "stream_ms": 2.502592086791992,
+          "host_ms": 2.491783001460135,
+          "calls": 1
+        },
+        "EnsembleProcessorAdapter.transform_ensemble": {
+          "stream_ms": 0.48179199546575546,
+          "host_ms": 0.45086187310516834,
+          "calls": 6
+        },
+        "Sequential.transform_ensemble": {
+          "stream_ms": 7.190208196640015,
+          "host_ms": 7.175381877459586,
+          "calls": 3
+        },
+        "StypeDispatch.transform_ensemble": {
+          "stream_ms": 3.6691200137138367,
+          "host_ms": 3.6581618478521705,
+          "calls": 2
+        },
+        "ImputeMean.transform": {
+          "stream_ms": 0.046431999653577805,
+          "host_ms": 0.041056075133383274,
+          "calls": 1
+        },
+        "DropConstantColumns.transform_ensemble": {
+          "stream_ms": 0.013952000066637993,
+          "host_ms": 0.00903999898582697,
+          "calls": 1
+        },
+        "Standardize.transform": {
+          "stream_ms": 0.04185599833726883,
+          "host_ms": 0.03649597056210041,
+          "calls": 1
+        },
+        "Choice.transform_ensemble": {
+          "stream_ms": 0.17856000363826752,
+          "host_ms": 0.17212703824043274,
+          "calls": 1
+        },
+        "ClipSigma.transform": {
+          "stream_ms": 0.07731200009584427,
+          "host_ms": 0.07131195161491632,
+          "calls": 1
+        },
+        "ShuffleColumns.transform_ensemble": {
+          "stream_ms": 0.21081599593162537,
+          "host_ms": 0.20355195738375187,
+          "calls": 1
+        },
+        "TaskDispatch.transform": {
+          "stream_ms": 0.21011200547218323,
+          "host_ms": 0.19782304298132658,
+          "calls": 2
+        },
+        "AverageEstimators.transform": {
+          "stream_ms": 0.08262400329113007,
+          "host_ms": 0.07483200170099735,
+          "calls": 1
+        },
+        "Softmax.transform": {
+          "stream_ms": 0.05241600051522255,
+          "host_ms": 0.04705600440502167,
+          "calls": 1
+        },
+        "EnsembleProcessorAdapter.transform": {
+          "stream_ms": 0.16582399606704712,
+          "host_ms": 0.16020704060792923,
+          "calls": 1
+        },
+        "Sequential.transform": {
+          "stream_ms": 0.3484160006046295,
+          "host_ms": 0.34243008121848106,
+          "calls": 1
+        }
+      }
+    },
+    {
+      "rows": 2048,
+      "context_rows": 1536,
+      "columns": 16,
+      "kind": "numerical",
+      "categories": 0,
+      "classes": 2,
+      "task": "classification",
+      "sdm_public": {
+        "median_ms": 28.335510985925794,
+        "min_ms": 27.494681999087334,
+        "samples_ms": [
+          35.887818899936974,
+          29.10946006886661,
+          28.05304795037955,
+          28.355829999782145,
+          28.335510985925794,
+          27.494681999087334,
+          28.31509499810636
+        ],
+        "base_allocated_mib": 140.39013671875,
+        "peak_allocated_mib": 242.4443359375,
+        "incremental_peak_mib": 102.05419921875,
+        "peak_reserved_mib": 312.0
+      },
+      "sdm_raw": {
+        "median_ms": 23.004057933576405,
+        "min_ms": 22.2942529944703,
+        "samples_ms": [
+          29.88083299715072,
+          23.164345999248326,
+          22.723147994838655,
+          22.619292023591697,
+          22.2942529944703,
+          23.004057933576405,
+          23.10882695019245
+        ],
+        "base_allocated_mib": 140.39013671875,
+        "peak_allocated_mib": 242.173828125,
+        "incremental_peak_mib": 101.78369140625,
+        "peak_reserved_mib": 312.0
+      },
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 4.18943977355957,
+          "host_ms": 4.169969004578888,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 0.6999679803848267,
+          "host_ms": 0.6890849908813834,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0.inducing_block": {
+          "stream_ms": 0.5952960252761841,
+          "host_ms": 0.48372603487223387,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0.output_block": {
+          "stream_ms": 1.5372480154037476,
+          "host_ms": 0.24079903960227966,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0": {
+          "stream_ms": 2.135040044784546,
+          "host_ms": 0.7796450518071651,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1.inducing_block": {
+          "stream_ms": 0.5873600244522095,
+          "host_ms": 0.3647980047389865,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1.output_block": {
+          "stream_ms": 1.5385279655456543,
+          "host_ms": 0.22219191305339336,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1": {
+          "stream_ms": 2.128351926803589,
+          "host_ms": 0.6316619692370296,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2.inducing_block": {
+          "stream_ms": 0.5883200168609619,
+          "host_ms": 0.34158292692154646,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2.output_block": {
+          "stream_ms": 1.5434240102767944,
+          "host_ms": 0.21470303181558847,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2": {
+          "stream_ms": 2.1341118812561035,
+          "host_ms": 0.5976289976388216,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.0": {
+          "stream_ms": 3.174367904663086,
+          "host_ms": 0.3544309874996543,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.1": {
+          "stream_ms": 3.156287908554077,
+          "host_ms": 0.2904149005189538,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.2": {
+          "stream_ms": 2.013216018676758,
+          "host_ms": 0.3503980115056038,
+          "calls": 1
+        },
+        "models.classification.row_embedding": {
+          "stream_ms": 15.03929615020752,
+          "host_ms": 3.311763983219862,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.0": {
+          "stream_ms": 0.622655987739563,
+          "host_ms": 0.32359897159039974,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.1": {
+          "stream_ms": 0.641215980052948,
+          "host_ms": 0.31092704739421606,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.2": {
+          "stream_ms": 0.6320000290870667,
+          "host_ms": 0.30695798341184855,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.3": {
+          "stream_ms": 0.6308799982070923,
+          "host_ms": 0.29657490085810423,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.4": {
+          "stream_ms": 0.6309760212898254,
+          "host_ms": 0.290815019980073,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.5": {
+          "stream_ms": 0.6279360055923462,
+          "host_ms": 0.3131669946014881,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.6": {
+          "stream_ms": 0.6227520108222961,
+          "host_ms": 0.2964949235320091,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.7": {
+          "stream_ms": 0.6330559849739075,
+          "host_ms": 0.4645420704036951,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.8": {
+          "stream_ms": 0.6318399906158447,
+          "host_ms": 0.3188470145687461,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.9": {
+          "stream_ms": 0.6267520189285278,
+          "host_ms": 0.30622200574725866,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.10": {
+          "stream_ms": 0.6309760212898254,
+          "host_ms": 0.3086070064455271,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.11": {
+          "stream_ms": 0.36774399876594543,
+          "host_ms": 0.3495829878374934,
+          "calls": 1
+        },
+        "models.classification.icl_block": {
+          "stream_ms": 7.391104221343994,
+          "host_ms": 4.218016052618623,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.2959679961204529,
+          "host_ms": 0.28679799288511276,
+          "calls": 1
+        }
+      },
+      "sdm_processors": {
+        "AlignCategories.fit_transform_ensemble": {
+          "stream_ms": 0.6629440188407898,
+          "host_ms": 0.6510530365630984,
+          "calls": 1
+        },
+        "ShuffleCategories.fit_transform_ensemble": {
+          "stream_ms": 0.43670400977134705,
+          "host_ms": 0.4270230419933796,
+          "calls": 1
+        },
+        "Sequential.fit_transform_ensemble": {
+          "stream_ms": 6.9594879150390625,
+          "host_ms": 6.933542084880173,
+          "calls": 4
+        },
+        "StypeDispatch.fit_transform_ensemble": {
+          "stream_ms": 3.5685758804902434,
+          "host_ms": 3.550355089828372,
+          "calls": 3
+        },
+        "ImputeMean.fit_transform": {
+          "stream_ms": 0.164000004529953,
+          "host_ms": 0.15710294246673584,
+          "calls": 1
+        },
+        "EnsembleProcessorAdapter.fit_transform_ensemble": {
+          "stream_ms": 1.0871040225028992,
+          "host_ms": 1.0573561303317547,
+          "calls": 5
+        },
+        "DropConstantColumns.fit_transform_ensemble": {
+          "stream_ms": 0.14396800100803375,
+          "host_ms": 0.1371350372210145,
+          "calls": 1
+        },
+        "Standardize.fit_transform": {
+          "stream_ms": 0.16128000617027283,
+          "host_ms": 0.15451095532625914,
+          "calls": 1
+        },
+        "Clip.transform": {
+          "stream_ms": 0.06905600056052208,
+          "host_ms": 0.058527919463813305,
+          "calls": 2
+        },
+        "Identity.transform": {
+          "stream_ms": 0.021247999742627144,
+          "host_ms": 0.010911026038229465,
+          "calls": 2
+        },
+        "Choice.fit_transform_ensemble": {
+          "stream_ms": 0.22278399765491486,
+          "host_ms": 0.21630292758345604,
+          "calls": 1
+        },
+        "ClipSigma.fit_transform": {
+          "stream_ms": 0.33801600337028503,
+          "host_ms": 0.3411188954487443,
+          "calls": 1
+        },
+        "ShuffleColumns.fit_transform_ensemble": {
+          "stream_ms": 0.43539199233055115,
+          "host_ms": 0.4262230359017849,
+          "calls": 1
+        },
+        "StypeDispatch.transform_ensemble": {
+          "stream_ms": 0.8535679774358869,
+          "host_ms": 0.8426369167864323,
+          "calls": 2
+        },
+        "ImputeMean.transform": {
+          "stream_ms": 0.045471999794244766,
+          "host_ms": 0.0397759722545743,
+          "calls": 1
+        },
+        "EnsembleProcessorAdapter.transform_ensemble": {
+          "stream_ms": 0.31344000436365604,
+          "host_ms": 0.28812699019908905,
+          "calls": 5
+        },
+        "DropConstantColumns.transform_ensemble": {
+          "stream_ms": 0.01375999953597784,
+          "host_ms": 0.008767936378717422,
+          "calls": 1
+        },
+        "Standardize.transform": {
+          "stream_ms": 0.040063999593257904,
+          "host_ms": 0.03472005482763052,
+          "calls": 1
+        },
+        "Choice.transform_ensemble": {
+          "stream_ms": 0.16096000373363495,
+          "host_ms": 0.1548150321468711,
+          "calls": 1
+        },
+        "ClipSigma.transform": {
+          "stream_ms": 0.07398399710655212,
+          "host_ms": 0.06827199831604958,
+          "calls": 1
+        },
+        "ShuffleColumns.transform_ensemble": {
+          "stream_ms": 0.19891199469566345,
+          "host_ms": 0.19195093773305416,
+          "calls": 1
+        },
+        "Sequential.transform_ensemble": {
+          "stream_ms": 1.6394879817962646,
+          "host_ms": 1.6289219493046403,
+          "calls": 2
+        },
+        "TaskDispatch.transform": {
+          "stream_ms": 0.2005759971216321,
+          "host_ms": 0.18934393301606178,
+          "calls": 2
+        },
+        "AverageEstimators.transform": {
+          "stream_ms": 0.07542400062084198,
+          "host_ms": 0.06937503349035978,
+          "calls": 1
+        },
+        "Softmax.transform": {
+          "stream_ms": 0.05212799832224846,
+          "host_ms": 0.04617602098733187,
+          "calls": 1
+        },
+        "EnsembleProcessorAdapter.transform": {
+          "stream_ms": 0.16358399391174316,
+          "host_ms": 0.15783996786922216,
+          "calls": 1
+        },
+        "Sequential.transform": {
+          "stream_ms": 0.3330560028553009,
+          "host_ms": 0.32708700746297836,
+          "calls": 1
+        }
+      }
+    },
+    {
+      "rows": 2048,
+      "context_rows": 1536,
+      "columns": 16,
+      "kind": "categorical",
+      "categories": 16,
+      "classes": 2,
+      "task": "classification",
+      "sdm_public": {
+        "median_ms": 30.825902009382844,
+        "min_ms": 30.717630055733025,
+        "samples_ms": [
+          39.317582035437226,
+          30.99545300938189,
+          30.92478110920638,
+          30.825902009382844,
+          30.800541979260743,
+          30.717630055733025,
+          30.808605952188373
+        ],
+        "base_allocated_mib": 140.39208984375,
+        "peak_allocated_mib": 242.45556640625,
+        "incremental_peak_mib": 102.0634765625,
+        "peak_reserved_mib": 312.0
+      },
+      "sdm_raw": {
+        "median_ms": 23.104969994165003,
+        "min_ms": 22.32236508280039,
+        "samples_ms": [
+          29.233586974442005,
+          23.77851994242519,
+          22.32236508280039,
+          22.776476107537746,
+          22.63999602291733,
+          23.104969994165003,
+          23.119802004657686
+        ],
+        "base_allocated_mib": 140.39208984375,
+        "peak_allocated_mib": 242.17578125,
+        "incremental_peak_mib": 101.78369140625,
+        "peak_reserved_mib": 312.0
+      },
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 5.388512134552002,
+          "host_ms": 5.369244026951492,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 1.7592320442199707,
+          "host_ms": 1.7463939730077982,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0.inducing_block": {
+          "stream_ms": 0.5921919941902161,
+          "host_ms": 0.4647820023819804,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0.output_block": {
+          "stream_ms": 1.5495680570602417,
+          "host_ms": 0.25012705009430647,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0": {
+          "stream_ms": 2.144160032272339,
+          "host_ms": 0.7751010125502944,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1.inducing_block": {
+          "stream_ms": 0.5802559852600098,
+          "host_ms": 0.3647500416263938,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1.output_block": {
+          "stream_ms": 1.549504041671753,
+          "host_ms": 0.22798299323767424,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1": {
+          "stream_ms": 2.1322240829467773,
+          "host_ms": 0.6368769099935889,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2.inducing_block": {
+          "stream_ms": 0.5853440165519714,
+          "host_ms": 0.3555829171091318,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2.output_block": {
+          "stream_ms": 1.5691519975662231,
+          "host_ms": 0.4232620121911168,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2": {
+          "stream_ms": 2.156831979751587,
+          "host_ms": 0.8215330308303237,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.0": {
+          "stream_ms": 3.142751932144165,
+          "host_ms": 0.3454069374129176,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.1": {
+          "stream_ms": 3.1367359161376953,
+          "host_ms": 0.3022389719262719,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.2": {
+          "stream_ms": 2.022559881210327,
+          "host_ms": 0.338973943144083,
+          "calls": 1
+        },
+        "models.classification.row_embedding": {
+          "stream_ms": 15.031264305114746,
+          "host_ms": 3.5216830438002944,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.0": {
+          "stream_ms": 0.6287360191345215,
+          "host_ms": 0.33959909342229366,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.1": {
+          "stream_ms": 0.6290879845619202,
+          "host_ms": 0.3149739932268858,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.2": {
+          "stream_ms": 0.6328960061073303,
+          "host_ms": 0.31329505145549774,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.3": {
+          "stream_ms": 0.6298879981040955,
+          "host_ms": 0.30332698952406645,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.4": {
+          "stream_ms": 0.634880006313324,
+          "host_ms": 0.3002550220116973,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.5": {
+          "stream_ms": 0.6330559849739075,
+          "host_ms": 0.30279892962425947,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.6": {
+          "stream_ms": 0.6349440217018127,
+          "host_ms": 0.3082540351897478,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.7": {
+          "stream_ms": 0.6546559929847717,
+          "host_ms": 0.30838302336633205,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.8": {
+          "stream_ms": 0.8164799809455872,
+          "host_ms": 0.30582293402403593,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.9": {
+          "stream_ms": 0.8733440041542053,
+          "host_ms": 0.3075990825891495,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.10": {
+          "stream_ms": 0.6471999883651733,
+          "host_ms": 0.3148469841107726,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.11": {
+          "stream_ms": 0.37699198722839355,
+          "host_ms": 0.34238200169056654,
+          "calls": 1
+        },
+        "models.classification.icl_block": {
+          "stream_ms": 7.880767822265625,
+          "host_ms": 4.111057030968368,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.28387200832366943,
+          "host_ms": 0.2786068944260478,
+          "calls": 1
+        }
+      },
+      "sdm_processors": {
+        "AlignCategories.fit_transform_ensemble": {
+          "stream_ms": 1.5420159697532654,
+          "host_ms": 1.519130077213049,
+          "calls": 2
+        },
+        "ShuffleCategories.fit_transform_ensemble": {
+          "stream_ms": 0.43958398699760437,
+          "host_ms": 0.4303191090002656,
+          "calls": 1
+        },
+        "Sequential.fit_transform_ensemble": {
+          "stream_ms": 9.409823894500732,
+          "host_ms": 9.382046991959214,
+          "calls": 5
+        },
+        "StypeDispatch.fit_transform_ensemble": {
+          "stream_ms": 4.858175992965698,
+          "host_ms": 4.83937410172075,
+          "calls": 3
+        },
+        "ToNumerical.transform": {
+          "stream_ms": 0.2550399899482727,
+          "host_ms": 0.24076795671135187,
+          "calls": 2
+        },
+        "EnsembleProcessorAdapter.fit_transform_ensemble": {
+          "stream_ms": 1.245055977255106,
+          "host_ms": 1.20735599193722,
+          "calls": 6
+        },
+        "ImputeMean.fit_transform": {
+          "stream_ms": 0.17369599640369415,
+          "host_ms": 0.16615900676697493,
+          "calls": 1
+        },
+        "DropConstantColumns.fit_transform_ensemble": {
+          "stream_ms": 0.1440960019826889,
+          "host_ms": 0.13679894618690014,
+          "calls": 1
+        },
+        "Standardize.fit_transform": {
+          "stream_ms": 0.15795199573040009,
+          "host_ms": 0.1511040609329939,
+          "calls": 1
+        },
+        "Clip.transform": {
+          "stream_ms": 0.06745599955320358,
+          "host_ms": 0.05678401794284582,
+          "calls": 2
+        },
+        "Identity.transform": {
+          "stream_ms": 0.020608000457286835,
+          "host_ms": 0.010558986105024815,
+          "calls": 2
+        },
+        "Choice.fit_transform_ensemble": {
+          "stream_ms": 0.2252800017595291,
+          "host_ms": 0.21875102538615465,
+          "calls": 1
+        },
+        "ClipSigma.fit_transform": {
+          "stream_ms": 0.35343998670578003,
+          "host_ms": 0.3452310338616371,
+          "calls": 1
+        },
+        "ShuffleColumns.fit_transform_ensemble": {
+          "stream_ms": 0.42771199345588684,
+          "host_ms": 0.4185109864920378,
+          "calls": 1
+        },
+        "AlignCategories.transform_ensemble": {
+          "stream_ms": 0.8820480108261108,
+          "host_ms": 0.872077071107924,
+          "calls": 1
+        },
+        "EnsembleProcessorAdapter.transform_ensemble": {
+          "stream_ms": 0.47046399489045143,
+          "host_ms": 0.4393899580463767,
+          "calls": 6
+        },
+        "Sequential.transform_ensemble": {
+          "stream_ms": 3.857055902481079,
+          "host_ms": 3.8408340187743306,
+          "calls": 3
+        },
+        "StypeDispatch.transform_ensemble": {
+          "stream_ms": 2.000447928905487,
+          "host_ms": 1.98914494831115,
+          "calls": 2
+        },
+        "ImputeMean.transform": {
+          "stream_ms": 0.04310400038957596,
+          "host_ms": 0.037536025047302246,
+          "calls": 1
+        },
+        "DropConstantColumns.transform_ensemble": {
+          "stream_ms": 0.014240000396966934,
+          "host_ms": 0.009007984772324562,
+          "calls": 1
+        },
+        "Standardize.transform": {
+          "stream_ms": 0.04089599847793579,
+          "host_ms": 0.03548804670572281,
+          "calls": 1
+        },
+        "Choice.transform_ensemble": {
+          "stream_ms": 0.16102400422096252,
+          "host_ms": 0.15519896987825632,
+          "calls": 1
+        },
+        "ClipSigma.transform": {
+          "stream_ms": 0.08236800134181976,
+          "host_ms": 0.07614400237798691,
+          "calls": 1
+        },
+        "ShuffleColumns.transform_ensemble": {
+          "stream_ms": 0.19782400131225586,
+          "host_ms": 0.19075104501098394,
+          "calls": 1
+        },
+        "TaskDispatch.transform": {
+          "stream_ms": 0.20358399860560894,
+          "host_ms": 0.19108597189188004,
+          "calls": 2
+        },
+        "AverageEstimators.transform": {
+          "stream_ms": 0.07849600166082382,
+          "host_ms": 0.07124792318791151,
+          "calls": 1
+        },
+        "Softmax.transform": {
+          "stream_ms": 0.05318399891257286,
+          "host_ms": 0.047328067012131214,
+          "calls": 1
+        },
+        "EnsembleProcessorAdapter.transform": {
+          "stream_ms": 0.1650560051202774,
+          "host_ms": 0.15903892926871777,
+          "calls": 1
+        },
+        "Sequential.transform": {
+          "stream_ms": 0.3381119966506958,
+          "host_ms": 0.331806018948555,
+          "calls": 1
+        }
+      }
+    },
+    {
+      "rows": 2048,
+      "context_rows": 1536,
+      "columns": 64,
+      "kind": "numerical",
+      "categories": 0,
+      "classes": 2,
+      "task": "classification",
+      "sdm_public": {
+        "median_ms": 77.18140899669379,
+        "min_ms": 76.1806609807536,
+        "samples_ms": [
+          95.4158219974488,
+          77.9901099158451,
+          77.18140899669379,
+          77.01014599297196,
+          76.1806609807536,
+          76.98843406978995,
+          77.35110505018383
+        ],
+        "base_allocated_mib": 141.14013671875,
+        "peak_allocated_mib": 482.9453125,
+        "incremental_peak_mib": 341.80517578125,
+        "peak_reserved_mib": 768.0
+      },
+      "sdm_raw": {
+        "median_ms": 71.32717501372099,
+        "min_ms": 69.71686100587249,
+        "samples_ms": [
+          88.09552888851613,
+          71.47798989899457,
+          71.16899907123297,
+          71.16951199714094,
+          71.32717501372099,
+          71.39261392876506,
+          69.71686100587249
+        ],
+        "base_allocated_mib": 141.14013671875,
+        "peak_allocated_mib": 481.9248046875,
+        "incremental_peak_mib": 340.78466796875,
+        "peak_reserved_mib": 766.0
+      },
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 4.238976001739502,
+          "host_ms": 4.219184047542512,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 0.7261120080947876,
+          "host_ms": 0.7148450240492821,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0.inducing_block": {
+          "stream_ms": 2.573375940322876,
+          "host_ms": 0.4696620162576437,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0.output_block": {
+          "stream_ms": 8.174816131591797,
+          "host_ms": 0.24342304095625877,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0": {
+          "stream_ms": 10.750687599182129,
+          "host_ms": 0.7654370274394751,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1.inducing_block": {
+          "stream_ms": 2.5716800689697266,
+          "host_ms": 0.37523102946579456,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1.output_block": {
+          "stream_ms": 8.55571174621582,
+          "host_ms": 0.22377492859959602,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1": {
+          "stream_ms": 11.130080223083496,
+          "host_ms": 0.6435980321839452,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2.inducing_block": {
+          "stream_ms": 2.8062078952789307,
+          "host_ms": 0.3371658967807889,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2.output_block": {
+          "stream_ms": 8.255743980407715,
+          "host_ms": 0.2220640890300274,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2": {
+          "stream_ms": 11.064640045166016,
+          "host_ms": 0.5980620626360178,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.0": {
+          "stream_ms": 12.929471969604492,
+          "host_ms": 0.34332694485783577,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.1": {
+          "stream_ms": 12.285599708557129,
+          "host_ms": 0.30073500238358974,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.2": {
+          "stream_ms": 5.316895961761475,
+          "host_ms": 0.7342530880123377,
+          "calls": 1
+        },
+        "models.classification.row_embedding": {
+          "stream_ms": 64.3814697265625,
+          "host_ms": 3.7151220021769404,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.0": {
+          "stream_ms": 0.6533120274543762,
+          "host_ms": 0.3725739661604166,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.1": {
+          "stream_ms": 0.6392319798469543,
+          "host_ms": 0.3323829732835293,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.2": {
+          "stream_ms": 0.6361920237541199,
+          "host_ms": 0.3012309316545725,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.3": {
+          "stream_ms": 0.6483839750289917,
+          "host_ms": 0.31617400236427784,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.4": {
+          "stream_ms": 0.6441599726676941,
+          "host_ms": 0.3123990027233958,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.5": {
+          "stream_ms": 0.6392639875411987,
+          "host_ms": 0.30851096380501986,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.6": {
+          "stream_ms": 0.6481599807739258,
+          "host_ms": 0.3078549634665251,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.7": {
+          "stream_ms": 0.6424000263214111,
+          "host_ms": 0.5517899990081787,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.8": {
+          "stream_ms": 0.640064001083374,
+          "host_ms": 0.3845739411190152,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.9": {
+          "stream_ms": 0.6585599780082703,
+          "host_ms": 0.36759895738214254,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.10": {
+          "stream_ms": 0.6422719955444336,
+          "host_ms": 0.4163499688729644,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.11": {
+          "stream_ms": 0.38204801082611084,
+          "host_ms": 0.4230380291119218,
+          "calls": 1
+        },
+        "models.classification.icl_block": {
+          "stream_ms": 7.5786237716674805,
+          "host_ms": 4.7639659605920315,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.29820799827575684,
+          "host_ms": 0.28963107615709305,
+          "calls": 1
+        }
+      },
+      "sdm_processors": {
+        "AlignCategories.fit_transform_ensemble": {
+          "stream_ms": 0.7115520238876343,
+          "host_ms": 0.6999820470809937,
+          "calls": 1
+        },
+        "ShuffleCategories.fit_transform_ensemble": {
+          "stream_ms": 0.4431999921798706,
+          "host_ms": 0.4339980660006404,
+          "calls": 1
+        },
+        "Sequential.fit_transform_ensemble": {
+          "stream_ms": 7.308575987815857,
+          "host_ms": 7.280933088622987,
+          "calls": 4
+        },
+        "StypeDispatch.fit_transform_ensemble": {
+          "stream_ms": 3.7404480623081326,
+          "host_ms": 3.7220020312815905,
+          "calls": 3
+        },
+        "ImputeMean.fit_transform": {
+          "stream_ms": 0.17705599963665009,
+          "host_ms": 0.17031899187713861,
+          "calls": 1
+        },
+        "EnsembleProcessorAdapter.fit_transform_ensemble": {
+          "stream_ms": 1.126496009528637,
+          "host_ms": 1.0976120829582214,
+          "calls": 5
+        },
+        "DropConstantColumns.fit_transform_ensemble": {
+          "stream_ms": 0.17027199268341064,
+          "host_ms": 0.16313500236719847,
+          "calls": 1
+        },
+        "Standardize.fit_transform": {
+          "stream_ms": 0.17664000391960144,
+          "host_ms": 0.1698239939287305,
+          "calls": 1
+        },
+        "Clip.transform": {
+          "stream_ms": 0.0727359987795353,
+          "host_ms": 0.061632017605006695,
+          "calls": 2
+        },
+        "Identity.transform": {
+          "stream_ms": 0.0208320003002882,
+          "host_ms": 0.010575982742011547,
+          "calls": 2
+        },
+        "Choice.fit_transform_ensemble": {
+          "stream_ms": 0.230335995554924,
+          "host_ms": 0.22398307919502258,
+          "calls": 1
+        },
+        "ClipSigma.fit_transform": {
+          "stream_ms": 0.36028799414634705,
+          "host_ms": 0.35251094959676266,
+          "calls": 1
+        },
+        "ShuffleColumns.fit_transform_ensemble": {
+          "stream_ms": 0.46163201332092285,
+          "host_ms": 0.4526389529928565,
+          "calls": 1
+        },
+        "StypeDispatch.transform_ensemble": {
+          "stream_ms": 0.8745599836111069,
+          "host_ms": 0.8632449898868799,
+          "calls": 2
+        },
+        "ImputeMean.transform": {
+          "stream_ms": 0.047520000487565994,
+          "host_ms": 0.041952007450163364,
+          "calls": 1
+        },
+        "EnsembleProcessorAdapter.transform_ensemble": {
+          "stream_ms": 0.32560000009834766,
+          "host_ms": 0.29979099053889513,
+          "calls": 5
+        },
+        "DropConstantColumns.transform_ensemble": {
+          "stream_ms": 0.014688000082969666,
+          "host_ms": 0.009647919796407223,
+          "calls": 1
+        },
+        "Standardize.transform": {
+          "stream_ms": 0.041600000113248825,
+          "host_ms": 0.03635208122432232,
+          "calls": 1
+        },
+        "Choice.transform_ensemble": {
+          "stream_ms": 0.1658560037612915,
+          "host_ms": 0.15958305448293686,
+          "calls": 1
+        },
+        "ClipSigma.transform": {
+          "stream_ms": 0.07974400371313095,
+          "host_ms": 0.07379194721579552,
+          "calls": 1
+        },
+        "ShuffleColumns.transform_ensemble": {
+          "stream_ms": 0.20934399962425232,
+          "host_ms": 0.20249502267688513,
+          "calls": 1
+        },
+        "Sequential.transform_ensemble": {
+          "stream_ms": 1.690176010131836,
+          "host_ms": 1.6790659865364432,
+          "calls": 2
+        },
+        "TaskDispatch.transform": {
+          "stream_ms": 0.20355200581252575,
+          "host_ms": 0.1913430169224739,
+          "calls": 2
+        },
+        "AverageEstimators.transform": {
+          "stream_ms": 0.07795199751853943,
+          "host_ms": 0.07257610559463501,
+          "calls": 1
+        },
+        "Softmax.transform": {
+          "stream_ms": 0.05369599908590317,
+          "host_ms": 0.04779198206961155,
+          "calls": 1
+        },
+        "EnsembleProcessorAdapter.transform": {
+          "stream_ms": 0.16572800278663635,
+          "host_ms": 0.15982298646122217,
+          "calls": 1
+        },
+        "Sequential.transform": {
+          "stream_ms": 0.343968003988266,
+          "host_ms": 0.3378220135346055,
+          "calls": 1
+        }
+      }
+    },
+    {
+      "rows": 2048,
+      "context_rows": 1536,
+      "columns": 64,
+      "kind": "categorical",
+      "categories": 16,
+      "classes": 2,
+      "task": "classification",
+      "sdm_public": {
+        "median_ms": 82.6993560185656,
+        "min_ms": 82.03215897083282,
+        "samples_ms": [
+          100.24108400102705,
+          83.26197799760848,
+          82.6993560185656,
+          82.7344449935481,
+          82.20417401753366,
+          82.03215897083282,
+          82.04849495086819
+        ],
+        "base_allocated_mib": 141.14794921875,
+        "peak_allocated_mib": 482.98583984375,
+        "incremental_peak_mib": 341.837890625,
+        "peak_reserved_mib": 768.0
+      },
+      "sdm_raw": {
+        "median_ms": 70.6129529280588,
+        "min_ms": 69.82197996694595,
+        "samples_ms": [
+          87.97704905737191,
+          70.6129529280588,
+          70.75303292367607,
+          69.8269559070468,
+          70.04369201604277,
+          72.28190696332604,
+          69.82197996694595
+        ],
+        "base_allocated_mib": 141.14794921875,
+        "peak_allocated_mib": 481.9326171875,
+        "incremental_peak_mib": 340.78466796875,
+        "peak_reserved_mib": 766.0
+      },
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 6.8406081199646,
+          "host_ms": 6.820054957643151,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 3.5895678997039795,
+          "host_ms": 3.575218957848847,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0.inducing_block": {
+          "stream_ms": 2.5734400749206543,
+          "host_ms": 0.5103020230308175,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0.output_block": {
+          "stream_ms": 8.166560173034668,
+          "host_ms": 0.25774294044822454,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0": {
+          "stream_ms": 10.742400169372559,
+          "host_ms": 0.8216130081564188,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1.inducing_block": {
+          "stream_ms": 2.573983907699585,
+          "host_ms": 0.39334199391305447,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1.output_block": {
+          "stream_ms": 8.112383842468262,
+          "host_ms": 0.2527510514482856,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1": {
+          "stream_ms": 10.688799858093262,
+          "host_ms": 0.6909730145707726,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2.inducing_block": {
+          "stream_ms": 2.559839963912964,
+          "host_ms": 0.3689429722726345,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2.output_block": {
+          "stream_ms": 8.121472358703613,
+          "host_ms": 0.22547098342329264,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2": {
+          "stream_ms": 10.683775901794434,
+          "host_ms": 0.634909956716001,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.0": {
+          "stream_ms": 12.263327598571777,
+          "host_ms": 0.3646060358732939,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.1": {
+          "stream_ms": 12.194144248962402,
+          "host_ms": 0.309566967189312,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.2": {
+          "stream_ms": 5.334239959716797,
+          "host_ms": 0.8946530288085341,
+          "calls": 1
+        },
+        "models.classification.row_embedding": {
+          "stream_ms": 62.84204864501953,
+          "host_ms": 4.063953063450754,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.0": {
+          "stream_ms": 0.634880006313324,
+          "host_ms": 0.3885109908878803,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.1": {
+          "stream_ms": 0.6290879845619202,
+          "host_ms": 0.3328300081193447,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.2": {
+          "stream_ms": 0.6257920265197754,
+          "host_ms": 0.3214230528101325,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.3": {
+          "stream_ms": 0.6268799901008606,
+          "host_ms": 0.31847902573645115,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.4": {
+          "stream_ms": 0.6287999749183655,
+          "host_ms": 0.35924697294831276,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.5": {
+          "stream_ms": 0.633184015750885,
+          "host_ms": 0.31209492590278387,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.6": {
+          "stream_ms": 0.6318719983100891,
+          "host_ms": 0.29652705416083336,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.7": {
+          "stream_ms": 0.6278079748153687,
+          "host_ms": 0.3055830020457506,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.8": {
+          "stream_ms": 0.6279039978981018,
+          "host_ms": 0.3141749184578657,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.9": {
+          "stream_ms": 0.6279039978981018,
+          "host_ms": 0.3292460460215807,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.10": {
+          "stream_ms": 0.6297919750213623,
+          "host_ms": 0.4227670142427087,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.11": {
+          "stream_ms": 0.38019201159477234,
+          "host_ms": 0.43209397699683905,
+          "calls": 1
+        },
+        "models.classification.icl_block": {
+          "stream_ms": 7.407487869262695,
+          "host_ms": 4.495710949413478,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.2925119996070862,
+          "host_ms": 0.2836140338331461,
+          "calls": 1
+        }
+      },
+      "sdm_processors": {
+        "AlignCategories.fit_transform_ensemble": {
+          "stream_ms": 2.8223360180854797,
+          "host_ms": 2.79888603836298,
+          "calls": 2
+        },
+        "ShuffleCategories.fit_transform_ensemble": {
+          "stream_ms": 0.44646400213241577,
+          "host_ms": 0.43711799662560225,
+          "calls": 1
+        },
+        "Sequential.fit_transform_ensemble": {
+          "stream_ms": 12.366431832313538,
+          "host_ms": 12.334018014371395,
+          "calls": 5
+        },
+        "StypeDispatch.fit_transform_ensemble": {
+          "stream_ms": 6.335744023323059,
+          "host_ms": 6.316712009720504,
+          "calls": 3
+        },
+        "ToNumerical.transform": {
+          "stream_ms": 0.27881599962711334,
+          "host_ms": 0.26481389068067074,
+          "calls": 2
+        },
+        "EnsembleProcessorAdapter.fit_transform_ensemble": {
+          "stream_ms": 1.3143999874591827,
+          "host_ms": 1.279499032534659,
+          "calls": 6
+        },
+        "ImputeMean.fit_transform": {
+          "stream_ms": 0.1828799992799759,
+          "host_ms": 0.17590296920388937,
+          "calls": 1
+        },
+        "DropConstantColumns.fit_transform_ensemble": {
+          "stream_ms": 0.16819199919700623,
+          "host_ms": 0.16110402066260576,
+          "calls": 1
+        },
+        "Standardize.fit_transform": {
+          "stream_ms": 0.18028800189495087,
+          "host_ms": 0.17305603250861168,
+          "calls": 1
+        },
+        "Clip.transform": {
+          "stream_ms": 0.07078399881720543,
+          "host_ms": 0.05918391980230808,
+          "calls": 2
+        },
+        "Identity.transform": {
+          "stream_ms": 0.020544000901281834,
+          "host_ms": 0.010511954315006733,
+          "calls": 2
+        },
+        "Choice.fit_transform_ensemble": {
+          "stream_ms": 0.2335679978132248,
+          "host_ms": 0.22686307784169912,
+          "calls": 1
+        },
+        "ClipSigma.fit_transform": {
+          "stream_ms": 0.36825600266456604,
+          "host_ms": 0.3603509394451976,
+          "calls": 1
+        },
+        "ShuffleColumns.fit_transform_ensemble": {
+          "stream_ms": 0.47225600481033325,
+          "host_ms": 0.4625750007107854,
+          "calls": 1
+        },
+        "AlignCategories.transform_ensemble": {
+          "stream_ms": 2.538912057876587,
+          "host_ms": 2.5275590596720576,
+          "calls": 1
+        },
+        "EnsembleProcessorAdapter.transform_ensemble": {
+          "stream_ms": 0.49238399788737297,
+          "host_ms": 0.46228698920458555,
+          "calls": 6
+        },
+        "Sequential.transform_ensemble": {
+          "stream_ms": 7.254208087921143,
+          "host_ms": 7.238051970489323,
+          "calls": 3
+        },
+        "StypeDispatch.transform_ensemble": {
+          "stream_ms": 3.704319953918457,
+          "host_ms": 3.6934580421075225,
+          "calls": 2
+        },
+        "ImputeMean.transform": {
+          "stream_ms": 0.04652800038456917,
+          "host_ms": 0.04111998714506626,
+          "calls": 1
+        },
+        "DropConstantColumns.transform_ensemble": {
+          "stream_ms": 0.01414399966597557,
+          "host_ms": 0.009168055839836597,
+          "calls": 1
+        },
+        "Standardize.transform": {
+          "stream_ms": 0.05382400006055832,
+          "host_ms": 0.04854390863329172,
+          "calls": 1
+        },
+        "Choice.transform_ensemble": {
+          "stream_ms": 0.16710400581359863,
+          "host_ms": 0.1608949387446046,
+          "calls": 1
+        },
+        "ClipSigma.transform": {
+          "stream_ms": 0.07865600287914276,
+          "host_ms": 0.0726720318198204,
+          "calls": 1
+        },
+        "ShuffleColumns.transform_ensemble": {
+          "stream_ms": 0.20454399287700653,
+          "host_ms": 0.19719894044101238,
+          "calls": 1
+        },
+        "TaskDispatch.transform": {
+          "stream_ms": 0.20355200581252575,
+          "host_ms": 0.19227107986807823,
+          "calls": 2
+        },
+        "AverageEstimators.transform": {
+          "stream_ms": 0.07791999727487564,
+          "host_ms": 0.07172790355980396,
+          "calls": 1
+        },
+        "Softmax.transform": {
+          "stream_ms": 0.05526399984955788,
+          "host_ms": 0.0492798862978816,
+          "calls": 1
+        },
+        "EnsembleProcessorAdapter.transform": {
+          "stream_ms": 0.16553600132465363,
+          "host_ms": 0.15967898070812225,
+          "calls": 1
+        },
+        "Sequential.transform": {
+          "stream_ms": 0.34166398644447327,
+          "host_ms": 0.33553503453731537,
+          "calls": 1
+        }
+      }
+    },
+    {
+      "rows": 8192,
+      "context_rows": 6144,
+      "columns": 16,
+      "kind": "numerical",
+      "categories": 0,
+      "classes": 2,
+      "task": "classification",
+      "sdm_public": {
+        "median_ms": 116.67319794651121,
+        "min_ms": 115.40637002326548,
+        "samples_ms": [
+          136.2238449510187,
+          117.40575509611517,
+          116.67319794651121,
+          115.40637002326548,
+          117.71600996144116,
+          115.4284980148077,
+          116.50766199454665
+        ],
+        "base_allocated_mib": 141.20458984375,
+        "peak_allocated_mib": 545.2763671875,
+        "incremental_peak_mib": 404.07177734375,
+        "peak_reserved_mib": 814.0
+      },
+      "sdm_raw": {
+        "median_ms": 111.95047898218036,
+        "min_ms": 110.3600210044533,
+        "samples_ms": [
+          130.00111596193165,
+          112.18284594360739,
+          110.3600210044533,
+          111.95047898218036,
+          110.98101001698524,
+          111.28729803021997,
+          112.03143803868443
+        ],
+        "base_allocated_mib": 141.20458984375,
+        "peak_allocated_mib": 544.23828125,
+        "incremental_peak_mib": 403.03369140625,
+        "peak_reserved_mib": 814.0
+      },
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 4.19382381439209,
+          "host_ms": 4.174048081040382,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 0.6972479820251465,
+          "host_ms": 0.685725943185389,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0.inducing_block": {
+          "stream_ms": 2.476128101348877,
+          "host_ms": 0.5219510057941079,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0.output_block": {
+          "stream_ms": 8.319231986999512,
+          "host_ms": 0.25767902843654156,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0": {
+          "stream_ms": 10.797727584838867,
+          "host_ms": 0.8358199847862124,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1.inducing_block": {
+          "stream_ms": 2.7396159172058105,
+          "host_ms": 0.3841109573841095,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1.output_block": {
+          "stream_ms": 7.995999813079834,
+          "host_ms": 0.2379829529672861,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1": {
+          "stream_ms": 10.73804759979248,
+          "host_ms": 0.6701579550281167,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2.inducing_block": {
+          "stream_ms": 2.4735679626464844,
+          "host_ms": 0.35079801455140114,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2.output_block": {
+          "stream_ms": 7.922048091888428,
+          "host_ms": 0.23651099763810635,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2": {
+          "stream_ms": 10.398079872131348,
+          "host_ms": 0.63292495906353,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.0": {
+          "stream_ms": 15.779744148254395,
+          "host_ms": 0.36241498310118914,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.1": {
+          "stream_ms": 16.41379165649414,
+          "host_ms": 0.309503055177629,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.2": {
+          "stream_ms": 9.860223770141602,
+          "host_ms": 0.3478380385786295,
+          "calls": 1
+        },
+        "models.classification.row_embedding": {
+          "stream_ms": 75.1329574584961,
+          "host_ms": 3.4762590657919645,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.0": {
+          "stream_ms": 3.5935680866241455,
+          "host_ms": 0.36427099257707596,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.1": {
+          "stream_ms": 3.180095911026001,
+          "host_ms": 0.3261739620938897,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.2": {
+          "stream_ms": 3.1173439025878906,
+          "host_ms": 0.3224470419809222,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.3": {
+          "stream_ms": 3.1191999912261963,
+          "host_ms": 0.3064150223508477,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.4": {
+          "stream_ms": 3.127455949783325,
+          "host_ms": 0.31274999491870403,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.5": {
+          "stream_ms": 3.1386559009552,
+          "host_ms": 0.32273505348712206,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.6": {
+          "stream_ms": 3.1181440353393555,
+          "host_ms": 0.3105748910456896,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.7": {
+          "stream_ms": 3.126528024673462,
+          "host_ms": 0.5332460859790444,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.8": {
+          "stream_ms": 3.1245760917663574,
+          "host_ms": 0.3809100016951561,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.9": {
+          "stream_ms": 3.1191680431365967,
+          "host_ms": 0.3368470352143049,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.10": {
+          "stream_ms": 3.4019839763641357,
+          "host_ms": 0.37753500510007143,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.11": {
+          "stream_ms": 1.2268480062484741,
+          "host_ms": 0.3674060571938753,
+          "calls": 1
+        },
+        "models.classification.icl_block": {
+          "stream_ms": 36.70665740966797,
+          "host_ms": 4.6391349751502275,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.31254398822784424,
+          "host_ms": 0.30305504333227873,
+          "calls": 1
+        }
+      },
+      "sdm_processors": {
+        "AlignCategories.fit_transform_ensemble": {
+          "stream_ms": 0.6974080204963684,
+          "host_ms": 0.6910370429977775,
+          "calls": 1
+        },
+        "ShuffleCategories.fit_transform_ensemble": {
+          "stream_ms": 0.44681599736213684,
+          "host_ms": 0.43735792860388756,
+          "calls": 1
+        },
+        "Sequential.fit_transform_ensemble": {
+          "stream_ms": 7.147136092185974,
+          "host_ms": 7.121540955267847,
+          "calls": 4
+        },
+        "StypeDispatch.fit_transform_ensemble": {
+          "stream_ms": 3.664064056240022,
+          "host_ms": 3.6461788695305586,
+          "calls": 3
+        },
+        "ImputeMean.fit_transform": {
+          "stream_ms": 0.17497600615024567,
+          "host_ms": 0.16804796177893877,
+          "calls": 1
+        },
+        "EnsembleProcessorAdapter.fit_transform_ensemble": {
+          "stream_ms": 1.0971519760787487,
+          "host_ms": 1.0666681919246912,
+          "calls": 5
+        },
+        "DropConstantColumns.fit_transform_ensemble": {
+          "stream_ms": 0.1618880033493042,
+          "host_ms": 0.15502399764955044,
+          "calls": 1
+        },
+        "Standardize.fit_transform": {
+          "stream_ms": 0.1664000004529953,
+          "host_ms": 0.1599190291017294,
+          "calls": 1
+        },
+        "Clip.transform": {
+          "stream_ms": 0.0679359994828701,
+          "host_ms": 0.0574400182813406,
+          "calls": 2
+        },
+        "Identity.transform": {
+          "stream_ms": 0.0208959998562932,
+          "host_ms": 0.01113605685532093,
+          "calls": 2
+        },
+        "Choice.fit_transform_ensemble": {
+          "stream_ms": 0.23228800296783447,
+          "host_ms": 0.22558390628546476,
+          "calls": 1
+        },
+        "ClipSigma.fit_transform": {
+          "stream_ms": 0.35897600650787354,
+          "host_ms": 0.3509910311549902,
+          "calls": 1
+        },
+        "ShuffleColumns.fit_transform_ensemble": {
+          "stream_ms": 0.4440320134162903,
+          "host_ms": 0.4348619841039181,
+          "calls": 1
+        },
+        "StypeDispatch.transform_ensemble": {
+          "stream_ms": 0.8449920117855072,
+          "host_ms": 0.8342530345544219,
+          "calls": 2
+        },
+        "ImputeMean.transform": {
+          "stream_ms": 0.04473600164055824,
+          "host_ms": 0.03896001726388931,
+          "calls": 1
+        },
+        "EnsembleProcessorAdapter.transform_ensemble": {
+          "stream_ms": 0.3198719955980778,
+          "host_ms": 0.2942869905382395,
+          "calls": 5
+        },
+        "DropConstantColumns.transform_ensemble": {
+          "stream_ms": 0.014720000326633453,
+          "host_ms": 0.009312061592936516,
+          "calls": 1
+        },
+        "Standardize.transform": {
+          "stream_ms": 0.04076800122857094,
+          "host_ms": 0.03535998985171318,
+          "calls": 1
+        },
+        "Choice.transform_ensemble": {
+          "stream_ms": 0.1573439985513687,
+          "host_ms": 0.15163200441747904,
+          "calls": 1
+        },
+        "ClipSigma.transform": {
+          "stream_ms": 0.08156800270080566,
+          "host_ms": 0.07543899118900299,
+          "calls": 1
+        },
+        "ShuffleColumns.transform_ensemble": {
+          "stream_ms": 0.1969279944896698,
+          "host_ms": 0.19011099357157946,
+          "calls": 1
+        },
+        "Sequential.transform_ensemble": {
+          "stream_ms": 1.6215359568595886,
+          "host_ms": 1.6107610426843166,
+          "calls": 2
+        },
+        "TaskDispatch.transform": {
+          "stream_ms": 0.19164800457656384,
+          "host_ms": 0.18971203826367855,
+          "calls": 2
+        },
+        "AverageEstimators.transform": {
+          "stream_ms": 0.09379199892282486,
+          "host_ms": 0.07123092655092478,
+          "calls": 1
+        },
+        "Softmax.transform": {
+          "stream_ms": 0.05443200096487999,
+          "host_ms": 0.04729605279862881,
+          "calls": 1
+        },
+        "EnsembleProcessorAdapter.transform": {
+          "stream_ms": 0.14124800264835358,
+          "host_ms": 0.15844800509512424,
+          "calls": 1
+        },
+        "Sequential.transform": {
+          "stream_ms": 0.33958399295806885,
+          "host_ms": 0.33020705450326204,
+          "calls": 1
+        }
+      }
+    },
+    {
+      "rows": 8192,
+      "context_rows": 6144,
+      "columns": 16,
+      "kind": "categorical",
+      "categories": 16,
+      "classes": 2,
+      "task": "classification",
+      "sdm_public": {
+        "median_ms": 119.45974605623633,
+        "min_ms": 118.44063096214086,
+        "samples_ms": [
+          139.04988195281476,
+          121.33810692466795,
+          118.85789304506034,
+          118.44063096214086,
+          120.5335829872638,
+          119.04717201832682,
+          119.45974605623633
+        ],
+        "base_allocated_mib": 141.20654296875,
+        "peak_allocated_mib": 545.28759765625,
+        "incremental_peak_mib": 404.0810546875,
+        "peak_reserved_mib": 814.0
+      },
+      "sdm_raw": {
+        "median_ms": 111.53723194729537,
+        "min_ms": 110.59120297431946,
+        "samples_ms": [
+          130.84045599680394,
+          111.49787297472358,
+          111.53723194729537,
+          113.21696895174682,
+          111.48542398586869,
+          112.74020408745855,
+          110.59120297431946
+        ],
+        "base_allocated_mib": 141.20654296875,
+        "peak_allocated_mib": 544.240234375,
+        "incremental_peak_mib": 403.03369140625,
+        "peak_reserved_mib": 814.0
+      },
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 5.548351764678955,
+          "host_ms": 5.526875960640609,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 1.774880051612854,
+          "host_ms": 1.7617220291867852,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0.inducing_block": {
+          "stream_ms": 2.47708797454834,
+          "host_ms": 0.5535500822588801,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0.output_block": {
+          "stream_ms": 7.910655975341797,
+          "host_ms": 0.2621270250529051,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0": {
+          "stream_ms": 10.390303611755371,
+          "host_ms": 0.8781880605965853,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1.inducing_block": {
+          "stream_ms": 2.471519947052002,
+          "host_ms": 0.38873497396707535,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1.output_block": {
+          "stream_ms": 8.638943672180176,
+          "host_ms": 0.23507094010710716,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1": {
+          "stream_ms": 11.112768173217773,
+          "host_ms": 0.676174066029489,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2.inducing_block": {
+          "stream_ms": 2.6168320178985596,
+          "host_ms": 0.35444600507616997,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2.output_block": {
+          "stream_ms": 7.947455883026123,
+          "host_ms": 0.5256460281088948,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2": {
+          "stream_ms": 10.566752433776855,
+          "host_ms": 0.9263319661840796,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.0": {
+          "stream_ms": 16.246688842773438,
+          "host_ms": 0.3461749292910099,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.1": {
+          "stream_ms": 15.774720191955566,
+          "host_ms": 0.31158304773271084,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.2": {
+          "stream_ms": 9.117600440979004,
+          "host_ms": 0.37633406464010477,
+          "calls": 1
+        },
+        "models.classification.row_embedding": {
+          "stream_ms": 74.39334106445312,
+          "host_ms": 3.846626030281186,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.0": {
+          "stream_ms": 3.731584072113037,
+          "host_ms": 0.3620630595833063,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.1": {
+          "stream_ms": 3.2099199295043945,
+          "host_ms": 0.3348790341988206,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.2": {
+          "stream_ms": 3.142848014831543,
+          "host_ms": 0.3252149326726794,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.3": {
+          "stream_ms": 3.1263680458068848,
+          "host_ms": 0.35014201421290636,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.4": {
+          "stream_ms": 3.1255359649658203,
+          "host_ms": 0.37177500780671835,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.5": {
+          "stream_ms": 3.207200050354004,
+          "host_ms": 0.33473491203039885,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.6": {
+          "stream_ms": 3.735743999481201,
+          "host_ms": 0.3351180348545313,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.7": {
+          "stream_ms": 3.238976001739502,
+          "host_ms": 0.3741109976544976,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.8": {
+          "stream_ms": 3.1327359676361084,
+          "host_ms": 0.3842699807137251,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.9": {
+          "stream_ms": 3.1375999450683594,
+          "host_ms": 0.37540693301707506,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.10": {
+          "stream_ms": 3.1307199001312256,
+          "host_ms": 0.37639797665178776,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.11": {
+          "stream_ms": 1.0845119953155518,
+          "host_ms": 0.3622389631345868,
+          "calls": 1
+        },
+        "models.classification.icl_block": {
+          "stream_ms": 37.32115173339844,
+          "host_ms": 4.639919032342732,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.2916159927845001,
+          "host_ms": 0.2827349817380309,
+          "calls": 1
+        }
+      },
+      "sdm_processors": {
+        "AlignCategories.fit_transform_ensemble": {
+          "stream_ms": 1.668224036693573,
+          "host_ms": 1.6452569980174303,
+          "calls": 2
+        },
+        "ShuffleCategories.fit_transform_ensemble": {
+          "stream_ms": 0.4651840031147003,
+          "host_ms": 0.45582198072224855,
+          "calls": 1
+        },
+        "Sequential.fit_transform_ensemble": {
+          "stream_ms": 9.819423913955688,
+          "host_ms": 9.780204156413674,
+          "calls": 5
+        },
+        "StypeDispatch.fit_transform_ensemble": {
+          "stream_ms": 5.032351970672607,
+          "host_ms": 5.037694121710956,
+          "calls": 3
+        },
+        "ToNumerical.transform": {
+          "stream_ms": 0.2590399980545044,
+          "host_ms": 0.2430700697004795,
+          "calls": 2
+        },
+        "EnsembleProcessorAdapter.fit_transform_ensemble": {
+          "stream_ms": 1.2609279938042164,
+          "host_ms": 1.225356012582779,
+          "calls": 6
+        },
+        "ImputeMean.fit_transform": {
+          "stream_ms": 0.1722559928894043,
+          "host_ms": 0.16542302910238504,
+          "calls": 1
+        },
+        "DropConstantColumns.fit_transform_ensemble": {
+          "stream_ms": 0.15993599593639374,
+          "host_ms": 0.1530559966340661,
+          "calls": 1
+        },
+        "Standardize.fit_transform": {
+          "stream_ms": 0.1727360039949417,
+          "host_ms": 0.16552000306546688,
+          "calls": 1
+        },
+        "Clip.transform": {
+          "stream_ms": 0.0695360004901886,
+          "host_ms": 0.058592064306139946,
+          "calls": 2
+        },
+        "Identity.transform": {
+          "stream_ms": 0.0208959998562932,
+          "host_ms": 0.010464107617735863,
+          "calls": 2
+        },
+        "Choice.fit_transform_ensemble": {
+          "stream_ms": 0.22278399765491486,
+          "host_ms": 0.21622306667268276,
+          "calls": 1
+        },
+        "ClipSigma.fit_transform": {
+          "stream_ms": 0.3456000089645386,
+          "host_ms": 0.3378709079697728,
+          "calls": 1
+        },
+        "ShuffleColumns.fit_transform_ensemble": {
+          "stream_ms": 0.4421440064907074,
+          "host_ms": 0.4325580084696412,
+          "calls": 1
+        },
+        "AlignCategories.transform_ensemble": {
+          "stream_ms": 0.8832640051841736,
+          "host_ms": 0.8730370318517089,
+          "calls": 1
+        },
+        "EnsembleProcessorAdapter.transform_ensemble": {
+          "stream_ms": 0.4667519945651293,
+          "host_ms": 0.435821944847703,
+          "calls": 6
+        },
+        "Sequential.transform_ensemble": {
+          "stream_ms": 3.8395519256591797,
+          "host_ms": 3.8232981460168958,
+          "calls": 3
+        },
+        "StypeDispatch.transform_ensemble": {
+          "stream_ms": 1.9940799474716187,
+          "host_ms": 1.9828090444207191,
+          "calls": 2
+        },
+        "ImputeMean.transform": {
+          "stream_ms": 0.04297599941492081,
+          "host_ms": 0.0373270595446229,
+          "calls": 1
+        },
+        "DropConstantColumns.transform_ensemble": {
+          "stream_ms": 0.014112000353634357,
+          "host_ms": 0.009087962098419666,
+          "calls": 1
+        },
+        "Standardize.transform": {
+          "stream_ms": 0.04310400038957596,
+          "host_ms": 0.03547198139131069,
+          "calls": 1
+        },
+        "Choice.transform_ensemble": {
+          "stream_ms": 0.1613440066576004,
+          "host_ms": 0.15513505786657333,
+          "calls": 1
+        },
+        "ClipSigma.transform": {
+          "stream_ms": 0.07638400048017502,
+          "host_ms": 0.07059192284941673,
+          "calls": 1
+        },
+        "ShuffleColumns.transform_ensemble": {
+          "stream_ms": 0.1915840059518814,
+          "host_ms": 0.18500699661672115,
+          "calls": 1
+        },
+        "TaskDispatch.transform": {
+          "stream_ms": 0.2046399973332882,
+          "host_ms": 0.19342300947755575,
+          "calls": 2
+        },
+        "AverageEstimators.transform": {
+          "stream_ms": 0.08367999643087387,
+          "host_ms": 0.0710079912096262,
+          "calls": 1
+        },
+        "Softmax.transform": {
+          "stream_ms": 0.05632000043988228,
+          "host_ms": 0.050527043640613556,
+          "calls": 1
+        },
+        "EnsembleProcessorAdapter.transform": {
+          "stream_ms": 0.16780799627304077,
+          "host_ms": 0.16215909272432327,
+          "calls": 1
+        },
+        "Sequential.transform": {
+          "stream_ms": 0.347135990858078,
+          "host_ms": 0.340815051458776,
+          "calls": 1
+        }
+      }
+    },
+    {
+      "rows": 8192,
+      "context_rows": 6144,
+      "columns": 64,
+      "kind": "numerical",
+      "categories": 0,
+      "classes": 2,
+      "task": "classification",
+      "sdm_public": {
+        "median_ms": 288.3716740179807,
+        "min_ms": 287.5971009489149,
+        "samples_ms": [
+          347.28601505048573,
+          289.7066940786317,
+          288.2834679912776,
+          288.3716740179807,
+          287.90412505622953,
+          288.6070819804445,
+          287.5971009489149
+        ],
+        "base_allocated_mib": 144.20458984375,
+        "peak_allocated_mib": 1511.77734375,
+        "incremental_peak_mib": 1367.57275390625,
+        "peak_reserved_mib": 2606.0
+      },
+      "sdm_raw": {
+        "median_ms": 280.4931739810854,
+        "min_ms": 279.9048409797251,
+        "samples_ms": [
+          339.2647790024057,
+          279.9048409797251,
+          281.105124973692,
+          279.97468097601086,
+          280.38791101425886,
+          280.4931739810854,
+          280.8222930179909
+        ],
+        "base_allocated_mib": 144.20458984375,
+        "peak_allocated_mib": 1507.2392578125,
+        "incremental_peak_mib": 1363.03466796875,
+        "peak_reserved_mib": 2606.0
+      },
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 4.437568187713623,
+          "host_ms": 4.4160629622638226,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 0.7121599912643433,
+          "host_ms": 0.7088129641488194,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0.inducing_block": {
+          "stream_ms": 9.28876781463623,
+          "host_ms": 0.6199659546837211,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0.output_block": {
+          "stream_ms": 32.61167907714844,
+          "host_ms": 0.2826389390975237,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0": {
+          "stream_ms": 41.9029426574707,
+          "host_ms": 0.9600120829418302,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1.inducing_block": {
+          "stream_ms": 9.647680282592773,
+          "host_ms": 0.386542989872396,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1.output_block": {
+          "stream_ms": 31.21468734741211,
+          "host_ms": 0.24806300643831491,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1": {
+          "stream_ms": 40.864990234375,
+          "host_ms": 0.6790219340473413,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2.inducing_block": {
+          "stream_ms": 9.28012752532959,
+          "host_ms": 0.37484592758119106,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2.output_block": {
+          "stream_ms": 31.266143798828125,
+          "host_ms": 0.2351989969611168,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2": {
+          "stream_ms": 40.54857635498047,
+          "host_ms": 0.6544289644807577,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.0": {
+          "stream_ms": 48.38195037841797,
+          "host_ms": 0.3695989726111293,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.1": {
+          "stream_ms": 47.5404167175293,
+          "host_ms": 0.34241401590406895,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.2": {
+          "stream_ms": 20.7392635345459,
+          "host_ms": 0.4111990565434098,
+          "calls": 1
+        },
+        "models.classification.row_embedding": {
+          "stream_ms": 243.29458618164062,
+          "host_ms": 3.7456179270520806,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.0": {
+          "stream_ms": 3.113919973373413,
+          "host_ms": 0.4218550166115165,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.1": {
+          "stream_ms": 3.128671884536743,
+          "host_ms": 0.3732780460268259,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.2": {
+          "stream_ms": 3.1355199813842773,
+          "host_ms": 0.35993498750030994,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.3": {
+          "stream_ms": 3.128767967224121,
+          "host_ms": 0.3360789269208908,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.4": {
+          "stream_ms": 3.432447910308838,
+          "host_ms": 0.34503801725804806,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.5": {
+          "stream_ms": 3.3762879371643066,
+          "host_ms": 0.35156693775206804,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.6": {
+          "stream_ms": 3.138688087463379,
+          "host_ms": 0.3231830196455121,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.7": {
+          "stream_ms": 3.119296073913574,
+          "host_ms": 0.551742035895586,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.8": {
+          "stream_ms": 3.125312089920044,
+          "host_ms": 0.35081501118838787,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.9": {
+          "stream_ms": 3.1295359134674072,
+          "host_ms": 0.33867103047668934,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.10": {
+          "stream_ms": 3.4160959720611572,
+          "host_ms": 0.3411340294405818,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.11": {
+          "stream_ms": 1.2761280536651611,
+          "host_ms": 2.583335037343204,
+          "calls": 1
+        },
+        "models.classification.icl_block": {
+          "stream_ms": 36.84649658203125,
+          "host_ms": 7.015860988758504,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.3044160008430481,
+          "host_ms": 0.29748701490461826,
+          "calls": 1
+        }
+      },
+      "sdm_processors": {
+        "AlignCategories.fit_transform_ensemble": {
+          "stream_ms": 0.690559983253479,
+          "host_ms": 0.6784929428249598,
+          "calls": 1
+        },
+        "ShuffleCategories.fit_transform_ensemble": {
+          "stream_ms": 0.4561600089073181,
+          "host_ms": 0.44649397023022175,
+          "calls": 1
+        },
+        "Sequential.fit_transform_ensemble": {
+          "stream_ms": 7.4001277685165405,
+          "host_ms": 7.373619009740651,
+          "calls": 4
+        },
+        "StypeDispatch.fit_transform_ensemble": {
+          "stream_ms": 3.7848001150414348,
+          "host_ms": 3.766401903703809,
+          "calls": 3
+        },
+        "ImputeMean.fit_transform": {
+          "stream_ms": 0.2016959935426712,
+          "host_ms": 0.19419204909354448,
+          "calls": 1
+        },
+        "EnsembleProcessorAdapter.fit_transform_ensemble": {
+          "stream_ms": 1.19267201051116,
+          "host_ms": 1.1630819644778967,
+          "calls": 5
+        },
+        "DropConstantColumns.fit_transform_ensemble": {
+          "stream_ms": 0.16524800658226013,
+          "host_ms": 0.1579680247232318,
+          "calls": 1
+        },
+        "Standardize.fit_transform": {
+          "stream_ms": 0.18057599663734436,
+          "host_ms": 0.17345498781651258,
+          "calls": 1
+        },
+        "Clip.transform": {
+          "stream_ms": 0.0719360001385212,
+          "host_ms": 0.060864025726914406,
+          "calls": 2
+        },
+        "Identity.transform": {
+          "stream_ms": 0.020960000343620777,
+          "host_ms": 0.010608113370835781,
+          "calls": 2
+        },
+        "Choice.fit_transform_ensemble": {
+          "stream_ms": 0.2364799976348877,
+          "host_ms": 0.2300310879945755,
+          "calls": 1
+        },
+        "ClipSigma.fit_transform": {
+          "stream_ms": 0.39535999298095703,
+          "host_ms": 0.3874549875035882,
+          "calls": 1
+        },
+        "ShuffleColumns.fit_transform_ensemble": {
+          "stream_ms": 0.4561600089073181,
+          "host_ms": 0.44692703522741795,
+          "calls": 1
+        },
+        "StypeDispatch.transform_ensemble": {
+          "stream_ms": 0.880000009201467,
+          "host_ms": 0.8691491093486547,
+          "calls": 2
+        },
+        "ImputeMean.transform": {
+          "stream_ms": 0.04732799902558327,
+          "host_ms": 0.041743041947484016,
+          "calls": 1
+        },
+        "EnsembleProcessorAdapter.transform_ensemble": {
+          "stream_ms": 0.32086400128901005,
+          "host_ms": 0.295438920147717,
+          "calls": 5
+        },
+        "DropConstantColumns.transform_ensemble": {
+          "stream_ms": 0.014720000326633453,
+          "host_ms": 0.009551993571221828,
+          "calls": 1
+        },
+        "Standardize.transform": {
+          "stream_ms": 0.04230400174856186,
+          "host_ms": 0.03684801049530506,
+          "calls": 1
+        },
+        "Choice.transform_ensemble": {
+          "stream_ms": 0.16438399255275726,
+          "host_ms": 0.15809503383934498,
+          "calls": 1
+        },
+        "ClipSigma.transform": {
+          "stream_ms": 0.07539200037717819,
+          "host_ms": 0.06931205280125141,
+          "calls": 1
+        },
+        "ShuffleColumns.transform_ensemble": {
+          "stream_ms": 0.2231999933719635,
+          "host_ms": 0.21547102369368076,
+          "calls": 1
+        },
+        "Sequential.transform_ensemble": {
+          "stream_ms": 1.6933760046958923,
+          "host_ms": 1.682761823758483,
+          "calls": 2
+        },
+        "TaskDispatch.transform": {
+          "stream_ms": 0.21593599393963814,
+          "host_ms": 0.20441599190235138,
+          "calls": 2
+        },
+        "AverageEstimators.transform": {
+          "stream_ms": 0.0822720006108284,
+          "host_ms": 0.07566297426819801,
+          "calls": 1
+        },
+        "Softmax.transform": {
+          "stream_ms": 0.059328000992536545,
+          "host_ms": 0.05339202471077442,
+          "calls": 1
+        },
+        "EnsembleProcessorAdapter.transform": {
+          "stream_ms": 0.17523199319839478,
+          "host_ms": 0.16955204773694277,
+          "calls": 1
+        },
+        "Sequential.transform": {
+          "stream_ms": 0.36368000507354736,
+          "host_ms": 0.35723100882023573,
+          "calls": 1
+        }
+      }
+    },
+    {
+      "rows": 8192,
+      "context_rows": 6144,
+      "columns": 64,
+      "kind": "categorical",
+      "categories": 16,
+      "classes": 2,
+      "task": "classification",
+      "sdm_public": {
+        "median_ms": 296.8122789170593,
+        "min_ms": 294.29769702255726,
+        "samples_ms": [
+          369.6283589815721,
+          296.5261220233515,
+          294.29769702255726,
+          296.33146501146257,
+          298.6571689834818,
+          297.3279571160674,
+          296.8122789170593
+        ],
+        "base_allocated_mib": 144.21240234375,
+        "peak_allocated_mib": 1511.31787109375,
+        "incremental_peak_mib": 1367.10546875,
+        "peak_reserved_mib": 2608.0
+      },
+      "sdm_raw": {
+        "median_ms": 282.0489739533514,
+        "min_ms": 279.81656591873616,
+        "samples_ms": [
+          338.56197795830667,
+          281.4508000155911,
+          279.81656591873616,
+          282.0489739533514,
+          281.15641593467444,
+          282.7846029540524,
+          282.2495800210163
+        ],
+        "base_allocated_mib": 144.21240234375,
+        "peak_allocated_mib": 1507.2470703125,
+        "incremental_peak_mib": 1363.03466796875,
+        "peak_reserved_mib": 2606.0
+      },
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 7.020864009857178,
+          "host_ms": 7.000900921411812,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 3.9152638912200928,
+          "host_ms": 3.896913956850767,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0.inducing_block": {
+          "stream_ms": 9.927807807922363,
+          "host_ms": 0.6094379350543022,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0.output_block": {
+          "stream_ms": 31.80873680114746,
+          "host_ms": 0.26294298004359007,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0": {
+          "stream_ms": 41.739070892333984,
+          "host_ms": 0.9398689726367593,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1.inducing_block": {
+          "stream_ms": 9.91641616821289,
+          "host_ms": 0.3961579641327262,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1.output_block": {
+          "stream_ms": 31.305696487426758,
+          "host_ms": 0.24107098579406738,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.1": {
+          "stream_ms": 41.22447967529297,
+          "host_ms": 0.6814849330112338,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2.inducing_block": {
+          "stream_ms": 9.265567779541016,
+          "host_ms": 0.3812470240518451,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2.output_block": {
+          "stream_ms": 31.69715118408203,
+          "host_ms": 0.22980698850005865,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.2": {
+          "stream_ms": 40.965152740478516,
+          "host_ms": 0.6547020748257637,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.0": {
+          "stream_ms": 48.65011215209961,
+          "host_ms": 0.3828939516097307,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.1": {
+          "stream_ms": 47.33977508544922,
+          "host_ms": 0.3367509925737977,
+          "calls": 1
+        },
+        "models.classification.row_embedding.row_layers.2": {
+          "stream_ms": 20.64182472229004,
+          "host_ms": 0.3903500037267804,
+          "calls": 1
+        },
+        "models.classification.row_embedding": {
+          "stream_ms": 243.92355346679688,
+          "host_ms": 3.7232659524306655,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.0": {
+          "stream_ms": 3.16211199760437,
+          "host_ms": 0.3932780819013715,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.1": {
+          "stream_ms": 3.148927927017212,
+          "host_ms": 0.373166985809803,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.2": {
+          "stream_ms": 3.1479361057281494,
+          "host_ms": 0.36838208325207233,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.3": {
+          "stream_ms": 3.140768051147461,
+          "host_ms": 0.35563111305236816,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.4": {
+          "stream_ms": 3.149087905883789,
+          "host_ms": 0.34716702066361904,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.5": {
+          "stream_ms": 3.155103921890259,
+          "host_ms": 0.33236597664654255,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.6": {
+          "stream_ms": 3.1613759994506836,
+          "host_ms": 0.3350069746375084,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.7": {
+          "stream_ms": 3.228800058364868,
+          "host_ms": 0.3124949289485812,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.8": {
+          "stream_ms": 3.646752119064331,
+          "host_ms": 0.3113900311291218,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.9": {
+          "stream_ms": 3.258431911468506,
+          "host_ms": 0.29908702708780766,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.10": {
+          "stream_ms": 3.1397759914398193,
+          "host_ms": 0.29569503385573626,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.11": {
+          "stream_ms": 1.1111359596252441,
+          "host_ms": 3.2465639524161816,
+          "calls": 1
+        },
+        "models.classification.icl_block": {
+          "stream_ms": 36.770687103271484,
+          "host_ms": 7.302580983377993,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.29123198986053467,
+          "host_ms": 0.2823510440066457,
+          "calls": 1
+        }
+      },
+      "sdm_processors": {
+        "AlignCategories.fit_transform_ensemble": {
+          "stream_ms": 2.705280065536499,
+          "host_ms": 2.676981035619974,
+          "calls": 2
+        },
+        "ShuffleCategories.fit_transform_ensemble": {
+          "stream_ms": 0.43619200587272644,
+          "host_ms": 0.42590301018208265,
+          "calls": 1
+        },
+        "Sequential.fit_transform_ensemble": {
+          "stream_ms": 12.105503916740417,
+          "host_ms": 12.050499091856182,
+          "calls": 5
+        },
+        "StypeDispatch.fit_transform_ensemble": {
+          "stream_ms": 6.195199966430664,
+          "host_ms": 6.176745984703302,
+          "calls": 3
+        },
+        "ToNumerical.transform": {
+          "stream_ms": 0.26950401067733765,
+          "host_ms": 0.2548460615798831,
+          "calls": 2
+        },
+        "EnsembleProcessorAdapter.fit_transform_ensemble": {
+          "stream_ms": 1.3295360021293163,
+          "host_ms": 1.2934667756780982,
+          "calls": 6
+        },
+        "ImputeMean.fit_transform": {
+          "stream_ms": 0.182559996843338,
+          "host_ms": 0.17511891201138496,
+          "calls": 1
+        },
+        "DropConstantColumns.fit_transform_ensemble": {
+          "stream_ms": 0.16115200519561768,
+          "host_ms": 0.15396694652736187,
+          "calls": 1
+        },
+        "Standardize.fit_transform": {
+          "stream_ms": 0.1743360012769699,
+          "host_ms": 0.1673119841143489,
+          "calls": 1
+        },
+        "Clip.transform": {
+          "stream_ms": 0.07225599884986877,
+          "host_ms": 0.061791855841875076,
+          "calls": 2
+        },
+        "Identity.transform": {
+          "stream_ms": 0.020672000013291836,
+          "host_ms": 0.01076806802302599,
+          "calls": 2
+        },
+        "Choice.fit_transform_ensemble": {
+          "stream_ms": 0.23468799889087677,
+          "host_ms": 0.2282870700582862,
+          "calls": 1
+        },
+        "ClipSigma.fit_transform": {
+          "stream_ms": 0.3694080114364624,
+          "host_ms": 0.3614389570429921,
+          "calls": 1
+        },
+        "ShuffleColumns.fit_transform_ensemble": {
+          "stream_ms": 0.4556800127029419,
+          "host_ms": 0.4465589299798012,
+          "calls": 1
+        },
+        "AlignCategories.transform_ensemble": {
+          "stream_ms": 2.4797120094299316,
+          "host_ms": 2.467207028530538,
+          "calls": 1
+        },
+        "EnsembleProcessorAdapter.transform_ensemble": {
+          "stream_ms": 0.48598400689661503,
+          "host_ms": 0.4551669117063284,
+          "calls": 6
+        },
+        "Sequential.transform_ensemble": {
+          "stream_ms": 7.125343918800354,
+          "host_ms": 7.125316886231303,
+          "calls": 3
+        },
+        "StypeDispatch.transform_ensemble": {
+          "stream_ms": 3.644607961177826,
+          "host_ms": 3.633489948697388,
+          "calls": 2
+        },
+        "ImputeMean.transform": {
+          "stream_ms": 0.05113599821925163,
+          "host_ms": 0.045440043322741985,
+          "calls": 1
+        },
+        "DropConstantColumns.transform_ensemble": {
+          "stream_ms": 0.01414399966597557,
+          "host_ms": 0.009343959391117096,
+          "calls": 1
+        },
+        "Standardize.transform": {
+          "stream_ms": 0.04403200000524521,
+          "host_ms": 0.03863999154418707,
+          "calls": 1
+        },
+        "Choice.transform_ensemble": {
+          "stream_ms": 0.1711360067129135,
+          "host_ms": 0.16481499187648296,
+          "calls": 1
+        },
+        "ClipSigma.transform": {
+          "stream_ms": 0.07798399776220322,
+          "host_ms": 0.07206399459391832,
+          "calls": 1
+        },
+        "ShuffleColumns.transform_ensemble": {
+          "stream_ms": 0.21187199652194977,
+          "host_ms": 0.2047669840976596,
+          "calls": 1
+        },
+        "TaskDispatch.transform": {
+          "stream_ms": 0.2013119999319315,
+          "host_ms": 0.18991902470588684,
+          "calls": 2
+        },
+        "AverageEstimators.transform": {
+          "stream_ms": 0.0785600021481514,
+          "host_ms": 0.07212802302092314,
+          "calls": 1
+        },
+        "Softmax.transform": {
+          "stream_ms": 0.05238400027155876,
+          "host_ms": 0.04628708120435476,
+          "calls": 1
+        },
+        "EnsembleProcessorAdapter.transform": {
+          "stream_ms": 0.16415999829769135,
+          "host_ms": 0.1582870027050376,
+          "calls": 1
+        },
+        "Sequential.transform": {
+          "stream_ms": 0.33657601475715637,
+          "host_ms": 0.33038295805454254,
+          "calls": 1
+        }
+      }
+    }
+  ]
+}
