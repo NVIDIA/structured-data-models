@@ -26,6 +26,7 @@ from sdm.tensor.mixin import DeviceMixin
 _triton_dequantize_per_head: (
     Callable[[Tensor, Tensor, torch.dtype], Tensor] | None
 ) = None
+_has_names = getattr(Tensor, "has_names", None)
 try:
     from sdm._kernels.triton.fp8_dequantize import (
         dequantize_per_head as _triton_dequantize_per_head_impl,
@@ -187,10 +188,16 @@ class Float8Tensor(QuantizedTensor):
     def dequantize(self, dtype: torch.dtype) -> Tensor:  # noqa: D102
         if (
             _triton_dequantize_per_head is not None
+            and torch.version.cuda is not None
             and self.qdata.is_cuda
             and not torch.compiler.is_compiling()
             and type(self.qdata) is Tensor
             and type(self.scale) is Tensor
+            and self.qdata.layout == self.scale.layout == torch.strided
+            and (
+                _has_names is None
+                or not (_has_names(self.qdata) or _has_names(self.scale))
+            )
             and self.qdata.dim() == 4
             and self.qdata.size(-1) == 64
             and self.qdata.size(0) < 65536
