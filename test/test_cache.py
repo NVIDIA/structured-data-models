@@ -141,6 +141,50 @@ def test_kv_cache_entry_scales() -> None:
     assert query_scale.is_meta
 
 
+@withCUDA
+@pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16])
+def test_float8_tensor_dequantizes_strided_per_head_cache(
+    device: torch.device, dtype: torch.dtype
+) -> None:
+    rows = 4097
+    shape = (1, rows, 4, 64)
+    codes = torch.arange(rows * 4 * 64, device=device).to(torch.uint8)
+    codes = codes.reshape(shape).repeat_interleave(2, dim=-1)[..., ::2]
+    qdata = codes.view(torch.float8_e4m3fn)
+    scale = torch.tensor([1.0, -0.25, 0.0, 1e-20], device=device).view(
+        1, 1, 4, 1
+    )
+    expected = qdata.to(dtype, memory_format=torch.contiguous_format).mul_(
+        scale
+    )
+
+    with torch.no_grad():
+        actual = Float8Tensor(qdata=qdata, scale=scale).dequantize(dtype)
+
+    assert actual.is_contiguous()
+    assert actual.view(torch.int16).equal(expected.view(torch.int16))
+
+
+@withCUDA
+def test_float8_tensor_dequantizes_with_sparse_scale(
+    device: torch.device,
+) -> None:
+    qdata = torch.ones((1, 4096, 4, 64), device=device).to(torch.float8_e4m3fn)
+    scale = (
+        torch.tensor([0.5, 0.0, -1.0, 1.0], device=device)
+        .view(1, 1, 4, 1)
+        .to_sparse()
+    )
+    expected = qdata.to(torch.float16).mul_(scale)
+
+    with torch.no_grad():
+        actual = Float8Tensor(qdata=qdata, scale=scale).dequantize(
+            torch.float16
+        )
+
+    torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+
+
 def test_float8_tensor_quantize_with_scale() -> None:
     x = torch.tensor([1.0, -2.0, 1000.0])
     quantized = Float8Tensor.quantize(x, dim=-1, scale=torch.tensor([0.5]))
