@@ -289,7 +289,7 @@ jobs:
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
-          python -m benchmark.tabular.beyondarena.main --model kumo-tabular-large --dataset houses --subset lite --attention-backend fp8_query_scale
+          python -m benchmark.tabular.beyondarena.main --model kumo-tabular-large --dataset houses --subset lite --attention-backend fp8
 
       - name: Benchmark BeyondArena (Sage)
         timeout-minutes: 5
@@ -330,8 +330,8 @@ jobs:
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
-          python -m benchmark.tabular.talent.main --model kumo-tabular-large --dataset-path "${RUNNER_TEMP}/talent/data" --dataset houses --attention-backend fp8_query_scale
-          python -m benchmark.tabular.talent.evaluate --model kumo-tabular-large-fp8_query_scale
+          python -m benchmark.tabular.talent.main --model kumo-tabular-large --dataset-path "${RUNNER_TEMP}/talent/data" --dataset houses --attention-backend fp8
+          python -m benchmark.tabular.talent.evaluate --model kumo-tabular-large-fp8
 
       - name: Benchmark TALENT (Sage)
         timeout-minutes: 20
