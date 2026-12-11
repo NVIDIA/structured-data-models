@@ -26,13 +26,13 @@ with torch.amp.autocast("cuda", torch.float16):
 
 ### Built-In Backends
 
-| Backend             | Computation                                                                                          | Requirements                                                                                       |
-| ------------------- | ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `"torch"`           | PyTorch {py:func}`~torch.nn.functional.scaled_dot_product_attention` (default)                       | Any CPU or GPU; supports masks, causal attention, dropout, and gradients.                          |
-| `"fa3"`             | FlashAttention-3                                                                                     | Hopper GPUs (SM 9.0), FP16/BF16; no masks, causal attention, or dropout.                           |
-| `"fp8"`             | Triton FP8 (E4M3) {math}`QK^\top` and {math}`PV`, computing query scales per call                    | SM 8.9, 9.0, 12.0, or 12.1; head dim in `{32, 64, 128, 256}`; inference only; no masks or padding. |
-| `"fp8_query_scale"` | Same Triton FP8 kernel, reusing fitted query scales from `fit` (batch-invariant)                     | Same as `"fp8"`.                                                                                   |
-| `"sage"`            | Triton INT8 {math}`QK^\top` and FP8 (E4M3) {math}`PV` (SageAttention2++)                             | Same as `"fp8"`.                                                                                   |
+| Backend             | Computation                                                                       | Requirements                                                                                       |
+| ------------------- | --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `"torch"`           | PyTorch {py:func}`~torch.nn.functional.scaled_dot_product_attention` (default)    | Any CPU or GPU; supports masks, causal attention, dropout, and gradients.                          |
+| `"fa3"`             | FlashAttention-3                                                                  | Hopper GPUs (SM 9.0), FP16/BF16; no masks, causal attention, or dropout.                           |
+| `"fp8"`             | Triton FP8 (E4M3) {math}`QK^\top` and {math}`PV`, computing query scales per call | SM 8.9, 9.0, 12.0, or 12.1; head dim in `{32, 64, 128, 256}`; inference only; no masks or padding. |
+| `"fp8_query_scale"` | Same Triton FP8 kernel, reusing fitted query scales from `fit` (batch-invariant)  | Same as `"fp8"`.                                                                                   |
+| `"sage"`            | Triton INT8 {math}`QK^\top` and FP8 (E4M3) {math}`PV` (SageAttention2++)          | Same as `"fp8"`.                                                                                   |
 
 If a layer cannot run with its configured backend, it raises a `RuntimeError` rather than falling back silently.
 To list registered backends or implement a custom kernel, see {py:class}`~sdm.nn.attention_backend.AttentionBackend`.
