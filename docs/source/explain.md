@@ -43,7 +43,7 @@ See [`examples/tabular/explain.py`](https://github.com/NVIDIA/structured-data-mo
 ## Shapley Values
 
 {py:class}`~sdm.explain.ShapleyExplainer` distributes the prediction of each row over its columns.
-It evaluates a fitted model on subsets of the columns of a row, and an imputer decides how columns outside a subset are removed:
+It evaluates a fitted model, with all of its estimators, on subsets of the numerical and categorical columns of a row, and an imputer decides how columns outside a subset are removed:
 
 | Imputer      | Replacement Values                      | Reference Prediction                         |
 | ------------ | --------------------------------------- | -------------------------------------------- |

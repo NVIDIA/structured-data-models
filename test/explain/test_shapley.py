@@ -12,7 +12,7 @@ from sdm.testing import withCUDA
 
 @withCUDA
 @pytest.mark.parametrize("dtype", [torch.int64, torch.float32])
-@pytest.mark.parametrize("imputer", ["marginal", "baseline"])
+@pytest.mark.parametrize("imputer", ["marginal", "baseline", "missing"])
 def test_shapley_explainer(
     imputer: str,
     dtype: torch.dtype,
@@ -31,7 +31,7 @@ def test_shapley_explainer(
     y = x["A"] if dtype.is_floating_point else x["B"]
 
     model = sdm.models.TabICLv2(pretrained=False, device=device)
-    model.fit(x, y)
+    model.fit(x, y, num_estimators=2)
 
     output = "q500" if dtype.is_floating_point else "0"
     prediction = model.predict(x[:2])[output].numerical.squeeze(-1).cpu()
@@ -48,6 +48,7 @@ def test_shapley_explainer(
     )
     assert len(out) == 2
     for value, expected in zip(out, prediction):
+        assert value.feature_names == ("A", "B")  # type: ignore
         attributions = value.get_n_order_values(1)
         assert attributions.shape == (2,)
         assert np.isfinite(attributions).all()
