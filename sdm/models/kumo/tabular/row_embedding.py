@@ -287,10 +287,6 @@ class RowEmbedding(torch.nn.Module):
         cache: Cache | None,
         workspace: HostWorkspace,
     ) -> Tensor:  # [..., R, K, D]
-        # Every row depends only on itself given the keys and values of the
-        # column blocks, which the context rows build in passes over a token
-        # table in host memory. Leading indices, such as estimators and class
-        # codes, run one at a time on the same table.
         *B, R, C = x.size()
         R_train = y.size(-1)
         K = self.readout_token.size(-2)
@@ -347,7 +343,6 @@ class RowEmbedding(torch.nn.Module):
                 )
                 if recording:
                     if not recorded:
-                        # Keep the memory layout of quantized keys and values:
                         recorded = [
                             entry._apply_tensor(
                                 lambda t: _new_like(
@@ -365,8 +360,7 @@ class RowEmbedding(torch.nn.Module):
 
         if cache is not None and recording:
             for i, entry in enumerate(recorded):
-                # The estimators (-3) and the columns (-1) of the table in
-                # keys and values of shape `[E, C, I, H, D]`.
+                # `[E, C, I, H, D]`
                 cache._record(
                     f"row_embedding.col_block{i}",
                     entry,
@@ -384,10 +378,6 @@ class RowEmbedding(torch.nn.Module):
         kv_cache_format: KVCacheFormat | None,
         out: Tensor,  # [R, K, D]
     ) -> list[KVCacheEntry]:  # [C, M, H, D // H] per layer
-        # Column block `p` summarizes the rows after row block `p - 1`, so the
-        # rows take L + 1 passes: pass 0 embeds them, pass `p` runs layer
-        # `p - 1`, and each pass but the last folds the rows into the summary
-        # of column block `p`. The last pass writes only the readout tokens.
         R = x.size(0)
         K = self.readout_token.size(-2)
         L = len(self.col_blocks)
@@ -440,8 +430,6 @@ class RowEmbedding(torch.nn.Module):
         step: int,
         out: Tensor,  # [R, K, D]
     ) -> None:
-        # Given the keys and values of the column blocks, chunks of rows run
-        # through all layers in turn.
         R, C = x.size()
         K = self.readout_token.size(-2)
         D = self.channels
@@ -470,7 +458,6 @@ class RowEmbedding(torch.nn.Module):
         impute_mean: Tensor,  # [..., 1, C]
         tokens: Tensor,  # [..., N, K + C, D]
     ) -> None:
-        # Writes the readout tokens and the cell embeddings of the rows.
         K = self.readout_token.size(-2)
         tokens[..., :K, :] = self.readout_token.to(tokens.dtype)
         self.cell_embedding(
@@ -488,9 +475,6 @@ class RowEmbedding(torch.nn.Module):
         entry: KVCacheEntry,  # [..., C, M, H, D // H]
         out: Tensor | None,  # [..., N, K, D]
     ) -> None:
-        # Runs layer `i` on the tokens with the keys and values of its column
-        # block. Given `out`, the row block writes only the readout tokens to
-        # `out`; otherwise, it updates all tokens in place.
         K = self.readout_token.size(-2)
         cells = tokens[..., K:, :].transpose(-2, -3)  # [..., C, N, D]
         self.col_blocks[i](

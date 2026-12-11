@@ -182,8 +182,7 @@ class ICLModel(Model):
             callbacks: Callbacks applied in sequence to this model call.
             generator: Pseudorandom number generator used for sampling during
                 pre-processing and model execution.
-            offload: Whether to offload as in :meth:`fit`. Raises a
-                :class:`RuntimeError` if the call needs gradients.
+            offload: Whether to offload as in :meth:`fit`.
             kwargs: Additional keyword arguments passed to the model.
 
         Returns:
@@ -366,15 +365,8 @@ class ICLModel(Model):
                 groups keep keys and values as computed. Unknown groups
                 raise a :class:`ValueError`. Models without attention groups
                 accept ``None`` only.
-            offload: Whether to keep the per-row activations of the context
-                in host memory and process them on the device in chunks of
-                rows, for contexts whose activations exceed device memory.
-                Slower, and needs about as much free host memory as those
-                activations. Results are unchanged up to rounding, and
-                :meth:`predict` runs as after a fit without offloading.
-                Requires :attr:`supports_offload`. Ignored on integrated
-                GPUs, which share memory with the CPU. See
-                :ref:`offloading`.
+            offload: Whether to keep per-row context activations in host
+                memory.
             kwargs: Additional keyword arguments passed to the model.
         """
         if context_only_columns and not self.supports_context_only_columns:
@@ -752,10 +744,7 @@ class ICLModel(Model):
                 numerical feature columns that were categorical before
                 preprocessing. Passed on recording, replaying and uncached
                 calls alike.
-            offload: The host memory for this call if the caller asked to
-                offload, or ``None``. Always ``None`` without
-                :attr:`supports_offload`, when replaying a cache and on
-                integrated GPUs.
+            offload: The host memory to offload to, or ``None``.
             kwargs: Additional keyword arguments passed by the caller.
 
         Returns:
@@ -1010,7 +999,6 @@ class ICLModel(Model):
 
 
 def _shares_host_memory(device: torch.device) -> bool:
-    # Integrated GPUs, including Apple silicon, share memory with the CPU.
     return device.type == "mps" or (
         device.type == "cuda"
         and torch.cuda.get_device_properties(device).is_integrated

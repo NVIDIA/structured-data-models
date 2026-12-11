@@ -58,19 +58,11 @@ def chunk_memory_limit(device: torch.device) -> int:
     )
 
 
-# Chunks of this size copy between host and device at full bandwidth, while
-# the device buffers of an `OffloadedTensor` stay small next to device memory.
 _MAX_CHUNK_BYTES = 256 * 2**20
 
 
 def rows_per_chunk(rows: int, row_bytes: int, device: torch.device) -> int:
-    r"""Rows per chunk to process ``rows`` rows of ``row_bytes`` bytes each.
-
-    Chunks hold at most 256 MiB and, on CUDA devices, at most
-    :func:`chunk_memory_limit`, unless a single row exceeds the limit. The
-    ``SDM_OFFLOAD_ROWS_PER_CHUNK`` environment variable overrides the limits.
-    The result lies in ``[1, max(rows, 1)]``.
-    """
+    r"""Rows per chunk to process ``rows`` rows of ``row_bytes`` bytes each."""
     if "SDM_OFFLOAD_ROWS_PER_CHUNK" in os.environ:
         size = int(os.environ["SDM_OFFLOAD_ROWS_PER_CHUNK"])
     else:

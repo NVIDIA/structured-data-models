@@ -44,24 +44,7 @@ class CellEmbedding(TabFMCellEmbedding):
         *,
         cache: Cache | None = None,
     ) -> Tensor:  # [..., 1, C]
-        r"""Computes the per-column mean of the observed context values.
-
-        :meth:`forward` imputes missing values with this mean. Passing it to
-        :meth:`forward` as ``impute_mean`` embeds a subset of rows exactly as
-        within the full table and ignores ``train_size`` and ``cache``.
-
-        Args:
-            x: The cell values with shape ``[..., R, C]``, where missing values
-                are ``NaN``.
-            train_size: The number of leading context rows, either shared or
-                per table with shape ``[...]``.
-                Unused when ``cache`` is replaying.
-            cache: The cache that records the mean or replays a recorded one.
-
-        Returns:
-            The mean with shape ``[..., 1, C]``, which is ``0`` for columns
-            without observed context values.
-        """
+        r"""Computes the per-column mean of the observed context values."""
         if cache is not None and cache.is_replaying:
             return cast(Tensor, cache["cell_impute_mean"])
 

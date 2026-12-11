@@ -13,7 +13,6 @@ def test_rows_per_chunk(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("SDM_OFFLOAD_ROWS_PER_CHUNK", raising=False)
     assert rows_per_chunk(rows=10, row_bytes=4, device=device) == 10
     assert rows_per_chunk(rows=0, row_bytes=4, device=device) == 1
-    # Chunks hold at most 256 MiB, or a single larger row:
     assert rows_per_chunk(rows=10, row_bytes=2**27, device=device) == 2
     assert rows_per_chunk(rows=10, row_bytes=2**30, device=device) == 1
 
@@ -29,5 +28,4 @@ def test_rows_per_chunk_cuda(monkeypatch: pytest.MonkeyPatch) -> None:
     limit = min(chunk_memory_limit(device), 256 * 2**20)
     rows = rows_per_chunk(rows=2**40, row_bytes=1000, device=device)
     assert rows * 1000 <= limit
-    # A row beyond the limit forms a chunk of its own:
     assert rows_per_chunk(rows=5, row_bytes=2 * limit, device=device) == 1

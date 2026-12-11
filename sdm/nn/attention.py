@@ -24,17 +24,12 @@ from sdm.nn.attention_backend import AttentionBackend, _output_dtype
 
 
 class AttentionState(NamedTuple):
-    r"""Attention over a subset of keys, which merges with the attention over
-    other keys as in the online softmax of the `"Online Normalizer
-    Calculation for Softmax" <https://arxiv.org/abs/1805.02867>`_ paper.
+    r"""Attention over a subset of keys that merges with other subsets.
 
     Args:
-        out: The attention output with shape ``[..., Q, H, C]`` and
-            :external+torch:ref:`torch.float32 <dtype-doc>` dtype.
-        lse: The log-sum-exp of the scaled attention logits with shape
-            ``[..., Q, H]`` and :external+torch:ref:`torch.float32 <dtype-doc>`
-            dtype, which is ``-inf`` without keys.
-    """  # noqa: D205
+        out: The float32 attention output with shape ``[..., Q, H, C]``.
+        lse: The float32 log-sum-exp of the logits with shape ``[..., Q, H]``.
+    """
 
     out: Tensor
     lse: Tensor
@@ -46,7 +41,6 @@ class AttentionState(NamedTuple):
             other: The state over a disjoint set of keys.
         """
         lse = self.lse.logaddexp(other.lse)  # [..., Q, H]
-        # Queries without keys in either state get zero weights, not NaN:
         shift = lse.masked_fill(lse.isneginf(), 0.0)
         weight = (self.lse - shift).exp().unsqueeze(-1)  # [..., Q, H, 1]
         other_weight = (other.lse - shift).exp().unsqueeze(-1)
@@ -601,8 +595,6 @@ class Attention(torch.nn.Module):
         *,
         key_len: Tensor | int,
     ) -> AttentionState:  # [..., Q, Hq, C // Hq]
-        # Merges the attention to one chunk of keys without positions into
-        # `state`, scaling queries for the `key_len` keys of all chunks.
         query = self._scaled_query(query, key_len=key_len)
         key, value = self._project_key_value(key_value)
         key = key.unflatten(-1, [self.num_key_value_heads, self.head_dim])
@@ -959,8 +951,6 @@ class TransformerBlock(torch.nn.Module):
         flat_kv: KVCacheEntry | None = None
 
         if out is not None and (out.dim() <= 3 or out.is_contiguous()):
-            # Flattening keeps the strides of a 3-D `out`, which may be the
-            # query itself:
             flat_out = out.flatten(0, -3)
 
         for start in range(0, batch_size, batch_size_limit):

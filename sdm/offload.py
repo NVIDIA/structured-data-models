@@ -15,26 +15,21 @@ from sdm._memory import set_pinned_max_round_threshold
 
 
 class HostWorkspace:
-    r"""Host memory that one call lends to its :class:`OffloadedTensor`
-    objects, one at a time.
-
-    The workspace keeps one buffer, which grows to the largest tensor and is
-    pinned when ``device`` is a CUDA device. :meth:`close` frees it.
+    r"""Host memory that a call lends to its :class:`OffloadedTensor` objects.
 
     Args:
         device: The device of the tensors that borrow the memory.
-    """  # noqa: D205
+    """
 
     def __init__(self, device: torch.device) -> None:
         self._pin_memory = device.type == "cuda"
         self._buffer: Tensor | None = None
         self._borrowed = False
         if self._pin_memory:
-            # Avoid rounding large buffers up to a power of two:
             set_pinned_max_round_threshold(mb=1)
 
     def close(self) -> None:
-        r"""Free the buffer and the unused cached pinned host memory."""
+        r"""Free the host memory."""
         if self._buffer is None:
             return
         self._buffer = None
@@ -55,8 +50,6 @@ class HostWorkspace:
             )
         nbytes = numel * dtype.itemsize
         if self._buffer is not None and self._buffer.numel() < nbytes:
-            # Freed pinned memory stays cached, so free the smaller buffer
-            # before pinning a larger one:
             self.close()
         if self._buffer is None:
             try:
@@ -79,15 +72,7 @@ class HostWorkspace:
 
 
 class OffloadedTensor:
-    r"""A tensor of shape ``[rows, *row_shape]`` in host memory that a device
-    processes in chunks of rows.
-
-    The rows pass through three device buffers. On CUDA devices, the next
-    chunk loads and the previous chunk stores on side streams while the
-    current stream computes on the current chunk. The tensor is uninitialized
-    until a pass of :meth:`chunks` stores its rows, and it supports inference
-    only. :meth:`close` waits for pending copies and returns the host memory
-    to ``workspace``.
+    r"""A host-memory tensor that a device processes in chunks of rows.
 
     Args:
         rows: The number of rows.
@@ -95,10 +80,8 @@ class OffloadedTensor:
         dtype: The data type.
         device: The device that computes on chunks.
         workspace: The host memory to borrow.
-        rows_per_chunk: The maximum number of rows per chunk. If ``None``,
-            chunks hold at most 256 MiB and, on CUDA devices, a small share of
-            device memory.
-    """  # noqa: D205
+        rows_per_chunk: The maximum number of rows per chunk.
+    """
 
     _num_slots = 3
 
@@ -132,7 +115,6 @@ class OffloadedTensor:
 
         self._load_stream: torch.cuda.Stream | None = None
         self._store_stream: torch.cuda.Stream | None = None
-        # Per slot: its load completed, and its previous chunk is done with it.
         self._loaded: list[torch.cuda.Event] = []
         self._freed: list[torch.cuda.Event] = []
         if device.type == "cuda":
@@ -141,7 +123,6 @@ class OffloadedTensor:
             self._loaded = [torch.cuda.Event() for _ in range(num_slots)]
             self._freed = [torch.cuda.Event() for _ in range(num_slots)]
 
-        # Borrow last, so that a failed allocation does not keep the borrow:
         self._workspace = workspace
         self._host = workspace._borrow(rows * numel, dtype)
         self._host = self._host.view(rows, *row_shape)
@@ -153,19 +134,11 @@ class OffloadedTensor:
         load: bool = True,
         store: bool = True,
     ) -> Iterator[tuple[slice, Tensor]]:
-        r"""Iterate over the rows in chunks on the device.
-
-        Yields ``(rows, chunk)`` pairs in row order, where ``chunk`` is a
-        writable device tensor of shape ``[N, *row_shape]`` that holds the
-        ``N`` rows selected by ``rows``. Chunks reuse the device buffers, so
-        only the current chunk is valid. Run one pass at a time; on CUDA
-        devices, compute on the stream that is current when the pass starts.
+        r"""Iterate over ``(rows, chunk)`` pairs on the device.
 
         Args:
-            load: Whether to load the rows of each chunk. If ``False``, chunks
-                are uninitialized.
-            store: Whether to store each chunk once the next chunk is
-                requested. If ``False``, writes to chunks are discarded.
+            load: Whether to load the rows of each chunk.
+            store: Whether to store each chunk back to host memory.
         """
         self._check_open()
         num_chunks = -(-self._rows // self._rows_per_chunk)
@@ -173,8 +146,6 @@ class OffloadedTensor:
         compute: torch.cuda.Stream | None = None
         if self._load_stream is not None and self._store_stream is not None:
             compute = torch.cuda.current_stream(self._slots.device)
-            # Order this pass after the copies and computations of earlier
-            # passes, also of passes that ended early:
             compute.wait_stream(self._load_stream)
             self._load_stream.wait_stream(compute)
             self._load_stream.wait_stream(self._store_stream)
@@ -185,7 +156,7 @@ class OffloadedTensor:
         for i in range(num_chunks):
             slot = i % len(self._slots)
             if load and i + 1 < num_chunks:
-                self._load(i + 1)  # Prefetch.
+                self._load(i + 1)
             if compute is not None:
                 ready = self._loaded[slot] if load else self._freed[slot]
                 compute.wait_event(ready)

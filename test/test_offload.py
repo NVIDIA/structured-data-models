@@ -136,13 +136,12 @@ def test_offloaded_tensor_early_exit(device: torch.device) -> None:
     ):
         _write(offloaded, values)
         for rows, chunk in offloaded.chunks():
-            if device.type == "cuda":  # Let copies run ahead of compute.
+            if device.type == "cuda":
                 torch.cuda._sleep(1_000_000)
             chunk.add_(1)
             if rows.stop == 10:
                 break
 
-        # The pass stored the chunks before the last one:
         expected = values.clone()
         expected[:8] += 1
         assert torch.equal(_read(offloaded, values), expected)
@@ -169,7 +168,6 @@ def test_offloaded_tensor_close(device: torch.device) -> None:
 
     with HostWorkspace(device) as workspace:
         offloaded = offloaded_tensor(workspace)
-        # The workspace lends its memory to one tensor at a time:
         with pytest.raises(RuntimeError, match="one offloaded tensor"):
             offloaded_tensor(workspace)
         with pytest.raises(ValueError, match="stop"):
@@ -177,7 +175,6 @@ def test_offloaded_tensor_close(device: torch.device) -> None:
         with pytest.raises(RuntimeError, match="closed"):
             next(offloaded.chunks())
 
-        # Closing returned the memory:
         with offloaded_tensor(workspace) as offloaded:
             chunks = offloaded.chunks()
             next(chunks)
@@ -225,7 +222,6 @@ def test_host_workspace_pinned_memory() -> None:
     torch.accelerator.empty_host_cache()
     baseline = allocated()
     with HostWorkspace(device) as workspace:
-        # Tensors share one pinned buffer, which grows to the largest one:
         for rows, nbytes in ((256, 2**20), (1024, 2**22), (256, 2**22)):
             write(workspace, rows)
             assert allocated() - baseline == nbytes

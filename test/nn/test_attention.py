@@ -395,7 +395,6 @@ def test_attention_state_merge() -> None:
         expected=AttentionState(*module(query, key, value, return_lse=True)),
     )
 
-    # A state over no keys is the identity of merging:
     empty = AttentionState(
         *module(query, key[:, :0], value[:, :0], return_lse=True)
     )
@@ -403,7 +402,6 @@ def test_attention_state_merge() -> None:
     torch.testing.assert_close(a.merge(empty), a, rtol=0, atol=0)
     torch.testing.assert_close(empty.merge(empty), empty, rtol=0, atol=0)
 
-    # Log-sum-exps beyond the float32 range of `exp` merge without overflow:
     first = AttentionState(
         out=torch.ones(1, 1, 1), lse=torch.full((1, 1), 1000.0)
     )
@@ -416,7 +414,6 @@ def test_attention_state_merge() -> None:
         actual=merged.lse, expected=torch.full((1, 1), 2.0).log() + 1000.0
     )
 
-    # Queries without keys in one state take the other state:
     no_keys = torch.rand(2, 5, 4) < 0.5
     partial = AttentionState(
         out=a.out.masked_fill(no_keys[..., None], 0.0),
@@ -1035,7 +1032,6 @@ def test_transformer_block_chunked_in_place() -> None:
         num_query_heads=2,
         mlp=torch.nn.Identity(),
     ).eval()
-    # The cells of a table with one row, updated in place:
     tokens = torch.randn(1, 5, 8)
     query = tokens[:, 2:].transpose(0, 1)  # [3, 1, 8]
 

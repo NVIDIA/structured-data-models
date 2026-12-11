@@ -230,7 +230,6 @@ def _induced_block(
         output_block=transformer_block(),
         device=device,
     )
-    # Randomize zero-initialized output projections so attention contributes.
     for param in module.parameters():
         torch.nn.init.normal_(param, std=0.5)
     return module
@@ -241,7 +240,6 @@ def _induce(
     key_value: Tensor,  # [..., KV, C]
     kv_cache_format: KVCacheFormat | None = None,
 ) -> KVCacheEntry:
-    # The key/value entry of the output block over the whole context.
     _, entry = module(
         query=key_value[..., :0, :],
         key_value=key_value,
@@ -292,8 +290,6 @@ def test_induced_transformer_block_partial_induce(
     key_value = torch.randn(2, 3, 10, 32, device=device)
     expected = _induce(module, key_value)
 
-    # Any chunking of the context, including empty chunks and chunks of one
-    # row, and of its batch gives the keys and values of the whole context:
     for split_sizes in ([10], [0, 3, 1, 6], [4, 4, 0, 2], [1] * 10):
         for batch_size_limit in (None, 1, 4, "auto"):
             entry = _induce_chunks(
@@ -304,7 +300,6 @@ def test_induced_transformer_block_partial_induce(
             )
             torch.testing.assert_close(entry, expected, rtol=1e-4, atol=1e-4)
 
-    # A context without batch dimensions:
     torch.testing.assert_close(
         actual=_induce_chunks(module, key_value[0, 0], [6, 4]),
         expected=_induce(module, key_value[0, 0]),
@@ -312,7 +307,6 @@ def test_induced_transformer_block_partial_induce(
         atol=1e-4,
     )
 
-    # The block applies the entry like the one of the whole context:
     query = torch.randn(2, 3, 5, 32, device=device)
     torch.testing.assert_close(
         actual=module(
@@ -333,7 +327,6 @@ def test_induced_transformer_block_partial_induce_key_len(
     key_value = torch.randn(2, 10, 32, device=device)
     expected = _induce(module, key_value)
 
-    # Query scaling uses the number of keys over all chunks:
     entry = _induce_chunks(module, key_value, [5, 5], key_len=5)
     with pytest.raises(AssertionError):
         torch.testing.assert_close(entry, expected, rtol=1e-4, atol=1e-4)

@@ -586,8 +586,6 @@ def test_offload(device: torch.device) -> None:
     model(x, y, x, offload=True, **kwargs)
     model(x, y, x, **kwargs)
 
-    # The estimator batches of an offloaded call share one host workspace,
-    # unless the GPU shares memory with the CPU:
     fit, forward = model.offloads[:2], model.offloads[6:8]
     for first, second in (fit, forward):
         if (
