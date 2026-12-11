@@ -174,7 +174,8 @@ def test_num_estimators(
 
 @pytest.mark.parametrize("row_embedding", [False, True])
 def test_fit_kv_cache_format(row_embedding: bool) -> None:
-    backend = TorchAttentionBackend(kv_cache_format=Float8PerHead())
+    backend = TorchAttentionBackend()
+    backend.kv_cache_format = Float8PerHead()
     model = TabICLv2(
         pretrained=False,
         attention_backend=backend if row_embedding else {"icl": backend},

@@ -448,6 +448,7 @@ def test_attention_kv_cache(qassmax: bool) -> None:
 class FP8QueryBackend(TorchAttentionBackend):
     r"""Rounds queries to FP8 (E4M3) using supplied scales when available."""
 
+    kv_cache_format = Float8PerHead()
     use_query_scale = True
     query: Tensor
 
@@ -492,7 +493,6 @@ def test_attention_fp8_kv_cache_query_scale(
         _, kv = module(
             query=torch.randn(2, 5, 8),
             return_key_value=True,
-            kv_cache_format=Float8PerHead(),
         )
 
     torch.testing.assert_close(
@@ -517,7 +517,6 @@ def test_attention_fp8_kv_cache_batch_invariance() -> None:
         _, kv = module(
             query=torch.randn(2, 5, 8),
             return_key_value=True,
-            kv_cache_format=Float8PerHead(),
         )
         out = module(query=query, key_value=kv)
         other_out = module(query=other_query, key_value=kv)
@@ -533,12 +532,13 @@ def test_attention_fp8_kv_cache_torch_backend() -> None:
     )
     query = torch.randn(2, 3, 8)
 
+    module.sdpa.backend.kv_cache_format = Float8PerHead()
+
     with torch.no_grad():
         module.out_lin.weight.copy_(torch.eye(8))
         _, kv = module(
             query=torch.randn(2, 5, 8),
             return_key_value=True,
-            kv_cache_format=Float8PerHead(),
         )
         out = module(query=query, key_value=kv)
         key = cast(QuantizedTensor, kv.key).dequantize(torch.float32)
@@ -555,12 +555,13 @@ def test_attention_fp8_kv_cache_torch_backend() -> None:
 def test_attention_fp8_kv_cache_broadcast() -> None:
     module = Attention(channels=8, num_query_heads=2)
 
+    module.sdpa.backend.kv_cache_format = Float8PerHead()
+
     with torch.no_grad():
         _, kv = module(
             query=torch.randn(3, 4, 8),
             key_value=torch.randn(1, 5, 8),
             return_key_value=True,
-            kv_cache_format=Float8PerHead(),
         )
         out = module(query=torch.randn(2, 4, 8), key_value=kv)
 
@@ -947,13 +948,13 @@ def test_transformer_block_kv_cache() -> None:
     torch.testing.assert_close(cache_out, direct_out)
     torch.testing.assert_close(cached_out, direct_out)
 
+    module.attn.sdpa.backend.kv_cache_format = Float8PerHead()
     with torch.no_grad():  # Use no grad context to enable chunking
         fp8_out, fp8_kv = module(
             query=query,
             key_value=key_value,
             seqused_key_value=seqused_key_value,
             return_key_value=True,
-            kv_cache_format=Float8PerHead(),
             batch_size_limit=1,
         )
         fp8_cached_out = module(
@@ -974,6 +975,7 @@ def test_transformer_block_chunked_quantized_cache(
     kv_cache_format: KVCacheFormat,
 ) -> None:
     module = TransformerBlock(channels=128, num_query_heads=2, mlp=None)
+    module.attn.sdpa.backend.kv_cache_format = kv_cache_format
     query = torch.randn(3, 7, 128)
     key_value = torch.randn(3, 513, 128)
 
@@ -984,7 +986,6 @@ def test_transformer_block_chunked_quantized_cache(
                 query=query,
                 key_value=key_value,
                 return_key_value=True,
-                kv_cache_format=kv_cache_format,
                 batch_size_limit=batch_size_limit,
             )
             entries.append(kv)
@@ -1019,6 +1020,7 @@ def test_transformer_block_chunked_sage_cache() -> None:
         )
         module.attn.qkv_lin.bias.zero_()
 
+    module.attn.sdpa.backend.kv_cache_format = Int8KeyFloat8Value()
     query = torch.randn(3, 7, 128, device="cuda")
     # Multiples of 1/8 sum exactly in any order, so both recordings quantize
     # the same keys and values:
@@ -1039,7 +1041,6 @@ def test_transformer_block_chunked_sage_cache() -> None:
                 query=query,
                 key_value=key_value,
                 return_key_value=True,
-                kv_cache_format=Int8KeyFloat8Value(),
                 batch_size_limit=batch_size_limit,
             )
             value = cast(QuantizedTensor, kv.value)
@@ -1068,16 +1069,9 @@ def test_transformer_block_chunked_sage_cache() -> None:
 
 @onlyCUDA
 @pytest.mark.parametrize(
-    ("kv_cache_format", "backend"),
-    [
-        (Float8PerHead(), FP8QueryScaleAttentionBackend()),
-        (Int8KeyFloat8Value(), SageAttentionBackend()),
-    ],
+    "backend", [FP8QueryScaleAttentionBackend(), SageAttentionBackend()]
 )
-def test_attention_quantized_backend(
-    kv_cache_format: KVCacheFormat,
-    backend: AttentionBackend,
-) -> None:
+def test_attention_quantized_backend(backend: AttentionBackend) -> None:
     pytest.importorskip("triton")
     capability = torch.cuda.get_device_capability()
     if capability not in {(8, 9), (9, 0), (12, 0), (12, 1)}:
@@ -1098,7 +1092,6 @@ def test_attention_quantized_backend(
             query=query,
             key_value=key_value,
             return_key_value=True,
-            kv_cache_format=kv_cache_format,
         )
         cached_out = module(query=query, key_value=cache)
         other_out = module(query=other_query, key_value=cache)

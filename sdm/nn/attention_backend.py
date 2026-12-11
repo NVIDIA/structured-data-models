@@ -123,16 +123,7 @@ class AttentionBackend(abc.ABC):
 
 @AttentionBackend.register("torch")
 class TorchAttentionBackend(AttentionBackend):
-    r"""Attention backend using PyTorch's scaled dot-product attention.
-
-    Args:
-        kv_cache_format: Storage format for cached key and value projections.
-            ``None`` keeps the projections as computed. Quantized projections
-            are dequantized for attention.
-    """
-
-    def __init__(self, kv_cache_format: KVCacheFormat | None = None) -> None:
-        self.kv_cache_format = kv_cache_format
+    r"""Attention backend using PyTorch's scaled dot-product attention."""
 
     def supports(  # noqa: D102
         self,

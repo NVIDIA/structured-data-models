@@ -11,7 +11,8 @@ from sdm.nn.attention_backend import TorchAttentionBackend
 
 
 def test_icl_block_fp8_query_scales() -> None:
-    backend = TorchAttentionBackend(kv_cache_format=Float8PerHead())
+    backend = TorchAttentionBackend()
+    backend.kv_cache_format = Float8PerHead()
     backend.use_query_scale = True
     blocks = [
         ICLBlock(

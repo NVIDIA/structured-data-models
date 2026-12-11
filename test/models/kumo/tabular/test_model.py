@@ -289,7 +289,8 @@ def test_fit_predict(
     size: Literal["small", "medium", "large"],
     kv_cache_format: KVCacheFormat | None,
 ) -> None:
-    backend = TorchAttentionBackend(kv_cache_format=kv_cache_format)
+    backend = TorchAttentionBackend()
+    backend.kv_cache_format = kv_cache_format
     cls_model = _build("classification", size, attention_backend=backend)
     reg_model = _build("regression", size, attention_backend=backend)
     x_context, x_query = _features()
@@ -351,10 +352,10 @@ def test_fit_predict_quantized_attention_backend(
     capability = torch.cuda.get_device_capability()
     if capability not in {(8, 9), (9, 0), (12, 0), (12, 1)}:
         pytest.skip(f"{attention_backend!r} does not support this GPU")
+    backend = TorchAttentionBackend()
+    backend.kv_cache_format = kv_cache_format
     model = _build(
-        "regression",
-        size,
-        attention_backend={"icl": TorchAttentionBackend(kv_cache_format)},
+        "regression", size, attention_backend={"icl": backend}
     ).cuda()
     quantized_model = KumoTabular(
         task="regression",
@@ -801,10 +802,12 @@ def test_compile_predict_category_counts() -> None:
 @pytest.mark.usefixtures("compilation")
 def test_compile_predict_offloaded_fp8_cache() -> None:
     counter = CompileCounter()
+    backend = TorchAttentionBackend()
+    backend.kv_cache_format = Float8PerHead()
     model = _build(
         "regression",
         "small",
-        attention_backend=TorchAttentionBackend(Float8PerHead()),
+        attention_backend=backend,
         compilation_config=CompilationConfig(
             torch_compile_kwargs={"backend": counter, "fullgraph": True}
         ),

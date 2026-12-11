@@ -9,7 +9,7 @@ import torch
 from torch import Tensor
 from torch.nn import GELU, Embedding, Linear, ModuleList, Sequential
 
-from sdm.cache import Cache, KVCacheEntry, QuantizedTensor, Unquantized
+from sdm.cache import Cache, KVCacheEntry, QuantizedTensor
 from sdm.models.kumo.tabular.block import KumoTabularTransformerBlock
 from sdm.nn import LogScale, RMSNorm
 from sdm.nn.attention_backend import AttentionBackend
@@ -155,9 +155,7 @@ class ICLBlock(torch.nn.Module):
                 else x[..., :R_train, :],
                 key_value=x[..., :R_train, :],
                 seqused_key_value=train_size,
-                return_key_value=True,
-                # This entry is sliced and reused within the same layer.
-                kv_cache_format=Unquantized(),
+                return_key_value="temporary",
                 out=None
                 if torch.is_grad_enabled() or train_size is not None
                 else x[..., :0, :]

@@ -94,7 +94,8 @@ def test_icl_block(
 
 @pytest.mark.parametrize("train_size", [None, [3, 5]])
 def test_icl_block_fp8_query_scales(train_size: list[int] | None) -> None:
-    backend = TorchAttentionBackend(kv_cache_format=Float8PerHead())
+    backend = TorchAttentionBackend()
+    backend.kv_cache_format = Float8PerHead()
     backend.use_query_scale = True
     blocks = [
         ICLBlock(
@@ -170,6 +171,8 @@ def test_icl_block_fp8_attention_backend_query_scales(
 
 def test_icl_block_int8_key_fp8_value_cache_layout() -> None:
     # The cache keeps fewer key/value heads than fit attends with.
+    backend = TorchAttentionBackend()
+    backend.kv_cache_format = Int8KeyFloat8Value()
     block = ICLBlock(
         num_classes=3,
         out_channels=4,
@@ -177,9 +180,7 @@ def test_icl_block_int8_key_fp8_value_cache_layout() -> None:
         num_layers=1,
         num_heads=2,
         num_key_value_heads_for_query=1,
-        attention_backend=TorchAttentionBackend(
-            kv_cache_format=Int8KeyFloat8Value()
-        ),
+        attention_backend=backend,
     )
     cache = Cache()
     with torch.no_grad():
