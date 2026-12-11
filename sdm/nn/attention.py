@@ -264,11 +264,10 @@ class SDPA(torch.nn.Module):
             if isinstance(value, QuantizedTensor):
                 value = value.dequantize(dtype)
             if not backend.supports(query, key, value, **kwargs):
-                message = f"{type(backend).__name__} does not support this"
-                message += " SDPA call"
-                if return_lse:
-                    message += " that returns the log-sum-exp"
-                raise RuntimeError(f"{message}.")
+                raise RuntimeError(
+                    f"{type(backend).__name__} does not support "
+                    "this SDPA call."
+                )
 
         out = backend.forward(
             query=query,

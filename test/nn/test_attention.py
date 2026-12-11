@@ -457,8 +457,7 @@ def test_sdpa_lse_unsupported(device: torch.device) -> None:
     query = torch.randn(2, 5, 4, 8, device=device)
     key = torch.randn(2, 3, 4, 8, device=device)
     value = torch.randn(2, 3, 4, 8, device=device)
-    match = "TorchAttentionBackend does not support this SDPA call that "
-    match += "returns the log-sum-exp"
+    match = "TorchAttentionBackend does not support this SDPA call"
 
     module = SDPA(num_query_heads=4, dropout=0.5)
     with pytest.raises(RuntimeError, match=match):
