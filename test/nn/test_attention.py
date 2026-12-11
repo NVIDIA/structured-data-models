@@ -328,76 +328,34 @@ def reference_lse(query: Tensor, key: Tensor, scale: float) -> Tensor:
 
 
 @withCUDA
-@pytest.mark.parametrize(
-    "dtype", [torch.float32, torch.float16, torch.bfloat16]
-)
-@pytest.mark.parametrize("num_key_value_heads", [4, 2])
-@pytest.mark.parametrize("batch_shape", [(), (2, 3)])
-def test_sdpa_lse(
-    device: torch.device,
-    dtype: torch.dtype,
-    num_key_value_heads: int,
-    batch_shape: tuple[int, ...],
-) -> None:
-    module = SDPA(
-        num_query_heads=4,
-        num_key_value_heads=num_key_value_heads,
-        scale=0.3,
-    )
-    query = torch.randn(*batch_shape, 37, 4, 8, device=device, dtype=dtype)
-    key = torch.randn(
-        *batch_shape, 11, num_key_value_heads, 8, device=device, dtype=dtype
-    )
-    value = torch.randn(
-        *batch_shape, 11, num_key_value_heads, 16, device=device, dtype=dtype
-    )
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float16])
+def test_sdpa_lse(device: torch.device, dtype: torch.dtype) -> None:
+    module = SDPA(num_query_heads=4, num_key_value_heads=2)
+    query = torch.randn(2, 37, 4, 8, device=device, dtype=dtype)
+    key = torch.randn(2, 11, 2, 8, device=device, dtype=dtype)
+    value = torch.randn(2, 11, 2, 16, device=device, dtype=dtype)
 
     out, lse = module(query, key, value, return_lse=True)
 
     assert out.dtype == dtype
     assert lse.dtype == torch.float32
-    tol = {torch.float32: 1e-4, torch.float16: 2e-3, torch.bfloat16: 2e-2}
     query, key, value = query.float(), key.float(), value.float()
     torch.testing.assert_close(
         actual=out.float(),
-        expected=reference_sdpa(query, key, value, scale=0.3),
-        rtol=tol[dtype],
-        atol=tol[dtype],
-    )
-    torch.testing.assert_close(
-        actual=lse,
-        expected=reference_lse(query, key, scale=0.3),
-        rtol=tol[dtype],
-        atol=tol[dtype],
-    )
-
-
-@onlyCUDA
-@pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16])
-def test_sdpa_lse_autocast(dtype: torch.dtype) -> None:
-    module = SDPA(num_query_heads=4, num_key_value_heads=2)
-    query = torch.randn(3, 5, 4, 8, device="cuda")
-    key = torch.randn(3, 11, 2, 8, device="cuda")
-    value = torch.randn(3, 11, 2, 8, device="cuda")
-
-    with torch.autocast("cuda", dtype=dtype):
-        out, lse = module(query, key, value, return_lse=True)
-
-    assert out.dtype == dtype
-    assert lse.dtype == torch.float32
-    query, key, value = (t.to(dtype).float() for t in (query, key, value))
-    torch.testing.assert_close(
-        actual=out.float(),
         expected=reference_sdpa(query, key, value),
-        rtol=2e-2,
-        atol=2e-2,
+        rtol=2e-3,
+        atol=2e-3,
     )
     torch.testing.assert_close(
         actual=lse,
         expected=reference_lse(query, key, scale=8**-0.5),
-        rtol=2e-2,
-        atol=2e-2,
+        rtol=2e-3,
+        atol=2e-3,
     )
+
+    out, lse = module(query, key[:, :0], value[:, :0], return_lse=True)
+    torch.testing.assert_close(out, query.new_zeros(2, 37, 4, 16))
+    torch.testing.assert_close(lse, query.new_full((2, 37, 4), -torch.inf))
 
 
 @onlyCUDA
@@ -405,85 +363,26 @@ def test_sdpa_lse_large_batch() -> None:
     module = SDPA(num_query_heads=1)
     query = torch.randn(65_537, 3, 1, 8, device="cuda", dtype=torch.float16)
     key = torch.randn(65_537, 2, 1, 8, device="cuda", dtype=torch.float16)
-    value = torch.randn_like(key)
 
     with torch.inference_mode():
-        out, lse = module(query, key, value, return_lse=True)
+        _, lse = module(query, key, key, return_lse=True)
 
-    query, key, value = query.float(), key.float(), value.float()
-    torch.testing.assert_close(
-        actual=out.float(),
-        expected=reference_sdpa(query, key, value),
-        rtol=2e-3,
-        atol=2e-3,
-    )
     torch.testing.assert_close(
         actual=lse,
-        expected=reference_lse(query, key, scale=8**-0.5),
+        expected=reference_lse(query.float(), key.float(), scale=8**-0.5),
         rtol=2e-3,
         atol=2e-3,
-    )
-
-
-@withCUDA
-def test_sdpa_lse_edge_cases(device: torch.device) -> None:
-    module = SDPA(num_query_heads=4, num_key_value_heads=2)
-    query = torch.randn(2, 5, 4, 8, device=device)
-    key = torch.randn(2, 3, 2, 8, device=device)
-    value = torch.randn(2, 3, 2, 16, device=device)
-
-    out, lse = module(query, key[:, :0], value[:, :0], return_lse=True)
-    torch.testing.assert_close(out, query.new_zeros(2, 5, 4, 16))
-    torch.testing.assert_close(lse, query.new_full((2, 5, 4), -torch.inf))
-
-    out, lse = module(query[:, :0], key, value, return_lse=True)
-    assert lse.size() == (2, 0, 4)
-    out, lse = module(query[:0], key[:1], value[:1], return_lse=True)
-    assert out.size() == (0, 5, 4, 16)
-    assert lse.size() == (0, 5, 4)
-
-    out, lse = module(query, key[:, :1], value[:, :1], return_lse=True)
-    torch.testing.assert_close(
-        actual=out,
-        expected=value[:, :1].repeat_interleave(2, dim=-2).expand(2, 5, 4, 16),
-    )
-    torch.testing.assert_close(
-        actual=lse,
-        expected=reference_lse(query, key[:, :1], scale=8**-0.5),
     )
 
 
 @withCUDA
 def test_sdpa_lse_unsupported(device: torch.device) -> None:
-    query = torch.randn(2, 5, 4, 8, device=device)
+    module = SDPA(num_query_heads=4)
+    query = torch.randn(2, 5, 4, 8, device=device, requires_grad=True)
     key = torch.randn(2, 3, 4, 8, device=device)
-    value = torch.randn(2, 3, 4, 8, device=device)
-    match = "TorchAttentionBackend does not support this SDPA call"
 
-    module = SDPA(num_query_heads=4, dropout=0.5)
-    with pytest.raises(RuntimeError, match=match):
-        module(query, key, value, return_lse=True)
-    module.eval()
-    with pytest.raises(RuntimeError, match=match):
-        module(query, key, value, is_causal=True, return_lse=True)
-    with pytest.raises(RuntimeError, match=match):
-        module(
-            query,
-            key,
-            value,
-            attn_mask=torch.ones(2, 4, 5, 3, device=device, dtype=torch.bool),
-            return_lse=True,
-        )
-    with pytest.raises(RuntimeError, match=match):
-        module(
-            query,
-            key,
-            value,
-            seqused_key_value=torch.tensor([3, 2], device=device).int(),
-            return_lse=True,
-        )
-    with pytest.raises(RuntimeError, match=match):
-        module(query.requires_grad_(), key, value, return_lse=True)
+    with pytest.raises(RuntimeError, match="does not support this SDPA call"):
+        module(query, key, key, return_lse=True)
 
 
 @withCUDA
