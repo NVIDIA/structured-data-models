@@ -270,8 +270,6 @@ class FP8AttentionBackend(AttentionBackend):
     dropout and gradients.
     """
 
-    use_query_scale = False
-
     def supports(  # noqa: D102
         self,
         query: Tensor,
