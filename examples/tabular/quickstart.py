@@ -16,6 +16,7 @@ table = sdm.TableTensor.from_pandas(
     device=device,
 )
 model = sdm.models.KumoTabular(device=device)
+model.compile()  # Compiles `predict`, like `torch.nn.Module.compile`.
 
 # Default in-context learning forward pass:
 with torch.amp.autocast(device.type, torch.float16, enabled=table.is_cuda):
