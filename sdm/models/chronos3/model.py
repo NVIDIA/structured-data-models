@@ -62,8 +62,9 @@ class Chronos3(ICLModel):
     independently; ``cross_learning=True`` allows group attention to share
     information across examples in the batch.
 
-    The default recipe averages forecasts over two estimators, the second of
-    which negates all series, except for targets floored at zero. Forecasts of
+    With ``num_estimators=2``, the default recipe averages forecasts over a
+    second estimator that negates all series, except for targets floored at
+    zero, as in the original model. Forecasts of
     targets with nonnegative or integer context values are clipped at zero or
     rounded, respectively, and targets without observed context values are
     forecast as zero.
@@ -135,12 +136,27 @@ class Chronos3(ICLModel):
         **kwargs: Any,
     ) -> TableTensor:
         r""":meta private:"""  # noqa: D415
+        x_context = x_context[..., -self.model.context_length :, :]
+        y_context = y_context[..., -self.model.context_length :, :]
         if cross_learning:  # Keep estimator groups separate:
             kwargs["estimator_batch_size"] = 1
-        kwargs.setdefault("num_estimators", 2)
+        kwargs.setdefault("num_estimators", 1)
+        # The default recipe keeps only the first estimator for targets with
+        # observed minimum zero, so skip the others if all targets have it:
+        values = (
+            y_context.numerical
+            if isinstance(y_context, TableTensor)
+            else y_context
+        )
+        if (
+            kwargs.get("recipe") is None
+            and kwargs["num_estimators"] is not None
+            and (values.nan_to_num(nan=torch.inf).amin(dim=-2) == 0).all()
+        ):
+            kwargs["num_estimators"] = 1
         return super().forward(
-            x_context[..., -self.model.context_length :, :],
-            y_context[..., -self.model.context_length :, :],
+            x_context,
+            y_context,
             *args,
             cross_learning=cross_learning,
             **kwargs,
@@ -155,12 +171,23 @@ class Chronos3(ICLModel):
         **kwargs: Any,
     ) -> None:
         r""":meta private:"""  # noqa: D415
+        x = x[..., -self.model.context_length :, :]
+        y = y[..., -self.model.context_length :, :]
         if cross_learning:  # Keep estimator groups separate:
             kwargs["estimator_batch_size"] = 1
-        kwargs.setdefault("num_estimators", 2)
+        kwargs.setdefault("num_estimators", 1)
+        # The default recipe keeps only the first estimator for targets with
+        # observed minimum zero, so skip the others if all targets have it:
+        values = y.numerical if isinstance(y, TableTensor) else y
+        if (
+            kwargs.get("recipe") is None
+            and kwargs["num_estimators"] is not None
+            and (values.nan_to_num(nan=torch.inf).amin(dim=-2) == 0).all()
+        ):
+            kwargs["num_estimators"] = 1
         super().fit(
-            x[..., -self.model.context_length :, :],
-            y[..., -self.model.context_length :, :],
+            x,
+            y,
             *args,
             cross_learning=cross_learning,
             **kwargs,
