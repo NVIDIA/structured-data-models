@@ -104,6 +104,29 @@ def test_attention_rotation(device: torch.device) -> None:
     )
     assert torch.allclose(out, expected, atol=1e-5)
 
+    # Narrower tables rotate the leading channels only:
+    partial = RotaryEmbedding(
+        4,
+        layout="split_half",
+        theta=10.0,
+        partial_rotary_factor=0.5,
+        device=device,
+    )
+    module.query_transform = module.key_transform = partial
+    expected = module(query, key_value, query_pos=query_pos, key_pos=key_pos)
+    module.query_transform = module.key_transform = None
+    freq = query_pos[..., None, None].float() * partial.inv_freq
+    query_rotation = (freq.cos(), freq.sin())
+    freq = key_pos[..., None, None].float() * partial.inv_freq
+    key_rotation = (freq.cos(), freq.sin())
+    out = module(
+        query,
+        key_value,
+        query_rotation=query_rotation,
+        key_rotation=key_rotation,
+    )
+    assert torch.allclose(out, expected, atol=1e-5)
+
     # Self-attention rotates keys like queries by default:
     expected = module(
         query,

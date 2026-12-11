@@ -401,13 +401,14 @@ class Attention(torch.nn.Module):
                 ``[..., Q]`` or ``[..., 1]``. Defaults to the number of
                 attended keys.
             query_rotation: Cosine and sine tables with shape
-                ``[..., Q, Hq or 1, C // Hq // 2]`` that rotate the channel
-                pairs ``(i, i + C // Hq // 2)`` of the query heads after
-                ``query_transform``.
+                ``[..., Q, Hq or 1, R]`` that rotate the channel pairs
+                ``(i, i + R)`` of the query heads after ``query_transform``,
+                for ``R <= C // Hq // 2``. Channels from ``2 * R`` on are
+                not rotated.
             key_rotation: Cosine and sine tables with shape
-                ``[..., KV, Hkv or 1, C // Hq // 2]`` that rotate the key
-                heads after ``key_transform``. If ``key_value`` is
-                omitted, defaults to ``query_rotation``.
+                ``[..., KV, Hkv or 1, R]`` that rotate the key heads after
+                ``key_transform``. If ``key_value`` is omitted, defaults to
+                ``query_rotation``.
             is_causal: Apply an upper-left causal attention mask.
             return_key_value: Whether to return the key and value projections
                 alongside the attention output. A
@@ -750,13 +751,14 @@ class TransformerBlock(torch.nn.Module):
                 ``[..., Q]`` or ``[..., 1]``. Defaults to the number of
                 attended keys.
             query_rotation: Cosine and sine tables with shape
-                ``[..., Q, Hq or 1, C // Hq // 2]`` that rotate the channel
-                pairs ``(i, i + C // Hq // 2)`` of the query heads after
-                ``query_transform``.
+                ``[..., Q, Hq or 1, R]`` that rotate the channel pairs
+                ``(i, i + R)`` of the query heads after ``query_transform``,
+                for ``R <= C // Hq // 2``. Channels from ``2 * R`` on are
+                not rotated.
             key_rotation: Cosine and sine tables with shape
-                ``[..., KV, Hkv or 1, C // Hq // 2]`` that rotate the key
-                heads after ``key_transform``. If ``key_value`` is
-                omitted, defaults to ``query_rotation``.
+                ``[..., KV, Hkv or 1, R]`` that rotate the key heads after
+                ``key_transform``. If ``key_value`` is omitted, defaults to
+                ``query_rotation``.
             is_causal: Apply an upper-left causal attention mask.
             return_key_value: Whether to return the computed key and value
                 projections alongside the block output.
@@ -1178,9 +1180,12 @@ def _chunk_rotation(
 
 def _rotate(
     x: Tensor,  # [..., S, H, C]
-    cos: Tensor,  # [..., S, H or 1, C // 2]
-    sin: Tensor,  # [..., S, H or 1, C // 2]
+    cos: Tensor,  # [..., S, H or 1, R]
+    sin: Tensor,  # [..., S, H or 1, R]
 ) -> Tensor:  # [..., S, H, C]
     cos, sin = cos.to(x.dtype), sin.to(x.dtype)
-    x1, x2 = x.chunk(2, dim=-1)
-    return torch.cat([x1 * cos - x2 * sin, x2 * cos + x1 * sin], dim=-1)
+    width = cos.size(-1)
+    x1, x2, rest = x.split([width, width, x.size(-1) - 2 * width], dim=-1)
+    out1 = torch.addcmul(x1 * cos, x2, sin, value=-1)
+    out2 = torch.addcmul(x2 * cos, x1, sin)
+    return torch.cat([out1, out2, rest], dim=-1)
