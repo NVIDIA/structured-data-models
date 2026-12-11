@@ -268,14 +268,7 @@ class FP8AttentionBackend(AttentionBackend):
     GPUs with compute capability 8.9, 9.0, 12.0 or 12.1 and 32, 64, 128 or
     256 channels per head, and declines masks, padding, causal attention,
     dropout and gradients.
-
-    Args:
-        use_query_scale: Whether to reuse supplied query scales when available.
-            Defaults to ``False``.
     """
-
-    def __init__(self, use_query_scale: bool = False) -> None:
-        self.use_query_scale = use_query_scale
 
     def supports(  # noqa: D102
         self,
@@ -346,8 +339,7 @@ class FP8QueryScaleAttentionBackend(FP8AttentionBackend):
     available, compute them per call.
     """  # noqa: D205
 
-    def __init__(self) -> None:
-        super().__init__(use_query_scale=True)
+    use_query_scale = True
 
 
 @AttentionBackend.register("sage")
