@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from functools import partial
 from typing import Any, ClassVar, Literal, cast
 
 import torch
@@ -14,7 +15,7 @@ from torch.nn import Identity, Linear, ModuleDict
 
 from sdm import Recipe, RelatedTables, Stype, TableTensor, Task, TaskLike
 from sdm.cache import Cache
-from sdm.models import ECOC, CompilationConfig, ICLModel
+from sdm.models import ECOC, ICLModel
 from sdm.models._huggingface import download_checkpoint
 from sdm.models.kumo.tabular.icl import ICLBlock
 from sdm.models.kumo.tabular.recipe import default_recipe
@@ -110,9 +111,6 @@ class KumoTabular(ICLModel):
             :class:`RuntimeError`.
         device: The device for model parameters. If ``None``, uses PyTorch's
             default device.
-        compilation_config: The settings to compile the model of each task
-            with. If ``None``, nothing is compiled. Experimental, see
-            :class:`~sdm.models.CompilationConfig`.
     """
 
     supported_feature_stypes: ClassVar[frozenset[Stype]] = frozenset(
@@ -160,9 +158,8 @@ class KumoTabular(ICLModel):
         | AttentionBackend
         | Mapping[str, str | AttentionBackend] = "torch",
         device: torch.device | str | None = None,
-        compilation_config: CompilationConfig | None = None,
     ) -> None:
-        super().__init__(task=task, compilation_config=compilation_config)
+        super().__init__(task=task)
         self.size = size
 
         if Task.classification in self.tasks:
@@ -261,10 +258,10 @@ class KumoTabular(ICLModel):
             )
 
         categorical_mask = categorical_mask.expand(*x.size()[:-2], -1)
-        models = self._models_to_run(cache)
 
         if classes is None:
-            out = models[Task.regression](
+            out = self._call_model(
+                Task.regression,
                 x=x,
                 y=y,
                 categorical_mask=categorical_mask,
@@ -276,7 +273,7 @@ class KumoTabular(ICLModel):
             )
 
         out = self.ecoc(
-            model=models[Task.classification],
+            model=partial(self._call_model, Task.classification),
             x=x,
             y=y,
             num_classes=len(classes),
