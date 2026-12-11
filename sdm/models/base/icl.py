@@ -23,7 +23,7 @@ from sdm._inference import inference_mode
 from sdm._memory import set_pinned_max_round_threshold
 from sdm.cache import Cache
 from sdm.models.base import Callback, Model
-from sdm.models.base.compile import _call_compiled_model
+from sdm.models.base.compile import _call_compiled_model, _compile_kwargs
 from sdm.processing.execution import (
     MemberContext,
     MemberQuery,
@@ -557,7 +557,7 @@ class ICLModel(Model):
     def compile(self, **torch_compile_kwargs: Any) -> None:
         """"""  # noqa: D419
         for model in self.models.values():
-            model.compile(**{"dynamic": False, **torch_compile_kwargs})
+            model.compile(**_compile_kwargs(**torch_compile_kwargs))
         self._compiled = True
 
     def _call_model(

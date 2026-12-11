@@ -1,9 +1,13 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+import copy
+from typing import Literal
+
 import pandas as pd
 import pytest
 import torch
+from torch._dynamo.testing import CompileCounter
 
 from sdm import (
     CategoricalTensor,
@@ -370,3 +374,45 @@ def _related_tables(
             {"task_column": "id", "table": f"{prefix}0", "table_column": "id"}
         ],
     )
+
+
+@pytest.mark.usefixtures("compilation")
+@pytest.mark.parametrize("task", ["classification", "regression"])
+def test_compile_predict(
+    task: Literal["classification", "regression"],
+) -> None:
+    torch.manual_seed(0)
+    counter = CompileCounter()
+    model = KumoRelational(task=task, pretrained=False)
+    for parameter in model.parameters():
+        if not parameter.any():
+            torch.nn.init.normal_(parameter, std=0.02)
+    model.compile(backend=counter, fullgraph=True)
+
+    # Fits on other schemas, rows, columns and hops share the 3 compiled
+    # steps; more than 10 classes run uncompiled.
+    fits = (
+        # (prefix, rows of the tables, columns, hops, query rows, classes)
+        ("a", (40, 120, 15), 2, 2, 2, 3),
+        ("b", (55, 160), 3, 1, 11, 3),
+        ("c", (36, 80), 2, 3, 1, 12),
+    )
+    for prefix, rows, columns, hops, query, classes in fits:
+        related_tables = _related_tables(prefix, rows, columns)
+        x = TableTensor.from_columns({"id": range(rows[0])}, {"id": "id"})
+        y = TableTensor.from_tensor(
+            torch.arange(rows[0]).remainder(classes).unsqueeze(-1)
+            if task == "classification"
+            else torch.randn(rows[0], 1)
+        )
+        context = rows[0] - query
+        model.fit(x[:context], y[:context], related_tables, num_hops=hops)
+        # Copies predict uncompiled.
+        reference = copy.deepcopy(model)
+        torch.testing.assert_close(
+            actual=model.predict(x[context:], related_tables).numerical,
+            expected=reference.predict(x[context:], related_tables).numerical,
+            atol=1e-4,
+            rtol=1e-4,
+        )
+    assert counter.frame_count == 3

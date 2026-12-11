@@ -16,6 +16,22 @@ from sdm.cache import Cache, _mark_dynamic
 _DYNAMIC_DIMS = (-3, -2, -1)
 
 
+def _compile_kwargs(**kwargs: Any) -> dict[str, Any]:
+    kwargs = {"dynamic": False, "isolate_recompiles": True} | kwargs
+    # A copy, as `torch.compile` removes entries of the options, which the
+    # compiled models share.
+    if (
+        kwargs.get("backend", "inductor") == "inductor"
+        and kwargs.get("mode") is None
+    ):
+        kwargs["options"] = {"allow_buffer_reuse": False} | dict(
+            kwargs.get("options") or {}
+        )
+    elif kwargs.get("options") is not None:
+        kwargs["options"] = dict(kwargs["options"])
+    return kwargs
+
+
 def _call_compiled_model(
     model: torch.nn.Module,
     x: Tensor,  # [..., R, C]
