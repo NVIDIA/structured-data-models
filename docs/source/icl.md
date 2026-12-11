@@ -137,46 +137,11 @@ with torch.amp.autocast("cuda", dtype=torch.float16):
 Preprocessing and postprocessing routines remain outside the model’s autocast policy.
 They will run with the dtypes of the model inputs.
 
-(offloading)=
-
-## Offloading
-
-When fitting on a large context runs out of GPU memory, models that {py:attr}`~sdm.models.ICLModel.supports_offload`, such as {py:class}`~sdm.models.KumoTabular`, can keep the per-row activations of the context in host memory instead:
-
-```python
-model.fit(x_context, y_context, offload=True)
-out = model.predict(x_query)
-
-# Or in one call:
-out = model(x_context, y_context, x_query, offload=True)
-```
-
-The fit then processes the activations on the GPU in chunks of rows, so its device memory no longer grows with them.
-Predictions are unchanged up to rounding, and {py:meth}`~sdm.models.ICLModel.predict` runs as after a fit without offloading.
-Offloading has costs, so enable it only when the fit runs out of memory without it:
-
-- **Time:** The activations travel between host and device several times, which makes the fit slower.
-- **Host memory:** The fit pins free host memory for the activations, as given in the model documentation. With several estimator batches, it also keeps the fitted state of every estimator in pinned host memory, as without offloading.
-- **Pinning time:** Pinning tens of GiB takes seconds. Setting `PYTORCH_ALLOC_CONF=pinned_use_cuda_host_register:True,pinned_num_register_threads:8` before starting Python pins with several threads.
-
-Offloading is inference only: to take gradients, fit with `offload=True` and differentiate {py:meth}`~sdm.models.ICLModel.predict`.
-It is ignored on integrated GPUs, which share memory with the CPU.
-
-### Adding Offloading to a Model
-
-A model opts in by setting {py:attr}`~sdm.models.ICLModel.supports_offload`.
-Its `_forward` then receives a {py:class}`~sdm.offload.HostWorkspace` as `offload` in offloaded calls and `None` otherwise, including in {py:meth}`~sdm.models.ICLModel.predict` and on integrated GPUs.
-The model keeps its per-row activations in an {py:class}`~sdm.offload.OffloadedTensor` on that workspace and runs passes over them with {py:meth}`~sdm.offload.OffloadedTensor.chunks`.
-Work within a chunk must be per row.
-Attention across rows, such as the column step of induced set attention, folds the rows chunk by chunk with {py:meth}`~sdm.nn.InducedTransformerBlock.partial_induce` and ends with {py:meth}`~sdm.nn.InducedTransformerBlock.finish_induce`, which returns the keys and values of an ordinary pass.
-The model must record the same cache entries as without offloading, so that {py:meth}`~sdm.models.ICLModel.predict` does not depend on how the fit ran.
-The row embedding of {py:class}`~sdm.models.KumoTabular` is an example.
-
 ## Context Selection
 
 The context determines which labeled examples the model can use for prediction.
 Its size and composition affect accuracy, memory use, and latency.
-Using all available training rows as context is generally preferred, but may exceed your memory or latency budget; {ref}`offloading` trades latency for device memory in supported models.
+Using all available training rows as context is generally preferred, but may exceed your memory or latency budget.
 When a smaller context is needed, useful selection strategies include:
 
 - **Random sampling:** Use a representative subset as a baseline.
