@@ -986,6 +986,9 @@ def _batch_slices(
     class_values: Sequence[tuple[Any, ...] | None],
     estimator_batch_size: int | None,
 ) -> list[slice]:
+    if estimator_batch_size == 1 or len(contexts) <= 1:
+        return [slice(i, i + 1) for i in range(len(contexts))]
+
     # Consecutive estimators that can go through one `_forward` together,
     # split when shapes/dtypes or the target class set change, or the
     # batch is full.
