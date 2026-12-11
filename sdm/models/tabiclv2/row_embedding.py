@@ -110,6 +110,7 @@ class RowEmbedding(torch.nn.Module):
         seqused_train: Tensor | None = None,  # [...]
         seqused_cols: Tensor | None = None,  # []
         cache: Cache | None = None,
+        batch_size_limit: int | None = None,
         generator: torch.Generator | None = None,
     ) -> Tensor:  # [..., R, K * D]
         if max_keys is not None and seqused_train is not None:
@@ -217,7 +218,9 @@ class RowEmbedding(torch.nn.Module):
                 key_value=key_value,  # [..., C, R_train, D]
                 seqused_key_value=seqused_col,
                 return_key_value=cache is not None and cache.is_recording,
-                batch_size_limit="auto",
+                batch_size_limit="auto"
+                if batch_size_limit is None
+                else batch_size_limit,
                 out=None if torch.is_grad_enabled() else x,
             )  # [..., C, R, D]
             del key_value
@@ -267,7 +270,9 @@ class RowEmbedding(torch.nn.Module):
                 # RoPE is applied inside the block via `query_transform` /
                 # `key_transform`; only the column mask is passed here.
                 attn_mask=attn_mask,  # [1, 1, K + C]
-                batch_size_limit="auto",
+                batch_size_limit="auto"
+                if batch_size_limit is None
+                else batch_size_limit,
                 out=None
                 if torch.is_grad_enabled()
                 else x[..., :K, :]
