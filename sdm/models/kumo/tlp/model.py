@@ -9,6 +9,8 @@ from collections.abc import Mapping
 from typing import Any, ClassVar, cast
 
 import numpy as np
+import pyarrow as pa
+import pyarrow.compute as pc
 import torch
 from safetensors.torch import load_file
 from torch import Tensor
@@ -270,7 +272,7 @@ class KumoLabsTLP(ICLModel):
         else:
             assert x_context is not None
             assert y_context is not None
-            x_context = self._drop_context_text(x_context)
+            x_context = x_context.drop_stypes(Stype.text)
             prompt = self._prepare_prompt(
                 x_context,
                 y_context,
@@ -300,10 +302,12 @@ class KumoLabsTLP(ICLModel):
 
         query_descriptions: list[str | None] = [None] * x_query.size(0)
         if len(x_query.text_columns) > 0:
-            query_descriptions = [
-                " ".join(text for text in texts if text) or None
-                for texts in x_query.text.tolist()  # [R_query, C_text]
-            ]
+            text = x_query.select_stypes(Stype.text).to_arrow()
+            query_descriptions = pc.binary_join_element_wise(  # type: ignore
+                *text.columns,
+                pa.scalar(" ", text.column(0).type),
+                null_handling="replace",
+            ).to_pylist()
             x_query = x_query.drop_stypes(Stype.text)
 
         # The views' hidden states of query rows, read at the class head:
@@ -358,22 +362,6 @@ class KumoLabsTLP(ICLModel):
             columns={Stype.numerical: classes},
             numerical=logits.log_softmax(dim=-1),
         )
-
-    def _drop_context_text(self, x_context: TableTensor) -> TableTensor:
-        # Text describes query rows only, so context text goes unread:
-        if len(x_context.text_columns) == 0:
-            return x_context
-        valid = x_context.text.valid  # None when no value is missing.
-        if valid is None or valid.any():
-            warn_once(
-                key="kumo-tlp-context-text",
-                message=(
-                    f"{self.__class__.__name__!r} reads text columns as "
-                    f"descriptions of query rows only. Their values in "
-                    f"context rows are not used."
-                ),
-            )
-        return x_context.drop_stypes(Stype.text)
 
     def _prepare_prompt(
         self,

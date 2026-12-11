@@ -349,14 +349,14 @@ def test_query_descriptions_precede_their_rows(
 
     monkeypatch.setattr(model.lm, "embed", recording_embed)
 
-    with pytest.warns(RuntimeWarning, match="context rows are not used"):
-        model(
-            _with_text(x_context, ["Unused"] * 5),
-            y_context,
-            _with_text(_query(device), ["A storm is passing ", None]),
-        )
+    model(
+        _with_text(x_context, ["Unused"] * 5),
+        y_context,
+        _with_text(_query(device), ["A storm is passing ", None]),
+    )
 
     prompt = "".join(texts)
+    assert "Unused" not in prompt
     assert (
         " Query description: A storm is passing\n Query row: n0=2.5" in prompt
     )

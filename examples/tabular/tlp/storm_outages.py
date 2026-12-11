@@ -115,23 +115,19 @@ device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 frame = pd.read_csv(args.data / "table.csv")
 descriptions = json.loads((args.data / "descriptions.json").read_text())
 target = "outage_next_6h"
-is_test = frame["split"].eq("test").to_numpy()
-frame["event_text"] = (
-    frame["event_id"].map(descriptions["events"]).where(is_test)
-)
+frame["event_text"] = frame["event_id"].map(descriptions["events"])
 columns = [*descriptions["columns"], "event_text"]
+
 table = sdm.TableTensor.from_pandas(
     df=frame[columns],
-    stypes=sdm.infer_stypes(frame[columns]) | {"event_text": "text"},
+    stypes=sdm.infer_stypes(frame[columns], overrides={"event_text": "text"}),
     device=device,
 )
+is_test = frame["split"].eq("test").to_numpy()
 train = table[torch.tensor(~is_test, device=device)]
 test = table[torch.tensor(is_test, device=device)]
-x_test_with_event_text = test.drop_columns(target)
-x_test, y_test = (
-    x_test_with_event_text.drop_columns("event_text"),
-    test[:, target],
-)
+x_test = test.drop_columns(target)
+y_test = test[:, target]
 train_labels = frame.loc[~is_test, target].reset_index(drop=True)
 events = frame.loc[is_test, "event_id"].to_numpy()
 described = {
@@ -187,34 +183,33 @@ for seed in seeds:
     for k in sizes:
         sample = sample_context(train_labels, k, seed=seed)
         context = train[torch.tensor(sample, device=device)]
-        x_context_with_event_text = context.drop_columns(target)
-        x_context = x_context_with_event_text.drop_columns("event_text")
+        x_context = context.drop_columns(target)
         y_context = context[:, target]
         outs = {
             "TLP, no descriptions": predict_tlp(
-                x_context,
+                x_context.drop_columns("event_text"),
                 y_context,
-                x_test,
+                x_test.drop_columns("event_text"),
                 seed,
             ),
             "TLP + descriptions, no event text": predict_tlp(
-                x_context,
+                x_context.drop_columns("event_text"),
                 y_context,
-                x_test,
+                x_test.drop_columns("event_text"),
                 seed,
                 **described,
             ),
             "TLP + descriptions": predict_tlp(
-                x_context_with_event_text,
+                x_context,
                 y_context,
-                x_test_with_event_text,
+                x_test,
                 seed,
                 **described,
             ),
             "Kumo Tabular": predict_tfm(
-                x_context,
+                x_context.drop_columns("event_text"),
                 y_context,
-                x_test,
+                x_test.drop_columns("event_text"),
                 seed,
             ),
         }
