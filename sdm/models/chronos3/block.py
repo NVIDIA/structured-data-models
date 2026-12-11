@@ -175,13 +175,19 @@ class GroupBlock(TransformerBlock):
     ) -> tuple[Tensor, Tensor]:  # [G, S, V, H, C // H // 2]
         """Rotation tables by the series phases read from context patches.
 
-        Odd channel pairs are rotated at positions from start on.
+        Odd channel pairs are rotated at positions from ``start`` on.
         """
+        device = x.device.type
+        dtype = (
+            torch.get_autocast_dtype(device)
+            if torch.is_autocast_enabled(device)
+            else x.dtype
+        )
         cos, sin = self.series_phase(x, mask)  # [G, V, H, C // H // 4]
         cos = torch.stack([torch.ones_like(cos), cos], dim=-1).flatten(-2)
         sin = torch.stack([torch.zeros_like(sin), sin], dim=-1).flatten(-2)
-        cos, sin = cos[:, None], sin[:, None]
-        if start > 0:
+        cos, sin = cos[:, None].to(dtype), sin[:, None].to(dtype)
+        if start > 0:  # Prefix positions are not rotated:
             pos = torch.arange(num_positions, device=x.device)
             rotated = (pos >= start)[:, None, None, None]
             cos, sin = cos.where(rotated, 1.0), sin.where(rotated, 0.0)
@@ -209,5 +215,4 @@ class GroupBlock(TransformerBlock):
     ) -> int:
         r""":meta private:"""  # noqa: D415
         length = max(query_length, key_value_length or 0)
-        # Rotation tables add two float32 values per channel pair:
-        return (10 * element_size + 4) * length * self.attn.q_dim
+        return 10 * length * element_size * self.attn.q_dim

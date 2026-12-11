@@ -66,6 +66,8 @@ class ICLBlock(torch.nn.Module):
         num_queries: int,  # The forecast positions at the end.
     ) -> Tensor:  # [G, V, num_queries, C]
         time_mask = keep[..., None, None, :]  # [G, V, 1, 1, S]
+        # Fused attention kernels need a mask with contiguous last dimension:
+        group_keep = keep.transpose(-2, -1).contiguous()  # [G, S, V]
         key_len = time_len[..., None]  # [G, V, 1]
         context_keep = keep[..., context]
 
@@ -95,7 +97,7 @@ class ICLBlock(torch.nn.Module):
                     key_len=key_len,
                     batch_size_limit="auto",
                 )
-                keep = keep[..., -num_queries:]
+                group_keep = group_keep[..., -num_queries:, :]
 
             if x.size(-3) == 1:  # Each series attends only to itself:
                 x = group_block.forward_single(x)
@@ -107,8 +109,8 @@ class ICLBlock(torch.nn.Module):
                 start=start,
             )
             x = group_block(
-                query=x.transpose(-3, -2),
-                attn_mask=keep.transpose(-2, -1)[..., None, None, :],
+                query=x.transpose(-3, -2),  # [G, S, V, C]
+                attn_mask=group_keep[..., None, None, :],
                 query_rotation=rotation,
                 batch_size_limit="auto",
                 out=None if torch.is_grad_enabled() else x.transpose(-3, -2),
