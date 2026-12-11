@@ -333,7 +333,7 @@ def test_fit_predict(
 @pytest.mark.parametrize("size", ["small", "medium"])
 @pytest.mark.parametrize(
     ("kv_cache_format", "attention_backend"),
-    [("fp8_per_head", "fp8"), ("int8_key_fp8_value", "sage")],
+    [("fp8_per_head", "fp8_query_scale"), ("int8_key_fp8_value", "sage")],
 )
 def test_fit_predict_quantized_attention_backend(
     size: Literal["small", "medium"],

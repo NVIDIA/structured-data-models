@@ -260,7 +260,7 @@ def _output_dtype(query: Tensor) -> torch.dtype:
     return query.dtype
 
 
-@AttentionBackend.register("fp8")
+@AttentionBackend.register("fp8_query_scale")
 class FP8AttentionBackend(AttentionBackend):
     r"""Attention backend with FP8 (E4M3) matrix multiplications.
 
@@ -340,7 +340,7 @@ class FP8AttentionBackend(AttentionBackend):
         return out.transpose(1, 2)
 
 
-@AttentionBackend.register("fp8_dynamic")
+@AttentionBackend.register("fp8")
 class FP8DynamicAttentionBackend(FP8AttentionBackend):
     r"""``FP8AttentionBackend`` with ``use_query_scale=False``."""
 

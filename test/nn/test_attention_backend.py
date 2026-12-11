@@ -81,7 +81,7 @@ def test_sdpa_backend() -> None:
     value = torch.randn_like(key)
     sdpa = SDPA(num_query_heads=4, attention_backend=MyAttentionBackend())
     fa3 = SDPA(num_query_heads=4, attention_backend="fa3")
-    fp8_sdpa = SDPA(num_query_heads=4, attention_backend="fp8")
+    fp8_sdpa = SDPA(num_query_heads=4, attention_backend="fp8_query_scale")
 
     assert sdpa(query, key, value).eq(0).all()
     with pytest.raises(RuntimeError, match="FlashAttention3Backend does not"):
@@ -124,7 +124,10 @@ def test_sdpa_backend() -> None:
 
 def test_attention_backend_list_registry() -> None:
     names = AttentionBackend.list_registry()
-    assert {"torch", "fa3", "fp8", "fp8_dynamic", "sage"} <= set(names)
+    assert {"torch", "fa3", "fp8", "fp8_query_scale", "sage"} <= set(names)
+    assert "fp8_dynamic" not in names
+    assert AttentionBackend.from_registry("fp8_query_scale").use_query_scale
+    assert not AttentionBackend.from_registry("fp8").use_query_scale
 
 
 @onlyCUDA
@@ -364,8 +367,8 @@ def test_fp8_attention_backend_query_scale() -> None:
         "scale": None,
     }
     query_scale = torch.full((2, 1, 8, 1), 1e-3, device="cuda")
-    backend = FP8AttentionBackend()
-    dynamic = AttentionBackend.from_registry("fp8_dynamic")
+    backend = AttentionBackend.from_registry("fp8_query_scale")
+    dynamic = AttentionBackend.from_registry("fp8")
 
     with torch.inference_mode():
         expected = backend.forward(query, query_scale=None, **options)
