@@ -13,7 +13,7 @@
   "gpu": "RTX PRO 6000 Blackwell Server Edition",
   "gpu_count": 1,
   "gpu_note": "single physical card for the whole run; no other job ran on it during the sweep, except a short profiling job between Part A and Part B",
-  "status_of_this_directory": "PARTS A and B (context rows 1,024 to 524,288) complete: 345 of 345 rows ok, no OOM or error. Part C (1,048,576 rows, C=10, 50, 100) was running when this was staged; its rows will be appended.",
+  "status_of_this_directory": "Complete: Parts A and B (context rows 1,024 to 524,288) 345 of 345 rows ok; Part C (1,048,576 rows, 10/50/100 columns, 1 repeat) 40 of 45 rows ok. The 5 failed rows are all fp8 at 100 columns (every query size): CUDA out of memory in the untimed warm-up fit (52 GiB allocation in the row embedding buffer, with 62.9 GiB reserved but unallocated by the PyTorch allocator); the shared fit failed, so no fp8 timing exists for this shape.",
   "local_changes": [
     "local_changes.patch"
   ],
@@ -25,9 +25,7 @@
       8192,
       131072
     ],
-    "context_rows_planned_later": [
-      1048576
-    ],
+    "context_rows_planned_later": [],
     "query_rows": [
       1,
       128,
@@ -60,7 +58,15 @@
         50,
         100
       ]
-    }
+    },
+    "context_rows_part_c": [
+      1048576
+    ],
+    "columns_part_c": [
+      10,
+      50,
+      100
+    ]
   },
   "timing": {
     "repeats": "3 timed repeats up to 8,192 rows and for 131,072 rows with 10, 50 and 100 columns; 1 repeat where the untimed warm-up took longer than 240 s (131,072 x 500 and all of 262,144 and 524,288 rows) after one untimed warm-up fit and predict; median reported",
@@ -72,7 +78,8 @@
   "command": {
     "launch": "python -m benchmark.tabular.synthetic.sweep --model kumo --sha 109709402 --backends torch fp8 sage --cooldown-min-context 0 --cooldown-temp 55 --cooldown-max-s 300 --contexts 1024 4096 8192 131072 --columns 10 50 100 500 --repeats 3 --output partA.jsonl (stopped after the 1,024 x 500 block)",
     "relaunch": "same with --cooldown-min-context 131072; completed blocks skipped",
-    "part_b": "same arguments with --cooldown-min-context 131072 --repeats 1 --contexts 262144 --columns 10 50 100 500, then --contexts 524288 --columns 10 50 100, output partB.jsonl"
+    "part_b": "same arguments with --cooldown-min-context 131072 --repeats 1 --contexts 262144 --columns 10 50 100 500, then --contexts 524288 --columns 10 50 100, output partB.jsonl",
+    "part_c": "same arguments with --cooldown-min-context 131072 --repeats 1 --contexts 1048576 --columns 10 50 100, output partC.jsonl"
   },
   "env": {
     "python": "3.12.14",
@@ -83,12 +90,30 @@
     "install": "uv sync --frozen --all-extras at the commit"
   },
   "thermal_check": "lifetime SW and HW Thermal Slowdown counters of the card were 0 us before launch and still 0 us after Part B; throttle bits in every per-measurement sample were 0x0 and the 30 s telemetry (gpu_telemetry.csv) shows 0x0 apart from two idle-clock samples at launch (0x1). Caveat: during the long 262,144 and 524,288 row fits (87-89 C, power capped) the mean SM clock was 2045-2182 MHz of 2430 for 15 of the 21 Part B (shape, arm) fits (fit_mean_sm_clock_mhz column), without any throttle bit. timing_reliable is yes when no thermal-slowdown throttle bit was seen, so it does not flag those low clocks. A short profiling job ran on the card between Part A and Part B (not during any measurement)",
-  "failed_shapes": [],
-  "failed_shapes_note": "no shape failed in Part A: 240 of 240 rows ok",
+  "failed_shapes": [
+    {
+      "context_rows": 1048576,
+      "columns": 100,
+      "setting": "fp8",
+      "query_rows": [
+        1,
+        128,
+        1024,
+        8192,
+        16384
+      ],
+      "status": "oom",
+      "phase": "warmup",
+      "error": "torch.OutOfMemoryError: CUDA out of memory, tried to allocate 52.00 GiB in the row embedding buffer"
+    }
+  ],
+  "failed_shapes_note": "Part A and B: none. Part C: fp8 at 1,048,576 rows x 100 columns ran out of GPU memory in the warm-up fit.",
   "files": {
     "runtime_grid.csv": "one row per shape and setting; adds columns phase (stage of an oom/error row) and repeats to the original columns",
     "partA_raw.jsonl": "raw per-row output of the sweep with per-repeat times and per-measurement thermal samples",
     "gpu_telemetry.csv": "nvidia-smi sample every 30 s (temperature, SM clock, throttle reasons, power, utilization, memory)",
-    "partB_raw.jsonl": "raw per-row output of Part B"
-  }
+    "partB_raw.jsonl": "raw per-row output of Part B",
+    "partC_raw.jsonl": "raw per-row output of Part C (includes the 5 error rows)"
+  },
+  "partC_note": "Part C started 2026-12-10T19:17Z after Part B and finished 2026-12-11T14:54Z. gpu_telemetry.csv covers the whole sweep. Fit seconds at 1,048,576 rows are 3,300 to 5,700 s."
 }
