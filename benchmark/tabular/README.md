@@ -50,7 +50,7 @@ python -m benchmark.tabular.tabarena.main \
   --dataset blood-transfusion-service-center
 ```
 
-On datasets large enough to benefit, pass `--attention-backend fp8` to compute FP8 query scales per call, `--attention-backend fp8_query_scale` to reuse fitted FP8 query scales, or `--attention-backend sage` for SageAttention2++-style INT8 attention.
+On datasets large enough to benefit, use `--attention-backend fp8` or `--attention-backend fp8_query_scale` for FP8 attention, or `--attention-backend sage` for SageAttention2++-style INT8 attention.
 
 Pass `--compile` to run predictions compiled with `torch.compile` (also for BeyondArena).
 TabArena's untimed warm-up compiles them on synthetic data, so that nothing compiles during timed fits and predictions; the run fails if something does.
