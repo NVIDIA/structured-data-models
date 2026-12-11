@@ -15,7 +15,7 @@ from torch.nn import Identity, Linear, ModuleDict
 from torch.nn.modules import module as torch_module
 
 from sdm import Recipe, RelatedTables, Stype, TableTensor, Task, TaskLike
-from sdm.cache import Cache, Float8PerHeadPacked, KVCacheEntry
+from sdm.cache import Cache, KVCacheEntry, _PackedFloat8Value
 from sdm.models import ECOC, Callback, CompilationConfig, ICLModel
 from sdm.models._huggingface import download_checkpoint
 from sdm.models.kumo.tabular._layer_staging import (
@@ -99,7 +99,6 @@ class _LayerStagedBatch(NamedTuple):
     num_classes: int
     columns: tuple[str, ...]
     embedding_cache: Cache
-    cache_format: Float8PerHeadPacked
     entries: list[KVCacheEntry]
 
 
@@ -336,7 +335,6 @@ class KumoTabular(ICLModel):
             task = Task.regression if classes is None else Task.classification
             num_classes = 0 if classes is None else classes.numel()
             model = self.models[task]
-            cache_format = batch.kv_cache_format.get("icl")
             if (
                 len(schemas) != 1
                 or batch["related_tables_schema"] is not None
@@ -349,7 +347,6 @@ class KumoTabular(ICLModel):
                 )
                 or not _has_default_forward(model, _KumoTabular)
                 or not _has_default_forward(model.icl_block, ICLBlock)
-                or type(cache_format) is not Float8PerHeadPacked
             ):
                 return None
 
@@ -360,6 +357,10 @@ class KumoTabular(ICLModel):
             entries = [cast(KVCacheEntry, batch[key]) for key in keys]
             if (
                 not can_stage_layers(entries)
+                or not all(
+                    isinstance(entry.value, _PackedFloat8Value)
+                    for entry in entries
+                )
                 or entries[0].key.size(-3) < _LAYER_STAGING_MIN_CONTEXT
             ):
                 return None
@@ -369,7 +370,6 @@ class KumoTabular(ICLModel):
                     for key, value in batch.items()
                     if key not in keys
                 },
-                kv_cache_format=batch.kv_cache_format,
             ).freeze()
             columns = (
                 _QUANTILE_COLUMNS
@@ -383,7 +383,6 @@ class KumoTabular(ICLModel):
                     num_classes,
                     columns,
                     embedding_cache,
-                    cache_format,
                     entries,
                 )
             )
@@ -427,9 +426,7 @@ class KumoTabular(ICLModel):
             with stage_layers(
                 batch.entries, device, self._transfer_stream(device)
             ) as layers:
-                values = batch.model.icl_block._replay_queries(
-                    encoded, layers, batch.cache_format
-                )
+                values = batch.model.icl_block._replay_queries(encoded, layers)
             for part, value, out in zip(parts, values, outs, strict=True):
                 if batch.num_classes:
                     value = value[..., : batch.num_classes]

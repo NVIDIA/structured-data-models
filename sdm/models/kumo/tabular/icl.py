@@ -10,7 +10,7 @@ import torch
 from torch import Tensor
 from torch.nn import GELU, Embedding, Linear, ModuleList, Sequential
 
-from sdm.cache import Cache, KVCacheEntry, KVCacheFormat, QuantizedTensor
+from sdm.cache import Cache, KVCacheEntry, QuantizedTensor
 from sdm.models.kumo.tabular.block import KumoTabularTransformerBlock
 from sdm.nn import LogScale, RMSNorm
 from sdm.nn.attention_backend import AttentionBackend
@@ -65,7 +65,6 @@ class ICLBlock(torch.nn.Module):
         self,
         queries: list[Tensor],
         layers: Iterable[KVCacheEntry],
-        cache_format: KVCacheFormat,
     ) -> list[Tensor]:
         for layer, entry in zip(self.layers, layers, strict=True):
             count = (
@@ -78,7 +77,6 @@ class ICLBlock(torch.nn.Module):
                 queries[i] = layer(
                     query=query,
                     key_value=entry,
-                    kv_cache_format=cache_format,
                     out=query,
                 )
         return [self.head(self.norm(query)) for query in queries]

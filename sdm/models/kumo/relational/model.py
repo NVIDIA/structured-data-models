@@ -239,7 +239,6 @@ class KumoRelational(ICLModel):
         estimator_batch_size: int | None = 1,
         callbacks: Sequence[Callback] | None = None,
         generator: torch.Generator | None = None,
-        kv_cache_format: str | Mapping[str, str] | None = None,
         **kwargs: Any,
     ) -> None:
         r""":meta private:"""  # noqa: D415
@@ -262,7 +261,6 @@ class KumoRelational(ICLModel):
                 estimator_batch_size=estimator_batch_size,
                 callbacks=callbacks,
                 generator=generator,
-                kv_cache_format=kv_cache_format,
                 **kwargs,
             )
         finally:
