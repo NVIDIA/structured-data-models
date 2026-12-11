@@ -11,8 +11,10 @@ from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Literal, TypeAlias
 
+import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
+from numpy.typing import NDArray
 
 import sdm
 
@@ -183,6 +185,31 @@ def infer_stypes(
         import pandas as pd
 
         if isinstance(table, pd.DataFrame):
+            if (
+                type(table) is pd.DataFrame
+                and not overrides
+                and id == "off"
+                and table.shape[1] >= 32
+                and table.columns.is_unique
+                and all(isinstance(name, str) for name in table.columns)
+                and (table.dtypes == np.dtype(np.int8)).all()
+            ):
+                categorical = config.categorical
+                if (
+                    len(table) < categorical.min_rows
+                    or categorical.max_unique < 2
+                ):
+                    return dict.fromkeys(table.columns, Stype.numerical)
+                if len(table):
+                    binary = _binary_int8_values(table)
+                    if binary is not None:
+                        _, low, high = binary
+                        return {
+                            name: Stype.categorical
+                            if varied
+                            else Stype.numerical
+                            for name, varied in zip(table.columns, low != high)
+                        }
             fn = _infer_pandas_stype
             columns = table.items()
 
@@ -234,6 +261,24 @@ def infer_stypes(
 
 
 # Helpers #####################################################################
+
+
+def _binary_int8_values(
+    table: pd.DataFrame,
+) -> tuple[NDArray[np.int8], NDArray[np.int8], NDArray[np.int8]] | None:
+    # Reject common nonbinary inputs before pandas may copy a fragmented frame.
+    if len(table) > 32:
+        head = table.iloc[:32].to_numpy(copy=False)
+        if head.min() < 0 or head.max() > 1:
+            return None
+    values = table.to_numpy(copy=False)
+    high = values.max(axis=0)
+    if (high > 1).any():
+        return None
+    low = values.min(axis=0)
+    if (low < 0).any():
+        return None
+    return values, low, high
 
 
 def _infer_arrow_stype(

@@ -1231,6 +1231,40 @@ def test_from_pandas() -> None:
     assert tensor.categorical.categories[1].tolist() == ["a", "b"]
 
 
+@withCUDA
+@pytest.mark.parametrize("nonbinary", [False, True])
+def test_from_pandas_wide_binary_categorical(
+    device: torch.device,
+    nonbinary: bool,
+) -> None:
+    values = {
+        f"x{i}": [1, 0, 1, 0] if i % 2 else [0, 1, 0, 1] for i in range(32)
+    }
+    values["x0"] = [1, 1, 1, 1]
+    if nonbinary:
+        values["x30"] = [2, -128, 127, 2]
+    df = pd.DataFrame(values, dtype="int8")
+    columns = list(reversed(values))
+    result = TableTensor.from_pandas(
+        df, dict.fromkeys(columns, Stype.categorical), device=device
+    )
+    reference = [
+        TableTensor.from_pandas(
+            df, {name: Stype.categorical}, device=device
+        ).categorical
+        for name in columns
+    ]
+    assert result.categorical_columns == tuple(columns)
+    torch.testing.assert_close(
+        result.categorical.code, torch.cat([x.code for x in reference], dim=-1)
+    )
+    for category, expected in zip(result.categorical.categories, reference):
+        torch.testing.assert_close(category, expected.categories[0])
+    result.categorical.categories[0][0] = 7
+    assert result.categorical.categories[2][0].item() == 1
+    assert df["x31"].iloc[0] == 1
+
+
 def test_from_pandas_numerical_storage_is_independent() -> None:
     df = pd.DataFrame({"number": pd.Series([1.0, 2.0], dtype="float32")})
     tensor = TableTensor.from_pandas(
