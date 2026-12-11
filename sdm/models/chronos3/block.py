@@ -24,8 +24,8 @@ def pair_speeds(channels: int, theta: float) -> Tensor:  # noqa: D103
 class SeriesPhase(torch.nn.Module):
     """Per-series angles by which group attention rotates queries and keys.
 
-    One angle per series, head and odd channel pair is read from the series'
-    observed context patches. Even channel pairs are not rotated.
+    One angle per series, head and rotated channel pair is read from the
+    series' observed context patches.
     """
 
     speeds: Tensor
@@ -172,10 +172,11 @@ class GroupBlock(TransformerBlock):
         mask: Tensor,  # [G, V, N] (bool)
         num_positions: int,
         start: int = 0,
-    ) -> tuple[Tensor, Tensor]:  # [G, S, V, H, C // H // 2]
+    ) -> tuple[Tensor, Tensor]:  # [G, S, V, H, C // H // 4]
         """Rotation tables by the series phases read from context patches.
 
-        Odd channel pairs are rotated at positions from ``start`` on.
+        The leading quarter of channel pairs is rotated at positions from
+        ``start`` on.
         """
         device = x.device.type
         dtype = (
@@ -184,8 +185,6 @@ class GroupBlock(TransformerBlock):
             else x.dtype
         )
         cos, sin = self.series_phase(x, mask)  # [G, V, H, C // H // 4]
-        cos = torch.stack([torch.ones_like(cos), cos], dim=-1).flatten(-2)
-        sin = torch.stack([torch.zeros_like(sin), sin], dim=-1).flatten(-2)
         cos, sin = cos[:, None].to(dtype), sin[:, None].to(dtype)
         if start > 0:  # Prefix positions are not rotated:
             pos = torch.arange(num_positions, device=x.device)

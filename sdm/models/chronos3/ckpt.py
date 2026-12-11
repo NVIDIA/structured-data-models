@@ -34,8 +34,16 @@ def remap_ckpt(ckpt: dict[str, Tensor]) -> dict[str, Tensor]:  # noqa: D103
 
     device = out["reg_token"].device
     speeds = pair_speeds(64, 10_000).to(device)
-    time_speeds = speeds.clone()
-    time_speeds[1::2] = 0.0  # Odd channel pairs carry the series phase.
+    # Upstream rotates the channel pairs (i, i + 32) of a head with even i by
+    # time and with odd i by series phase. Reordering query and key channels
+    # leaves attention unchanged and makes the rotated pairs lead, as pairs
+    # (i, i + 16):
+    even = torch.arange(0, 32, 2, device=device)
+    odd = even + 1
+    orders = {
+        "time": torch.cat([even, even + 32, odd, odd + 32]),
+        "group": torch.cat([odd, odd + 32, even, even + 32]),
+    }
     num_layers = 1 + max(
         int(key.split(".")[2])
         for key in ckpt
@@ -50,18 +58,21 @@ def remap_ckpt(ckpt: dict[str, Tensor]) -> dict[str, Tensor]:  # noqa: D103
             norm = ckpt[f"{source}.layer_norm.weight"]
             out[f"{target}.query_norm.weight"] = norm
             out[f"{target}.key_value_norm.weight"] = norm
-            out[f"{target}.attn.qkv_lin.weight"] = torch.cat(
-                [ckpt[f"{attention}.{key}.weight"] for key in "qkv"]
-            )
+            order = orders[block]
+            weights = [ckpt[f"{attention}.{name}.weight"] for name in "qkv"]
+            for i in range(2):  # Query and key rows of shape [H * 64, C]:
+                weights[i] = weights[i].unflatten(0, (-1, 64))[:, order]
+                weights[i] = weights[i].flatten(0, 1)
+            out[f"{target}.attn.qkv_lin.weight"] = torch.cat(weights)
             out[f"{target}.attn.out_lin.weight"] = ckpt[
                 f"{attention}.o.weight"
             ]
             for side, key in (("query", "q"), ("key", "k")):
-                weight = ckpt[f"{attention}.{key}_norm.weight"]
+                weight = ckpt[f"{attention}.{key}_norm.weight"][order]
                 if block == "time":
                     transform = f"{target}.attn.{side}_transform"
                     out[f"{transform}.norm.weight"] = weight
-                    out[f"{transform}.rope.inv_freq"] = time_speeds
+                    out[f"{transform}.rope.inv_freq"] = speeds[0::2]
                 else:
                     out[f"{target}.attn.{side}_transform.weight"] = weight
             # log(n) / log(ref) scaling with a learned gain per head:
