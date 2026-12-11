@@ -27,7 +27,7 @@ from sdm.nn import (
 )
 from sdm.nn.attention_backend import (
     AttentionBackend,
-    FP8AttentionBackend,
+    FP8QueryScaleAttentionBackend,
     SageAttentionBackend,
     TorchAttentionBackend,
 )
@@ -446,7 +446,7 @@ def test_attention_kv_cache(qassmax: bool) -> None:
 
 
 class FP8QueryBackend(TorchAttentionBackend):
-    r"""Rounds queries to FP8 (E4M3) like :class:`FP8AttentionBackend`."""
+    r"""Rounds queries to FP8 (E4M3) using supplied scales when available."""
 
     use_query_scale = True
     query: Tensor
@@ -1070,7 +1070,7 @@ def test_transformer_block_chunked_sage_cache() -> None:
 @pytest.mark.parametrize(
     ("kv_cache_format", "backend"),
     [
-        (Float8PerHead(), FP8AttentionBackend()),
+        (Float8PerHead(), FP8QueryScaleAttentionBackend()),
         (Int8KeyFloat8Value(), SageAttentionBackend()),
     ],
 )

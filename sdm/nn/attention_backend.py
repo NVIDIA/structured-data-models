@@ -260,26 +260,22 @@ def _output_dtype(query: Tensor) -> torch.dtype:
     return query.dtype
 
 
-@AttentionBackend.register("fp8_query_scale")
+@AttentionBackend.register("fp8")
 class FP8AttentionBackend(AttentionBackend):
-    r"""Attention backend with FP8 (E4M3) matrix multiplications.
+    r"""FP8 (E4M3) attention with query scales computed per call by default.
 
-    It reads keys and values quantized with ``Float8PerHead`` and quantizes
-    queries with one scale per batch element and head, taken from
-    ``query_scale`` or computed per call. It runs on GPUs with compute
+    It reads keys and values quantized with ``Float8PerHead`` and uses one
+    query scale per batch element and head. It runs on GPUs with compute
     capability 8.9, 9.0, 12.0 or 12.1 and 32, 64, 128 or 256 channels per
     head, and declines masks, padding, causal attention, dropout and
     gradients.
 
     Args:
-        use_query_scale: Whether to use supplied query scales when available.
-            Reusing per-head scales from context rows keeps query quantization
-            independent of which prediction rows are batched together. See the
-            `"Attention Quantization for Tabular Foundation Models"
-            <https://arxiv.org/abs/2609.13031>`_ paper.
+        use_query_scale: Whether to reuse supplied query scales when available.
+            Defaults to ``False``.
     """
 
-    def __init__(self, use_query_scale: bool = True) -> None:
+    def __init__(self, use_query_scale: bool = False) -> None:
         self.use_query_scale = use_query_scale
 
     def supports(  # noqa: D102
@@ -340,12 +336,19 @@ class FP8AttentionBackend(AttentionBackend):
         return out.transpose(1, 2)
 
 
-@AttentionBackend.register("fp8")
-class FP8DynamicAttentionBackend(FP8AttentionBackend):
-    r"""``FP8AttentionBackend`` with ``use_query_scale=False``."""
+@AttentionBackend.register("fp8_query_scale")
+class FP8QueryScaleAttentionBackend(FP8AttentionBackend):
+    r"""FP8 attention with fitted query scales from
+    `"Attention Quantization for Tabular Foundation Models"
+    <https://arxiv.org/abs/2609.13031>`_.
+
+    Reusing per-head scales from context rows keeps query quantization
+    independent of how prediction rows are batched. If no fitted scales are
+    available, compute them per call.
+    """  # noqa: D205
 
     def __init__(self) -> None:
-        super().__init__(use_query_scale=False)
+        super().__init__(use_query_scale=True)
 
 
 @AttentionBackend.register("sage")
