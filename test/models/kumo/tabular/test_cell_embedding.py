@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+import pytest
 import torch
 
 from sdm.cache import Cache
@@ -9,14 +10,20 @@ from sdm.testing import withCUDA
 
 
 @withCUDA
-def test_cell_embedding(device: torch.device) -> None:
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+def test_cell_embedding(
+    device: torch.device,
+    dtype: torch.dtype,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("SDM_CHUNK_MEMORY_BYTES", "1")
     module = CellEmbedding(
         channels=8,
         group_size=3,
         num_frequencies=2,
         device=device,
     )
-    x = torch.randn(2, 6, 4, device=device)
+    x = torch.randn(2, 6, 4, device=device, dtype=dtype)
     x[0, 0, 0] = torch.nan
     x[0, 1, 1] = torch.nan
     x[0, 4, 2] = torch.nan
@@ -29,6 +36,12 @@ def test_cell_embedding(device: torch.device) -> None:
     expected = module(x, categorical_mask, train_size=3)
     with torch.no_grad():
         out = module(x, categorical_mask, train_size=3, cache=Cache())
+        auto = module(
+            x=x,
+            categorical_mask=categorical_mask,
+            train_size=3,
+            batch_size_limit="auto",
+        )
         buffer = out.new_empty((2, 6, 5, 8))[..., 1:, :]
         chunked = module(
             x=x,
@@ -42,6 +55,7 @@ def test_cell_embedding(device: torch.device) -> None:
     assert out.isfinite().all()
     assert chunked is buffer
     torch.testing.assert_close(out, expected)
+    torch.testing.assert_close(auto, expected)
     torch.testing.assert_close(chunked, expected)
 
 

@@ -1,6 +1,8 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+from typing import Literal
+
 import pytest
 import torch
 
@@ -48,15 +50,19 @@ def test_cell_embedding(device: torch.device) -> None:
 @withCUDA
 @pytest.mark.parametrize("compiled", [False, True])
 @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+@pytest.mark.parametrize("batch_size_limit", [8, "auto"])
 def test_cell_embedding_mixed_dtype_output(
     device: torch.device,
     compiled: bool,
     dtype: torch.dtype,
+    batch_size_limit: int | Literal["auto"],
+    monkeypatch: pytest.MonkeyPatch,
     request: pytest.FixtureRequest,
 ) -> None:
     if compiled:
         request.getfixturevalue("compilation")
 
+    monkeypatch.setenv("SDM_CHUNK_MEMORY_BYTES", "1")
     module = CellEmbedding(
         channels=8, group_size=3, num_frequencies=2, device=device
     )
@@ -68,11 +74,18 @@ def test_cell_embedding_mixed_dtype_output(
 
     with torch.inference_mode():
         expected = module(x, categorical_mask)
-        chunked = module(x, categorical_mask, batch_size_limit=8)
-        actual = forward(x, categorical_mask, batch_size_limit=8, out=buffer)
+        chunked = module(
+            x, categorical_mask, batch_size_limit=batch_size_limit
+        )
+        actual = forward(
+            x,
+            categorical_mask,
+            batch_size_limit=batch_size_limit,
+            out=buffer,
+        )
 
     assert actual is buffer
-    torch.testing.assert_close(chunked.float(), expected)
+    torch.testing.assert_close(chunked, expected)
     torch.testing.assert_close(actual.float(), expected)
     assert (storage[:, [0, -1]] == 0).all()
 
