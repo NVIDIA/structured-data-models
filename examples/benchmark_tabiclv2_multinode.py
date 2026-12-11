@@ -67,6 +67,8 @@ from torch.nn.attention import SDPBackend, sdpa_kernel
 import sdm
 from benchmark_tabiclv2 import (
     ROW_BUCKETS,
+    cudnn_varlen_available,
+    cudnn_varlen_stats,
     make_table,
     pad_to_buckets,
     reachable_buckets,
@@ -74,7 +76,6 @@ from benchmark_tabiclv2 import (
 )
 from sdm import Recipe
 from sdm.models import TabICLv2
-from sdm.nn import cudnn_varlen_stats, enable_cudnn_varlen
 
 
 def call(model: TabICLv2, x: Tensor, y: Tensor, **kwargs: Any) -> Tensor:
@@ -194,14 +195,18 @@ def prepare_model(
     """Load, compile, and bucket-warm the per-rank model (timed)."""
     timings: dict[str, float] = {}
     start = time.perf_counter()
-    model = TabICLv2(pretrained=True, device=device).to(torch.bfloat16)
+    model = TabICLv2(
+        pretrained=True,
+        device=device,
+        attention_backend="cudnn" if use_varlen else "torch",
+    ).to(torch.bfloat16)
     timings["load_s"] = time.perf_counter() - start
 
     if use_varlen:
         # Record only: the engagement abort happens in ``main`` after a
         # cross-rank reduction, so a rank missing the optional wheel
         # cannot abort alone and strand the others at a collective.
-        timings["varlen_active"] = float(enable_cudnn_varlen(True))
+        timings["varlen_active"] = float(cudnn_varlen_available())
 
     start = time.perf_counter()
     # Whole-model compilation, matching the measured single-node serving
