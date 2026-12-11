@@ -26,24 +26,37 @@ from sdm.tensor.mixin import DeviceMixin
 
 def _mark_dynamic(
     tensor: Tensor,
-    dims: Mapping[int, int],
-    dynamic_dims: Collection[int],
+    dims: Mapping[str, int],
+    dynamic_dims: Collection[str],
 ) -> None:
     r"""Mark the dimensions of ``tensor`` that follow ``dynamic_dims``.
 
-    A dimension that ``tensor`` lacks, *e.g.*, that of the estimators of a
-    single estimator, is skipped.
+    A dimension that ``tensor`` lacks, *e.g.*, ``"estimators"`` for a single
+    estimator, is skipped.
 
     Args:
         tensor: The tensor.
-        dims: The dimensions of ``tensor`` by the dimension of the table that
-            they follow, both counted from the last one.
-        dynamic_dims: The dimensions of the table to mark.
+        dims: The dimensions of ``tensor``, counted from its last one, by
+            name.
+        dynamic_dims: The names of the dimensions to mark.
     """
     rank = tensor.dim()
-    for table_dim, dim in dims.items():
-        if table_dim in dynamic_dims and -dim <= rank:
+    for name, dim in dims.items():
+        if name in dynamic_dims and -dim <= rank:
             torch._dynamo.maybe_mark_dynamic(tensor, rank + dim)
+
+
+def _tensor_state(tensor: Tensor) -> tuple[object, ...]:
+    return (
+        tensor.untyped_storage()._cdata,
+        tensor.data_ptr(),
+        tensor.storage_offset(),
+        tensor.shape,
+        tensor.stride(),
+        tensor.dtype,
+        tensor.device,
+        getattr(tensor, "_dynamo_static_input_type", None),
+    )
 
 
 class _KVCacheEntry(NamedTuple):
@@ -371,8 +384,9 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
     ) -> None:
         self._mode = Cache.Mode.record
         self._items: dict[Hashable, object] = dict(*args, **kwargs)
-        # The dimensions of entries that follow the table; see `_record`.
-        self._dims: dict[Hashable, Mapping[int, int]] = {}
+        # Dynamic dimensions of recorded entries; see `_record`.
+        self._dims: dict[Hashable, Mapping[str, int]] = {}
+        self._marked: dict[frozenset[str], tuple[object, Self]] = {}
 
     @property
     def is_recording(self) -> bool:
@@ -413,9 +427,9 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
         self,
         key: Hashable,
         value: Tensor | KVCacheEntry,
-        dims: Mapping[int, int],
+        dims: Mapping[str, int],
     ) -> None:
-        r"""Store ``value`` and declare its dimensions that follow the table.
+        r"""Store ``value`` and declare its dynamic dimensions.
 
         Compiled predictions can keep them dynamic along with those of the
         query, see :meth:`_mark_dynamic`.
@@ -424,33 +438,70 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
             key: The cache key.
             value: The tensor, or the keys and values.
             dims: The dimensions of ``value``, counted from its last one, by
-                the dimension of the table, ``[E, R, D]``, that they follow,
-                *e.g.*, ``{-3: -4, -2: -3}`` for keys and values of shape
-                ``[E, R, H, C]``.
+                name, *e.g.*, ``{"estimators": -4, "rows": -3}`` for keys and
+                values of shape ``[E, R, H, C]``.
         """
-        # TODO: Remove this method once the entries carry their dimensions
-        # themselves, e.g., in a `dims` field of `KVCacheEntry`.
         self[key] = value
         self._dims[key] = dims
 
-    def _mark_dynamic(self, dynamic_dims: Collection[int]) -> None:
-        r"""Mark the recorded dimensions that follow ``dynamic_dims``.
+    def _mark_dynamic(self, dynamic_dims: Collection[str]) -> Self:
+        r"""Return ``self`` or a copy with ``dynamic_dims`` marked dynamic.
 
-        Marks for :func:`torch.compile` stay on the tensors, so a copy of the
-        cache, *e.g.*, on another device, is marked again.
+        Detaches recorded tensors before marking so shared caches stay
+        unmodified across compiled and uncompiled calls.
 
         Args:
-            dynamic_dims: The dimensions of a table, ``[E, R, D]``, counted
-                from its last one, *e.g.*, ``{-2}`` for the rows.
+            dynamic_dims: The names of the dynamic dimensions, *e.g.*,
+                ``("rows",)``.
         """
-        for key, dims in self._dims.items():
-            value = cast(Tensor | KVCacheEntry, self[key])
-            # Quantized keys and values with their scales.
-            tensors = (
-                [value] if isinstance(value, Tensor) else value._tensors()
+        dims_key = frozenset(dynamic_dims)
+        if not dims_key or not self._dims:
+            return self
+        snapshot: tuple[tuple[object, ...], ...] | None = None
+        if self.is_replaying:
+            snapshot = tuple(
+                _tensor_state(tensor)
+                for value in (self._items[key] for key in self._dims)
+                for tensor in (
+                    (value,)
+                    if isinstance(value, Tensor)
+                    else cast(KVCacheEntry, value)._tensors()
+                )
             )
-            for tensor in tensors:
-                _mark_dynamic(tensor, dims, dynamic_dims)
+            cached = self._marked.get(dims_key)
+            if cached is not None and cached[0] == snapshot:
+                return cached[1]
+
+        def mark(tensor: Tensor, dims: Mapping[str, int]) -> Tensor:
+            detached = tensor.detach()
+            static_type = getattr(tensor, "_dynamo_static_input_type", None)
+            if static_type is not None:
+                torch._dynamo.mark_static_address(
+                    detached, guard=static_type == "guarded"
+                )
+            _mark_dynamic(
+                tensor=detached,
+                dims=dims,
+                dynamic_dims=dims_key,
+            )
+            return detached
+
+        items = dict(self._items)
+        for key, dims in self._dims.items():
+            value = cast(Tensor | KVCacheEntry, items[key])
+            items[key] = (
+                mark(value, dims)
+                if isinstance(value, Tensor)
+                else value._apply_tensor(
+                    lambda tensor, d=dims: mark(tensor, d)
+                )
+            )
+        out = self.__class__(items)
+        out._mode = self._mode
+        out._dims = dict(self._dims)
+        if snapshot is not None:
+            self._marked[dims_key] = (snapshot, out)
+        return out
 
     def __setitem__(self, key: Hashable, value: object) -> None:
         if not self.is_recording:
@@ -482,6 +533,7 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
 
     def __getstate__(self) -> dict[str, object]:
         state = self.__dict__.copy()
+        state.pop("_marked", None)
         # Stable serialization metadata: positions in the tensor traversal.
         state["_pinned_tensor_indices"] = tuple(
             index
@@ -494,8 +546,20 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
         pinned = set(
             cast(tuple[int, ...], state.pop("_pinned_tensor_indices", ()))
         )
-        # Caches saved before they recorded dimensions have none.
-        self.__dict__.update({"_dims": {}} | state)
+        # Caches saved before they recorded dimensions have none; caches saved
+        # before named dimensions used negative table offsets as keys.
+        self.__dict__.update({"_dims": {}, "_marked": {}} | state)
+        legacy_dims: dict[object, str] = {
+            -3: "estimators",
+            -2: "rows",
+            -1: "columns",
+        }
+        self._dims = {
+            key: {
+                legacy_dims.get(name, name): dim for name, dim in dims.items()
+            }
+            for key, dims in self._dims.items()
+        }
         if not pinned or not torch.cuda.is_available():
             return
 

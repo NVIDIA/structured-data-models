@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import replace
 from functools import partial
 from typing import Any, ClassVar, cast
 
@@ -26,7 +27,13 @@ from sdm._memory import split_size
 from sdm.cache import Cache
 from sdm.models import ICLModel
 from sdm.models._huggingface import download_checkpoint
-from sdm.models.base.compile import _call_compiled_model, compile_model
+from sdm.models.base.compile import (
+    _bind_dynamic_policy,
+    _call_compiled_model,
+    _CompiledModels,
+    _DynamicPolicy,
+    compile_model,
+)
 from sdm.models.kumo.relational.invariant_gnn import InvariantGNN
 from sdm.models.kumo.relational.recipe import default_recipe
 from sdm.models.kumo.relational.task import TaskGraph
@@ -291,18 +298,29 @@ class KumoRelational(ICLModel):
 
     def _compile_models(
         self,
-        dynamic_dims: tuple[int, ...] = (-2, -1),
+        *,
+        dynamic: bool | None = None,
         **kwargs: Any,
-    ) -> dict[TaskLike, Callable[..., Tensor]]:
-        return {
-            task: partial(
-                model,
-                compiled=_compile_steps(
-                    cast(_KumoRelational, model), dynamic_dims, **kwargs
-                ),
+    ) -> _CompiledModels:
+        models = self.models
+        steps_by_task = {
+            task: _compile_steps(
+                cast(_KumoRelational, model),
+                dynamic=bool(dynamic),
+                **kwargs,
             )
-            for task, model in self.models.items()
+            for task, model in models.items()
         }
+
+        def bind(
+            policy: _DynamicPolicy,
+        ) -> dict[TaskLike, Callable[..., Tensor]]:
+            return {
+                task: partial(models[task], compiled=steps(policy))
+                for task, steps in steps_by_task.items()
+            }
+
+        return _bind_dynamic_policy(dynamic, bind)
 
 
 class _KumoRelational(torch.nn.Module):
@@ -682,60 +700,94 @@ class _KumoRelational(torch.nn.Module):
 
 def _compile_steps(
     model: _KumoRelational,
-    dynamic_dims: tuple[int, ...],
     **kwargs: Any,
-) -> dict[str, Callable[..., Tensor]]:
+) -> Callable[[_DynamicPolicy], dict[str, Callable[..., Tensor]]]:
     # Predictions from a fitted cache need neither a train mask, a limit of
     # keys, a generator nor the number of classes.
     row_embedding = compile_model(model.row_embedding, **kwargs)
     hop = compile_model(model.gnn.hop, **kwargs)
+    icl_block = compile_model(model.icl_block, **kwargs)
 
-    def call_row_embedding(
-        x: Tensor,  # [R, C]
-        y: Tensor,  # [0]
-        cache: Cache,
-    ) -> Tensor:  # [R, K * D]
-        # Rows of the query are independent of each other: chunks of rows,
-        # whose size compiled code cannot choose, bound the memory.
-        layer = cast(
-            TabICLv2TransformerBlock, model.row_embedding.row_layers[0]
-        )
-        item_bytes = layer.peak_bytes_per_example(
-            element_size=torch.get_autocast_dtype(x.device.type).itemsize
-            if torch.is_autocast_enabled(x.device.type)
-            else x.element_size(),
-            query_length=model.row_embedding.readout_token.size(-2)
-            + x.size(-1),
-        )
-        outs = [
-            _call_compiled_model(
-                model.row_embedding,
-                row_embedding,
-                dynamic_dims,
-                chunk,
-                y,
-                cache,
+    def steps(policy: _DynamicPolicy) -> dict[str, Callable[..., Tensor]]:
+        def call_row_embedding(
+            x: Tensor,  # [R, C]
+            y: Tensor,  # [0]
+            cache: Cache,
+        ) -> Tensor:  # [R, K * D]
+            # Rows of the query are independent of each other: chunks of rows,
+            # whose size compiled code cannot choose, bound the memory.
+            layer = cast(
+                TabICLv2TransformerBlock, model.row_embedding.row_layers[0]
             )
-            for chunk in x.split(split_size(x.size(-2), item_bytes, x.device))
-        ]
-        return outs[0] if len(outs) == 1 else torch.cat(outs, dim=-2)
+            item_bytes = layer.peak_bytes_per_example(
+                element_size=torch.get_autocast_dtype(x.device.type).itemsize
+                if torch.is_autocast_enabled(x.device.type)
+                else x.element_size(),
+                query_length=model.row_embedding.readout_token.size(-2)
+                + x.size(-1),
+            )
+            chunk_size = split_size(
+                num_items=max(x.size(-2), 2),
+                item_bytes=item_bytes,
+                device=x.device,
+            )
+            chunk_policy = replace(
+                policy,
+                context=frozenset(),
+                pad_single_row=policy.pad_single_row and chunk_size > 1,
+            )
+            cache = cache._mark_dynamic(policy.context)
+            outs = [
+                _call_compiled_model(
+                    model=model.row_embedding,
+                    compiled_model=row_embedding,
+                    x=chunk,
+                    y=y,
+                    cache=cache,
+                    policy=chunk_policy,
+                )
+                for chunk in x.split(chunk_size, dim=-2)
+            ]
+            return outs[0] if len(outs) == 1 else torch.cat(outs, dim=-2)
 
-    def call_hop(*args: Tensor) -> Tensor:
-        # The nodes, edges and edge types, first in each input, follow the
-        # rows of the tables.
-        if -2 in dynamic_dims:
-            for tensor in args:
-                torch._dynamo.maybe_mark_dynamic(tensor, 0)
-        return hop(*args)
+        def call_hop(
+            x: Tensor,
+            row: Tensor,
+            colptr: Tensor,
+            edge_type: Tensor,
+            edge_type_emb: Tensor,
+        ) -> Tensor:
+            # Nodes and edges follow query rows; `edge_type_emb` follows the
+            # fitted schema's relationships.
+            x = x.detach()
+            row, colptr, edge_type = (
+                row.detach(),
+                colptr.detach(),
+                edge_type.detach(),
+            )
+            edge_type_emb = edge_type_emb.detach()
+            if "rows" in policy.query:
+                for tensor in (x, row, colptr, edge_type):
+                    torch._dynamo.maybe_mark_dynamic(tensor, 0)
+            if policy.schema:
+                torch._dynamo.maybe_mark_dynamic(edge_type_emb, 0)
+            return hop(x, row, colptr, edge_type, edge_type_emb)
 
-    return {
-        "row_embedding": call_row_embedding,
-        "hop": call_hop,
         # The columns of the tables do not reach the embeddings, `[R, D]`.
-        "icl_block": partial(
-            _call_compiled_model,
-            model.icl_block,
-            compile_model(model.icl_block, **kwargs),
-            tuple(dim for dim in dynamic_dims if dim != -1),
-        ),
-    }
+        icl_policy = replace(
+            policy,
+            context=policy.context - {"columns"},
+            query=policy.query - {"columns"},
+        )
+        return {
+            "row_embedding": call_row_embedding,
+            "hop": call_hop,
+            "icl_block": partial(
+                _call_compiled_model,
+                model.icl_block,
+                icl_block,
+                policy=icl_policy,
+            ),
+        }
+
+    return steps

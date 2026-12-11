@@ -66,7 +66,9 @@ class CellEmbedding(TabFMCellEmbedding):
         if cache is not None and cache.is_recording:
             # `[E, 1, C]`
             cache._record(
-                "cell_impute_mean", impute_mean, dims={-3: -3, -1: -1}
+                key="cell_impute_mean",
+                value=impute_mean,
+                dims={"estimators": -3, "columns": -1},
             )
 
         x = torch.where(missing, impute_mean, x)

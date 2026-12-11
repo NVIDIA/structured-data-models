@@ -3,6 +3,7 @@
 
 import copy
 import pickle
+import weakref
 from collections.abc import Mapping
 from typing import Any, ClassVar, Literal, cast
 
@@ -24,6 +25,7 @@ from sdm import (
 )
 from sdm.cache import Float8PerHead, Int8KeyFloat8Value, KVCacheFormat
 from sdm.models import Callback, KumoForecast, KumoTabular
+from sdm.models.base.compile import compile_model
 from sdm.nn.attention_backend import AttentionBackend, TorchAttentionBackend
 from sdm.testing import onlyCUDA, onlyMPS
 
@@ -585,22 +587,83 @@ def test_compile_predict(
     model.predict(x[42:43], callbacks=[capture])
     assert capture.inputs[0].size(-2) == 1
 
-    # The caller chooses the dynamic dimensions. Queries of 8, 3 and 1 rows
-    # compile 3 graphs without dynamic rows, and 1 graph with them.
-    for dims, graphs in (((), 3), (("rows",), 1)):
+    # With `dynamic=False`, queries of 8, 3 and 1 rows compile 3 static
+    # graphs when unmarked, and 1 graph when query rows are marked dynamic;
+    # 0-row queries run uncompiled, and unmarked context rows and estimator
+    # batch sizes stay static.
+    for mark_rows, graphs in ((False, 3), (True, 1)):
         counter = CompileCounter()
         model = sdm.compile(
             _build(task, "small"),
-            dynamic_dims=dims,
+            dynamic=False,
             backend=counter,
         )
-        model.fit(x[:40], y, num_estimators=4)
-        for query in (x[40:], x[41:44], x[42:43]):
+        model.fit(x[:40], y, num_estimators=4, estimator_batch_size=4)
+        for query in (x[40:], x[41:44], x[42:43], x[40:40]):
+            if mark_rows and query.size(-2) > 0:
+                torch._dynamo.mark_dynamic(query, 0)
             model.predict(query)
         assert counter.frame_count == graphs
+        if mark_rows:
+            model.fit(x[:30], y[:30], num_estimators=4, estimator_batch_size=4)
+            query = x[41:44]
+            torch._dynamo.mark_dynamic(query, -2)
+            model.predict(query)
+            assert counter.frame_count == 2
+            model.fit(x[:30], y[:30], num_estimators=2, estimator_batch_size=2)
+            query = x[41:44]
+            torch._dynamo.mark_dynamic(query, 0)
+            model.predict(query)
+            assert counter.frame_count == 3
 
-    with pytest.raises(ValueError, match="Unknown dynamic dimensions"):
-        sdm.compile(_build(task, "small"), dynamic_dims=("estimators",))
+    # Marking only context targets makes context rows dynamic while unmarked
+    # query batch sizes stay static.
+    context_counter = CompileCounter()
+    context_model = sdm.compile(
+        _build(task, "small"),
+        dynamic=False,
+        backend=context_counter,
+    )
+    for context_rows in (40, 30):
+        y_context = y[:context_rows].clone()
+        torch._dynamo.mark_dynamic(y_context, 0)
+        context_model.fit(x[:context_rows], y_context, num_estimators=2)
+        context_model.predict(x[41:44])
+    assert context_counter.frame_count == 1
+    context_model.predict(x[40:])
+    assert context_counter.frame_count == 2
+
+    # `dynamic=True` forwards to `torch.compile` and still pads 1-row queries;
+    # `disable=True` returns an uncompiled copy.
+    counter = CompileCounter()
+    dynamic_model = sdm.compile(
+        _build(task, "small"),
+        dynamic=True,
+        backend=counter,
+    )
+    dynamic_model.fit(x[:40], y, num_estimators=3)
+    dynamic_reference = _uncompiled(dynamic_model)
+    for query in (x[41:], x[41:44], x[42:43]):
+        torch.testing.assert_close(
+            actual=dynamic_model.predict(query).numerical,
+            expected=dynamic_reference.predict(query).numerical,
+            atol=1e-4,
+            rtol=1e-4,
+        )
+    assert counter.frame_count == 1
+
+    base = _build(task, "small")
+    disabled_counter = CompileCounter()
+    disabled_model = sdm.compile(
+        base,
+        disable=True,
+        backend=disabled_counter,
+    )
+    assert disabled_model is not base
+    disabled_model.fit(x[:40], y, num_estimators=2)
+    disabled_model.predict(x[40:])
+    assert disabled_counter.frame_count == 0
+
     with pytest.raises(TypeError, match="Expected a 'Model'"):
         sdm.compile(cast(Any, torch.nn.Linear(2, 2)))
     with pytest.raises(NotImplementedError, match="does not support"):
@@ -665,6 +728,57 @@ def test_compile_predict_refit(
         )
     assert counter.frame_count == 1
 
+    # Marking fit and query dimensions with `dynamic=False` also reuses one
+    # graph across refits.
+    mark_counter = CompileCounter()
+    mark_model = sdm.compile(
+        _build(task, "small"),
+        dynamic=False,
+        backend=mark_counter,
+        fullgraph=True,
+    )
+    for rows, columns, prefix, estimator_batch_size, classes, query in fits:
+        code = torch.arange(rows).remainder(classes).unsqueeze(-1)
+        x = torch.cat(
+            [
+                TableTensor.from_tensor(
+                    torch.randn(rows, columns),
+                    columns=[f"{prefix}{i}" for i in range(columns)],
+                ),
+                TableTensor(
+                    columns={Stype.categorical: (f"{prefix}_categorical",)},
+                    categorical=CategoricalTensor.from_tensor(code),
+                ),
+            ],
+            dim=-1,
+        )
+        context = rows - query
+        y = torch.randn(context, 1)
+        if task == "classification":
+            y = TableTensor(
+                columns={Stype.categorical: ("target",)},
+                categorical=CategoricalTensor.from_tensor(code[:context]),
+            )
+        x_context = x[:context].unsqueeze(0).expand(6, -1, -1)
+        y_context = y.unsqueeze(0).expand(6, -1, -1)
+        x_query = x[context:].unsqueeze(0).expand(6, -1, -1)
+        torch._dynamo.mark_dynamic(x_context, 0)
+        torch._dynamo.mark_dynamic(x_context, 1)
+        torch._dynamo.maybe_mark_dynamic(x_context, 2)
+        mark_model.fit(
+            x_context,
+            y_context,
+            estimator_batch_size=estimator_batch_size,
+        )
+        torch._dynamo.mark_dynamic(x_query, 1)
+        torch.testing.assert_close(
+            actual=mark_model.predict(x_query).numerical,
+            expected=_uncompiled(mark_model).predict(x_query).numerical,
+            atol=1e-4,
+            rtol=1e-4,
+        )
+    assert mark_counter.frame_count == 1
+
 
 @pytest.mark.usefixtures("compilation")
 def test_compile_predict_gradients() -> None:
@@ -698,6 +812,41 @@ def test_compile_predict_copies() -> None:
         other.predict(x[40:])
         assert other._compiled_models is None
     assert counter.frame_count == 1
+
+    # Dynamic marks from `model` do not leak onto `uncompiled`'s shared cache.
+    static_counter = CompileCounter()
+    static_model = sdm.compile(
+        uncompiled,
+        dynamic=False,
+        backend=static_counter,
+    )
+    for query in (x[40:], x[41:44]):
+        static_model.predict(query)
+    assert static_counter.frame_count == 2
+    ref = weakref.ref(static_model)
+    del static_model
+    assert ref() is None
+
+
+@pytest.mark.usefixtures("compilation")
+def test_compile_default_backend() -> None:
+    for kwargs in ({}, {"backend": None}):
+        compiled: Any = compile_model(torch.nn.Linear(2, 2), **kwargs)
+        assert compiled.get_compiler_config()["allow_buffer_reuse"] is False
+
+    counter = CompileCounter()
+    uncompiled = _build("regression", "small")
+    x = torch.randn(48, 4)
+    uncompiled.fit(x[:40], torch.randn(40, 1), num_estimators=2)
+
+    previous = torch.compiler.get_default_backend()
+    torch.compiler.set_default_backend(counter)
+    try:
+        sdm.compile(uncompiled).predict(x[40:])
+        sdm.compile(uncompiled, backend=None).predict(x[40:])
+    finally:
+        torch.compiler.set_default_backend(previous)
+    assert counter.frame_count == 2
 
 
 @pytest.mark.usefixtures("compilation")

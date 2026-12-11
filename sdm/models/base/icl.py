@@ -4,6 +4,7 @@
 import abc
 import copy
 from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
+from contextvars import ContextVar
 from functools import partial
 from typing import Any, ClassVar, cast
 
@@ -24,7 +25,14 @@ from sdm._inference import inference_mode
 from sdm._memory import set_pinned_max_round_threshold
 from sdm.cache import Cache
 from sdm.models.base import Callback, Model
-from sdm.models.base.compile import _call_compiled_model, compile_model
+from sdm.models.base.compile import (
+    _bind_dynamic_policy,
+    _call_compiled_model,
+    _CompiledModels,
+    _DynamicPolicy,
+    _marked_dims,
+    compile_model,
+)
 from sdm.processing.execution import (
     MemberContext,
     MemberQuery,
@@ -32,6 +40,10 @@ from sdm.processing.execution import (
 )
 from sdm.relational.task import RelatedTablesSchema
 from sdm.tensor.table import TableSchema
+
+_ACTIVE_DYNAMIC_DIMS: ContextVar[tuple[frozenset[str], frozenset[str]]] = (
+    ContextVar("_ACTIVE_DYNAMIC_DIMS", default=(frozenset(), frozenset()))
+)
 
 
 class ICLModel(Model):
@@ -62,10 +74,6 @@ class ICLModel(Model):
 
     _supports_compile: ClassVar[bool] = False
     attention_groups: ClassVar[tuple[str, ...]] = ()
-    supported_dynamic_dims: ClassVar[Mapping[str, int]] = {
-        "rows": -2,
-        "columns": -1,
-    }
 
     # The model of each task, which compiled predictions run compiled.
     models: "torch.nn.ModuleDict[TaskLike, torch.nn.Module]"
@@ -84,10 +92,8 @@ class ICLModel(Model):
     ) -> None:
         super().__init__()
 
-        # The compiled model of each task, set by `sdm.compile`.
-        self._compiled_models: dict[TaskLike, Callable[..., Tensor]] | None = (
-            None
-        )
+        # Compiled task resolver, set by `sdm.compile`.
+        self._compiled_models: _CompiledModels | None = None
 
         if task is None:
             self.tasks = self.supported_tasks
@@ -310,6 +316,7 @@ class ICLModel(Model):
                 "columns"
             )
         callbacks = () if callbacks is None else callbacks
+        fit_dims = _marked_dims(x, y, related_tables)
         self.clear()
 
         recipe_execution = RecipeExecution(
@@ -353,6 +360,7 @@ class ICLModel(Model):
             recipe_execution=recipe_execution,
             kwargs=kwargs,
             num_batches=len(batches),
+            dynamic_dims=fit_dims,
         )
         for i, batch in enumerate(batches):
             with inference_mode("no_grad"):
@@ -471,6 +479,14 @@ class ICLModel(Model):
                     cast(Cache, self._cache[0])["related_tables_schema"],
                 ).tables,
             )
+        fit_dims = cast(
+            frozenset[str], self._cache.get("dynamic_dims", frozenset())
+        )
+        query_dims = (
+            _marked_dims(x, related_tables=related_tables)
+            if self._compiled_models is not None
+            else frozenset()
+        )
 
         with self._prefetch(
             items=[
@@ -493,40 +509,48 @@ class ICLModel(Model):
 
             outs: list[TableTensor] = []
             start = 0
-            for cache in caches:
-                x_schemas = cast(tuple[TableSchema, ...], cache["x_schemas"])
-                batch_queries = [
-                    self._prepare_query(
-                        query=query,
-                        x_schema=x_schema,
-                        related_tables_schema=cast(
-                            "RelatedTablesSchema | None",
-                            cache["related_tables_schema"],
+            token = _ACTIVE_DYNAMIC_DIMS.set((fit_dims, query_dims))
+            try:
+                for cache in caches:
+                    x_schemas = cast(
+                        tuple[TableSchema, ...], cache["x_schemas"]
+                    )
+                    batch_queries = [
+                        self._prepare_query(
+                            query=query,
+                            x_schema=x_schema,
+                            related_tables_schema=cast(
+                                "RelatedTablesSchema | None",
+                                cache["related_tables_schema"],
+                            ),
+                            callbacks=callbacks,
+                        )
+                        for query, x_schema in zip(
+                            queries[start : start + len(x_schemas)],
+                            x_schemas,
+                            strict=True,
+                        )
+                    ]
+                    start += len(x_schemas)
+
+                    outs += self._forward_batch(
+                        contexts=None,
+                        queries=batch_queries,
+                        cache=cache,
+                        categorical_mask=cast(
+                            Tensor, cache["categorical_mask"]
+                        ),
+                        class_values=cast(
+                            "Sequence[tuple[Any, ...] | None] | None",
+                            cache["class_values"],
                         ),
                         callbacks=callbacks,
+                        requires_grad=requires_grad,
+                        generator=None,
+                        **cast(dict[str, Any], self._cache["kwargs"]),
                     )
-                    for query, x_schema in zip(
-                        queries[start : start + len(x_schemas)],
-                        x_schemas,
-                        strict=True,
-                    )
-                ]
-                start += len(x_schemas)
-
-                outs += self._forward_batch(
-                    contexts=None,
-                    queries=batch_queries,
-                    cache=cache,
-                    categorical_mask=cast(Tensor, cache["categorical_mask"]),
-                    class_values=cast(
-                        "Sequence[tuple[Any, ...] | None] | None",
-                        cache["class_values"],
-                    ),
-                    callbacks=callbacks,
-                    requires_grad=requires_grad,
-                    generator=None,
-                    **cast(dict[str, Any], self._cache["kwargs"]),
-                )
+            finally:
+                _ACTIVE_DYNAMIC_DIMS.reset(token)
 
         # Regression: invert target before stacking estimator outputs.
         if cast(Cache, self._cache[0])["classes"] is None:
@@ -575,26 +599,34 @@ class ICLModel(Model):
             or torch.is_grad_enabled()
         ):
             return self.models
-        return self._compiled_models
+        return self._compiled_models(*_ACTIVE_DYNAMIC_DIMS.get())
 
     def _compile_models(
         self,
-        dynamic_dims: tuple[int, ...] = (-2, -1),
+        *,
+        dynamic: bool | None = None,
         **kwargs: Any,
-    ) -> dict[TaskLike, Callable[..., Tensor]]:
-        # `dynamic_dims` are dimensions of the query, `[R, D]`. The model also
-        # sees the estimators of a batch in front, `[E, R, D]`, whose number
-        # is the estimator batch size, so it is dynamic whenever anything is.
-        dims = (-3, *dynamic_dims) if dynamic_dims else ()
-        return {
-            task: partial(
-                _call_compiled_model,
-                model,
-                compile_model(model, **kwargs),
-                dims,
-            )
-            for task, model in self.models.items()
+    ) -> _CompiledModels:
+        models = self.models
+        compiled = {
+            task: compile_model(model, dynamic=bool(dynamic), **kwargs)
+            for task, model in models.items()
         }
+
+        def bind(
+            policy: _DynamicPolicy,
+        ) -> dict[TaskLike, Callable[..., Tensor]]:
+            return {
+                task: partial(
+                    _call_compiled_model,
+                    models[task],
+                    compiled_model,
+                    policy=policy,
+                )
+                for task, compiled_model in compiled.items()
+            }
+
+        return _bind_dynamic_policy(dynamic, bind)
 
     def __getstate__(self) -> dict[str, object]:
         # Like `torch.nn.Module.compile`, compiling is a runtime choice:

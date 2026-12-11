@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import copy
-from typing import Literal
+from typing import Literal, cast
 
 import pandas as pd
 import pytest
@@ -13,6 +13,7 @@ import sdm
 from sdm import (
     CategoricalTensor,
     ColumnarTensor,
+    EnsembleTable,
     RelatedTables,
     RelationalData,
     Stype,
@@ -390,12 +391,12 @@ def test_compile_predict(
             torch.nn.init.normal_(parameter, std=0.02)
     model = sdm.compile(model, backend=counter, fullgraph=True)
 
-    # Fits on other schemas, rows, columns and hops share the 3 compiled
-    # steps; more than 10 classes run uncompiled.
+    # Fits on other schemas, rows (including a 1-row table), columns and hops
+    # share the 3 compiled steps; more than 10 classes run uncompiled.
     fits = (
         # (prefix, rows of the tables, columns, hops, query rows, classes)
-        ("a", (40, 120, 15), 2, 2, 2, 3),
-        ("b", (55, 160), 3, 1, 11, 3),
+        ("a", (40, 120, 1), 2, 2, 2, 3),
+        ("b", (55, 160), 3, 1, 1, 3),
         ("c", (36, 80), 2, 3, 1, 12),
     )
     for prefix, rows, columns, hops, query, classes in fits:
@@ -418,3 +419,87 @@ def test_compile_predict(
         )
         assert reference._compiled_models is None
     assert counter.frame_count == 3
+
+
+@pytest.mark.usefixtures("compilation")
+def test_compile_predict_mark_dynamic(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Force multi-chunk `row_embedding` on CPU to exercise chunking, 1-row
+    # chunk tails (101 -> 50 + 50 + 1), and 1-row tables.
+    monkeypatch.setattr(
+        "sdm.models.kumo.relational.model.split_size",
+        lambda num_items, item_bytes, device: min(num_items, 50),
+    )
+    counter = CompileCounter()
+    model = KumoRelational(task="regression", pretrained=False)
+    for parameter in model.parameters():
+        if not parameter.any():
+            torch.nn.init.normal_(parameter, std=0.02)
+    model = sdm.compile(model, dynamic=False, backend=counter, fullgraph=True)
+
+    for prefix, rows, columns, hops, query in (
+        ("a", (40, 121, 1), 2, 2, 3),
+        ("b", (55, 101, 15), 3, 1, 1),
+    ):
+        base_related = _related_tables(prefix, rows, columns)
+        first_name, first_table = next(iter(base_related.tables.items()))
+        group = cast(TableTensor, first_table.unsqueeze(0))
+        # Make the `EnsembleTable` group the sole source of `"columns"`,
+        # `x_context.id` the sole source of context `"rows"`, and `x_query` the
+        # sole source of query `"rows"`.
+        torch._dynamo.mark_dynamic(group, 2)
+        related_tables = RelatedTables(
+            tables={
+                **base_related.tables,
+                first_name: EnsembleTable(
+                    groups=(group,),
+                    locations=((0, 0),),
+                ),
+            },
+            relationships=base_related.relationships,
+            task_links=base_related.task_links,
+        )
+        x = TableTensor.from_columns({"id": range(rows[0])}, {"id": "id"})
+        y = TableTensor.from_tensor(torch.randn(rows[0], 1))
+        context = rows[0] - query
+        x_context, x_query = x[:context], x[context:]
+        torch._dynamo.mark_dynamic(x_context.id._columns[0], 0)
+        model.fit(x_context, y[:context], related_tables, num_hops=hops)
+
+        torch._dynamo.mark_dynamic(x_query, 0)
+        reference = copy.deepcopy(model)
+        torch.testing.assert_close(
+            actual=model.predict(x_query, related_tables).numerical,
+            expected=reference.predict(x_query, related_tables).numerical,
+            atol=1e-4,
+            rtol=1e-4,
+        )
+    assert counter.frame_count == 3
+
+    # Under `dynamic=False`, a schema with a different number of relationships
+    # compiles a new static edge-type `hop` graph, and a 1-row memory limit
+    # skips single-row padding without breaking parity.
+    monkeypatch.setattr(
+        "sdm.models.kumo.relational.model.split_size",
+        lambda num_items, item_bytes, device: 1,
+    )
+    small_related = _related_tables("c", (12, 8), 2)
+    for table in small_related.tables.values():
+        torch._dynamo.mark_dynamic(table, 0)
+        torch._dynamo.mark_dynamic(table, 1)
+    x = TableTensor.from_columns({"id": range(12)}, {"id": "id"})
+    y = TableTensor.from_tensor(torch.randn(12, 1))
+    x_context, x_query = x[:10], x[10:]
+    torch._dynamo.mark_dynamic(x_context, 0)
+    torch._dynamo.mark_dynamic(x_context, 1)
+    model.fit(x_context, y[:10], small_related, num_hops=1)
+    torch._dynamo.mark_dynamic(x_query, 0)
+    reference = copy.deepcopy(model)
+    torch.testing.assert_close(
+        actual=model.predict(x_query, small_related).numerical,
+        expected=reference.predict(x_query, small_related).numerical,
+        atol=1e-4,
+        rtol=1e-4,
+    )
+    # One new `row_embedding` (unpadded 1-row chunks) + one new `hop` (2 edge
+    # types instead of 4); `icl_block` reuses its graph.
+    assert counter.frame_count == 5

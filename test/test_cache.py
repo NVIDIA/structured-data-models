@@ -2,10 +2,11 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import io
-from typing import cast
+from typing import Any, cast
 
 import pytest
 import torch
+from torch._dynamo.testing import CompileCounter
 
 from sdm.cache import (
     Cache,
@@ -257,3 +258,107 @@ def test_cache_int8_key_fp8_value(rows: int) -> None:
 def test_kv_cache_format_list_registry() -> None:
     names = set(KVCacheFormat.list_registry())
     assert {None, "fp8_per_head", "int8_key_fp8_value"} <= names
+
+
+def test_cache_mark_dynamic(compilation: None) -> None:
+    def make_cache(estimators: int, rows: int, columns: int) -> Cache:
+        cache = Cache(other="value")
+        cache._record(
+            key="mean",
+            value=torch.randn(1, columns),  # Lacks estimators (-3).
+            dims={"estimators": -3, "columns": -1},
+        )
+        cache._record(
+            key="kv",
+            value=Float8PerHead().quantize(
+                KVCacheEntry(
+                    key=torch.randn(estimators, rows, 3, 4),
+                    value=torch.randn(estimators, rows, 3, 4),
+                )
+            ),
+            dims={"estimators": -4, "rows": -3},
+        )
+        return cache.freeze()
+
+    def forward(cache: Cache) -> torch.Tensor:
+        kv = cast(KVCacheEntry, cache["kv"])
+        key = cast(QuantizedTensor, kv.key).dequantize(torch.float32)
+        mean = cast(torch.Tensor, cache["mean"])
+        return key.sum(dim=(1, 2, 3)) + mean.sum()
+
+    caches = (make_cache(2, 10, 5), make_cache(3, 14, 7))
+    assert caches[0]._mark_dynamic(()) is caches[0]
+
+    dynamic_counter = CompileCounter()
+    compiled_dynamic = torch.compile(
+        forward, backend=dynamic_counter, dynamic=False
+    )
+    for cache in caches:
+        marked = cache._mark_dynamic({"estimators", "rows", "columns"})
+        assert marked is not cache
+        assert marked.is_replaying
+        assert marked["other"] == "value"
+        compiled_dynamic(marked)
+    assert dynamic_counter.frame_count == 1
+
+    # Original caches stay unmarked so static callers still specialize.
+    static_counter = CompileCounter()
+    compiled_static = torch.compile(
+        forward, backend=static_counter, dynamic=False
+    )
+    for cache in caches:
+        compiled_static(cache)
+    assert static_counter.frame_count == 2
+
+    # Caches saved with legacy negative-offset dimension keys still mark.
+    legacy_counter = CompileCounter()
+    compiled_legacy = torch.compile(
+        forward, backend=legacy_counter, dynamic=False
+    )
+    for cache in caches:
+        legacy = Cache(dict(cache))
+        cast(Any, legacy)._dims = {
+            "mean": {-3: -3, -1: -1},
+            "kv": {-3: -4, -2: -3},
+        }
+        legacy.freeze()
+        stream = io.BytesIO()
+        torch.save(legacy, stream)
+        stream.seek(0)
+        restored = torch.load(stream, weights_only=False)
+        compiled_legacy(
+            restored._mark_dynamic({"estimators", "rows", "columns"})
+        )
+    assert legacy_counter.frame_count == 1
+
+    # Static-address marks survive `_mark_dynamic` (including post-warmup
+    # marks) and storage rebinding invalidates the memoized view.
+    same_shape_caches = (make_cache(2, 10, 5), make_cache(2, 10, 5))
+    plain_counter = CompileCounter()
+    compiled_plain = torch.compile(
+        forward, backend=plain_counter, dynamic=False
+    )
+    for cache in same_shape_caches:
+        compiled_plain(cache._mark_dynamic({"columns"}))
+    assert plain_counter.frame_count == 1
+
+    for cache in same_shape_caches:
+        torch._dynamo.mark_static_address(
+            cast(torch.Tensor, cache["mean"]), guard=True
+        )
+    address_counter = CompileCounter()
+    compiled_address = torch.compile(
+        forward, backend=address_counter, dynamic=False
+    )
+    compiled_address(same_shape_caches[0]._mark_dynamic({"columns"}))
+    compiled_address(same_shape_caches[0]._mark_dynamic({"columns"}))
+    assert address_counter.frame_count == 1
+    compiled_address(same_shape_caches[1]._mark_dynamic({"columns"}))
+    assert address_counter.frame_count == 2
+
+    mean = cast(torch.Tensor, same_shape_caches[0]["mean"])
+    mean.set_(torch.zeros_like(mean).untyped_storage())
+    rebound = same_shape_caches[0]._mark_dynamic({"columns"})
+    assert cast(torch.Tensor, rebound["mean"]).sum().item() == 0.0
+    compiled_address(rebound)
+    assert address_counter.frame_count == 3

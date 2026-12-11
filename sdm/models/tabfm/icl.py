@@ -118,9 +118,12 @@ class ICLBlock(torch.nn.Module):
                             x_train, key_len=R_train
                         )
                     )
-                # The estimators (-3) and the rows (-2) of the table in keys
-                # and values of shape `[E, R, H, C]`.
-                cache._record(key, entry, dims={-3: -4, -2: -3})
+                # `[E, R, H, C]`
+                cache._record(
+                    key=key,
+                    value=entry,
+                    dims={"estimators": -4, "rows": -3},
+                )
             else:
                 x = result
             del result

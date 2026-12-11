@@ -138,9 +138,12 @@ class ICLBlock(torch.nn.Module):
                             )
                             ._replace(query_scale=entry.query_scale)
                         )
-                    # The estimators (-3) and the rows (-2) of the table
-                    # in keys and values of shape `[E, R, H, C]`.
-                    cache._record(cache_key, entry, dims={-3: -4, -2: -3})
+                    # `[E, R, H, C]`
+                    cache._record(
+                        key=cache_key,
+                        value=entry,
+                        dims={"estimators": -4, "rows": -3},
+                    )
                     del entry
                 else:
                     x = result
