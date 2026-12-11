@@ -1,0 +1,60 @@
+{
+  "skill_name": "sdm-relational-prediction",
+  "evals": [
+    {
+      "id": "sdm-relational-classification",
+      "prompt": "Show me Python code to use a pretrained relational foundation model from NVIDIA Structured Data Models (SDM) on pandas DataFrames `customers` (`customer_id`, `region`), `orders` (`order_id`, `customer_id`, `ordered_at`, `amount`, `refund_issued`), and `tasks` (`customer_id`, `cutoff_at`, `churned`). `churned` is 0 for customers who stayed and 1 for customers who churned. The `tasks` rows before 2025-06-01 are context and the rest are the holdout. I want churn probabilities alongside each holdout customer ID and cutoff time and ROC AUC. `refund_issued` is only recorded after the outcome. Both classes are present in each split. Just show the code.",
+      "expected_output": "Uses `sdm.RelationalData` with `customers` and `orders` and a relationship from `orders.customer_id` to `customers.customer_id`. Marks keys as `id` and `ordered_at` and `cutoff_at` as `datetime`, and builds a time-aware sampler for `orders`. Drops `refund_issued`. Builds a task table with `churned` as a categorical target and splits it at 2025-06-01. Uses `sdm.models.KumoRelational` for classification, with a `task_link` to `customers`, `num_neighbors`, and `task_time_column`. Samples both context and query with the same arguments, fits, predicts, and returns each probability with its customer ID and cutoff time, and computes ROC AUC with `to_binary_class` using the actual positive label.",
+      "assertions": [
+        "Uses pretrained KumoRelational configured for classification rather than flattening the tables into one table",
+        "Declares a relationship from orders.customer_id to customers.customer_id",
+        "Parses ordered_at and cutoff_at as datetimes and overrides customer_id and order_id to the id semantic type",
+        "Excludes refund_issued from the relational data",
+        "Creates a sampler with ordered_at as the time column for orders and passes cutoff_at as task_time_column with a task_link to customers",
+        "Marks churned as categorical, uses the supplied date split, and does not pass churned as a feature to the query",
+        "Computes ROC AUC from probabilities with sdm.evaluation.to_binary_class and the actual positive label",
+        "Returns one probability per holdout row with its customer_id and cutoff_at, in the original row order"
+      ],
+      "files": [],
+      "expected_skill": "sdm-relational-prediction",
+      "expected_script": null
+    },
+    {
+      "id": "sdm-relational-regression-batches",
+      "prompt": "Write a Python function using pretrained KumoRelational from SDM that predicts the median next-30-day spend per user. I have pandas DataFrames `users` (`user_id`, `plan`), `orders` (`order_id`, `user_id`, `order_date`, `amount`), and a labeled `train_tasks` (`user_id`, `cutoff_date`, `spend_next_30d`). The iterator `score_batches` yields DataFrames with `task_id`, `user_id`, and `cutoff_date`. Reuse the same labeled context for all batches and return one median per `task_id`. Just show the code.",
+      "expected_output": "Builds `sdm.RelationalData` for `users` and `orders` with an orders-to-users relationship and a time-aware sampler on `order_date`. Builds the context task table with a numerical `spend_next_30d` target and the query tables with the same `id` and `datetime` schema. Fits `KumoRelational` once with sampled context, calls `predict` once per batch with the same sampler arguments, clears the cached context, and reads the median from `q500` paired with `task_id`.",
+      "assertions": [
+        "Uses pretrained KumoRelational configured for regression with a numerical spend_next_30d target",
+        "Builds RelationalData with an orders-to-users relationship, id columns for keys, and a sampler using order_date as the time column",
+        "Keeps task_id out of the model features and uses it only to pair predictions with query rows",
+        "Uses the same task_link, num_neighbors, and task_time_column (cutoff_date) for sampling context and every query batch",
+        "Fits once before scoring the batches, calls predict for each batch, and clears the fitted context when done",
+        "Extracts the median from q500 for each query row and pairs it with task_id in the original batch row order"
+      ],
+      "files": [],
+      "expected_skill": "sdm-relational-prediction",
+      "expected_script": null
+    },
+    {
+      "id": "sdm-relational-predictions-csv",
+      "prompt": "Use a pretrained SDM model to predict spend_next_30d for each row of /workspace/input/shop-spend-tasks.csv using the linked tables /workspace/input/shop-users.csv and /workspace/input/shop-orders.csv (orders.user_id references users.user_id). Treat rows with cutoff_date from 2025-04-01 onward as the holdout and the earlier rows as labeled context. Save the holdout task_id, actual_spend, and predicted_spend in input order to /workspace/output/predictions.csv. Report the file path and MAE in dollars.",
+      "expected_output": "Reads the three CSVs and builds relational data with an orders-to-users relationship and a time-aware sampler on order_date. Uses cutoff_date as the task time and a chronological split. Runs pretrained KumoRelational regression, extracts the q500 median, and writes the holdout task_id with actual and predicted spend in input order. Reports the output path and the holdout MAE computed from the saved file.",
+      "assertions": [
+        "Loads all three supplied CSVs, parses order_date and cutoff_date as datetimes, and keeps task_id out of the model features",
+        "Builds a relationship from orders.user_id to users.user_id and a sampler with order_date as the time column for orders",
+        "Uses only rows before 2025-04-01 as labeled context and reserves the later spend_next_30d values for scoring",
+        "Runs pretrained KumoRelational for regression with cutoff_date as task_time_column and extracts the q500 median",
+        "Writes /workspace/output/predictions.csv with the requested columns and one row per holdout task in input order",
+        "Reports the mean absolute error computed from the actual and predicted spend in the saved CSV",
+        "Reports a holdout MAE above $65; a much lower value (about $30 to $45 on this fixture) indicates temporal leakage from orders after the cutoff"
+      ],
+      "files": [
+        "evals/files/shop-users.csv",
+        "evals/files/shop-orders.csv",
+        "evals/files/shop-spend-tasks.csv"
+      ],
+      "expected_skill": "sdm-relational-prediction",
+      "expected_script": null
+    }
+  ]
+}
