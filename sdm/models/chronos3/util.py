@@ -30,24 +30,6 @@ def quantile_increments() -> Tensor:  # [Q]
     return torch.cat([gaps[:median], gaps.new_zeros(1), gaps[median:]]).float()
 
 
-def instance_norm(
-    x: Tensor,  # [N, T]
-    eps: float = 1e-5,
-) -> tuple[Tensor, Tensor]:  # [N, 1]
-    """The location and scale of each row over its observed values."""
-    loc = x.nanmean(dim=-1, keepdim=True).nan_to_num(0.0)
-    scale = (x - loc).square().nanmean(dim=-1, keepdim=True).sqrt()
-    scale = scale.nan_to_num(1.0)
-    # Constant rows normalize to exactly zero:
-    observed = ~x.isnan()
-    high = x.where(observed, -torch.inf).amax(dim=-1, keepdim=True)
-    low = x.where(observed, torch.inf).amin(dim=-1, keepdim=True)
-    constant = high == low
-    loc = high.where(constant, loc)
-    scale = scale.masked_fill(constant | (scale == 0), eps)
-    return loc, scale
-
-
 def frame_features(
     context: Tensor,  # [N, T]
     loc: Tensor,  # [N, 1]
@@ -103,17 +85,3 @@ def _quantile(
     v_lo = ordered.gather(1, lo[:, None]).squeeze(1)
     v_hi = ordered.gather(1, hi[:, None]).squeeze(1)
     return v_lo + (v_hi - v_lo) * (pos - lo.float())
-
-
-def first_observed(
-    patch_mask: Tensor,  # [G, V, N] (bool)
-) -> Tensor:  # [G]
-    """The first observed context patch of each group.
-
-    Groups without observed patches use their last patch.
-    """
-    num_patches = patch_mask.size(-1)
-    first = patch_mask.int().argmax(dim=-1)  # [G, V]
-    first = first.where(patch_mask.any(dim=-1), num_patches)
-    first = first.amin(dim=-1)
-    return first.where(first < num_patches, num_patches - 1)

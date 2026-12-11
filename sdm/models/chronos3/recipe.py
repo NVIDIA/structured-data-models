@@ -6,7 +6,6 @@ import sdm.processing as sp
 
 def default_recipe(num_quantiles: int) -> sp.Recipe:  # noqa: D103
     return sp.Recipe(
-        # Negate every second estimator for symmetric averaging:
         features=sp.Choice(
             sp.Identity(),
             sp.FlipSign(probability=1.0),
