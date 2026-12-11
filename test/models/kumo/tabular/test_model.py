@@ -12,6 +12,7 @@ import torch
 from torch import Tensor
 from torch._dynamo.testing import CompileCounter
 
+import sdm
 import sdm.processing as sp
 from sdm import (
     CategoricalTensor,
@@ -22,7 +23,7 @@ from sdm import (
     TableTensor,
 )
 from sdm.cache import Float8PerHead, Int8KeyFloat8Value, KVCacheFormat
-from sdm.models import Callback, CompilationConfig, KumoTabular
+from sdm.models import Callback, KumoForecast, KumoTabular
 from sdm.nn.attention_backend import AttentionBackend, TorchAttentionBackend
 from sdm.testing import onlyCUDA, onlyMPS
 
@@ -30,7 +31,6 @@ from sdm.testing import onlyCUDA, onlyMPS
 def _build(
     task: Literal["classification", "regression"],
     size: Literal["small", "medium", "large"],
-    compilation_config: CompilationConfig | None = None,
     *,
     attention_backend: str
     | AttentionBackend
@@ -41,7 +41,6 @@ def _build(
         size=size,
         pretrained=False,
         attention_backend=attention_backend,
-        compilation_config=compilation_config,
     )
     # Residual branches are zero-initialized, so an untrained model maps every
     # row onto the same constant. Randomize them to make the prediction depend
@@ -516,12 +515,10 @@ def test_compile_predict(
     task: Literal["classification", "regression"],
 ) -> None:
     counter = CompileCounter()
-    model = _build(
-        task,
-        "small",
-        compilation_config=CompilationConfig(
-            torch_compile_kwargs={"backend": counter, "fullgraph": True}
-        ),
+    model = sdm.compile(
+        _build(task, "small"),
+        backend=counter,
+        fullgraph=True,
     )
     code = torch.arange(48, dtype=torch.int32).remainder(3).unsqueeze(-1)
     x = torch.cat(
@@ -592,12 +589,10 @@ def test_compile_predict(
     # compile 3 graphs without dynamic rows, and 1 graph with them.
     for dims, graphs in (((), 3), (("rows",), 1)):
         counter = CompileCounter()
-        model = _build(
-            task,
-            "small",
-            compilation_config=CompilationConfig(
-                dynamic_dims=dims, torch_compile_kwargs={"backend": counter}
-            ),
+        model = sdm.compile(
+            _build(task, "small"),
+            dynamic_dims=dims,
+            backend=counter,
         )
         model.fit(x[:40], y, num_estimators=4)
         for query in (x[40:], x[41:44], x[42:43]):
@@ -605,11 +600,11 @@ def test_compile_predict(
         assert counter.frame_count == graphs
 
     with pytest.raises(ValueError, match="Unknown dynamic dimensions"):
-        _build(
-            task,
-            "small",
-            compilation_config=CompilationConfig(dynamic_dims=("estimators",)),
-        )
+        sdm.compile(_build(task, "small"), dynamic_dims=("estimators",))
+    with pytest.raises(TypeError, match="Expected a 'Model'"):
+        sdm.compile(cast(Any, torch.nn.Linear(2, 2)))
+    with pytest.raises(NotImplementedError, match="does not support"):
+        sdm.compile(KumoForecast(pretrained=False, device="meta"))
 
 
 @pytest.mark.usefixtures("compilation")
@@ -618,12 +613,10 @@ def test_compile_predict_refit(
     task: Literal["classification", "regression"],
 ) -> None:
     counter = CompileCounter()
-    model = _build(
-        task,
-        "small",
-        compilation_config=CompilationConfig(
-            torch_compile_kwargs={"backend": counter, "fullgraph": True}
-        ),
+    model = sdm.compile(
+        _build(task, "small"),
+        backend=counter,
+        fullgraph=True,
     )
     # Fits on tables with other numbers of rows, other numbers and names of
     # columns, other batches of estimators and, in classification, more
@@ -676,13 +669,7 @@ def test_compile_predict_refit(
 @pytest.mark.usefixtures("compilation")
 def test_compile_predict_gradients() -> None:
     counter = CompileCounter()
-    model = _build(
-        "regression",
-        "small",
-        compilation_config=CompilationConfig(
-            torch_compile_kwargs={"backend": counter}
-        ),
-    )
+    model = sdm.compile(_build("regression", "small"), backend=counter)
     x = torch.randn(48, 4)
     model.fit(x[:40], torch.randn(40, 1), num_estimators=2)
     # Predictions with gradients run uncompiled, and reach the query.
@@ -695,21 +682,21 @@ def test_compile_predict_gradients() -> None:
 @pytest.mark.usefixtures("compilation")
 def test_compile_predict_copies() -> None:
     counter = CompileCounter()
-    model = _build(
-        "regression",
-        "small",
-        compilation_config=CompilationConfig(
-            torch_compile_kwargs={"backend": counter}
-        ),
-    )
+    uncompiled = _build("regression", "small")
     x = torch.randn(48, 4)
-    model.fit(x[:40], torch.randn(40, 1), num_estimators=2)
+    uncompiled.fit(x[:40], torch.randn(40, 1), num_estimators=2)
+    model = sdm.compile(uncompiled, backend=counter)
     model.predict(x[40:])
-    # Compiling is a runtime choice: copies and loaded models predict
-    # uncompiled.
-    for copied in (copy.deepcopy(model), pickle.loads(pickle.dumps(model))):
-        copied.predict(x[40:])
-        assert copied._compiled_models is None
+    # Compiling is a runtime choice: the original model, copies and loaded
+    # models predict uncompiled.
+    for other in (
+        uncompiled,
+        copy.copy(model),
+        copy.deepcopy(model),
+        pickle.loads(pickle.dumps(model)),
+    ):
+        other.predict(x[40:])
+        assert other._compiled_models is None
     assert counter.frame_count == 1
 
 
@@ -728,12 +715,10 @@ def test_compile_predict_query_categories() -> None:
         )
 
     counter = CompileCounter()
-    model = _build(
-        "regression",
-        "small",
-        compilation_config=CompilationConfig(
-            torch_compile_kwargs={"backend": counter, "fullgraph": True}
-        ),
+    model = sdm.compile(
+        _build("regression", "small"),
+        backend=counter,
+        fullgraph=True,
     )
     model.fit(table(["a", "b", "c", "a", "b", "c"]), torch.randn(6, 1))
     # Fits run uncompiled.
@@ -772,12 +757,10 @@ def test_compile_predict_category_counts() -> None:
         )
 
     counter = CompileCounter()
-    model = _build(
-        "regression",
-        "small",
-        compilation_config=CompilationConfig(
-            torch_compile_kwargs={"backend": counter, "fullgraph": True}
-        ),
+    model = sdm.compile(
+        _build("regression", "small"),
+        backend=counter,
+        fullgraph=True,
     )
     # One graph serves fits that count 55 and 52 categories, more than the
     # 50 above which the default recipe adds a count column.
@@ -804,14 +787,11 @@ def test_compile_predict_offloaded_fp8_cache() -> None:
     counter = CompileCounter()
     backend = TorchAttentionBackend()
     backend.kv_cache_format = Float8PerHead()
-    model = _build(
-        "regression",
-        "small",
-        attention_backend=backend,
-        compilation_config=CompilationConfig(
-            torch_compile_kwargs={"backend": counter, "fullgraph": True}
-        ),
-    ).cuda()
+    model = sdm.compile(
+        _build("regression", "small", attention_backend=backend).cuda(),
+        backend=counter,
+        fullgraph=True,
+    )
     x = torch.randn(48, 4, device="cuda")
     # On discrete GPUs, fits of more than one estimator offload the cache to
     # the CPU, and compiled predictions copy it back.

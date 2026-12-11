@@ -49,7 +49,7 @@ from benchmark.tabular.fp8 import (
 )
 
 Task = Literal["classification", "regression"]
-ModelFactory = Callable[..., sdm.models.ICLModel]
+ModelFactory = Callable[[Task, torch.device], sdm.models.ICLModel]
 
 # `factory` is `@lru_cache`d, so fine-tuning would leak across shared
 # instances without resetting pristine weights before every fit().
@@ -73,13 +73,8 @@ class ModelConfig:
 def _create_tabiclv2(
     task: Task,
     device: torch.device,
-    compile: bool = False,
 ) -> sdm.models.TabICLv2:
-    return sdm.models.TabICLv2(
-        task=task,
-        device=device,
-        compilation_config=sdm.models.CompilationConfig() if compile else None,
-    )
+    return sdm.models.TabICLv2(task=task, device=device)
 
 
 @lru_cache(maxsize=2)
@@ -88,28 +83,16 @@ def _create_kumo_tabular(
     device: torch.device,
     *,
     size: Literal["small", "medium", "large"],
-    compile: bool = False,
 ) -> sdm.models.KumoTabular:
-    return sdm.models.KumoTabular(
-        task=task,
-        size=size,
-        device=device,
-        compilation_config=sdm.models.CompilationConfig() if compile else None,
-    )
+    return sdm.models.KumoTabular(task=task, size=size, device=device)
 
 
 @lru_cache(maxsize=1)
 def _create_tabfm(
     task: Task,
     device: torch.device,
-    compile: bool = False,
 ) -> sdm.models.TabFM:
-    return sdm.models.TabFM(
-        task=task,
-        accept_license=True,
-        device=device,
-        compilation_config=sdm.models.CompilationConfig() if compile else None,
-    )
+    return sdm.models.TabFM(task=task, accept_license=True, device=device)
 
 
 MODEL_CONFIGS = {
@@ -160,7 +143,7 @@ def _compiled_model(
     task: Task,
     device: torch.device,
 ) -> sdm.models.ICLModel:
-    return config.factory(task, device, compile=True)
+    return sdm.compile(config.factory(task, device))
 
 
 def _target_vector(values: np.ndarray) -> np.ndarray:

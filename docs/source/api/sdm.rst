@@ -8,6 +8,7 @@ sdm
    ~sdm.Stype
    ~sdm.infer_stypes
    ~sdm.Task
+   ~sdm.compile
 
 .. py:type:: sdm.StypeLike
 

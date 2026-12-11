@@ -10,9 +10,9 @@ import pandas as pd
 import pytest
 import torch
 
+import sdm
 from sdm import CategoricalTensor, RelatedTables, TableTensor
 from sdm.models import (
-    CompilationConfig,
     KumoRelational,
     KumoTabular,
     TabFM,
@@ -111,12 +111,12 @@ def test_compile_predict_inductor(
     model = cls(
         task=task,
         pretrained=False,
-        compilation_config=CompilationConfig(),
         **kwargs,
     ).cuda()
     for parameter in model.parameters():
         if not parameter.any():
             torch.nn.init.normal_(parameter, std=0.02)
+    model = sdm.compile(model)
 
     start = torch._dynamo.utils.counters["stats"]["unique_graphs"]
     for prefix, (rows, columns, fit_kwargs) in zip("abc", fits, strict=True):

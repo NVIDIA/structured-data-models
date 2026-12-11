@@ -94,7 +94,6 @@ class SDMModel(AbstractTorchModel, abc.ABC):
     def _create_model(
         task: Task,
         device: torch.device,
-        compile: bool = False,
     ) -> sdm.models.ICLModel:
         pass
 
@@ -397,7 +396,7 @@ def _compiled_model(
     task: Task,
     device: torch.device,
 ) -> sdm.models.ICLModel:
-    return model_cls._create_model(task=task, device=device, compile=True)
+    return sdm.compile(model_cls._create_model(task=task, device=device))
 
 
 # Synthetic warm-up fits, `(problem type, hyperparameters, rows)`, one per
@@ -466,15 +465,8 @@ class SDMTabICLv2Model(SDMModel):
     def _create_model(
         task: Task,
         device: torch.device,
-        compile: bool = False,
     ) -> sdm.models.TabICLv2:
-        return sdm.models.TabICLv2(
-            task=task,
-            device=device,
-            compilation_config=sdm.models.CompilationConfig()
-            if compile
-            else None,
-        )
+        return sdm.models.TabICLv2(task=task, device=device)
 
 
 def _load_kumo_network(
@@ -527,16 +519,12 @@ class SDMKumoTabularModel(SDMModel):
         cls,
         task: Task,
         device: torch.device,
-        compile: bool = False,
     ) -> sdm.models.KumoTabular:
         model = sdm.models.KumoTabular(
             task=task,
             size=cls.size,
             pretrained=False,
             device="meta",
-            compilation_config=sdm.models.CompilationConfig()
-            if compile
-            else None,
         )
         model.models[task] = _load_kumo_network(
             task=task,
@@ -635,15 +623,11 @@ class SDMTabFMModel(SDMModel):
     def _create_model(
         task: Task,
         device: torch.device,
-        compile: bool = False,
     ) -> sdm.models.TabFM:
         return sdm.models.TabFM(
             task=task,
             accept_license=True,
             device=device,
-            compilation_config=sdm.models.CompilationConfig()
-            if compile
-            else None,
         )
 
 

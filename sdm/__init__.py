@@ -5,6 +5,7 @@
 
 __lazy_modules__ = {
     "sdm.models",
+    "sdm._compile",
     "sdm.evaluation",
     "sdm.explain",
     "sdm.prior",
@@ -33,6 +34,7 @@ from sdm.relational import (
 from sdm.processing import Recipe
 
 import sdm.models as models
+from sdm._compile import compile
 import sdm.evaluation as evaluation
 import sdm.explain as explain
 import sdm.prior as prior
@@ -65,6 +67,7 @@ __all__ = [
     "RelatedTables",
     "Recipe",
     "models",
+    "compile",
     "evaluation",
     "explain",
     "prior",

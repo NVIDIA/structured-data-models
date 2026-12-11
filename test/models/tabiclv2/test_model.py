@@ -8,9 +8,10 @@ import pytest
 import torch
 from torch._dynamo.testing import CompileCounter
 
+import sdm
 from sdm import Recipe, TableTensor
 from sdm.cache import Cache, Float8PerHead, KVCacheEntry, QuantizedTensor
-from sdm.models import CompilationConfig, TabICLv2
+from sdm.models import TabICLv2
 from sdm.models.tabiclv2.model import _TabICLv2
 from sdm.models.tabiclv2.row_embedding import RowEmbedding
 from sdm.nn import Attention
@@ -364,16 +365,11 @@ def test_compile_predict(
     task: Literal["classification", "regression"],
 ) -> None:
     counter = CompileCounter()
-    model = TabICLv2(
-        task=task,
-        pretrained=False,
-        compilation_config=CompilationConfig(
-            torch_compile_kwargs={"backend": counter, "fullgraph": True}
-        ),
-    )
+    model = TabICLv2(task=task, pretrained=False)
     for parameter in model.parameters():
         if not parameter.any():
             torch.nn.init.normal_(parameter, std=0.02)
+    model = sdm.compile(model, backend=counter, fullgraph=True)
 
     # Fits with other rows, columns, estimator batches and up to 10 classes
     # share one graph; more classes run uncompiled.

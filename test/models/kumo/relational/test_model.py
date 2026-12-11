@@ -9,6 +9,7 @@ import pytest
 import torch
 from torch._dynamo.testing import CompileCounter
 
+import sdm
 from sdm import (
     CategoricalTensor,
     ColumnarTensor,
@@ -18,7 +19,7 @@ from sdm import (
     TableTensor,
 )
 from sdm.cache import Cache
-from sdm.models import CompilationConfig, KumoRelational
+from sdm.models import KumoRelational
 from sdm.models.kumo.relational.graph import HomogeneousGraph
 from sdm.models.kumo.relational.invariant_gnn import InvariantGNN
 from sdm.models.kumo.relational.model import (
@@ -383,16 +384,11 @@ def test_compile_predict(
 ) -> None:
     torch.manual_seed(0)
     counter = CompileCounter()
-    model = KumoRelational(
-        task=task,
-        pretrained=False,
-        compilation_config=CompilationConfig(
-            torch_compile_kwargs={"backend": counter, "fullgraph": True}
-        ),
-    )
+    model = KumoRelational(task=task, pretrained=False)
     for parameter in model.parameters():
         if not parameter.any():
             torch.nn.init.normal_(parameter, std=0.02)
+    model = sdm.compile(model, backend=counter, fullgraph=True)
 
     # Fits on other schemas, rows, columns and hops share the 3 compiled
     # steps; more than 10 classes run uncompiled.

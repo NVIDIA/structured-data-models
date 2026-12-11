@@ -9,8 +9,9 @@ import pytest
 import torch
 from torch._dynamo.testing import CompileCounter
 
+import sdm
 from sdm import CategoricalTensor, TableTensor
-from sdm.models import CompilationConfig, TabFM
+from sdm.models import TabFM
 from sdm.models.tabfm import model as tabfm_module
 from sdm.testing import withCUDA
 
@@ -123,16 +124,11 @@ def test_compile_predict(
         ),
     )
     counter = CompileCounter()
-    model = TabFM(
-        task=task,
-        pretrained=False,
-        compilation_config=CompilationConfig(
-            torch_compile_kwargs={"backend": counter, "fullgraph": True}
-        ),
-    )
+    model = TabFM(task=task, pretrained=False)
     for parameter in model.parameters():
         if not parameter.any():
             torch.nn.init.normal_(parameter, std=0.02)
+    model = sdm.compile(model, backend=counter, fullgraph=True)
 
     # Fits with other rows, columns, estimator batches and classes, and
     # queries of any number of rows, share one graph.

@@ -37,32 +37,23 @@ from benchmark.tabular.finetune import (
 class ModelConfig:
     name: str
     method: str
-    factory: Callable[..., sdm.models.ICLModel]
+    factory: Callable[[torch.device], sdm.models.ICLModel]
     autocast_dtype: torch.dtype
     num_estimators: int
 
 
-def _create_tabiclv2(
-    device: torch.device,
-    compile: bool = False,
-) -> sdm.models.TabICLv2:
-    return sdm.models.TabICLv2(
-        task="regression",
-        device=device,
-        compilation_config=sdm.models.CompilationConfig() if compile else None,
-    )
+def _create_tabiclv2(device: torch.device) -> sdm.models.TabICLv2:
+    return sdm.models.TabICLv2(task="regression", device=device)
 
 
 def _create_kumo_tabular(
     device: torch.device,
     size: Literal["small", "medium", "large"],
-    compile: bool = False,
 ) -> sdm.models.KumoTabular:
     return sdm.models.KumoTabular(
         task="regression",
         size=size,
         device=device,
-        compilation_config=sdm.models.CompilationConfig() if compile else None,
     )
 
 
@@ -103,7 +94,7 @@ def _compiled_model(
     config: ModelConfig,
     device: torch.device,
 ) -> sdm.models.ICLModel:
-    return config.factory(device, compile=True)
+    return sdm.compile(config.factory(device))
 
 
 class SDMQuantileWrapper(ProbabilisticWrapper, abc.ABC):

@@ -5,53 +5,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from collections.abc import Callable
 from typing import Any
 
 import torch
 from torch import Tensor
 
 from sdm.cache import Cache, _mark_dynamic
-
-
-@dataclass(frozen=True, kw_only=True)
-class CompilationConfig:
-    r"""The settings to compile an :class:`~sdm.models.ICLModel` with.
-
-    Experimental: only :meth:`~sdm.models.ICLModel.predict` runs compiled for
-    now, and only the model: it sees tensors only, not the names of the
-    columns or of the classes, so later fits on other tables reuse it. Fits,
-    training and predictions with gradients run uncompiled, and so do copies
-    and loaded models, as compiling is a runtime choice.
-
-    .. code-block:: python
-
-        from sdm.models import CompilationConfig, KumoTabular
-
-        model = KumoTabular(compilation_config=CompilationConfig())
-
-        model = KumoTabular(
-            compilation_config=CompilationConfig(
-                dynamic_dims=("rows",),
-                torch_compile_kwargs={"mode": "max-autotune-no-cudagraphs"},
-            )
-        )
-
-    Args:
-        torch_compile_kwargs: Keyword arguments passed to
-            :func:`torch.compile`. ``dynamic`` defaults to ``False``, so that
-            only the sizes of ``dynamic_dims`` may change without compiling
-            again. ``isolate_recompiles`` defaults to ``True``, so that the
-            models of the tasks do not share one limit on the number of
-            compilations.
-        dynamic_dims: The names of the dimensions whose sizes may change
-            without compiling again, *e.g.*, ``"rows"`` or ``"columns"`` of the
-            query. If ``None``, all supported dimensions are dynamic.
-    """
-
-    torch_compile_kwargs: Mapping[str, Any] | None = None
-    dynamic_dims: tuple[str, ...] | None = None
 
 
 def compile_model(

@@ -24,7 +24,7 @@ from sdm import (
 )
 from sdm._memory import split_size
 from sdm.cache import Cache
-from sdm.models import CompilationConfig, ICLModel
+from sdm.models import ICLModel
 from sdm.models._huggingface import download_checkpoint
 from sdm.models.base.compile import _call_compiled_model, compile_model
 from sdm.models.kumo.relational.invariant_gnn import InvariantGNN
@@ -145,14 +145,6 @@ class KumoRelational(ICLModel):
             model are initialized.
         pretrained: Whether to load the pretrained checkpoint.
         device: The device.
-        compilation_config: The settings to compile the tensor steps of the
-            model of each task with. If ``None``, nothing is compiled.
-            Experimental, see :class:`~sdm.models.CompilationConfig`. The row
-            embedding, a hop of the graph neural network and the in-context
-            learning block are compiled; they see neither the tables nor the
-            number of hops, so later fits on other schemas reuse them.
-            ``dynamic_dims`` refers to the rows and columns of each table.
-            Hierarchical classification runs uncompiled.
 
     Additional Forward Parameters:
         num_hops (int | None): The number of relational
@@ -169,6 +161,7 @@ class KumoRelational(ICLModel):
     supports_multi_target: ClassVar[bool] = False
     supports_context_only_columns: ClassVar[bool] = False
     supports_related_tables: ClassVar[bool] = True
+    _supports_compile: ClassVar[bool] = True
     attention_groups: ClassVar[tuple[str, ...]] = ("icl", "row_embedding")
 
     paper: ClassVar[str] = "https://arxiv.org/abs/2604.12596"
@@ -202,9 +195,8 @@ class KumoRelational(ICLModel):
         task: TaskLike | Iterable[TaskLike] | None = None,
         pretrained: bool = True,
         device: torch.device | str | None = None,
-        compilation_config: CompilationConfig | None = None,
     ) -> None:
-        super().__init__(task=task, compilation_config=compilation_config)
+        super().__init__(task=task)
 
         self.models: ModuleDict[TaskLike, torch.nn.Module] = ModuleDict()
         for task in self.tasks:
