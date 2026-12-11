@@ -17,7 +17,7 @@ class KeepFirstAtZeroMinimum(TargetAwareEnsembleProcessor):
     ``E`` is the leading ensemble dimension.
 
     With estimators that negate the inputs, *e.g.*, via
-    :class:`~sdm.processing.FlipSign`, the subsequent
+    :class:`~sdm.processing.numerical.FlipSign`, the subsequent
     :class:`~sdm.processing.AverageEstimators` then averages only targets that
     are not floored at zero, such as counts or sales.
     """
