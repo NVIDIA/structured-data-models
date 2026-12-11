@@ -2,9 +2,10 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import sdm.processing as sp
+from sdm.models.chronos3.util import QUANTILES
 
 
-def default_recipe(num_quantiles: int) -> sp.Recipe:  # noqa: D103
+def default_recipe() -> sp.Recipe:  # noqa: D103
     return sp.Recipe(
         features=sp.Choice(
             sp.Identity(),
@@ -17,7 +18,7 @@ def default_recipe(num_quantiles: int) -> sp.Recipe:  # noqa: D103
             method="round_robin",
         ),
         output=sp.Sequential(
-            sp.SortQuantiles(num_quantiles=num_quantiles),
+            sp.SortQuantiles(num_quantiles=len(QUANTILES)),
             sp.KeepFirstAtZeroMinimum(),
             sp.AverageEstimators(),
             sp.ClipNonnegative(),
