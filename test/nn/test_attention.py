@@ -1128,6 +1128,7 @@ def test_transformer_block_partial_output(
         ),
         device=device,
     ).eval()
+    torch.nn.init.eye_(module.attn.out_lin.weight)
     x = torch.randn(*batch_shape, 7, 8, device=device)
     original = x.clone()
     storage = torch.full_like(x, -99, dtype=out_dtype)
@@ -1167,6 +1168,7 @@ def test_transformer_block_output_spare_batches(device: torch.device) -> None:
         mlp=torch.nn.Identity(),
         device=device,
     ).eval()
+    torch.nn.init.eye_(module.attn.out_lin.weight)
     query = torch.randn(2, 3, 4, 8, device=device)
     storage = torch.full((3, 3, 6, 8), -99.0, device=device)
     out = storage[..., :4, :]
@@ -1193,6 +1195,7 @@ def test_transformer_block_column_output(
         mlp=torch.nn.Identity(),
         device=device,
     ).eval()
+    torch.nn.init.eye_(module.attn.out_lin.weight)
     storage = torch.randn(2, 7, 6, 8, device=device)
     original = storage.clone()
     columns = storage[..., 2:, :].transpose(1, 2)
@@ -1377,6 +1380,7 @@ def test_transformer_block_compiled_chunked_output(
         mlp=None,
         device=device,
     ).eval()
+    torch.nn.init.eye_(module.attn.out_lin.weight)
     query = torch.randn(2, 3, 4, 8, device=device)
     shape = (2, 3, 6, 8) if layout == "row" else (2, 6, 3, 8)
     storage = torch.full(shape, 7.0, device=device)
