@@ -9,7 +9,9 @@ import torch
 from sdm.cache import (
     Cache,
     Float8PerHead,
+    Float8Tensor,
     Int8KeyFloat8Value,
+    Int8Tensor,
     KVCacheEntry,
     QuantizedTensor,
 )
@@ -93,6 +95,7 @@ def test_icl_block(
 @pytest.mark.parametrize("train_size", [None, [3, 5]])
 def test_icl_block_fp8_query_scales(train_size: list[int] | None) -> None:
     backend = TorchAttentionBackend()
+    backend.kv_cache_format = Float8PerHead()
     backend.use_query_scale = True
     blocks = [
         ICLBlock(
@@ -111,7 +114,7 @@ def test_icl_block_fp8_query_scales(train_size: list[int] | None) -> None:
     blocks[1].load_state_dict(blocks[0].state_dict(), strict=False)
     x = torch.randn(2, 8, 8)
     y = torch.randint(3, (2, 8))
-    caches = [Cache(kv_cache_format={"icl": Float8PerHead()}) for _ in blocks]
+    caches = [Cache() for _ in blocks]
     with torch.no_grad():
         for block, cache in zip(blocks, caches, strict=True):
             block(
@@ -135,11 +138,16 @@ def test_icl_block_fp8_query_scales(train_size: list[int] | None) -> None:
 
 
 @pytest.mark.parametrize(
-    ("attention_backend", "stored"),
-    [("fp8_query_scale", True), ("fp8", False), ("sage", False)],
+    ("attention_backend", "key_type", "stored"),
+    [
+        ("fp8_query_scale", Float8Tensor, True),
+        ("fp8", Float8Tensor, False),
+        ("sage", Int8Tensor, False),
+    ],
 )
 def test_icl_block_fp8_attention_backend_query_scales(
     attention_backend: str,
+    key_type: type[QuantizedTensor],
     stored: bool,
 ) -> None:
     # At fit, a single layer has no queries, so no FP8 kernel runs.
@@ -151,18 +159,20 @@ def test_icl_block_fp8_attention_backend_query_scales(
         num_heads=2,
         attention_backend=attention_backend,
     )
-    cache = Cache(kv_cache_format={"icl": Float8PerHead()})
+    cache = Cache()
     with torch.no_grad():
         block(x=torch.randn(2, 3, 8), y=torch.randint(3, (2, 3)), cache=cache)
 
-    assert [
-        cast(KVCacheEntry, entry).query_scale is not None
-        for entry in cache.values()
-    ] == [stored]
+    entry = cast(KVCacheEntry, cache["icl_block.layer0"])
+    assert isinstance(entry.key, key_type)
+    assert isinstance(entry.value, Float8Tensor)
+    assert (entry.query_scale is not None) == stored
 
 
 def test_icl_block_int8_key_fp8_value_cache_layout() -> None:
     # The cache keeps fewer key/value heads than fit attends with.
+    backend = TorchAttentionBackend()
+    backend.kv_cache_format = Int8KeyFloat8Value()
     block = ICLBlock(
         num_classes=3,
         out_channels=4,
@@ -170,8 +180,9 @@ def test_icl_block_int8_key_fp8_value_cache_layout() -> None:
         num_layers=1,
         num_heads=2,
         num_key_value_heads_for_query=1,
+        attention_backend=backend,
     )
-    cache = Cache(kv_cache_format={"icl": Int8KeyFloat8Value()})
+    cache = Cache()
     with torch.no_grad():
         block(
             x=torch.randn(2, 70, 8), y=torch.randint(3, (2, 70)), cache=cache
