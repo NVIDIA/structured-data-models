@@ -2,22 +2,21 @@
 
 `sdm.models.KumoRelational` predicts a target for task rows, such as one row per user and prediction time. It learns from labeled context rows plus the rows reachable from them through foreign keys, so do not flatten the tables yourself.
 
-Values below come from the installed package. When they disagree, trust `KumoRelational.metadata` and the docstrings of `sdm.RelationalData` and its sampler.
-
 ## Install
 
-The pretrained constructor downloads weights from Hugging Face (`nvidia/Kumo-Relational`, OpenMDW-1.1 with a BSD-3-Clause notice) on first use. Sampling needs an extra package:
+The pretrained constructor downloads weights from Hugging Face (`nvidia/Kumo-Relational`) on first use. The sampler runs where the relational data lives:
 
-- **CPU sampling:** `pip install pyg-lib -f https://data.pyg.org/whl/torch-<torch version>+<cpu|cuXXX>.html`, matching the installed torch build. If `pyg-lib` is missing, the sampler's `ImportError` prints the exact URL.
-- **CUDA sampling:** `cupy` and `pylibcugraph`.
+- **CPU sampling:** keep `RelationalData` and the task tables on the CPU and install `pip install pyg-lib -f https://data.pyg.org/whl/torch-<torch version>+<cpu|cuXXX>.html`, matching the installed torch build. If `pyg-lib` is missing, the sampler's `ImportError` prints the exact URL.
+- **CUDA sampling:** put `RelationalData` and the task tables on the same CUDA device and install `cupy` and `pylibcugraph`.
+
+Move each sampled output to the model's device with `.to(device)`.
 
 ## Build the relational data
 
-Prepare each DataFrame as [data preparation](data-prep.md) describes, plus:
+Prepare each DataFrame as [data preparation](data-prep.md) describes, in every table, plus:
 
 - **Dates:** Parse date columns with `pd.to_datetime`. String dates are inferred as `categorical`, and the sampler then rejects them as time columns.
-- **Keys:** Override every primary key, foreign key and other identifier to `id`. `RelationalData` raises a `ValueError` if a relationship column is not `id`.
-- **Leaky columns:** Drop the target and any column recorded after the outcome from every table, not only the task table.
+- **Keys:** Override every primary key, foreign key and other identifier to `id`, in the entity tables and in the task table. `RelationalData` and the sampler raise a `ValueError` naming the column if a key is not `id`.
 
 Declare each foreign key as one relationship, with the child table on the left and the referenced table on the right. A table with several foreign keys into the same table, such as `ship_to` and `bill_to` into `customers`, gets one relationship per key.
 
@@ -33,10 +32,10 @@ orders_df["order_date"] = pd.to_datetime(orders_df["order_date"])
 
 def to_table(df, keys):
     stypes = sdm.infer_stypes(
-        df.head(10_000),  # A sample is enough for inference.
+        df,
         overrides=dict.fromkeys(keys, "id"),
         text="drop",
-        unsupported="drop",
+        unsupported="warn",
     )
     return sdm.TableTensor.from_pandas(df=df, stypes=stypes)
 
@@ -58,30 +57,27 @@ data = sdm.RelationalData(
 sampler = data.sampler(time_columns={"orders": "order_date"})
 ```
 
-Keep `RelationalData` and the task tables on the CPU, which `pyg-lib` requires, and move each sampled output to the model's device.
-
 ## Time columns and leakage
 
-`time_columns` decides what each prediction is allowed to see. For a table listed there, a row is sampled only if its timestamp is at or before the query's prediction time. A row stamped exactly at the prediction time is visible.
+`time_columns` decides what each prediction is allowed to see. For a table listed there, a row is sampled only if its timestamp is at or before the query's prediction time, given by `task_time_column`. A row stamped exactly at the prediction time is visible, so a label window must start after it, for example `(cutoff, cutoff + 30 days]`. A table left out of `time_columns` is static: all of its rows are always visible.
 
-A label window must therefore start after the prediction time, for example `(cutoff, cutoff + 30 days]`. Otherwise events at the cutoff count as both features and label. A table left out of `time_columns` is static: all of its rows are always visible.
-
-Two kinds of mistake cause temporal leakage:
+These mistakes leak future information, and none of them raises an error or a warning:
 
 - An event table with a timestamp missing from `time_columns`.
-- A static table that holds values recorded later, such as a `churned_at` column on `users`.
+- Calling the sampler without `task_time_column`: every row of every table becomes visible, whatever `time_columns` says.
+- A static table that holds values recorded later, such as a `churned_at` column, or current-state values like `plan`, `lifetime_spend` or `last_login_at` that reflect the export date rather than the prediction time. Drop such columns, or ask the user whether they were known at prediction time.
+
+Temporal sampling filters related rows only. It does not stop a context row's own label from covering the holdout period, which the split below handles.
 
 ## Build the task table
 
 The task table has one row per prediction and needs three kinds of column:
 
-- An `id` column linking each row to exactly one row of an entity table, given in `task_link`. Unknown or duplicated entity keys raise a `ValueError`, so drop task rows with unknown entities and deduplicate the entity key.
+- An `id` column linking each row to exactly one row of an entity table, given in `task_link`. Drop task rows whose entity is missing and deduplicate the entity table's key; otherwise the sampler raises `ValueError: Expected each task row to match exactly one row in '<table>'`.
 - A `datetime` prediction time, given in `task_time_column`.
 - The target: `categorical` for classification, including integer class labels, and `numerical` for regression.
 
-Build the task table once from all rows, then split it with boolean masks, as [data preparation](data-prep.md) describes. Keep row keys such as `task_id` out of the task table and in their own array: a numerical key would become a feature, and a column present only in the query breaks the shared schema.
-
-A context label must be fully observed before the earliest query time. Temporal sampling only filters related rows; it does not remove outcomes inside a context row's label window. Keep only context rows whose label window ends by the first query time, and leave rows whose window overlaps the holdout out of both sets. Report how many rows were left out.
+Keep row keys such as `task_id` out of the task table and in their own array: a numerical key would become a feature, and a column present only in the query breaks the shared schema. Split with the label-window rule from [data preparation](data-prep.md):
 
 ```python
 target = "spend_next_30d"
@@ -112,7 +108,12 @@ sample_kwargs = {
 
 `num_neighbors` sets the number of neighbors sampled per hop, and its length is the number of hops. `[]` samples only the linked entity rows. The RelBench example defaults to `[16, 16]` and the SALT example to `[4, 4]`. Tune it on a validation split.
 
-The model was pretrained with up to 10,000 context examples. With more labeled rows, keep the most recent ones, for example `task_df[is_context].sort_values("cutoff_date").tail(10_000)`, or a random subset, and say so.
+The model was pretrained with up to 10,000 context examples. With more labeled rows, keep the most recent ones before building `context`, and say so:
+
+```python
+recent = task_df[is_context].nlargest(10_000, "cutoff_date").index
+is_context = task_df.index.isin(recent)
+```
 
 ## Sample, fit, and predict
 
@@ -139,24 +140,19 @@ finally:
 predictions = pd.DataFrame({"task_id": query_ids, "prediction": torch.cat(preds).numpy()})
 ```
 
-- **Task head:** Use `task="classification"` for a categorical target. Omitting `task` downloads both the classifier and the regressor, and the target's semantic type picks which one runs.
-- **Same sampling settings:** Sample every query batch with the same `sample_kwargs` as the context. Different settings are accepted silently. `predict` takes the `(task_table, related_tables)` pair the sampler returns.
-- **Query batches:** When query rows arrive later, build each batch the same way: the context's columns and semantic types minus the target, and no extra columns.
-- **Sampling strategy:** The default `temporal_strategy="last"` takes the most recent neighbors before each prediction time. With `"uniform"`, also seed torch globally with `torch.manual_seed` for repeatable samples.
+- **Task head:** Use `task="classification"` for a categorical target. Omitting `task` downloads both the classifier and the regressor, and the target's semantic type picks which one runs. More than 10 classes uses hierarchical classification.
+- **Same sampling settings:** Sample the context and every query batch with the same `sample_kwargs`, including `task_time_column`. Different settings are accepted silently. `predict` takes the `(task_table, related_tables)` pair the sampler returns.
+- **Query batches:** When query rows arrive later, build each batch with the context's columns and semantic types minus the target, and no extra columns.
+- **Sampling strategy:** On CPU, the default `temporal_strategy="last"` takes the most recent neighbors before each prediction time. CUDA sampling falls back to `"uniform"` with a warning. With `"uniform"`, also call `torch.manual_seed` for repeatable samples.
 - **Mixed precision:** On CUDA, the examples wrap `fit` and `predict` in `torch.amp.autocast("cuda", torch.float16)` to save memory.
-- **More than 10 classes:** The model uses hierarchical classification.
-
-Read and evaluate outputs as [evaluation](evaluation.md) describes.
 
 ## Troubleshooting
 
-| Symptom                                                        | Cause                                          | Fix                                                                                                                                       |
-| -------------------------------------------------------------- | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `ImportError` from the sampler                                 | `pyg-lib` not installed                        | Install it from the URL in the error                                                                                                      |
-| `ValueError` from `RelationalData` about a relationship column | Key not marked `id`                            | Override every key to `id`                                                                                                                |
-| Sampler rejects a time column                                  | Date stored as a string                        | Parse it with `pd.to_datetime` before building the table                                                                                  |
-| `ValueError` about unknown or duplicated entity keys           | Task rows link to missing or repeated entities | Drop task rows with unknown entities; deduplicate the entity table's key                                                                  |
-| Holdout metric much better than expected                       | Temporal leakage                               | Check that every event table is in `time_columns`, that label windows start after the cutoff, and that static tables hold no later values |
+| Symptom                                                                                                            | Fix                                                                                                                                                                                                                                                           |
+| ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Holdout metric much better than expected                                                                           | Suspect temporal leakage: check that every event table is in `time_columns`, that `task_time_column` is passed for the context and every query batch, that context label windows end before the first query time, and that static tables hold no later values |
+| `ValueError: Expected column '...' to have semantic type 'id'`                                                     | Override that key to `id` in the entity table or the task table                                                                                                                                                                                               |
+| `ValueError: Expected '...' in table '...' to have semantic type 'datetime'`, or the same for the task time column | Parse it with `pd.to_datetime` before building the table                                                                                                                                                                                                      |
 
 ## Examples in the repository
 

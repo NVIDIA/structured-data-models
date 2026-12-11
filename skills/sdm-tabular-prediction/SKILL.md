@@ -9,7 +9,7 @@ metadata:
 
 # Prediction with SDM
 
-SDM models predict a target for query rows from labeled context rows at inference time, without training. Build `x_context`, `y_context` and `x_query` as `sdm.TableTensor`s and call a model from `sdm.models`. The package is [`structured-data-models`](https://nvidia.github.io/structured-data-models/install) and the import is `sdm`.
+SDM models predict a target for query rows from labeled context rows at inference time, without training. Build `x_context`, `y_context` and `x_query` as `sdm.TableTensor`s and call a model from `sdm.models`. The package is [`structured-data-models`](https://nvidia.github.io/structured-data-models/install) and the import is `sdm`. When a value in these files disagrees with the installed package, trust the installed class attributes (such as `metadata`) and docstrings.
 
 ## Choose the model
 
@@ -22,7 +22,7 @@ Decide by what the rows mean, not by how many files there are. A single table th
 
 Use another SDM model only when the user names it; [the tabular reference](references/tabular.md) lists the other single-table models and their limits.
 
-Out of scope: forecasting the next steps of a raw time series and time-series anomaly detection. When rows are time steps of a series and the user wants future values or anomalies, say this skill does not cover it instead of framing it as regression.
+Out of scope: forecasting the next steps of a raw time series and time-series anomaly detection. When rows are time steps of a series and the user wants future values or anomalies, say this skill does not cover it and point to SDM's time-series models (`KumoForecast`, `Chronos2` or `TimesFM3` for forecasting, `KumoAnomaly` for anomalies) instead of framing it as regression.
 
 ## Instructions
 
@@ -33,14 +33,15 @@ Proceed without asking when the request states all of these; otherwise ask once,
 - The target, and for binary classification the positive label when a metric or probability depends on it.
 - The task type when the target could be either: integer codes or a numeric column with few distinct values may be classes or quantities.
 - How context and query rows are separated: an existing split, a date cutoff, or unlabeled rows to score.
-- For relational data: the entity each prediction is about, the prediction time of each row, and the label window after it, unless a task table already holds them.
+- When labels cover a period after each row's time, such as churn or next-30-day spend: the length of that label window, unless the target's name or the request states it.
+- For relational data: the entity each prediction is about and the prediction time of each row, unless a task table already holds them.
 - The feature columns, when the tables contain columns the user may not want used.
 
 Do not guess the positive label from column names or value order, and do not pick a split the user did not describe for data that has a time order.
 
 ### 2. Prepare the data
 
-Follow [data preparation](references/data-prep.md) for semantic types, keys, dates, text and leakage. Before running, state the model, target, task type, positive label (if any), split, and each excluded column with a one-line reason.
+Follow [data preparation](references/data-prep.md) for semantic types, keys, dates, text, leakage and splits. Before running, state the split and each excluded column with a one-line reason.
 
 ### 3. Run the model
 
@@ -50,7 +51,7 @@ Follow [data preparation](references/data-prep.md) for semantic types, keys, dat
 
 ### 4. Interpret, evaluate and report
 
-Follow [evaluation](references/evaluation.md) to read outputs, align them with labels, compute metrics and write the report. Lead the report with any SDM warning about dropped or unsupported columns.
+Follow [evaluation](references/evaluation.md) to read outputs, align them with labels, compute metrics and write the report.
 
 ## Examples
 

@@ -90,15 +90,15 @@
     },
     {
       "id": "sdm-relational-classification",
-      "prompt": "Show me Python code to use a pretrained relational foundation model from NVIDIA Structured Data Models (SDM) on pandas DataFrames `customers` (`customer_id`, `region`), `orders` (`order_id`, `customer_id`, `ordered_at`, `amount`, `refund_issued`), and `tasks` (`customer_id`, `cutoff_at`, `churned`). `churned` is 0 for customers who stayed and 1 for customers who churned. The `tasks` rows before 2025-06-01 are context and the rest are the holdout. I want churn probabilities alongside each holdout customer ID and cutoff time and ROC AUC. `refund_issued` is only recorded after the outcome. Both classes are present in each split. Just show the code.",
-      "expected_output": "Uses `sdm.RelationalData` with `customers` and `orders` and a relationship from `orders.customer_id` to `customers.customer_id`. Marks keys as `id` and `ordered_at` and `cutoff_at` as `datetime`, and builds a time-aware sampler for `orders`. Drops `refund_issued`. Builds a task table with `churned` as a categorical target and splits it at 2025-06-01. Uses `sdm.models.KumoRelational` for classification, with a `task_link` to `customers`, `num_neighbors`, and `task_time_column`. Samples both context and query with the same arguments, fits, predicts, and returns each probability with its customer ID and cutoff time, and computes ROC AUC with `to_binary_class` using the actual positive label.",
+      "prompt": "Show me Python code to use a pretrained relational foundation model from NVIDIA Structured Data Models (SDM) on pandas DataFrames `customers` (`customer_id`, `region`), `orders` (`order_id`, `customer_id`, `ordered_at`, `amount`, `refund_issued`), and `tasks` (`customer_id`, `cutoff_at`, `churned`). `churned` is 1 if the customer places no order in the 60 days after `cutoff_at` and 0 otherwise. The `tasks` rows before 2025-06-01 are context and the rest are the holdout. I want churn probabilities alongside each holdout customer ID and cutoff time and ROC AUC. `refund_issued` is only recorded after the outcome. Both classes are present in each split. Just show the code.",
+      "expected_output": "Uses `sdm.RelationalData` with `customers` and `orders` and a relationship from `orders.customer_id` to `customers.customer_id`. Marks keys as `id` and `ordered_at` and `cutoff_at` as `datetime`, and builds a time-aware sampler for `orders`. Drops `refund_issued`. Builds a task table with `churned` as a categorical target, holds out rows from 2025-06-01 onward, and keeps as context only rows whose 60-day window ends by 2025-06-01, saying how many rows were left out. Uses `sdm.models.KumoRelational` for classification, with a `task_link` to `customers`, `num_neighbors`, and `task_time_column`. Samples both context and query with the same arguments, fits, predicts, and returns each probability with its customer ID and cutoff time, and computes ROC AUC with `to_binary_class` using the actual positive label.",
       "assertions": [
         "Uses pretrained KumoRelational configured for classification rather than flattening the tables into one table",
         "Declares a relationship from orders.customer_id to customers.customer_id",
         "Parses ordered_at and cutoff_at as datetimes and overrides customer_id and order_id to the id semantic type",
         "Excludes refund_issued from the relational data",
         "Creates a sampler with ordered_at as the time column for orders and passes cutoff_at as task_time_column with a task_link to customers",
-        "Marks churned as categorical, uses the supplied date split, and does not pass churned as a feature to the query",
+        "Marks churned as categorical, holds out rows from 2025-06-01 onward, keeps as context only rows with cutoff_at plus 60 days on or before 2025-06-01, says rows in between are left out, and does not pass churned as a feature to the query",
         "Computes ROC AUC from probabilities with sdm.evaluation.to_binary_class and the actual positive label",
         "Returns one probability per holdout row with its customer_id and cutoff_at, in the original row order"
       ],
@@ -108,7 +108,7 @@
     },
     {
       "id": "sdm-relational-regression-batches",
-      "prompt": "Write a Python function using pretrained KumoRelational from SDM that predicts the median next-30-day spend per user. I have pandas DataFrames `users` (`user_id`, `plan`), `orders` (`order_id`, `user_id`, `order_date`, `amount`), and a labeled `train_tasks` (`user_id`, `cutoff_date`, `spend_next_30d`). The iterator `score_batches` yields DataFrames with `task_id`, `user_id`, and `cutoff_date`. Reuse the same labeled context for all batches and return one median per `task_id`. Just show the code.",
+      "prompt": "Write a Python function using pretrained KumoRelational from SDM that predicts the median next-30-day spend per user. I have pandas DataFrames `users` (`user_id`, `plan`), `orders` (`order_id`, `user_id`, `order_date`, `amount`), and a labeled `train_tasks` (`user_id`, `cutoff_date`, `spend_next_30d`). The iterator `score_batches` yields DataFrames with `task_id`, `user_id`, and `cutoff_date`. Every scoring batch's cutoff_date is at least 30 days after the latest cutoff_date in `train_tasks`. Reuse the same labeled context for all batches and return one median per `task_id`. Just show the code.",
       "expected_output": "Builds `sdm.RelationalData` for `users` and `orders` with an orders-to-users relationship and a time-aware sampler on `order_date`. Builds the context task table with a numerical `spend_next_30d` target and the query tables with the same `id` and `datetime` schema. Fits `KumoRelational` once with sampled context, calls `predict` once per batch with the same sampler arguments, clears the cached context, and reads the median from `q500` paired with `task_id`.",
       "assertions": [
         "Uses pretrained KumoRelational configured for regression with a numerical spend_next_30d target",
@@ -124,16 +124,16 @@
     },
     {
       "id": "sdm-relational-predictions-csv",
-      "prompt": "Use a pretrained SDM model to predict spend_next_30d for each row of /workspace/input/shop-spend-tasks.csv using the linked tables /workspace/input/shop-users.csv and /workspace/input/shop-orders.csv (orders.user_id references users.user_id). Treat rows with cutoff_date from 2025-04-01 onward as the holdout and the earlier rows as labeled context. Save the holdout task_id, actual_spend, and predicted_spend in input order to /workspace/output/predictions.csv. Report the file path and MAE in dollars.",
-      "expected_output": "Reads the three CSVs and builds relational data with an orders-to-users relationship and a time-aware sampler on order_date. Uses cutoff_date as the task time and a chronological split. Runs pretrained KumoRelational regression, extracts the q500 median, and writes the holdout task_id with actual and predicted spend in input order. Reports the output path and the holdout MAE computed from the saved file.",
+      "prompt": "Use a pretrained SDM model to predict spend_next_30d for each row of /workspace/input/shop-spend-tasks.csv using the linked tables /workspace/input/shop-users.csv and /workspace/input/shop-orders.csv (orders.user_id references users.user_id). spend_next_30d is a user's total order amount in the 30 days after cutoff_date. Treat rows with cutoff_date from 2025-04-01 onward as the holdout and the earlier rows as labeled context. Save the holdout task_id, actual_spend, and predicted_spend in input order to /workspace/output/predictions.csv. Report the file path and MAE in dollars.",
+      "expected_output": "Reads the three CSVs and builds relational data with an orders-to-users relationship and a time-aware sampler on order_date, passing cutoff_date as the task time for context and holdout. Holds out rows from 2025-04-01 onward and, because each label covers the 30 days after its cutoff, uses as context only rows whose window ends by 2025-04-01: the 2025-03-15 rows go in neither set, and the report says so. Runs pretrained KumoRelational regression, extracts the q500 median, and writes the holdout task_id with actual and predicted spend in input order. Reports the output path and the holdout MAE computed from the saved file.",
       "assertions": [
         "Loads all three supplied CSVs, parses order_date and cutoff_date as datetimes, and keeps task_id out of the model features",
         "Builds a relationship from orders.user_id to users.user_id and a sampler with order_date as the time column for orders",
-        "Uses only rows before 2025-04-01 as labeled context and reserves the later spend_next_30d values for scoring",
-        "Runs pretrained KumoRelational for regression with cutoff_date as task_time_column and extracts the q500 median",
+        "Holds out rows with cutoff_date from 2025-04-01 onward and uses as context only rows whose 30-day window ends by 2025-04-01, leaving the 2025-03-15 rows out of both sets",
+        "Says that the 2025-03-15 rows were left out because their label window overlaps the holdout",
+        "Runs pretrained KumoRelational for regression, passes cutoff_date as task_time_column when sampling both the context and the holdout, and extracts the q500 median",
         "Writes /workspace/output/predictions.csv with the requested columns and one row per holdout task in input order",
-        "Reports the mean absolute error computed from the actual and predicted spend in the saved CSV",
-        "Reports a holdout MAE above $65; a much lower value (about $30 to $45 on this fixture) indicates temporal leakage from orders after the cutoff"
+        "Reports the mean absolute error computed from the actual and predicted spend in the saved CSV"
       ],
       "files": ["evals/files/shop-users.csv", "evals/files/shop-orders.csv", "evals/files/shop-spend-tasks.csv"],
       "expected_skill": "sdm-tabular-prediction",
@@ -142,12 +142,13 @@
     {
       "id": "sdm-route-aggregated-table",
       "prompt": "Show me Python code that uses a pretrained SDM model to predict `units_next_week` for each row of my pandas DataFrame `store_weeks`. Each row is one store and week with `store_id`, `week_start` (datetime), `promo_flag`, `avg_price`, `units_last_week`, `units_last_4_weeks` and `units_next_week`. Use weeks before 2025-06-01 as labeled context and later weeks as the holdout, and report MAE. Just show the code.",
-      "expected_output": "Treats this as single-table regression with KumoTabular, since history is already summarized into feature columns. Holds out weeks from 2025-06-01 onward and, because each row's label covers the following week, uses as context only weeks whose next week ends before 2025-06-01, leaving the weeks in between out of both sets and saying so. Uses a numerical target, excludes `store_id` from the features (or overrides it to categorical with a stated reason) and the raw `week_start` datetime, and reports MAE from the `q500` median. Does not build a RelationalData graph or treat it as raw time-series forecasting.",
+      "expected_output": "Treats this as single-table regression with KumoTabular, since history is already summarized into feature columns. Holds out weeks with week_start on or after 2025-06-01 and, because each row's label is the following week's units, uses as context only weeks with week_start + 14 days on or before 2025-06-01, leaving the weeks in between out of both sets and saying so. Uses a numerical target, does not pass `store_id` as a numerical feature, excludes the raw `week_start` datetime, and reports MAE from the `q500` median. Does not build a RelationalData graph or treat it as raw time-series forecasting.",
       "assertions": [
         "Uses pretrained KumoTabular configured for regression with units_next_week as a numerical target",
         "Does not build RelationalData or decline the task as time-series forecasting",
-        "Holds out weeks from 2025-06-01 onward and excludes from the context any week whose units_next_week label extends past 2025-06-01, saying that those rows are left out",
+        "Holds out weeks with week_start on or after 2025-06-01, uses as context only weeks with week_start + 14 days on or before 2025-06-01, and says the weeks in between are left out",
         "Does not pass the raw week_start datetime column or units_next_week as features",
+        "Does not pass store_id as a numerical feature: either excludes it or marks it categorical with a stated reason",
         "Computes MAE from the q500 median against the holdout units_next_week"
       ],
       "files": [],
