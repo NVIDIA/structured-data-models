@@ -123,7 +123,7 @@ class TimeBlock(TransformerBlock):
     ) -> int:
         r""":meta private:"""  # noqa: D415
         length = max(query_length, key_value_length or 0)
-        return 7 * length * element_size * self.attn.q_dim
+        return 8 * length * element_size * self.attn.q_dim
 
 
 class GroupBlock(TransformerBlock):
