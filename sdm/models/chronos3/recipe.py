@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import sdm.processing as sp
-from sdm.models.chronos3.util import QUANTILES
+from sdm.models.chronos3.head import QUANTILES
 
 
 def default_recipe() -> sp.Recipe:  # noqa: D103
