@@ -188,7 +188,7 @@ class Chronos3(ICLModel):
 
     def default_recipe(self) -> Recipe:
         r""":meta private:"""  # noqa: D415
-        return default_recipe(len(QUANTILES))
+        return default_recipe()
 
     def _load_from_pretrained(
         self,
