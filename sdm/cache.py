@@ -494,7 +494,6 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
         pinned = set(
             cast(tuple[int, ...], state.pop("_pinned_tensor_indices", ()))
         )
-        state.pop("_kv_cache_format", None)
         # Caches saved before they recorded dimensions have none.
         self.__dict__.update({"_dims": {}} | state)
         if not pinned or not torch.cuda.is_available():

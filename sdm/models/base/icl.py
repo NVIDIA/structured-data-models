@@ -331,11 +331,6 @@ class ICLModel(Model):
                 f"{self.__class__.__name__!r} does not support context-only "
                 "columns"
             )
-        if "kv_cache_format" in kwargs:
-            raise TypeError(
-                "Set the KV cache format through attention_backend."
-            )
-
         callbacks = () if callbacks is None else callbacks
         self.clear()
 
