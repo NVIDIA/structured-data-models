@@ -264,11 +264,10 @@ def _output_dtype(query: Tensor) -> torch.dtype:
 class FP8AttentionBackend(AttentionBackend):
     r"""Attention backend with FP8 (E4M3) matrix multiplications.
 
-    It reads keys and values quantized with ``Float8PerHead`` and uses one
-    query scale per batch element and head. It runs on GPUs with compute
-    capability 8.9, 9.0, 12.0 or 12.1 and 32, 64, 128 or 256 channels per
-    head, and declines masks, padding, causal attention, dropout and
-    gradients.
+    It reads keys and values quantized with ``Float8PerHead``. It runs on
+    GPUs with compute capability 8.9, 9.0, 12.0 or 12.1 and 32, 64, 128 or
+    256 channels per head, and declines masks, padding, causal attention,
+    dropout and gradients.
 
     Args:
         use_query_scale: Whether to reuse supplied query scales when available.

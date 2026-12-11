@@ -53,9 +53,9 @@ parser.add_argument(
     "--attention-backend",
     choices=("torch", "fp8", "fp8_query_scale", "sage"),
     default="torch",
-    help="'fp8' computes FP8 query scales per call, 'fp8_query_scale' "
-    "reuses fitted FP8 query scales, and 'sage' runs SageAttention2++-style "
-    "INT8 attention on datasets large enough to benefit.",
+    help="'fp8' and 'fp8_query_scale' run FP8 attention, and 'sage' runs "
+    "SageAttention2++-style INT8 attention on datasets large enough to "
+    "benefit.",
 )
 parser.add_argument(
     "--compile",

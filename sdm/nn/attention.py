@@ -43,12 +43,10 @@ class SDPA(torch.nn.Module):
         dropout: Attention dropout probability.
         attention_backend: The attention backend, or its name: ``"torch"``
             (default), ``"fa3"`` for FlashAttention-3 on Hopper with FP16/BF16
-            inputs, ``"fp8"`` for FP8 attention with query scales computed
-            per call, ``"fp8_query_scale"`` for FP8 attention that reuses
-            fitted query scales when available, or ``"sage"`` for INT8/FP8
-            attention on keys and values quantized as
-            ``"int8_key_fp8_value"``. Both FP8 backends use keys and values
-            quantized with one scale per head.
+            inputs, ``"fp8"`` or ``"fp8_query_scale"`` for FP8 attention
+            on keys and values quantized with one scale per head, or
+            ``"sage"`` for INT8/FP8 attention on keys and values quantized as
+            ``"int8_key_fp8_value"``.
     """
 
     def __init__(
