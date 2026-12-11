@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from typing import Any, ClassVar, cast
 
 import torch
@@ -39,6 +40,32 @@ class Chronos3(ICLModel):
     `amazon-science/chronos-forecasting
     <https://github.com/amazon-science/chronos-forecasting>`_.
 
+    :class:`Chronos3` forecasts one or more target series jointly with
+    historical covariates and covariates known into the future. Each series is
+    split into patches of 16 time steps, which are embedded together with
+    their time indices and observation masks. Alternating time attention within
+    each series and group attention across the series of an example share
+    information over time and across variates, where group attention rotates
+    queries and keys by a phase learned from each series' history. It returns
+    103 quantile forecasts per target series and query time step: the 0.1st,
+    0.5th, 99.5th and 99.9th percentiles, and every percentile from the 1st
+    to the 99th. Forecasts of up to 1,024 time steps are decoded in a single
+    forward pass; longer horizons use autoregressive rollout.
+
+    Within the :class:`~sdm.models.ICLModel` protocol, :class:`Chronos3`
+    treats rows as ordered time steps and uses up to 32,768 time steps as
+    context. In a default forward pass, ``x_context`` contains historical
+    covariates, ``y_context`` contains one or more past target series, and
+    ``x_query`` contains future-known covariates (which must also be present in
+    ``x_context``). By default, examples in a batch are forecasted
+    independently; ``cross_learning=True`` allows group attention to share
+    information across examples in the batch.
+
+    With ``num_estimators=2``, forecasts are averaged with those of negated
+    inputs, except for targets with observed minimum zero, as in the original
+    model. Forecasts are clipped at zero or rounded for nonnegative or integer
+    targets, and are zero for targets without observed context values.
+
     Args:
         pretrained: Whether to load the pretrained checkpoint.
         device: The device.
@@ -57,6 +84,31 @@ class Chronos3(ICLModel):
     supports_multi_target: ClassVar[bool] = True
     supports_context_only_columns: ClassVar[bool] = True
     supports_related_tables: ClassVar[bool] = False
+
+    paper: ClassVar[str] = "https://huggingface.co/amazon/chronos-3-base"
+    source: ClassVar[str] = (
+        "https://github.com/amazon-science/chronos-forecasting"
+    )
+    release_date: ClassVar[str] = "2026-12-06"
+    parameter_count: ClassVar[str] = "424.47M"
+    code_license: ClassVar[tuple[str, str]] = (
+        "Apache-2.0",
+        "https://github.com/amazon-science/chronos-forecasting/blob/main/LICENSE",
+    )
+    weights_license: ClassVar[tuple[str, str]] = (
+        "Apache-2.0",
+        "https://huggingface.co/amazon/chronos-3-base",
+    )
+    metadata: ClassVar[Mapping[str, str]] = {
+        "Output": (
+            "103 quantiles per target and time step named "
+            '``"{target}__q0.1"``, ``"{target}__q0.5"``, ``"{target}__q01"`` '
+            'through ``"{target}__q99"``, ``"{target}__q99.5"``, '
+            '``"{target}__q99.9"``'
+        ),
+        "Missing Values": "Handled natively",
+        "Pretraining Scope": "Up to 32,768 rows",
+    }
 
     def __init__(
         self,
