@@ -261,12 +261,12 @@ class Chronos3(ICLModel):
                 x_query.numerical.transpose(-2, -1)
             )
             shape = context.size()[:-1]
-            num_series = shape[-1] if not cross_learning else math.prod(shape)
-            out = self.model(
-                context.reshape(-1, num_series, context.size(-1)),
-                query.reshape(-1, num_series, query.size(-1)),
-            )  # [G, V, Q, R_query]
-            out = out.view(*shape, *out.size()[-2:])
+            if cross_learning:
+                context = context.flatten(0, -2)
+                query = query.flatten(0, -2)
+            out = self.model(context, query)  # [..., V, Q, R_query]
+            if cross_learning:
+                out = out.unflatten(-3, shape)
             # Forecast zero for targets without observed context values:
             unobserved = ~y.isfinite().any(dim=-2)  # [..., Y]
             out = out[..., : y.size(-1), :, :]
@@ -351,9 +351,9 @@ class _Chronos3(torch.nn.Module):
 
     def forward(
         self,
-        context: Tensor,  # [G, V, R_context]
-        query: Tensor,  # [G, V, R_query]
-    ) -> Tensor:  # [G, V, Q, R_query]
+        context: Tensor,  # [..., V, R_context]
+        query: Tensor,  # [..., V, R_query]
+    ) -> Tensor:  # [..., V, Q, R_query]
         num_queries = query.size(-1)
         num_output_patches = math.ceil(num_queries / self.patch_size)
         if num_output_patches > self.max_output_patches:
@@ -362,6 +362,9 @@ class _Chronos3(torch.nn.Module):
                 f"{self.max_output_patches * self.patch_size} time steps "
                 f"(got {num_queries})"
             )
+        shape = context.size()[:-1]
+        context = context.reshape(-1, *context.shape[-2:])  # [G, V, R_context]
+        query = query.reshape(-1, *query.shape[-2:])  # [G, V, R_query]
         num_groups, num_series = context.shape[:2]
 
         # Normalize each series by its context:
@@ -466,4 +469,5 @@ class _Chronos3(torch.nn.Module):
         lower = center - steps[..., :median, :].flip(-2).cumsum(-2).flip(-2)
         out = torch.cat([lower, center, upper], dim=-2)
         out = out.sinh() * scale[..., None] + loc[..., None]
-        return out.cummax(dim=-2).values[..., :num_queries]
+        out = out.cummax(dim=-2).values[..., :num_queries]
+        return out.reshape(*shape, *out.shape[-2:])
