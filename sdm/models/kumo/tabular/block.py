@@ -22,7 +22,7 @@ from sdm.nn import (
 )
 from sdm.nn.attention_backend import (
     AttentionBackend,
-    FP8DynamicAttentionBackend,
+    FP8AttentionBackend,
 )
 
 _GROUPED_QUERY_MODULES = frozenset(
@@ -128,12 +128,12 @@ class KumoTabularTransformerBlock(TransformerBlock):
             torch.cuda.get_device_capability(queries[0].device) != (10, 7)
             or torch.is_grad_enabled()
             or self.training
-            or type(backend) is not FP8DynamicAttentionBackend
+            or type(backend) is not FP8AttentionBackend
             or backend.use_query_scale
             or getattr(backend.forward, "__func__", None)
-            is not FP8DynamicAttentionBackend.forward
+            is not FP8AttentionBackend.forward
             or getattr(backend.supports, "__func__", None)
-            is not FP8DynamicAttentionBackend.supports
+            is not FP8AttentionBackend.supports
             or not _has_default_forward(self, KumoTabularTransformerBlock)
             or getattr(self._forward, "__func__", None)
             is not TransformerBlock._forward
