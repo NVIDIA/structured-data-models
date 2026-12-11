@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import copy
-from typing import Literal, cast
 import warnings
 from collections.abc import Iterator
+from typing import Literal, cast
 
 import pytest
 import torch
@@ -434,6 +434,8 @@ def test_compile_predict(
             )
         assert reference._compiled_models is None
     assert counter.frame_count == 1
+
+
 def test_row_embedding_max_keys_seqused_conflict() -> None:
     row_embedding = RowEmbedding(
         num_classes=2,

@@ -1104,6 +1104,7 @@ def test_attention_quantized_backend(backend: AttentionBackend) -> None:
     error = (out.float() - expected.float()).square().mean().sqrt()
     assert error / expected.float().square().mean().sqrt() < 0.08
 
+
 @withCUDA
 @pytest.mark.parametrize("batch_size_limit", [0, -1])
 def test_transformer_block_rejects_invalid_batch_size_limit(
@@ -1139,7 +1140,7 @@ def test_attention_key_value_cache_dtype_mismatch(
         key=torch.randn(2, 5, 2, 4, dtype=key_dtype),
         value=torch.randn(2, 5, 2, 4, dtype=value_dtype),
     )
-    with pytest.raises(ValueError, match="cached under dtypes"):
+    with pytest.raises(ValueError, match="cached under dtype"):
         module(query=query, key_value=cached)
 
 
@@ -1163,25 +1164,26 @@ def test_attention_key_value_cache_autocast() -> None:
 
 
 @withCUDA
-def test_sdpa_seqused_key_value_over_range(device: torch.device) -> None:
+def test_attention_seqused_key_value_over_range(device: torch.device) -> None:
     # An over-range count saturates the key mask (every key visible), so the
     # query-scaling key length must saturate with it: unclamped, `QASSMax`
     # would sharpen the logits against keys that do not exist. Both counts
     # take the masked kernel path, so the outputs must match exactly.
     torch.manual_seed(0)
-    module = SDPA(
+    module = Attention(
+        channels=8,
         num_query_heads=2,
+        device=device,
         query_scaling=QASSMax(channels=4, num_heads=2, device=device),
     )
-    query = torch.randn(2, 3, 2, 4, device=device)
-    key = torch.randn(2, 5, 2, 4, device=device)
-    value = torch.randn(2, 5, 2, 4, device=device)
+    torch.nn.init.eye_(module.out_lin.weight)
+    query = torch.randn(2, 3, 8, device=device)
+    key_value = torch.randn(2, 5, 8, device=device)
 
     def run(count: int) -> Tensor:
         return module(
             query=query,
-            key=key,
-            value=value,
+            key_value=key_value,
             seqused_key_value=torch.tensor(
                 [count, count],
                 dtype=torch.int32,
@@ -1194,7 +1196,7 @@ def test_sdpa_seqused_key_value_over_range(device: torch.device) -> None:
 
 @withCUDA
 @pytest.mark.parametrize("dtype", [torch.float32, torch.bfloat16])
-def test_sdpa_seqused_key_value_layout_invariant(
+def test_attention_seqused_key_value_layout_invariant(
     device: torch.device,
     dtype: torch.dtype,
 ) -> None:
@@ -1204,13 +1206,15 @@ def test_sdpa_seqused_key_value_layout_invariant(
     # rounds the float32 case identically either way; the reduced-precision
     # case is the one that detects a layout-dependent kernel.
     torch.manual_seed(0)
-    module = SDPA(
+    module = Attention(
+        channels=8,
         num_query_heads=2,
+        device=device,
         query_scaling=QASSMax(channels=4, num_heads=2, device=device),
     ).to(dtype)
-    query = torch.randn(3, 2, 3, 2, 4, device=device, dtype=dtype)
-    key = torch.randn(3, 2, 5, 2, 4, device=device, dtype=dtype)
-    value = torch.randn(3, 2, 5, 2, 4, device=device, dtype=dtype)
+    torch.nn.init.eye_(module.out_lin.weight)
+    query = torch.randn(3, 2, 3, 8, device=device, dtype=dtype)
+    key_value = torch.randn(3, 2, 5, 8, device=device, dtype=dtype)
     counts = torch.tensor([[4, 1, 7], [2, 5, 3]], dtype=torch.int32)
     counts = counts.to(device).t()  # [3, 2], strides (1, 3).
     assert not counts.is_contiguous()
@@ -1218,8 +1222,7 @@ def test_sdpa_seqused_key_value_layout_invariant(
     def run(seqused_key_value: Tensor) -> Tensor:
         return module(
             query=query,
-            key=key,
-            value=value,
+            key_value=key_value,
             seqused_key_value=seqused_key_value,
         )
 
