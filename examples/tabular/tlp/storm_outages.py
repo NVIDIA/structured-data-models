@@ -34,6 +34,7 @@ import pandas as pd
 import torch
 
 import sdm
+from sdm.models import KumoLabsTLP, KumoTabular
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--data", type=Path, default=Path("data"))
@@ -135,8 +136,8 @@ described = {
     "column_descriptions": descriptions["columns"],
     "class_descriptions": descriptions["classes"],
 }
-tlp = sdm.models.kumo.KumoLabsTLP(device=device)
-tfm = sdm.models.kumo.KumoTabular(task="classification", device=device)
+tlp = KumoLabsTLP(device=device)
+tfm = KumoTabular(task="classification", device=device)
 
 
 def predict_tlp(
@@ -146,18 +147,16 @@ def predict_tlp(
     seed: int,
     **descriptions: Any,
 ) -> sdm.TableTensor:
-    outs = []
-    for start in range(0, x_query.size(0), args.batch_size):
-        stop = start + args.batch_size
-        outs.append(
-            tlp(
-                x_context=x_context,
-                y_context=y_context,
-                x_query=x_query[start:stop],
-                generator=torch.Generator(device).manual_seed(seed),
-                **descriptions,
-            )
-        )
+    tlp.fit(
+        x_context,
+        y_context,
+        generator=torch.Generator(device).manual_seed(seed),
+        **descriptions,
+    )
+    outs: list[torch.Tensor] = [
+        tlp.predict(x_query[start : start + args.batch_size])
+        for start in range(0, x_query.size(0), args.batch_size)
+    ]
     return cast(sdm.TableTensor, torch.cat(outs))
 
 
