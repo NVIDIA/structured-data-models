@@ -41,6 +41,6 @@ Decide by what a column means, not by its name alone, and list each exclusion wi
 
 - For data with a time order, hold out later rows: context times come before query times.
 - When labels cover a window after each row's time, such as `spend_next_30d` or `units_next_week`, a context row is usable only if its window ends by the cutoff date, or by the earliest query time when there is no cutoff date. Rows just before the cutoff whose window overlaps the holdout go in neither set. Report how many rows were left out.
-- Preserve a split the user supplied. A supplied cutoff date still gets the label-window rule above. For tables the user already split, keep the rows as given, but if context label windows overlap the first query time, report the overlap and the rows affected and ask before dropping them.
+- Preserve a split the user supplied. A supplied cutoff date still gets the label-window rule above. For tables the user already split, keep the rows as given, but if context label windows overlap the earliest query time, report the overlap and the rows affected and ask before dropping them. If the label window or the row times are unknown, say the overlap could not be checked.
 - Keep query labels for scoring only; never pass them as features.
 - Keep context and query schemas identical: same columns, order and semantic types. Build both with one `feature_stypes` mapping inferred on the context; their category sets may differ.

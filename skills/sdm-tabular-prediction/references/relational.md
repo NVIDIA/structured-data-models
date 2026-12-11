@@ -87,10 +87,13 @@ task_df = task_df.reset_index(drop=True)
 task_df["cutoff_date"] = pd.to_datetime(task_df["cutoff_date"])
 is_query = (task_df["cutoff_date"] >= cutoff).to_numpy()
 is_context = (task_df["cutoff_date"] + label_window <= cutoff).to_numpy()
+print(f"Left out {(~is_context & ~is_query).sum()} rows whose label window overlaps the holdout")
 
 # The model was pretrained with up to 10,000 context examples; keep the most recent.
 recent = task_df.loc[is_context, "cutoff_date"].nlargest(10_000).index
-is_context = is_context & task_df.index.isin(recent)
+capped = is_context & task_df.index.isin(recent)
+print(f"Cap dropped {is_context.sum() - capped.sum()} older context rows")
+is_context = capped
 
 query_ids = task_df.loc[is_query, "task_id"].to_numpy()
 
@@ -113,8 +116,6 @@ sample_kwargs = {
 ```
 
 `num_neighbors` sets the number of neighbors sampled per hop, and its length is the number of hops. `[]` samples only the linked entity rows. The RelBench example defaults to `[16, 16]` and the SALT example to `[4, 4]`. Tune it on a validation split.
-
-If the 10,000-row cap drops context rows, say how many.
 
 ## Sample, fit, and predict
 
@@ -149,11 +150,11 @@ predictions = pd.DataFrame({"task_id": query_ids, "prediction": torch.cat(preds)
 
 ## Troubleshooting
 
-| Symptom                                                                                                            | Fix                                                                                                                                                                                                                                                           |
-| ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Holdout metric much better than expected                                                                           | Suspect temporal leakage: check that every event table is in `time_columns`, that `task_time_column` is passed for the context and every query batch, that context label windows end before the first query time, and that static tables hold no later values |
-| `ValueError: Expected column '...' to have semantic type 'id'`                                                     | Override that key to `id` in the entity table or the task table                                                                                                                                                                                               |
-| `ValueError: Expected '...' in table '...' to have semantic type 'datetime'`, or the same for the task time column | Parse it with `pd.to_datetime` before building the table                                                                                                                                                                                                      |
+| Symptom                                                                                                            | Fix                                                                                                                                                                                                                                                  |
+| ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Holdout metric much better than expected                                                                           | Suspect temporal leakage: check that every event table is in `time_columns`, that `task_time_column` is passed for the context and every query batch, that context label windows end by the cutoff date, and that static tables hold no later values |
+| `ValueError: Expected column '...' to have semantic type 'id'`                                                     | Override that key to `id` in the entity table or the task table                                                                                                                                                                                      |
+| `ValueError: Expected '...' in table '...' to have semantic type 'datetime'`, or the same for the task time column | Parse it with `pd.to_datetime` before building the table                                                                                                                                                                                             |
 
 ## Examples in the repository
 

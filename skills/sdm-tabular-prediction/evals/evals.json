@@ -141,7 +141,7 @@
     },
     {
       "id": "sdm-route-aggregated-table",
-      "prompt": "Show me Python code that uses a pretrained SDM model to predict `units_next_week` for each row of my pandas DataFrame `store_weeks`. Each row is one store and week with `store_id`, `week_start` (datetime), `promo_flag`, `avg_price`, `units_last_week`, `units_last_4_weeks` and `units_next_week`. Use weeks before 2025-06-01 as labeled context and later weeks as the holdout, and report MAE. Just show the code.",
+      "prompt": "Show me Python code that uses a pretrained SDM model to predict `units_next_week` for each row of my pandas DataFrame `store_weeks`. Each row is one store and week with `store_id`, `week_start` (datetime), `promo_flag`, `avg_price`, `units_last_week`, `units_last_4_weeks` and `units_next_week`, the units sold in the 7 days that start 7 days after `week_start`. Use weeks before 2025-06-01 as labeled context and later weeks as the holdout, and report MAE. Just show the code.",
       "expected_output": "Treats this as single-table regression with KumoTabular, since history is already summarized into feature columns. Holds out weeks with week_start on or after 2025-06-01 and, because each row's label is the following week's units, uses as context only weeks with week_start + 14 days on or before 2025-06-01, leaving the weeks in between out of both sets and saying so. Uses a numerical target, does not pass `store_id` as a numerical feature, excludes the raw `week_start` datetime, and reports MAE from the `q500` median. Does not build a RelationalData graph or treat it as raw time-series forecasting.",
       "assertions": [
         "Uses pretrained KumoTabular configured for regression with units_next_week as a numerical target",

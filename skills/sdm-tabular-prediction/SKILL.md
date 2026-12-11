@@ -33,7 +33,7 @@ Proceed without asking when the request states all of these; otherwise ask once,
 - The target, and for binary classification the positive label when a metric or probability depends on it.
 - The task type when the target could be either: integer codes or a numeric column with few distinct values may be classes or quantities.
 - How context and query rows are separated: an existing split, a date cutoff, or unlabeled rows to score.
-- When labels cover a period after each row's time, such as churn or next-30-day spend, and the split is a cutoff date: the length of that label window, unless the target's name or the request states it. For tables the user already split, do not ask; follow the overlap check in [data preparation](references/data-prep.md).
+- When labels cover a period after each row's time, such as churn or next-30-day spend: the length of that label window, unless the target's name or the request states it, or the user supplied already-split tables (then follow the overlap check in [data preparation](references/data-prep.md)).
 - For relational data: the entity each prediction is about and the prediction time of each row, unless a task table already holds them.
 - The feature columns, when the tables contain columns the user may not want used.
 
