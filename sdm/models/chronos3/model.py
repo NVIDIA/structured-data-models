@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from typing import Any, ClassVar, cast
 
 import torch
@@ -57,6 +58,31 @@ class Chronos3(ICLModel):
     supports_multi_target: ClassVar[bool] = True
     supports_context_only_columns: ClassVar[bool] = True
     supports_related_tables: ClassVar[bool] = False
+
+    paper: ClassVar[str] = "https://huggingface.co/amazon/chronos-3-base"
+    source: ClassVar[str] = (
+        "https://github.com/amazon-science/chronos-forecasting"
+    )
+    release_date: ClassVar[str] = "2026-12-06"
+    parameter_count: ClassVar[str] = "424.47M"
+    code_license: ClassVar[tuple[str, str]] = (
+        "Apache-2.0",
+        "https://github.com/amazon-science/chronos-forecasting/blob/main/LICENSE",
+    )
+    weights_license: ClassVar[tuple[str, str]] = (
+        "Apache-2.0",
+        "https://huggingface.co/amazon/chronos-3-base",
+    )
+    metadata: ClassVar[Mapping[str, str]] = {
+        "Output": (
+            "103 quantiles per target and time step named "
+            '``"{target}__q0.1"``, ``"{target}__q0.5"``, ``"{target}__q01"`` '
+            'through ``"{target}__q99"``, ``"{target}__q99.5"``, '
+            '``"{target}__q99.9"``'
+        ),
+        "Missing Values": "Handled natively",
+        "Pretraining Scope": "Up to 32,768 rows",
+    }
 
     def __init__(
         self,
