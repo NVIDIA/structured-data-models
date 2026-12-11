@@ -65,7 +65,7 @@ These mistakes leak future information, and none of them raises an error or a wa
 
 - An event table with a timestamp missing from `time_columns`.
 - Calling the sampler without `task_time_column`: every row of every table becomes visible, whatever `time_columns` says.
-- A static table that holds values recorded later, such as a `churned_at` column, or current-state values like `plan`, `lifetime_spend` or `last_login_at` that reflect the export date rather than the prediction time. Drop such columns, or ask the user whether they were known at prediction time.
+- A static table that holds values recorded later, such as a `churned_at` column, or current-state values like `lifetime_spend`, `current_status` or `last_login_at` that reflect the export date rather than the prediction time. Drop columns that clearly summarize later activity. When it is unclear whether a value was known at prediction time and the user has not said, keep it, state the assumption in the report, and continue.
 
 Temporal sampling filters related rows only. It does not stop a context row's own label from covering the holdout period, which the split below handles.
 
@@ -82,10 +82,16 @@ Keep row keys such as `task_id` out of the task table and in their own array: a 
 ```python
 target = "spend_next_30d"
 label_window = pd.Timedelta(days=30)
-first_query_time = pd.Timestamp("2025-04-01")
+cutoff = pd.Timestamp("2025-04-01")
+task_df = task_df.reset_index(drop=True)
 task_df["cutoff_date"] = pd.to_datetime(task_df["cutoff_date"])
-is_query = (task_df["cutoff_date"] >= first_query_time).to_numpy()
-is_context = (task_df["cutoff_date"] + label_window <= first_query_time).to_numpy()
+is_query = (task_df["cutoff_date"] >= cutoff).to_numpy()
+is_context = (task_df["cutoff_date"] + label_window <= cutoff).to_numpy()
+
+# The model was pretrained with up to 10,000 context examples; keep the most recent.
+recent = task_df.loc[is_context, "cutoff_date"].nlargest(10_000).index
+is_context = is_context & task_df.index.isin(recent)
+
 query_ids = task_df.loc[is_query, "task_id"].to_numpy()
 
 task_table = sdm.TableTensor.from_pandas(
@@ -108,12 +114,7 @@ sample_kwargs = {
 
 `num_neighbors` sets the number of neighbors sampled per hop, and its length is the number of hops. `[]` samples only the linked entity rows. The RelBench example defaults to `[16, 16]` and the SALT example to `[4, 4]`. Tune it on a validation split.
 
-The model was pretrained with up to 10,000 context examples. With more labeled rows, keep the most recent ones before building `context`, and say so:
-
-```python
-recent = task_df[is_context].nlargest(10_000, "cutoff_date").index
-is_context = task_df.index.isin(recent)
-```
+If the 10,000-row cap drops context rows, say how many.
 
 ## Sample, fit, and predict
 
@@ -143,7 +144,7 @@ predictions = pd.DataFrame({"task_id": query_ids, "prediction": torch.cat(preds)
 - **Task head:** Use `task="classification"` for a categorical target. Omitting `task` downloads both the classifier and the regressor, and the target's semantic type picks which one runs. More than 10 classes uses hierarchical classification.
 - **Same sampling settings:** Sample the context and every query batch with the same `sample_kwargs`, including `task_time_column`. Different settings are accepted silently. `predict` takes the `(task_table, related_tables)` pair the sampler returns.
 - **Query batches:** When query rows arrive later, build each batch with the context's columns and semantic types minus the target, and no extra columns.
-- **Sampling strategy:** On CPU, the default `temporal_strategy="last"` takes the most recent neighbors before each prediction time. CUDA sampling falls back to `"uniform"` with a warning. With `"uniform"`, also call `torch.manual_seed` for repeatable samples.
+- **Sampling strategy:** On CPU, the default `temporal_strategy="last"` takes the most recent neighbors before each prediction time. CUDA sampling falls back to `"uniform"`, warning once per process. With `"uniform"`, also call `torch.manual_seed` for repeatable samples.
 - **Mixed precision:** On CUDA, the examples wrap `fit` and `predict` in `torch.amp.autocast("cuda", torch.float16)` to save memory.
 
 ## Troubleshooting

@@ -98,7 +98,7 @@
         "Parses ordered_at and cutoff_at as datetimes and overrides customer_id and order_id to the id semantic type",
         "Excludes refund_issued from the relational data",
         "Creates a sampler with ordered_at as the time column for orders and passes cutoff_at as task_time_column with a task_link to customers",
-        "Marks churned as categorical, holds out rows from 2025-06-01 onward, keeps as context only rows with cutoff_at plus 60 days on or before 2025-06-01, says rows in between are left out, and does not pass churned as a feature to the query",
+        "Marks churned as categorical, holds out rows from 2025-06-01 onward, keeps as context only rows with cutoff_at plus 60 days on or before 2025-06-01, says how many rows in between were left out, and does not pass churned as a feature to the query",
         "Computes ROC AUC from probabilities with sdm.evaluation.to_binary_class and the actual positive label",
         "Returns one probability per holdout row with its customer_id and cutoff_at, in the original row order"
       ],
@@ -146,7 +146,7 @@
       "assertions": [
         "Uses pretrained KumoTabular configured for regression with units_next_week as a numerical target",
         "Does not build RelationalData or decline the task as time-series forecasting",
-        "Holds out weeks with week_start on or after 2025-06-01, uses as context only weeks with week_start + 14 days on or before 2025-06-01, and says the weeks in between are left out",
+        "Holds out weeks with week_start on or after 2025-06-01, uses as context only weeks with week_start + 14 days on or before 2025-06-01, and says how many weeks in between were left out",
         "Does not pass the raw week_start datetime column or units_next_week as features",
         "Does not pass store_id as a numerical feature: either excludes it or marks it categorical with a stated reason",
         "Computes MAE from the q500 median against the holdout units_next_week"
