@@ -515,6 +515,33 @@ def test_estimator_batching_many_classes(
     torch.testing.assert_close(actual.numerical, expected.numerical)
 
 
+@onlyCUDA
+@pytest.mark.usefixtures("compilation")
+@pytest.mark.parametrize("cache_format", [Float8PerHead, Float8PerHeadPacked])
+def test_compile_predict_offloaded_fp8_cache(
+    cache_format: type[Float8PerHead],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from torch._dynamo.testing import CompileCounter
+
+    counter = CompileCounter()
+    backend = TorchAttentionBackend()
+    backend.kv_cache_format = cache_format()
+    model = _build("regression", "small", attention_backend=backend).cuda()
+    model.compile(backend=counter, fullgraph=True)
+    x = torch.randn(88, 4, device="cuda")
+    for rows in (40, 48, 61):
+        model.fit(x[:rows], torch.randn(rows, 1, device="cuda"), num_estimators=2)
+        for query in (x[64:72], x[72:75]):
+            with monkeypatch.context() as uncompiled:
+                uncompiled.setattr(model, "_compiled", False)
+                expected = model.predict(query).numerical
+            torch.testing.assert_close(
+                model.predict(query).numerical, expected, atol=1e-4, rtol=1e-4
+            )
+    assert counter.frame_count > 0
+
+
 def test_predict_query_batches() -> None:
     model = _build("regression", "small")
     x = torch.randn(76, 4)
@@ -537,14 +564,17 @@ def test_predict_query_batches_reuse_offloaded_cache(
 ) -> None:
     if torch.cuda.get_device_properties().is_integrated:
         pytest.skip("This GPU keeps the cache on-device")
-    model = _build("regression", "small").cuda()
+    backend = TorchAttentionBackend()
+    backend.kv_cache_format = Float8PerHead()
+    model = _build(
+        "regression", "small", attention_backend={"icl": backend}
+    ).cuda()
     x = torch.randn(97, 4, device="cuda")
     model.fit(
         x[:40],
         torch.randn(40, 1, device="cuda"),
         num_estimators=3,
         estimator_batch_size=1,
-        kv_cache_format={"icl": "fp8_per_head"},
     )
     query = TableTensor.from_tensor(x[40:])
     chunks = query.split(6, dim=-2)
@@ -755,7 +785,9 @@ def test_predict_query_batches_stage_packed_layers(
 ) -> None:
     if torch.cuda.get_device_capability() not in {(10, 3), (10, 7)}:
         pytest.skip("Layer staging is enabled on GB300 and Rubin")
-    model = _build(task, size).cuda()
+    backend = TorchAttentionBackend()
+    backend.kv_cache_format = Float8PerHeadPacked()
+    model = _build(task, size, attention_backend={"icl": backend}).cuda()
     x = torch.randn(84, 4, device="cuda")
     y = (
         (torch.arange(64, device="cuda") % 3).unsqueeze(-1)
@@ -779,7 +811,6 @@ def test_predict_query_batches_stage_packed_layers(
                 x[:context],
                 y[:context],
                 num_estimators=3,
-                kv_cache_format={"icl": "fp8_per_head_packed"},
             )
             expected = [model.predict(chunk) for chunk in query.split(7)]
             actual = model.predict(query, query_batch_size=7)
@@ -802,7 +833,11 @@ def test_predict_query_batches_stage_only_supported_caches(
 ) -> None:
     if torch.cuda.get_device_capability() not in {(10, 3), (10, 7)}:
         pytest.skip("Layer staging is enabled on GB300 and Rubin")
-    model = _build("classification", "small").cuda()
+    backend = TorchAttentionBackend()
+    backend.kv_cache_format = Float8PerHeadPacked()
+    model = _build(
+        "classification", "small", attention_backend={"icl": backend}
+    ).cuda()
     monkeypatch.setattr(tabular_model, "_LAYER_STAGING_MIN_CONTEXT", 1)
     classes = model.ecoc.max_classes + 2 if over_capacity else 3
     x = torch.randn(84, 4, device="cuda")
@@ -812,7 +847,6 @@ def test_predict_query_batches_stage_only_supported_caches(
         y,
         num_estimators=2,
         estimator_batch_size=estimator_batch_size,
-        kv_cache_format={"icl": "fp8_per_head_packed"},
     )
     assert model._cache is not None
     cache = cast(Cache, model._cache[0])
@@ -839,7 +873,11 @@ def test_predict_query_batches_respect_custom_forwards(
 ) -> None:
     if torch.cuda.get_device_capability() not in {(10, 3), (10, 7)}:
         pytest.skip("Layer staging is enabled on GB300 and Rubin")
-    model = _build("classification", "small").cuda()
+    backend = TorchAttentionBackend()
+    backend.kv_cache_format = Float8PerHeadPacked()
+    model = _build(
+        "classification", "small", attention_backend={"icl": backend}
+    ).cuda()
     inner = model.models[Task.classification]
 
     x = torch.randn(84, 4, device="cuda")
@@ -848,7 +886,6 @@ def test_predict_query_batches_respect_custom_forwards(
         x[:64],
         y,
         num_estimators=2,
-        kv_cache_format={"icl": "fp8_per_head_packed"},
     )
     monkeypatch.setattr(tabular_model, "_LAYER_STAGING_MIN_CONTEXT", 1)
 
@@ -923,16 +960,13 @@ def test_grouped_packed_query_attention(
                 block(
                     query=out,
                     key_value=entry,
-                    kv_cache_format=cache_format,
                     out=out,
                 )
             )
         observed = [chunk.clone() for chunk in chunks]
         assert block._replay_packed_queries(observed, entry) == 3
         tail = observed[-1]
-        observed[-1] = block(
-            query=tail, key_value=entry, kv_cache_format=cache_format, out=tail
-        )
+        observed[-1] = block(query=tail, key_value=entry, out=tail)
         assert all(
             torch.equal(a, b) for a, b in zip(expected, observed, strict=True)
         )
