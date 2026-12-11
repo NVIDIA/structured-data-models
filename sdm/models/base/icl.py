@@ -107,9 +107,7 @@ class ICLModel(Model):
         self._compilation_config = compilation_config
         # The compiled model of each task, built on the first prediction, see
         # `_models_to_run`.
-        self._compiled_models: dict[TaskLike, Callable[..., Tensor]] | None = (
-            None
-        )
+        self._compiled_models: dict[TaskLike, Callable[..., Any]] | None = None
 
         if task is None:
             self.tasks = self.supported_tasks
