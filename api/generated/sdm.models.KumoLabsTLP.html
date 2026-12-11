@@ -395,6 +395,9 @@ This lets predictions draw on the LLM’s world knowledge and on textual
 context about the table.
 Both models are fine-tuned on classification tasks where semantic context
 is provided alongside the tabular data.</p>
+<p>Text feature columns describe their query row, such as an event it belongs
+to, and are read as that row’s description. Their values in context rows
+are not used. Several text columns are joined into one description.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
@@ -411,8 +414,6 @@ default device.</p></li>
 means, by column name. (default: <code class="docutils literal notranslate"><span class="pre">None</span></code>)</p></li>
 <li><p><strong>class_descriptions</strong> (<em>Mapping[str, str] | None</em>) – What each class of the
 target means, by class. (default: <code class="docutils literal notranslate"><span class="pre">None</span></code>)</p></li>
-<li><p><strong>query_descriptions</strong> (<em>Sequence[str | None] | None</em>) – Text about each
-query row, such as an event it belongs to. (default: <code class="docutils literal notranslate"><span class="pre">None</span></code>)</p></li>
 </ul>
 </dd>
 </dl>
@@ -424,7 +425,7 @@ query row, such as an event it belongs to. (default: <code class="docutils liter
 <table class="docutils align-default">
 <tbody>
 <tr class="row-odd"><td><p><strong>Supported Input Semantic Types</strong></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">categorical</span></code>, <code class="docutils literal notranslate"><span class="pre">numerical</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">categorical</span></code>, <code class="docutils literal notranslate"><span class="pre">numerical</span></code>, <code class="docutils literal notranslate"><span class="pre">text</span></code></p></td>
 </tr>
 <tr class="row-even"><td><p><strong>Supported Target Semantic Types</strong></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">categorical</span></code></p></td>
@@ -502,7 +503,7 @@ query row, such as an event it belongs to. (default: <code class="docutils liter
   </main>
 </div>
 
-      <script src="../../_static/documentation_options.js?v=d54d176b"></script>
+      <script src="../../_static/documentation_options.js?v=42b64eb4"></script>
       <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
       <script src="../../_static/clipboard.min.js?v=a7894cd8"></script>

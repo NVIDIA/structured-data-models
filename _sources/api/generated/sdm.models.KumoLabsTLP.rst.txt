@@ -28,7 +28,7 @@ Capabilities
 .. list-table::
 
    * - **Supported Input Semantic Types**
-     - ``categorical``, ``numerical``
+     - ``categorical``, ``numerical``, ``text``
 
    * - **Supported Target Semantic Types**
      - ``categorical``
