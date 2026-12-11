@@ -132,7 +132,7 @@ def test_sdpa_backend() -> None:
     [
         FlashAttention3Backend(),
         FP8AttentionBackend(),
-        FP8DynamicAttentionBackend(),
+        FP8QueryScaleAttentionBackend(),
         SageAttentionBackend(),
     ],
 )
@@ -415,11 +415,15 @@ def test_fp8_attention_backend_query_scale() -> None:
     dynamic = AttentionBackend.from_registry("fp8")
 
     with torch.inference_mode():
-        expected = backend.forward(query, query_scale=None, **options)
+        expected = cast(
+            Tensor, backend.forward(query, query_scale=None, **options)
+        )
         torch.testing.assert_close(
             actual=dynamic.forward(query, query_scale=query_scale, **options),
             expected=expected,
         )
-        out = backend.forward(query, query_scale=query_scale, **options)
+        out = cast(
+            Tensor, backend.forward(query, query_scale=query_scale, **options)
+        )
 
     assert not out.equal(expected)
