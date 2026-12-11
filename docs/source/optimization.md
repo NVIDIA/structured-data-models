@@ -1,5 +1,8 @@
 # Inference Optimization
 
+By default, an {py:class}`~sdm.models.ICLModel` runs in FP32 using PyTorch's standard scaled dot-product attention so that it works across CPUs and GPUs.
+On NVIDIA GPUs, inference latency and memory use can be reduced without changing the [in-context learning](icl) workflow by opting into lower-precision compute and specialized kernels where supported.
+
 ## Attention Backends
 
 Pass `attention_backend` when creating a model to choose the kernel that computes attention:
