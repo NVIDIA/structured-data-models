@@ -23,15 +23,12 @@ from sdm.cache import Cache
 from sdm.models._huggingface import download_checkpoint
 from sdm.models.base import ICLModel
 from sdm.models.chronos2.util import rollout_quantiles
-from sdm.models.chronos3.block import Chronos3Block
 from sdm.models.chronos3.ckpt import remap_ckpt
+from sdm.models.chronos3.frame import FrameEmbedding
+from sdm.models.chronos3.head import QUANTILES, QuantileHead
+from sdm.models.chronos3.icl import ICLBlock
 from sdm.models.chronos3.recipe import default_recipe
-from sdm.models.chronos3.util import (
-    QUANTILES,
-    frame_features,
-    quantile_increments,
-)
-from sdm.nn import ResidualMLP, RMSNorm
+from sdm.nn import ResidualMLP, RevIN
 from sdm.tensor.table import TableSchema
 
 
@@ -249,8 +246,6 @@ class Chronos3(ICLModel):
 
 
 class _Chronos3(torch.nn.Module):
-    increments: Tensor
-
     def __init__(
         self,
         channels: int = 1024,
@@ -286,31 +281,24 @@ class _Chronos3(torch.nn.Module):
         self.no_text_token = torch.nn.Parameter(
             torch.zeros(channels, **factory_kwargs)
         )
-        self.frame_embedding = ResidualMLP(
-            in_channels=11,
+        self.frame_embedding = FrameEmbedding(
+            channels=channels,
             hidden_channels=hidden_channels,
-            out_channels=channels,
-            activation=SiLU(),
             **factory_kwargs,
         )
-        self.blocks = torch.nn.ModuleList(
-            Chronos3Block(
-                channels=channels,
-                hidden_channels=hidden_channels,
-                num_heads=num_heads,
-                **factory_kwargs,
-            )
-            for _ in range(num_layers)
-        )
-        self.norm = RMSNorm(channels, eps=1e-6, **factory_kwargs)
-        self.head = ResidualMLP(
-            in_channels=channels,
+        self.icl_block = ICLBlock(
+            channels=channels,
+            num_layers=num_layers,
+            num_heads=num_heads,
             hidden_channels=hidden_channels,
-            out_channels=len(QUANTILES) * patch_size,
-            activation=SiLU(),
             **factory_kwargs,
         )
-        self.register_buffer("increments", quantile_increments().to(device))
+        self.head = QuantileHead(
+            channels=channels,
+            hidden_channels=hidden_channels,
+            patch_size=patch_size,
+            **factory_kwargs,
+        )
 
     def forward(
         self,
@@ -364,9 +352,7 @@ class _Chronos3(torch.nn.Module):
 
         # Normalize each series by its observed context values:
         context = context[..., -self.context_length :].float()
-        loc = context.nanmean(dim=-1, keepdim=True).nan_to_num(0.0)
-        scale = (context - loc).square().nanmean(dim=-1, keepdim=True)
-        scale = scale.sqrt().nan_to_num(1.0)
+        loc, scale = (t.float() for t in RevIN.stats(context, correction=0))
         # Constant series normalize to exactly zero:
         observed = ~context.isnan()
         high = context.where(observed, -torch.inf).amax(dim=-1, keepdim=True)
@@ -406,12 +392,7 @@ class _Chronos3(torch.nn.Module):
         )  # [G, V, N]
 
         # Prepend two no-text tokens and a frame token, and insert [REG]:
-        frame = frame_features(
-            context.flatten(0, 1),
-            loc.flatten(0, 1),
-            scale.flatten(0, 1),
-        ).view(num_groups, num_series, -1)
-        frame = self.frame_embedding(frame)
+        frame = self.frame_embedding(context, loc, scale)  # [G, V, C]
         no_text = self.no_text_token.expand_as(frame)
         reg = self.reg_token.expand_as(frame)
         x = torch.cat(
@@ -445,34 +426,15 @@ class _Chronos3(torch.nn.Module):
         # Logarithmic query scaling by the attended keys except forecasts:
         time_len = keep[..., :-num_output_patches].sum(dim=-1)
 
-        context_positions = slice(3, 3 + num_patches)
-        for block in self.blocks[:-1]:
-            x = block(
-                x,
-                keep=keep,
-                pos=pos,
-                time_len=time_len,
-                context=context_positions,
-            )
-        x = self.blocks[-1](  # Only forecast positions.
+        x = self.icl_block(
             x,
             keep=keep,
             pos=pos,
             time_len=time_len,
-            context=context_positions,
+            context=slice(3, 3 + num_patches),
             num_queries=num_output_patches,
         )
-        x = self.norm(x)
-
-        out = self.head(x).float()  # [G, V, N_out, Q * P]
-        out = out.unflatten(-1, (len(QUANTILES), self.patch_size))
-        out = out.transpose(-3, -2).flatten(-2)  # [G, V, Q, N_out * P]
-        median = QUANTILES.index(0.5)
-        center = out[..., median : median + 1, :]
-        steps = F.softplus(out) * self.increments[:, None]
-        upper = center + steps[..., median + 1 :, :].cumsum(dim=-2)
-        lower = center - steps[..., :median, :].flip(-2).cumsum(-2).flip(-2)
-        out = torch.cat([lower, center, upper], dim=-2)
+        out = self.head(x)  # [G, V, Q, N_out * P]
         out = out.sinh() * scale[..., None] + loc[..., None]
         out = out.cummax(dim=-2).values[..., :num_queries]
         return out.reshape(*shape, *out.shape[-2:])

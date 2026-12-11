@@ -5,37 +5,58 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import math
+from typing import Any
 
 import torch
 from torch import Tensor
+from torch.nn import SiLU
 
-QUANTILES = (
-    0.001,
-    0.005,
-    *[i / 100 for i in range(1, 100)],
-    0.995,
-    0.999,
-)
+from sdm.nn import ResidualMLP
 
 
-def quantile_increments() -> Tensor:  # [Q]
-    """Scales of the softplus increments from the median quantile.
+class FrameEmbedding(ResidualMLP):
+    """Embedding of the level, scale and recent spread of each series."""
 
-    The scales are gaps of standard normal quantiles, and positive increments
-    keep predicted quantiles from crossing.
-    """
-    levels = torch.tensor(QUANTILES, dtype=torch.float64)
-    gaps = torch.special.ndtri(levels).diff() / math.log(2.0)
-    median = QUANTILES.index(0.5)
-    return torch.cat([gaps[:median], gaps.new_zeros(1), gaps[median:]]).float()
+    def __init__(
+        self,
+        channels: int,
+        hidden_channels: int,
+        device: torch.device | str | None = None,
+        dtype: torch.dtype | None = None,
+    ) -> None:
+        factory_kwargs: dict[str, Any] = {"device": device, "dtype": dtype}
+        super().__init__(
+            in_channels=11,
+            hidden_channels=hidden_channels,
+            out_channels=channels,
+            activation=SiLU(),
+            **factory_kwargs,
+        )
+
+    def forward(  # ty: ignore[invalid-method-override]
+        self,
+        context: Tensor,  # [..., T]
+        loc: Tensor,  # [..., 1]
+        scale: Tensor,  # [..., 1]
+    ) -> Tensor:  # [..., C]
+        """The forward pass.
+
+        Args:
+            context: The context values with shape ``[..., T]``.
+            loc: The location of each series with shape ``[..., 1]``.
+            scale: The scale of each series with shape ``[..., 1]``.
+        """
+        features = _frame_features(
+            context.flatten(0, -2), loc.flatten(0, -2), scale.flatten(0, -2)
+        )
+        return super().forward(features.view(*context.shape[:-1], -1))
 
 
-def frame_features(
+def _frame_features(
     context: Tensor,  # [N, T]
     loc: Tensor,  # [N, 1]
     scale: Tensor,  # [N, 1]
 ) -> Tensor:  # [N, 11]
-    """The level and scale of each row, and the spread of its last windows."""
     degenerate = (scale < 1e-3).float()
     scale = scale.clamp(min=1e-3)
     features = [
