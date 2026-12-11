@@ -125,6 +125,7 @@ class KumoTabular(ICLModel):
     supports_context_only_columns: ClassVar[bool] = False
     supports_related_tables: ClassVar[bool] = False
     attention_groups: ClassVar[tuple[str, ...]] = ("icl", "row_embedding")
+    supports_seqused: ClassVar[bool] = False
 
     paper: ClassVar[str] = "https://arxiv.org/abs/2611.23001"
     source: ClassVar[str] = (
