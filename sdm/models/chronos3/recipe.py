@@ -23,5 +23,6 @@ def default_recipe() -> sp.Recipe:  # noqa: D103
             sp.AverageEstimators(),
             sp.ClipNonnegative(),
             sp.RoundIntegers(),
+            sp.ZeroUnobserved(),
         ),
     )

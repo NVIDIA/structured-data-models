@@ -260,11 +260,7 @@ class Chronos3(ICLModel):
             out = self.model(context, query)  # [..., V, Q, R_query]
             if cross_learning:
                 out = out.unflatten(-3, shape)
-            # Forecast zero for targets without observed context values:
-            unobserved = ~y.isfinite().any(dim=-2)  # [..., Y]
-            out = out[..., : y.size(-1), :, :]
-            out = out.masked_fill(unobserved[..., None, None], 0.0)
-            out = out.movedim(-1, -3).flatten(-2)  # [..., R_query, Y * Q]
+            out = out[..., : y.size(-1), :, :].movedim(-1, -3).flatten(-2)
 
         return TableTensor(
             columns={
