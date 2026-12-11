@@ -9,12 +9,6 @@ from sdm.nn.attention_backend import AttentionBackend
 
 MIN_CONTEXT_ROWS = 4096
 
-# The key/value cache format that each 8-bit attention backend reads.
-KV_CACHE_FORMATS = {
-    "fp8": {"icl": "fp8_per_head"},
-    "sage": {"icl": "int8_key_fp8_value"},
-}
-
 
 def use_8bit_attention(context_rows: int) -> bool:
     return context_rows >= MIN_CONTEXT_ROWS

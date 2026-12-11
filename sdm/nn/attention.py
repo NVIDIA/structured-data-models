@@ -14,9 +14,7 @@ from torch.nn import Linear
 from sdm._memory import chunk_memory_limit
 from sdm.cache import (
     KVCacheEntry,
-    KVCacheFormat,
     QuantizedTensor,
-    Unquantized,
     _fp8_scale,
 )
 from sdm.nn import QueryScaling
@@ -43,10 +41,9 @@ class SDPA(torch.nn.Module):
         dropout: Attention dropout probability.
         attention_backend: The attention backend, or its name: ``"torch"``
             (default), ``"fa3"`` for FlashAttention-3 on Hopper with FP16/BF16
-            inputs, ``"fp8"`` for FP8 attention on keys and values quantized
-            with one scale per head, ``"fp8_dynamic"`` for ``"fp8"`` with
-            query scales computed per call, or ``"sage"`` for INT8/FP8
-            attention on keys and values quantized as
+            inputs, ``"fp8"`` or ``"fp8_query_scale"`` for FP8 attention
+            on keys and values quantized with one scale per head, or
+            ``"sage"`` for INT8/FP8 attention on keys and values quantized as
             ``"int8_key_fp8_value"``.
     """
 
@@ -384,7 +381,6 @@ class Attention(torch.nn.Module):
         *,
         is_causal: bool = False,
         return_key_value: Literal[False] = False,
-        kv_cache_format: KVCacheFormat | None = None,
     ) -> Tensor: ...
 
     @overload
@@ -398,8 +394,7 @@ class Attention(torch.nn.Module):
         key_pos: Tensor | None = None,
         *,
         is_causal: bool = False,
-        return_key_value: Literal[True],
-        kv_cache_format: KVCacheFormat | None = None,
+        return_key_value: Literal[True, "temporary"],
     ) -> tuple[Tensor, KVCacheEntry]: ...
 
     @overload
@@ -413,8 +408,7 @@ class Attention(torch.nn.Module):
         key_pos: Tensor | None = None,
         *,
         is_causal: bool = False,
-        return_key_value: bool,
-        kv_cache_format: KVCacheFormat | None = None,
+        return_key_value: bool | Literal["temporary"],
     ) -> Tensor | tuple[Tensor, KVCacheEntry]: ...
 
     def forward(
@@ -427,8 +421,7 @@ class Attention(torch.nn.Module):
         key_pos: Tensor | None = None,
         *,
         is_causal: bool = False,
-        return_key_value: bool = False,
-        kv_cache_format: KVCacheFormat | None = None,
+        return_key_value: bool | Literal["temporary"] = False,
     ) -> Tensor | tuple[Tensor, KVCacheEntry]:  # [..., Q, C]
         r"""The forward pass.
 
@@ -453,12 +446,10 @@ class Attention(torch.nn.Module):
                 ``key_transform``.
             is_causal: Apply an upper-left causal attention mask.
             return_key_value: Whether to return the key and value projections
-                alongside the attention output. A
-                :class:`~sdm.cache.KVCacheEntry` ``key_value`` is returned as
-                is.
-            kv_cache_format: The storage format of the computed key and value
-                projections. Attention uses the stored values, as when
-                replaying them.
+                alongside the attention output. ``True`` uses the backend's
+                cache format. Use ``"temporary"`` for unquantized projections
+                reused within the current call. An existing
+                :class:`~sdm.cache.KVCacheEntry` is returned as is.
 
         Returns:
             Tensor with shape ``[..., Q, C]`` when ``return_key_value`` is
@@ -517,7 +508,9 @@ class Attention(torch.nn.Module):
             # CUDA autocast runs RMSNorm in fp32, so cast explicitly before
             # caching: https://github.com/pytorch/pytorch/blob/v2.13.0/aten/src/ATen/autocast_mode.h#L875
             entry = KVCacheEntry(key=key.to(value.dtype), value=value)
-            entry = (kv_cache_format or Unquantized()).quantize(entry)
+            kv_cache_format = self.sdpa.backend.kv_cache_format
+            if return_key_value is True and kv_cache_format is not None:
+                entry = kv_cache_format.quantize(entry)
         else:
             entry = KVCacheEntry(key=key, value=value)
         key, value = entry.key, entry.value
@@ -690,7 +683,6 @@ class TransformerBlock(torch.nn.Module):
         *,
         is_causal: bool = False,
         return_key_value: Literal[False] = False,
-        kv_cache_format: KVCacheFormat | None = None,
         batch_size_limit: int | Literal["auto"] | None = None,
         out: Tensor | None = None,
     ) -> Tensor: ...
@@ -706,8 +698,7 @@ class TransformerBlock(torch.nn.Module):
         key_pos: Tensor | None = None,
         *,
         is_causal: bool = False,
-        return_key_value: Literal[True],
-        kv_cache_format: KVCacheFormat | None = None,
+        return_key_value: Literal[True, "temporary"],
         batch_size_limit: int | Literal["auto"] | None = None,
         out: Tensor | None = None,
     ) -> tuple[Tensor, KVCacheEntry]: ...
@@ -723,8 +714,7 @@ class TransformerBlock(torch.nn.Module):
         key_pos: Tensor | None = None,
         *,
         is_causal: bool = False,
-        return_key_value: bool,
-        kv_cache_format: KVCacheFormat | None = None,
+        return_key_value: bool | Literal["temporary"],
         batch_size_limit: int | Literal["auto"] | None = None,
         out: Tensor | None = None,
     ) -> Tensor | tuple[Tensor, KVCacheEntry]: ...
@@ -739,8 +729,7 @@ class TransformerBlock(torch.nn.Module):
         key_pos: Tensor | None = None,
         *,
         is_causal: bool = False,
-        return_key_value: bool = False,
-        kv_cache_format: KVCacheFormat | None = None,
+        return_key_value: bool | Literal["temporary"] = False,
         batch_size_limit: int | Literal["auto"] | None = None,
         out: Tensor | None = None,
     ) -> Tensor | tuple[Tensor, KVCacheEntry]:  # [..., Q, C]
@@ -767,10 +756,9 @@ class TransformerBlock(torch.nn.Module):
                 ``key_transform``.
             is_causal: Apply an upper-left causal attention mask.
             return_key_value: Whether to return the computed key and value
-                projections alongside the block output.
-            kv_cache_format: The storage format of the returned key and value
-                projections. Attention uses the stored values, as when
-                replaying them.
+                projections alongside the block output. ``True`` uses the
+                backend's cache format. Use ``"temporary"`` for unquantized
+                projections reused within the current call.
             batch_size_limit: Maximum number of batch elements processed at
                 once. Only an integer limit applies in compiled code, which
                 would otherwise recompile when the number of chunks changes.
@@ -808,7 +796,6 @@ class TransformerBlock(torch.nn.Module):
                 key_pos=key_pos,
                 is_causal=is_causal,
                 return_key_value=return_key_value,
-                kv_cache_format=kv_cache_format,
                 out=out,
             )
 
@@ -863,7 +850,6 @@ class TransformerBlock(torch.nn.Module):
                 key_pos=key_pos,
                 is_causal=is_causal,
                 return_key_value=return_key_value,
-                kv_cache_format=kv_cache_format,
                 out=out,
             )
 
@@ -891,7 +877,6 @@ class TransformerBlock(torch.nn.Module):
                 key_pos=_chunk(key_pos, batch_shape, 1, start, end),
                 is_causal=is_causal,
                 return_key_value=return_key_value,
-                kv_cache_format=kv_cache_format,
                 out=flat_out[start:end] if flat_out is not None else None,
             )
 
@@ -947,8 +932,7 @@ class TransformerBlock(torch.nn.Module):
         key_pos: Tensor | None = None,
         *,
         is_causal: bool = False,
-        return_key_value: bool = False,
-        kv_cache_format: KVCacheFormat | None = None,
+        return_key_value: bool | Literal["temporary"] = False,
         out: Tensor | None = None,
     ) -> Tensor | tuple[Tensor, KVCacheEntry]:  # [..., Q, C]
 
@@ -971,7 +955,6 @@ class TransformerBlock(torch.nn.Module):
             key_pos=key_pos,
             is_causal=is_causal,
             return_key_value=return_key_value,
-            kv_cache_format=kv_cache_format,
         )
         del key_value
 

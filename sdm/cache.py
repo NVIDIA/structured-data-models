@@ -370,9 +370,6 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
         **kwargs: object,
     ) -> None:
         self._mode = Cache.Mode.record
-        self._kv_cache_format = cast(
-            Mapping[str, KVCacheFormat], kwargs.pop("kv_cache_format", {})
-        )
         self._items: dict[Hashable, object] = dict(*args, **kwargs)
         # The dimensions of entries that follow the table; see `_record`.
         self._dims: dict[Hashable, Mapping[int, int]] = {}
@@ -386,11 +383,6 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
     def is_replaying(self) -> bool:
         r"""Whether the cache is in replaying mode."""
         return self._mode == Cache.Mode.replay
-
-    @property
-    def kv_cache_format(self) -> Mapping[str, KVCacheFormat]:
-        r"""The storage format of key/value projections by layer group."""
-        return self._kv_cache_format
 
     def size(self) -> int:
         r"""The size in bytes of tensor data stored in this cache."""
@@ -557,7 +549,6 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
         out = self.__class__(
             {key: _apply(value) for key, value in self.items()}
         )
-        out._kv_cache_format = self._kv_cache_format
         out._mode = self._mode
         out._dims = dict(self._dims)
         return out

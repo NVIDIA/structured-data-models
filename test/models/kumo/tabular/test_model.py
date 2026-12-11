@@ -3,6 +3,7 @@
 
 import copy
 import pickle
+from collections.abc import Mapping
 from typing import Any, ClassVar, Literal, cast
 
 import pandas as pd
@@ -20,6 +21,7 @@ from sdm import (
     Stype,
     TableTensor,
 )
+from sdm.cache import Float8PerHead, Int8KeyFloat8Value, KVCacheFormat
 from sdm.models import Callback, CompilationConfig, KumoTabular
 from sdm.nn.attention_backend import AttentionBackend, TorchAttentionBackend
 from sdm.testing import onlyCUDA, onlyMPS
@@ -29,11 +31,16 @@ def _build(
     task: Literal["classification", "regression"],
     size: Literal["small", "medium", "large"],
     compilation_config: CompilationConfig | None = None,
+    *,
+    attention_backend: str
+    | AttentionBackend
+    | Mapping[str, str | AttentionBackend] = "torch",
 ) -> KumoTabular:
     model = KumoTabular(
         task=task,
         size=size,
         pretrained=False,
+        attention_backend=attention_backend,
         compilation_config=compilation_config,
     )
     # Residual branches are zero-initialized, so an untrained model maps every
@@ -276,13 +283,16 @@ def test_estimator_batching(
 
 
 @pytest.mark.parametrize(
-    "kv_cache_format", [None, "fp8_per_head", "int8_key_fp8_value"]
+    "kv_cache_format", [None, Float8PerHead(), Int8KeyFloat8Value()]
 )
 def test_fit_predict(
-    cls_model: KumoTabular,
-    reg_model: KumoTabular,
-    kv_cache_format: str | None,
+    size: Literal["small", "medium", "large"],
+    kv_cache_format: KVCacheFormat | None,
 ) -> None:
+    backend = TorchAttentionBackend()
+    backend.kv_cache_format = kv_cache_format
+    cls_model = _build("classification", size, attention_backend=backend)
+    reg_model = _build("regression", size, attention_backend=backend)
     x_context, x_query = _features()
     for num_classes in (3, 11):
         target = _cls_target(num_classes)
@@ -298,7 +308,6 @@ def test_fit_predict(
             y=target,
             recipe=_recipe(),
             generator=torch.Generator().manual_seed(0),
-            kv_cache_format=kv_cache_format,
         )
         actual = cls_model.predict(x_query)
 
@@ -317,7 +326,6 @@ def test_fit_predict(
         x=x_context,
         y=target,
         recipe=recipe,
-        kv_cache_format=kv_cache_format,
     )
     actual = reg_model.predict(x_query)
 
@@ -333,18 +341,22 @@ def test_fit_predict(
 @pytest.mark.parametrize("size", ["small", "medium"])
 @pytest.mark.parametrize(
     ("kv_cache_format", "attention_backend"),
-    [("fp8_per_head", "fp8"), ("int8_key_fp8_value", "sage")],
+    [(Float8PerHead(), "fp8_query_scale"), (Int8KeyFloat8Value(), "sage")],
 )
 def test_fit_predict_quantized_attention_backend(
     size: Literal["small", "medium"],
-    kv_cache_format: str,
+    kv_cache_format: KVCacheFormat,
     attention_backend: str,
 ) -> None:
     pytest.importorskip("triton")
     capability = torch.cuda.get_device_capability()
     if capability not in {(8, 9), (9, 0), (12, 0), (12, 1)}:
         pytest.skip(f"{attention_backend!r} does not support this GPU")
-    model = _build("regression", size).cuda()
+    backend = TorchAttentionBackend()
+    backend.kv_cache_format = kv_cache_format
+    model = _build(
+        "regression", size, attention_backend={"icl": backend}
+    ).cuda()
     quantized_model = KumoTabular(
         task="regression",
         size=size,
@@ -360,14 +372,12 @@ def test_fit_predict_quantized_attention_backend(
         x=x[:200],
         y=y[:200],
         recipe=_recipe(),
-        kv_cache_format={"icl": kv_cache_format},
     )
     expected = model.predict(x[200:])
     quantized_model.fit(
         x=x[:200],
         y=y[:200],
         recipe=_recipe(),
-        kv_cache_format={"icl": kv_cache_format},
     )
     actual = quantized_model.predict(x[200:])
 
@@ -794,9 +804,12 @@ def test_compile_predict_category_counts() -> None:
 @pytest.mark.usefixtures("compilation")
 def test_compile_predict_offloaded_fp8_cache() -> None:
     counter = CompileCounter()
+    backend = TorchAttentionBackend()
+    backend.kv_cache_format = Float8PerHead()
     model = _build(
         "regression",
         "small",
+        attention_backend=backend,
         compilation_config=CompilationConfig(
             torch_compile_kwargs={"backend": counter, "fullgraph": True}
         ),
@@ -808,7 +821,6 @@ def test_compile_predict_offloaded_fp8_cache() -> None:
         x=x[:40],
         y=torch.randn(40, 1, device="cuda"),
         num_estimators=2,
-        kv_cache_format="fp8_per_head",
     )
 
     reference = _uncompiled(model)

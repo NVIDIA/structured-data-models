@@ -39,7 +39,6 @@ from benchmark.tabular.finetune import (
     kumo_small_binary_epochs,
 )
 from benchmark.tabular.fp8 import (
-    KV_CACHE_FORMATS,
     MIN_CONTEXT_ROWS,
     set_attention_backend,
     use_8bit_attention,
@@ -267,7 +266,6 @@ class SDMModel(AbstractTorchModel, abc.ABC):
                     num_estimators=num_estimators,
                     estimator_batch_size=self._estimator_batch_size(x_context),
                     generator=generator,
-                    kv_cache_format=KV_CACHE_FORMATS.get(self._backend),
                 )
             return
 

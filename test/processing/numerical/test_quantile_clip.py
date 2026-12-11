@@ -11,31 +11,36 @@ from sdm.testing import withCUDA
 
 @withCUDA
 def test_clip_quantiles_bounds_and_transform(device: torch.device) -> None:
+    nan = float("nan")
+    inf = float("inf")
     inp = torch.tensor(
         [
             [0.0, 10.0],
             [1.0, 20.0],
             [2.0, 30.0],
             [100.0, 40.0],
+            [nan, nan],
+            [-inf, -inf],
+            [inf, inf],
         ],
         device=device,
     )
 
-    processor = ClipQuantiles(q_low=0.25, q_high=0.75).fit(
+    transformed = ClipQuantiles(q_low=0.25, q_high=0.75).fit_transform(
         TableTensor.from_tensor(inp)
     )
-    expected_bounds = torch.quantile(
-        inp,
-        torch.tensor([0.25, 0.75], device=device),
-        dim=0,
-        keepdim=True,
+    expected = inp.new_tensor(
+        [
+            [0.75, 17.5],
+            [1.0, 20.0],
+            [2.0, 30.0],
+            [26.5, 32.5],
+            [nan, nan],
+            [0.75, 17.5],
+            [26.5, 32.5],
+        ]
     )
-    expected = inp.clamp(min=expected_bounds[0], max=expected_bounds[1])
-
-    assert torch.allclose(processor.lower_bound, expected_bounds[0])
-    assert torch.allclose(processor.upper_bound, expected_bounds[1])
-    transformed = processor.transform(TableTensor.from_tensor(inp)).numerical
-    assert torch.equal(transformed, expected)
+    torch.testing.assert_close(transformed.numerical, expected, equal_nan=True)
 
 
 @withCUDA

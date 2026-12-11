@@ -51,10 +51,11 @@ parser.add_argument(
 )
 parser.add_argument(
     "--attention-backend",
-    choices=("torch", "fp8", "sage"),
+    choices=("torch", "fp8", "fp8_query_scale", "sage"),
     default="torch",
-    help="'fp8' runs FP8 attention and 'sage' SageAttention2++-style INT8 "
-    "attention on datasets large enough to benefit.",
+    help="'fp8' and 'fp8_query_scale' run FP8 attention, and 'sage' runs "
+    "SageAttention2++-style INT8 attention on datasets large enough to "
+    "benefit.",
 )
 parser.add_argument(
     "--compile",

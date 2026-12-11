@@ -22,14 +22,13 @@ from sdm import (
 )
 from sdm._inference import inference_mode
 from sdm._memory import set_pinned_max_round_threshold
-from sdm.cache import Cache, KVCacheFormat
+from sdm.cache import Cache
 from sdm.models.base import Callback, Model
 from sdm.models.base.compile import (
     CompilationConfig,
     _call_compiled_model,
     compile_model,
 )
-from sdm.nn.attention_backend import _per_group
 from sdm.processing.execution import (
     MemberContext,
     MemberQuery,
@@ -69,12 +68,7 @@ class ICLModel(Model):
     #: Whether this model supports additional related context.
     supports_related_tables: ClassVar[bool]
 
-    #: The groups of attention layers in this model.
     attention_groups: ClassVar[tuple[str, ...]] = ()
-
-    #: The dimensions whose sizes compiled predictions may keep dynamic, by
-    #: name, and their index in the query, see
-    #: :class:`~sdm.models.CompilationConfig`.
     supported_dynamic_dims: ClassVar[Mapping[str, int]] = {
         "rows": -2,
         "columns": -1,
@@ -298,7 +292,6 @@ class ICLModel(Model):
         estimator_batch_size: int | None = 1,
         callbacks: Sequence[Callback] | None = None,
         generator: torch.Generator | None = None,
-        kv_cache_format: str | Mapping[str, str] | None = None,
         **kwargs: Any,
     ) -> None:
         r"""Fit and cache in-context examples.
@@ -331,14 +324,6 @@ class ICLModel(Model):
             callbacks: Callbacks applied in sequence to this model call.
             generator: Pseudorandom number generator used for sampling during
                 pre-processing and model execution.
-            kv_cache_format: The format name for keys and values cached
-                for :meth:`predict`, or ``None`` to keep them as computed.
-                To list the supported formats, call
-                ``KVCacheFormat.list_registry()``. Pass a mapping keyed by
-                :attr:`attention_groups` to set per-group formats. Omitted
-                groups keep keys and values as computed. Unknown groups
-                raise a :class:`ValueError`. Models without attention groups
-                accept ``None`` only.
             kwargs: Additional keyword arguments passed to the model.
         """
         if context_only_columns and not self.supports_context_only_columns:
@@ -346,23 +331,7 @@ class ICLModel(Model):
                 f"{self.__class__.__name__!r} does not support context-only "
                 "columns"
             )
-        if kv_cache_format is not None and not self.attention_groups:
-            raise ValueError(
-                f"{self.__class__.__name__!r} does not support K/V cache "
-                "formats"
-            )
-
         callbacks = () if callbacks is None else callbacks
-        names: dict[str, str | None] = _per_group(
-            value=kv_cache_format,
-            groups=self.attention_groups,
-            default=None,
-        )
-        kv_cache_formats = {
-            group: KVCacheFormat.from_registry(name)
-            for group, name in names.items()
-        }
-
         self.clear()
 
         recipe_execution = RecipeExecution(
@@ -426,7 +395,6 @@ class ICLModel(Model):
                     ),
                     class_values=class_values[batch],
                     categorical_mask=categorical_mask,
-                    kv_cache_format=kv_cache_formats,
                 )
                 self._forward(
                     x_context=context.x,
@@ -471,7 +439,6 @@ class ICLModel(Model):
         r"""Predict unseen query examples.
 
         .. note::
-
             This method requires a prior call to :meth:`fit`.
 
         Args:
@@ -527,10 +494,6 @@ class ICLModel(Model):
                 ).tables,
             )
 
-        recipe_execution = cast(
-            RecipeExecution,
-            self._cache["recipe_execution"],
-        )
         with self._prefetch(
             items=[
                 cast(Cache, self._cache[i])
@@ -548,7 +511,7 @@ class ICLModel(Model):
                     else "inference"
                 ),
             ):
-                queries = recipe_execution.transform(x, related_tables)
+                queries = self._recipe_execution.transform(x, related_tables)
 
             outs: list[TableTensor] = []
             start = 0
@@ -593,13 +556,33 @@ class ICLModel(Model):
                 torch.amp.autocast(x.device.type, enabled=False),
                 inference_mode("grad" if requires_grad else "inference"),
             ):
-                outs = list(recipe_execution.inverse_transform_target(outs))
+                outs = list(
+                    self._recipe_execution.inverse_transform_target(outs)
+                )
 
         with (
             torch.amp.autocast(x.device.type, enabled=False),
             inference_mode("grad" if requires_grad else "inference"),
         ):
-            return recipe_execution.transform_output(outs)
+            return self._recipe_execution.transform_output(outs)
+
+    @property
+    def _recipe_execution(self) -> RecipeExecution:
+        if self._cache is None:
+            raise RuntimeError(
+                f"{self.__class__.__name__!r} not yet fitted. Make sure to "
+                f"call '{self.__class__.__name__}.fit()' before."
+            )
+        return cast(RecipeExecution, self._cache["recipe_execution"])
+
+    @property
+    def recipe(self) -> Recipe:
+        r"""The fitted recipe.
+
+        .. note::
+            This property requires a prior call to :meth:`fit`.
+        """
+        return self._recipe_execution.recipe
 
     # Compiled Predictions ####################################################
 

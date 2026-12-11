@@ -16,9 +16,11 @@ from sdm._kernels.sage_attention import (
 )
 from sdm._kernels.sdpa import sdpa
 from sdm.cache import (
+    Float8PerHead,
     Float8Tensor,
     Int8KeyFloat8Value,
     Int8Tensor,
+    KVCacheFormat,
     QuantizedTensor,
 )
 
@@ -30,10 +32,13 @@ class AttentionBackend(abc.ABC):
     r"""Base class for attention kernels of an attention layer.
 
     Attributes:
+        kv_cache_format: Storage format for cached key and value projections.
+            ``None`` keeps the projections as computed.
         use_query_scale: Whether fit stores a query scale for this layer and
             :meth:`forward` uses it.
     """
 
+    kv_cache_format: KVCacheFormat | None = None
     use_query_scale: bool = False
     _registry: ClassVar[dict[str, type["AttentionBackend"]]] = {}
 
@@ -377,23 +382,13 @@ def _math_attention(
 class FP8AttentionBackend(AttentionBackend):
     r"""Attention backend with FP8 (E4M3) matrix multiplications.
 
-    It reads keys and values quantized with ``Float8PerHead`` and quantizes
-    queries with one scale per batch element and head, taken from
-    ``query_scale`` or computed per call. It runs on GPUs with compute
-    capability 8.9, 9.0, 12.0 or 12.1 and 32, 64, 128 or 256 channels per
-    head, and declines masks, padding, causal attention, dropout and
-    gradients.
-
-    Args:
-        use_query_scale: Whether to use supplied query scales when available.
-            Reusing per-head scales from context rows keeps query quantization
-            independent of which prediction rows are batched together. See the
-            `"Attention Quantization for Tabular Foundation Models"
-            <https://arxiv.org/abs/2609.13031>`_ paper.
+    It reads keys and values quantized with ``Float8PerHead``. It runs on
+    GPUs with compute capability 8.9, 9.0, 12.0 or 12.1 and 32, 64, 128 or
+    256 channels per head, and declines masks, padding, causal attention,
+    dropout and gradients.
     """
 
-    def __init__(self, use_query_scale: bool = True) -> None:
-        self.use_query_scale = use_query_scale
+    kv_cache_format = Float8PerHead()
 
     def supports(  # noqa: D102
         self,
@@ -456,12 +451,18 @@ class FP8AttentionBackend(AttentionBackend):
         return out.transpose(1, 2)
 
 
-@AttentionBackend.register("fp8_dynamic")
-class FP8DynamicAttentionBackend(FP8AttentionBackend):
-    r"""``FP8AttentionBackend`` with ``use_query_scale=False``."""
+@AttentionBackend.register("fp8_query_scale")
+class FP8QueryScaleAttentionBackend(FP8AttentionBackend):
+    r"""FP8 attention with fitted query scales from
+    `"Attention Quantization for Tabular Foundation Models"
+    <https://arxiv.org/abs/2609.13031>`_.
 
-    def __init__(self) -> None:
-        super().__init__(use_query_scale=False)
+    Reusing per-head scales from context rows keeps query quantization
+    independent of how prediction rows are batched. If no fitted scales are
+    available, compute them per call.
+    """  # noqa: D205
+
+    use_query_scale = True
 
 
 @AttentionBackend.register("sage")
@@ -476,6 +477,8 @@ class SageAttentionBackend(AttentionBackend):
     head, and declines masks, padding, causal attention, dropout and
     gradients.
     """  # noqa: D205
+
+    kv_cache_format = Int8KeyFloat8Value()
 
     def supports(  # noqa: D102
         self,

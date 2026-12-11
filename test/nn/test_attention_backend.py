@@ -22,7 +22,7 @@ from sdm.nn.attention_backend import (
     AttentionBackend,
     FlashAttention3Backend,
     FP8AttentionBackend,
-    FP8DynamicAttentionBackend,
+    FP8QueryScaleAttentionBackend,
     SageAttentionBackend,
     TorchAttentionBackend,
 )
@@ -84,12 +84,14 @@ def test_sdpa_backend() -> None:
     value = torch.randn_like(key)
     sdpa = SDPA(num_query_heads=4, attention_backend=MyAttentionBackend())
     fa3 = SDPA(num_query_heads=4, attention_backend="fa3")
-    fp8_sdpa = SDPA(num_query_heads=4, attention_backend="fp8")
+    fp8_sdpa = SDPA(num_query_heads=4, attention_backend="fp8_query_scale")
 
     assert sdpa(query, key, value).eq(0).all()
     with pytest.raises(RuntimeError, match="FlashAttention3Backend does not"):
         fa3(query, key, value, is_causal=True)
-    with pytest.raises(RuntimeError, match="FP8AttentionBackend does not"):
+    with pytest.raises(
+        RuntimeError, match="FP8QueryScaleAttentionBackend does not"
+    ):
         fp8_sdpa(query, key, value)
     with pytest.raises(ValueError, match="Unsupported attention backend"):
         SDPA(num_query_heads=4, attention_backend="unknown")
@@ -152,7 +154,14 @@ def test_attention_backend_declines_lse(backend: AttentionBackend) -> None:
 
 def test_attention_backend_list_registry() -> None:
     names = AttentionBackend.list_registry()
-    assert {"torch", "fa3", "fp8", "fp8_dynamic", "sage"} <= set(names)
+    assert {"torch", "fa3", "fp8", "fp8_query_scale", "sage"} <= set(names)
+    assert "fp8_dynamic" not in names
+    dynamic = AttentionBackend.from_registry("fp8")
+    calibrated = AttentionBackend.from_registry("fp8_query_scale")
+    assert type(dynamic) is FP8AttentionBackend
+    assert type(calibrated) is FP8QueryScaleAttentionBackend
+    assert not dynamic.use_query_scale
+    assert calibrated.use_query_scale
 
 
 @onlyCUDA
@@ -385,7 +394,7 @@ def test_fp8_attention_backend_query_scale() -> None:
     pytest.importorskip("triton")
     capability = torch.cuda.get_device_capability()
     if capability not in {(8, 9), (9, 0), (12, 0), (12, 1)}:
-        pytest.skip("FP8AttentionBackend does not support this GPU")
+        pytest.skip("FP8QueryScaleAttentionBackend does not support this GPU")
     query = torch.randn(2, 129, 8, 64, device="cuda", dtype=torch.float16)
     key = torch.randn(2, 513, 2, 64, device="cuda", dtype=torch.float16)
     entry = Float8PerHead().quantize(
@@ -402,8 +411,8 @@ def test_fp8_attention_backend_query_scale() -> None:
         "return_lse": False,
     }
     query_scale = torch.full((2, 1, 8, 1), 1e-3, device="cuda")
-    backend = FP8AttentionBackend()
-    dynamic = AttentionBackend.from_registry("fp8_dynamic")
+    backend = AttentionBackend.from_registry("fp8_query_scale")
+    dynamic = AttentionBackend.from_registry("fp8")
 
     with torch.inference_mode():
         expected = backend.forward(query, query_scale=None, **options)
