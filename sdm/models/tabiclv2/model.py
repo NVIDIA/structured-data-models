@@ -24,6 +24,7 @@ from sdm.models.tabiclv2.icl import ICLBlock
 from sdm.models.tabiclv2.recipe import default_recipe
 from sdm.models.tabiclv2.row_embedding import RowEmbedding
 from sdm.nn.attention_backend import AttentionBackend, _per_group
+from sdm.offload import HostWorkspace
 
 
 class TabICLv2(ICLModel):
@@ -140,6 +141,7 @@ class TabICLv2(ICLModel):
     supports_multi_target: ClassVar[bool] = False
     supports_context_only_columns: ClassVar[bool] = False
     supports_related_tables: ClassVar[bool] = False
+    supports_offload: ClassVar[bool] = True
     attention_groups: ClassVar[tuple[str, ...]] = ("icl", "row_embedding")
 
     paper: ClassVar[str] = "https://arxiv.org/abs/2602.11139"
@@ -230,6 +232,8 @@ class TabICLv2(ICLModel):
         related_query_tables: RelatedTables[TableTensor] | None,
         cache: Cache | None,
         generator: torch.Generator | None,
+        *,
+        offload: HostWorkspace | None = None,
         **kwargs: Any,
     ) -> TableTensor:  # [..., R_query, num_classes or 999]
 
@@ -258,9 +262,10 @@ class TabICLv2(ICLModel):
             )
 
         models = self._models_to_run(cache)
+        model_kwargs = {} if offload is None else {"offload": offload}
 
         if classes is None:
-            out = models[Task.regression](x, y, cache=cache)
+            out = models[Task.regression](x, y, cache=cache, **model_kwargs)
             return TableTensor(
                 columns={
                     Stype.numerical: [f"q{i:03d}" for i in range(1, 1000)]
@@ -275,7 +280,11 @@ class TabICLv2(ICLModel):
         if len(classes) > 10:
             models = self.models
         out = models[Task.classification](
-            x, y, cache=cache, num_classes=max(len(classes), 10)
+            x,
+            y,
+            cache=cache,
+            num_classes=max(len(classes), 10),
+            **model_kwargs,
         )
         return TableTensor(
             columns={Stype.numerical: [str(i) for i in classes.tolist()]},
@@ -342,11 +351,18 @@ class _TabICLv2(torch.nn.Module):
         *,
         cache: Cache | None = None,
         num_classes: int | None = None,
+        offload: HostWorkspace | None = None,
     ) -> Tensor:  # [..., R_test, out_channels or num_classes]
         if not y.is_floating_point():
             assert num_classes is not None
 
-        x = self.row_embedding(x, y, num_classes=num_classes, cache=cache)
+        x = self.row_embedding(
+            x,
+            y,
+            num_classes=num_classes,
+            cache=cache,
+            offload=offload,
+        )
         return self.icl_block(
             x=x,
             y=y,

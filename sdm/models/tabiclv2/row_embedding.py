@@ -7,6 +7,8 @@
 # ruff: noqa: D101, D102
 
 import math
+from collections.abc import Sequence
+from functools import partial
 from typing import Any, cast
 
 import torch
@@ -16,8 +18,9 @@ from torch.nn import Embedding, LayerNorm, ModuleList, Parameter
 from sdm.cache import Cache, KVCacheEntry
 from sdm.models.tabiclv2.block import TabICLv2TransformerBlock
 from sdm.nn import InducedTransformerBlock, RotaryEmbedding
-from sdm.nn.attention_backend import AttentionBackend
+from sdm.nn.attention_backend import AttentionBackend, _output_dtype
 from sdm.nn.linear import Linear
+from sdm.offload import HostWorkspace, Site, Step, run_passes
 
 
 class RowEmbedding(torch.nn.Module):
@@ -109,6 +112,7 @@ class RowEmbedding(torch.nn.Module):
         num_classes: int | None = None,
         cache: Cache | None = None,
         generator: torch.Generator | None = None,
+        offload: HostWorkspace | None = None,
     ) -> Tensor:  # [..., R, K * D]
         *B, R, C = x.size()
         R_train = y.size(-1)
@@ -120,7 +124,6 @@ class RowEmbedding(torch.nn.Module):
         shift = 2 ** torch.arange(G, device=x.device)
         index = torch.arange(C, device=x.device)
         index = (index.view(C, 1) + shift.view(1, G)) % C  # [C, G]
-        x = x[..., index]  # [..., R, C, G]
 
         num_digits = 1
         if (
@@ -132,6 +135,19 @@ class RowEmbedding(torch.nn.Module):
             num_digits = len(bases)
             if y.numel() > 0:
                 y = _mixed_radix_digits(y, bases)  # [F, ..., R_train]
+
+        if offload is not None:
+            out = self._forward_offload(
+                x=x,
+                y=y,
+                group=index,
+                num_digits=num_digits,
+                cache=cache,
+                workspace=offload,
+            )
+            return self.norm(out).view(*B, R, K * D)
+
+        x = x[..., index]  # [..., R, C, G]
 
         buffer: Tensor | None = None
         if torch.is_grad_enabled():
@@ -158,12 +174,7 @@ class RowEmbedding(torch.nn.Module):
                 x = self.lin(x, out=buffer[..., K:, :])  # [..., R, C, D]
 
         if y.numel() > 0:
-            if self.y_emb is not None:
-                y_emb = self.y_emb(y).unsqueeze(-2)  # [..., R_train, 1, D]
-            else:
-                assert self.y_lin is not None
-                y_emb = self.y_lin(y.unsqueeze(-1)).unsqueeze(-2)
-
+            y_emb = self._embed_labels(y)  # [..., R_train, 1, D]
             x[..., train_mask, :, :] += y_emb.to(x.dtype)
 
         # Column-wise induced set attention (B * C as the batch axis).
@@ -233,6 +244,95 @@ class RowEmbedding(torch.nn.Module):
             )  # [..., R, K + C, D] or [..., R, K, D]
 
         return self.norm(x).view(*B, R, K * D)  # [..., R, K * D]
+
+    def _embed_labels(
+        self,
+        y: Tensor,  # [..., R_train]
+    ) -> Tensor:  # [..., R_train, 1, D]
+        if self.y_emb is not None:
+            return self.y_emb(y).unsqueeze(-2)
+        assert self.y_lin is not None
+        return self.y_lin(y.unsqueeze(-1)).unsqueeze(-2)
+
+    def _forward_offload(
+        self,
+        x: Tensor,  # [..., R, C]
+        y: Tensor,  # [..., R_train] or [F, ..., R_train]
+        group: Tensor,  # [C, G]
+        num_digits: int,
+        cache: Cache | None,
+        workspace: HostWorkspace,
+    ) -> Tensor:  # [..., R, K, D]
+        *B, R, C = x.size()
+        R_train = y.size(-1)
+        F = num_digits
+        K = self.readout_token.size(-2)
+        D = self.lin.out_features
+        L = len(self.row_layers)
+        readout = x.new_empty((*B, R, K, D), dtype=_output_dtype(x))
+        if F == 1:
+            y = y.unsqueeze(0)  # [F, ..., R_train]
+
+        def embed(index: tuple[int, ...], rows: slice, tokens: Tensor) -> None:
+            tokens = tokens.view(-1, F, K + C, D)  # [N, F, K + C, D]
+            self.lin(x[index][rows][..., group], out=tokens[:, 0, K:, :])
+            tokens[:, 1:, K:, :] = tokens[:, :1, K:, :]
+            if rows.start < R_train:
+                y_emb = self._embed_labels(y[(slice(None), *index, rows)])
+                tokens[:, :, K:, :] += y_emb.transpose(0, 1).to(tokens.dtype)
+
+        def readout_step(
+            index: tuple[int, ...],
+            rows: slice,
+            tokens: Tensor,
+        ) -> None:
+            tokens = tokens.view(-1, F, K + C, D)  # [N, F, K + C, D]
+            if F > 1:
+                tokens[:, 0, K:, :] = tokens[:, :, K:, :].mean(dim=1)
+            tokens[:, 0, :K, :] = self.readout_token.to(tokens.dtype)
+
+        def row_step(
+            i: int,
+            index: tuple[int, ...],
+            rows: slice,
+            tokens: Tensor,
+        ) -> None:
+            tokens = tokens.view(-1, F, K + C, D)[:, 0]  # [N, K + C, D]
+            last = i == L - 1
+            self.row_layers[i](
+                query=tokens[:, :K, :] if last else tokens,
+                key_value=tokens,
+                batch_size_limit="auto",
+                out=readout[index][rows] if last else tokens,
+            )
+
+        col_layers = cast(Sequence[InducedTransformerBlock], self.col_layers)
+        program: list[Step | Site] = [embed]
+        program += [(col_layer, slice(K, None)) for col_layer in col_layers]
+        program += [readout_step, *(partial(row_step, i) for i in range(L))]
+
+        entries = run_passes(
+            program=program,
+            batch_shape=tuple(B),
+            rows=R,
+            context_rows=R_train,
+            row_shape=(K + C, D) if F == 1 else (F, K + C, D),
+            dtype=readout.dtype,
+            device=x.device,
+            workspace=workspace,
+            return_key_value=cache is not None and cache.is_recording,
+        )
+        if cache is not None and entries is not None:
+            for i, entry in enumerate(entries):
+                if F > 1:  # `[..., F, C, I, H, D]` -> `[F, ..., C, I, H, D]`
+                    entry = entry._apply_tensor(lambda t: t.movedim(len(B), 0))
+                # `[E, C, I, H, D]`
+                cache._record(
+                    f"row_embedding.col_layer{i}",
+                    entry,
+                    dims={-3: -5, -1: -4},
+                )
+        return readout
 
 
 def _mixed_radix_bases(num_classes: int, max_classes: int) -> list[int]:
