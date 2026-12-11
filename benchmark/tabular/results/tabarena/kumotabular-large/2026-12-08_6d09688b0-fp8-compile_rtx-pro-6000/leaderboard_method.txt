@@ -1,0 +1,6 @@
+Leaderboard rebuilt from the committed results_per_split.csv files (the raw results.pkl trees of this EC2 run no longer exist).
+Arms: [SDM 16-bit eager] = 2026-12-08_6d09688b0_rtx-pro-6000/eager; [SDM FP8 eager] = fp8 and [SDM FP8 compiled] = fp8_compiled of this run. 816 splits each (51 datasets).
+Method: TabArenaContext().compare(new_results=<the three per-split frames>, only_valid_tasks=True) against the TabArena reference methods, as in benchmark/tabular/tabarena/evaluate.py (default fillna/calibration, Elo 1000 calibration, 95% CI via elo+/elo-).
+Reference pool: the current TabArena release (tabarena 0.1.1.dev20261209013448) with the three methods added after Dec 8 left out (LightPFN-2, FirePFN, LightGBM-Prep-FTE200), which is the pool of the 4b4b1f3d4-no-threshold leaderboard (126 reference methods + the SDM arms).
+Validation: the same procedure on the committed per-split CSVs of 4b4b1f3d4-no-threshold gives 16-bit 1983.5, INT8 1981.9, FP8-dynamic 1975.6, FP8 1974.6 (published 1983.0 / 1981.6 / 1975.4 / 1974.5), CIs within 0.2 of the published ones. With the pool unpinned (those 3 methods included) every value is about 3.7 lower.
+Run on cw-pdx-cs-001 (Slurm cpu partition), no GPU.
