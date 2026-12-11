@@ -23,21 +23,6 @@ def _call_compiled_model(
     cache: Cache | None = None,
     **kwargs: Any,
 ) -> Tensor:  # [..., R, *]
-    r"""Call the model of one task, compiled in place, on a query.
-
-    Marks the sizes of the estimators, rows and columns as dynamic, on the
-    inputs and on the entries of ``cache``, so that the compiled model serves
-    fits on other tables.
-
-    Args:
-        model: The compiled model, which runs a query without rows eagerly.
-        x: The rows.
-        y: The targets of the context rows.
-        cache: The cache of the fitted context.
-        kwargs: Further keyword arguments of the model. Tensors among them
-            hold one value per column, ``[..., C]``; the compiled model
-            specializes on the other values.
-    """
     # Compiled code assumes sizes of zero and one: a query without rows runs
     # uncompiled, and a single row runs as two copies of it, as each row
     # attends to the context only.

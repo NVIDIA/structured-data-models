@@ -555,14 +555,7 @@ class ICLModel(Model):
     # Compiled Predictions ####################################################
 
     def compile(self, **torch_compile_kwargs: Any) -> None:
-        r"""Compile the model of each task in place.
-
-        See :meth:`torch.nn.Module.compile`.
-
-        Args:
-            torch_compile_kwargs: Keyword arguments passed to
-                :func:`torch.compile`. ``dynamic`` defaults to ``False``.
-        """
+        """"""  # noqa: D419
         for model in self.models.values():
             model.compile(**{"dynamic": False, **torch_compile_kwargs})
         self._compiled = True
