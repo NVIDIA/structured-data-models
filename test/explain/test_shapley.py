@@ -12,7 +12,7 @@ from sdm.testing import withCUDA
 
 @withCUDA
 @pytest.mark.parametrize("dtype", [torch.int64, torch.float32])
-@pytest.mark.parametrize("imputer", ["marginal", "baseline"])
+@pytest.mark.parametrize("imputer", ["marginal", "baseline", "missing"])
 def test_shapley_explainer(
     imputer: str,
     dtype: torch.dtype,

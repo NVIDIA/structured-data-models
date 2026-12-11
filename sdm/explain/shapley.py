@@ -79,6 +79,8 @@ class ShapleyExplainer:
         kwargs: Additional keyword arguments passed to
             :class:`shapiq.explainer.TabularExplainer`, *e.g.*, ``imputer``,
             ``index`` or ``max_order``.
+            ``imputer="missing"`` removes columns by setting them to missing
+            values, which the model handles itself.
     """
 
     def __init__(self, **kwargs: Any) -> None:
@@ -107,7 +109,7 @@ class ShapleyExplainer:
         x: TableTensor,
         *,
         output: str,
-        background: TableTensor,
+        background: TableTensor | None = None,
         budget: int,
         generator: torch.Generator | None = None,
     ) -> list[InteractionValues]:
@@ -120,6 +122,7 @@ class ShapleyExplainer:
             output: The name of the predicted column to explain.
             background: The feature tensor of reference rows with shape
                 ``[R_background, D]``, *e.g.*, the in-context examples.
+                Not used by ``imputer="missing"``.
             budget: The budget to use for the approximation.
             generator: Pseudorandom number generator used for sampling column
                 subsets and reference rows.
@@ -143,8 +146,19 @@ class ShapleyExplainer:
                 f"categorical columns only (got {unsupported})"
             )
 
-        data = _to_numpy(background)
+        kwargs: dict[str, Any] = dict(self.kwargs)
+        if kwargs.get("imputer") == "missing":
+            kwargs["imputer"] = "baseline"
+            data = np.full((1, x.size(-1)), np.nan)
+        elif background is None:
+            raise ValueError(
+                f"'background' is required for "
+                f"imputer={kwargs.get('imputer', 'marginal')!r}"
+            )
+        else:
+            data = _to_numpy(background)
         if len(data) == 1:
+            # `shapiq` skips the empty prediction for a single row.
             data = data.repeat(2, axis=0)
 
         num_numerical = len(x.columns[Stype.numerical])
@@ -177,7 +191,7 @@ class ShapleyExplainer:
             data=data,
             categorical_features=list(range(num_numerical, x.size(-1))),
             random_state=random_state,
-            **self.kwargs,
+            **kwargs,
         )
         values = list(explainer.explain_X(_to_numpy(x), budget=budget))
         names = x.columns[Stype.numerical] + x.columns[Stype.categorical]
