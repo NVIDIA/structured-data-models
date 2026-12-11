@@ -168,3 +168,52 @@ def test_compile_predict(
             )
         assert reference._compiled_models is None
     assert counter.frame_count == 1
+
+
+@pytest.mark.parametrize("num_classes", [0, 3])
+def test_offload(num_classes: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SDM_OFFLOAD_ROWS_PER_CHUNK", "2")
+    model = TabFM(
+        task="classification" if num_classes else "regression",
+        pretrained=False,
+    )
+    for parameter in model.parameters():
+        if not parameter.any():
+            torch.nn.init.normal_(parameter, std=0.02)
+
+    x = TableTensor(
+        numerical=torch.randn(31, 3),
+        categorical=CategoricalTensor.from_tensor(torch.randint(2, (31, 2))),
+    )
+    x_context, x_query = x.split(24, dim=0)
+    y_context = torch.randn(24, 1)
+    if num_classes:
+        y_context = torch.arange(24).remainder(num_classes).unsqueeze(-1)
+
+    def run(offload: bool) -> list[torch.Tensor]:
+        kwargs = {"num_estimators": 3, "estimator_batch_size": 2}
+        model.fit(
+            x_context,
+            y_context,
+            generator=torch.Generator().manual_seed(0),
+            offload=offload,
+            **kwargs,
+        )
+        predicted = model.predict(x_query)
+        out = model(
+            x_context,
+            y_context,
+            x_query,
+            generator=torch.Generator().manual_seed(0),
+            offload=offload,
+            **kwargs,
+        )
+        return [predicted.numerical, out.numerical]
+
+    for actual, expected in zip(run(True), run(False), strict=True):
+        torch.testing.assert_close(
+            actual=actual,
+            expected=expected,
+            atol=1e-4,
+            rtol=1e-4,
+        )
