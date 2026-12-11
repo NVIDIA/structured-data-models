@@ -20,7 +20,8 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from functools import partial
 from typing import Any, ClassVar, cast
 
 import torch
@@ -29,10 +30,13 @@ from safetensors.torch import load_file
 from torch import Tensor
 from torch.nn import ReLU
 
-from sdm import Recipe, RelatedTables, Stype, TableTensor, Task
-from sdm.cache import Cache
+from sdm import Recipe, RelatedTables, Stype, TableTensor, Task, TaskLike
+from sdm._memory import split_size
+from sdm.cache import Cache, _mark_dynamic
 from sdm.models._huggingface import download_checkpoint
-from sdm.models.base import ICLModel
+from sdm.models.base import CompilationConfig, ICLModel
+from sdm.models.base.compile import compile_model
+from sdm.models.chronos2.block import Chronos2TransformerBlock
 from sdm.models.chronos2.ckpt import remap_ckpt
 from sdm.models.chronos2.icl import ICLBlock
 from sdm.models.chronos2.recipe import default_recipe
@@ -83,6 +87,11 @@ class Chronos2(ICLModel):
     Args:
         pretrained: Whether to load the pretrained checkpoint.
         device: The device.
+        compilation_config: The settings to compile each forward step of the
+            model with. If ``None``, nothing is compiled. Experimental, see
+            :class:`~sdm.models.CompilationConfig`. ``dynamic_dims`` refers
+            to the time steps (rows) and the variates (columns). A single
+            variate compiles separately.
 
     Additional Forward Parameters:
         cross_learning (bool): Whether examples in a batch will share
@@ -127,8 +136,11 @@ class Chronos2(ICLModel):
         self,
         pretrained: bool = True,
         device: torch.device | str | None = None,
+        compilation_config: CompilationConfig | None = None,
     ) -> None:
-        super().__init__(task=Task.regression)
+        super().__init__(
+            task=Task.regression, compilation_config=compilation_config
+        )
 
         self.model = _Chronos2(device="meta" if pretrained else device)
 
@@ -178,6 +190,31 @@ class Chronos2(ICLModel):
     def default_recipe(self) -> Recipe:
         r""":meta private:"""  # noqa: D415
         return default_recipe()
+
+    @property
+    def models(self) -> dict[TaskLike, torch.nn.Module]:
+        r""":meta private:"""  # noqa: D415
+        return {Task.regression: self.model}
+
+    def _compile_models(
+        self,
+        dynamic_dims: tuple[int, ...] = (-2, -1),
+        **kwargs: Any,
+    ) -> dict[TaskLike, Callable[..., Tensor]]:
+        # The step sees `[B, C, R]`: series, variates and time steps. `B` is
+        # dynamic whenever anything is.
+        dims = (-3, *dynamic_dims) if dynamic_dims else ()
+        compiled_step = partial(
+            _call_compiled_step,
+            self.model,
+            compile_model(
+                partial(self.model._step, mask_patches=True), **kwargs
+            ),
+            dims,
+        )
+        return {
+            Task.regression: partial(self.model, compiled_step=compiled_step)
+        }
 
     def _load_from_pretrained(
         self,
@@ -246,7 +283,7 @@ class Chronos2(ICLModel):
             if cross_learning:
                 context = context.flatten(0, -2)
                 query = query.flatten(0, -2)
-            out = self.model(context, query)
+            out = self._models_to_run(cache)[Task.regression](context, query)
             if cross_learning:
                 out = out.unflatten(-3, shape)
             out = out[..., : y.size(-1), :, :].movedim(-1, -3).flatten(-2)
@@ -312,14 +349,16 @@ class _Chronos2(torch.nn.Module):
         self,
         context: Tensor,  # [..., C, R_context]
         query: Tensor,  # [..., C, R_query]
+        compiled_step: Callable[[Tensor, Tensor], Tensor] | None = None,
     ) -> Tensor:  # [..., C, Q, R_query]
 
+        step = compiled_step or self._step
         prediction_size = remaining = query.size(-1)
         num_output_patches = min(
             math.ceil(remaining / self.patch_size),
             self.max_output_patches,
         )
-        out = self._predict(context, query, num_output_patches)
+        out = step(*self._crop(context, query, num_output_patches))
         remaining -= out.size(-1)
         outs = [out]
 
@@ -351,10 +390,12 @@ class _Chronos2(torch.nn.Module):
             scale = (context - mean).square().nanmean(dim=-1, keepdim=True)
             scale = scale.sqrt().nan_to_num(1.0)
             scale = scale.where(scale != 0, 1e-5)
-            out = self._predict(
-                (context - mean).div_(scale).asinh_(),
-                (query - mean).div_(scale).asinh_(),
-                num_output_patches,
+            out = step(
+                *self._crop(
+                    (context - mean).div_(scale).asinh_(),
+                    (query - mean).div_(scale).asinh_(),
+                    num_output_patches,
+                )
             )
             out.sinh_().mul_(scale.unsqueeze(-1)).add_(mean.unsqueeze(-1))
             out = out.transpose(-4, -3).flatten(-3, -2)
@@ -364,26 +405,42 @@ class _Chronos2(torch.nn.Module):
 
         return torch.cat(outs, dim=-1)[..., :prediction_size]
 
-    def _predict(
+    def _crop(
         self,
         context: Tensor,  # [..., C, R_context]
         query: Tensor,  # [..., C, R_query]
         num_output_patches: int,
+    ) -> tuple[Tensor, Tensor]:
+        # The last `context_length` steps of the context, and the query cut or
+        # padded to `num_output_patches` whole patches.
+        context = context[..., -self.context_length :]
+        query_size = num_output_patches * self.patch_size
+        query = query[..., :query_size]
+        query = F.pad(query, (0, query_size - query.size(-1)), value=torch.nan)
+        return context, query
+
+    def _step(
+        self,
+        context: Tensor,  # [..., C, R_context]
+        query: Tensor,  # [..., C, num_output_patches * patch_size]
+        mask_patches: bool = False,
     ) -> Tensor:  # [..., C, Q, num_output_patches * patch_size]
 
-        context = context[..., -self.context_length :]
+        num_output_patches = query.size(-1) // self.patch_size
         context_mask = ~context.isnan()
         context = context.masked_fill(~context_mask, 0)
-        padding = -context.size(-1) % self.patch_size
+        # Neither `%` nor a negative floor division, which Inductor fails to
+        # generate code for with dynamic sizes.
+        size = context.size(-1)
+        padding = (size + self.patch_size - 1) // self.patch_size
+        padding = padding * self.patch_size - size
         context = F.pad(context, (padding, 0))
         context = context.unflatten(-1, (-1, self.patch_size))
         context_mask = F.pad(context_mask, (padding, 0))
         context_mask = context_mask.unflatten(-1, (-1, self.patch_size))
         context_size = context.size(-2) * self.patch_size
 
-        query_size = num_output_patches * self.patch_size
-        query = query[..., :query_size]
-        query = F.pad(query, (0, query_size - query.size(-1)), value=torch.nan)
+        query_size = query.size(-1)
         query_mask = ~query.isnan()
         query = query.masked_fill(~query_mask, 0)
         query = query.unflatten(-1, (num_output_patches, self.patch_size))
@@ -416,8 +473,9 @@ class _Chronos2(torch.nn.Module):
         )
 
         patch_mask = ~context_mask.any(dim=-1)
-        if not patch_mask.any():  # Pay for device sync here:
-            patch_mask = None
+        # Compiled code always masks, as the branch would depend on the data.
+        if not mask_patches and not patch_mask.any():
+            patch_mask = None  # Pay for device sync here.
         else:
             query_patch_mask = patch_mask.new_zeros(
                 *x.size()[:-2], 1 + num_output_patches
@@ -428,3 +486,60 @@ class _Chronos2(torch.nn.Module):
         out = self.head(x[..., -num_output_patches:, :])
         out = out.unflatten(-1, (len(QUANTILES), self.patch_size))
         return out.transpose(-3, -2).flatten(-2).float()
+
+
+def _call_compiled_step(
+    model: _Chronos2,
+    compiled_step: Callable[..., Tensor],
+    dynamic_dims: tuple[int, ...],
+    context: Tensor,  # [..., C, R_context]
+    query: Tensor,  # [..., C, num_output_patches * patch_size]
+) -> Tensor:  # [..., C, Q, num_output_patches * patch_size]
+    # The compiled step takes `[B, C, R]`: series (and rollout paths),
+    # variates and time steps.
+    batch = context.size()[:-2]
+    context = context.reshape(-1, *context.size()[-2:])
+    query = query.reshape(-1, *query.size()[-2:])
+    # Series are independent of each other: chunks of series, whose size
+    # compiled code cannot choose, bound the memory of attention.
+    patches = math.ceil(context.size(-1) / model.patch_size) + 1
+    patches += query.size(-1) // model.patch_size
+    block = cast(Chronos2TransformerBlock, model.icl_block.group_blocks[0])
+    item_bytes = patches * block.peak_bytes_per_example(
+        element_size=context.element_size(),
+        query_length=context.size(-2),
+    )
+    size = split_size(context.size(0), item_bytes, context.device)
+    outs = [
+        _call_compiled_chunk(compiled_step, dynamic_dims, *chunk)
+        for chunk in zip(context.split(size), query.split(size), strict=True)
+    ]
+    out = outs[0] if len(outs) == 1 else torch.cat(outs)
+    return out.reshape(*batch, *out.size()[-3:])
+
+
+def _call_compiled_chunk(
+    compiled_step: Callable[..., Tensor],
+    dynamic_dims: tuple[int, ...],
+    context: Tensor,  # [B, C, R_context]
+    query: Tensor,  # [B, C, num_output_patches * patch_size]
+) -> Tensor:  # [B, C, Q, num_output_patches * patch_size]
+    # A single series of a single variate runs as two copies of it, for which
+    # Inductor fails to generate code otherwise. Other single series do not,
+    # as copies would double the work of cross learning, which runs all
+    # series as one.
+    series = context.size(0)
+    if series == 1 and context.size(1) == 1 and dynamic_dims:
+        context, query = context.expand(2, -1, -1), query.expand(2, -1, -1)
+    # Compiled code guards strides, also those of sizes of one, which
+    # `contiguous()` keeps.
+    context = context.clone(memory_format=torch.contiguous_format)
+    query = query.clone(memory_format=torch.contiguous_format)
+    for tensor in (context, query):
+        _mark_dynamic(tensor, {-3: -3, -2: -1, -1: -2}, dynamic_dims)
+    # Single steps or patches of the context or the query would compile
+    # graphs of their own; they run in the same compiled code instead, which
+    # always masks the context patches without values.
+    with torch.fx.experimental._config.patch(backed_size_oblivious=True):
+        out = compiled_step(context, query)
+    return out[:series]
