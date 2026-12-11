@@ -38,6 +38,6 @@ Decide by what a column means, not by its name alone, and list each exclusion wi
 ## Splits
 
 - Preserve a split the user supplied.
-- When creating an evaluation split for data with a time order, hold out later rows: context times come before query times, and no context label window extends past the earliest query prediction time.
+- For data with a time order, hold out later rows: context times come before query times, and no context label window extends past the earliest query prediction time. This applies to a supplied date cutoff too: rows just before the cutoff whose label covers a period after it, such as `spend_next_30d` or `units_next_week`, go in neither set. Report how many rows were left out.
 - Keep query labels for scoring only; never pass them as features.
 - Keep context and query schemas identical: same columns, order and semantic types. Build both from one DataFrame or one `TableTensor` split by a boolean mask so categorical columns share categories.

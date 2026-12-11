@@ -79,20 +79,25 @@ The task table has one row per prediction and needs three kinds of column:
 - A `datetime` prediction time, given in `task_time_column`.
 - The target: `categorical` for classification, including integer class labels, and `numerical` for regression.
 
-Build the task table once from all rows, then split it with a boolean mask, as [data preparation](data-prep.md) describes. Keep row keys such as `task_id` out of the task table and in their own array: a numerical key would become a feature, and a column present only in the query breaks the shared schema.
+Build the task table once from all rows, then split it with boolean masks, as [data preparation](data-prep.md) describes. Keep row keys such as `task_id` out of the task table and in their own array: a numerical key would become a feature, and a column present only in the query breaks the shared schema.
+
+A context label must be fully observed before the earliest query time. Temporal sampling only filters related rows; it does not remove outcomes inside a context row's label window. Keep only context rows whose label window ends by the first query time, and leave rows whose window overlaps the holdout out of both sets. Report how many rows were left out.
 
 ```python
 target = "spend_next_30d"
+label_window = pd.Timedelta(days=30)
+first_query_time = pd.Timestamp("2025-04-01")
 task_df["cutoff_date"] = pd.to_datetime(task_df["cutoff_date"])
-is_context = (task_df["cutoff_date"] < "2025-04-01").to_numpy()
-query_ids = task_df.loc[~is_context, "task_id"].to_numpy()
+is_query = (task_df["cutoff_date"] >= first_query_time).to_numpy()
+is_context = (task_df["cutoff_date"] + label_window <= first_query_time).to_numpy()
+query_ids = task_df.loc[is_query, "task_id"].to_numpy()
 
 task_table = sdm.TableTensor.from_pandas(
     df=task_df[["user_id", "cutoff_date", target]],
     stypes={"user_id": "id", "cutoff_date": "datetime", target: "numerical"},
 )
-mask = torch.tensor(is_context)
-context, query = task_table[mask], task_table[~mask]
+context = task_table[torch.tensor(is_context)]
+query = task_table[torch.tensor(is_query)]
 
 sample_kwargs = {
     "task_link": {
