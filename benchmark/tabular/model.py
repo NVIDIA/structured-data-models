@@ -468,13 +468,10 @@ class SDMTabICLv2Model(SDMModel):
         device: torch.device,
         compile: bool = False,
     ) -> sdm.models.TabICLv2:
-        return sdm.models.TabICLv2(
-            task=task,
-            device=device,
-            compilation_config=sdm.models.CompilationConfig()
-            if compile
-            else None,
-        )
+        model = sdm.models.TabICLv2(task=task, device=device)
+        if compile:
+            model.compile()
+        return model
 
 
 def _load_kumo_network(
@@ -534,15 +531,14 @@ class SDMKumoTabularModel(SDMModel):
             size=cls.size,
             pretrained=False,
             device="meta",
-            compilation_config=sdm.models.CompilationConfig()
-            if compile
-            else None,
         )
         model.models[task] = _load_kumo_network(
             task=task,
             size=cls.size,
             device=device,
         )
+        if compile:
+            model.compile()
         return model
 
     # Placeholder-and-reload pickle trick for the shared network; skipped
@@ -637,14 +633,14 @@ class SDMTabFMModel(SDMModel):
         device: torch.device,
         compile: bool = False,
     ) -> sdm.models.TabFM:
-        return sdm.models.TabFM(
+        model = sdm.models.TabFM(
             task=task,
             accept_license=True,
             device=device,
-            compilation_config=sdm.models.CompilationConfig()
-            if compile
-            else None,
         )
+        if compile:
+            model.compile()
+        return model
 
 
 class SDMTabFMFinetunedModel(_FinetunedMixin, SDMTabFMModel):

@@ -171,10 +171,10 @@ def get_model(
     device: torch.device | str,
     compile: bool,
 ) -> sdm.models.KumoRelational:
-    return sdm.models.KumoRelational(
-        device=device,
-        compilation_config=sdm.models.CompilationConfig() if compile else None,
-    )
+    model = sdm.models.KumoRelational(device=device)
+    if compile:
+        model.compile()
+    return model
 
 
 @register_model(search_space=search_space)
