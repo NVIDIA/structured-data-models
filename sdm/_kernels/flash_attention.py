@@ -31,6 +31,7 @@ def flash_attention(
     *,
     lengths: Tensor | None,
     scale: float | None,
+    descales: tuple[Tensor, Tensor, Tensor] | None = None,
 ) -> Tensor:
     if _flash_attn_varlen_func is None:
         load_flash_attention()
@@ -38,7 +39,7 @@ def flash_attention(
     assert flash_attn_varlen_func is not None
 
     # Match SDPA's autocast policy after FP32 query/key normalization.
-    if torch.is_autocast_enabled("cuda"):
+    if descales is None and torch.is_autocast_enabled("cuda"):
         dtype = torch.get_autocast_dtype("cuda")
         query, key, value = query.to(dtype), key.to(dtype), value.to(dtype)
 
@@ -53,11 +54,20 @@ def flash_attention(
             if lengths is None
             else lengths[start : start + 65_535].contiguous()
         )
-        if used is not None:
+        if used is not None and descales is None:
             # Masking zeroes the gradients of padded keys and values.
             valid = torch.arange(k.size(1), device=k.device) < used[:, None]
             k = k.masked_fill(~valid[..., None, None], 0)
             v = v.masked_fill(~valid[..., None, None], 0)
+        kwargs = {}
+        if descales is not None:
+            q_descale, k_descale, v_descale = descales
+            batch = slice(start, start + 65_535)
+            kwargs = {
+                "q_descale": q_descale[batch],
+                "k_descale": k_descale[batch],
+                "v_descale": v_descale[batch],
+            }
         cu = torch.arange(q.size(0) + 1, dtype=torch.int32, device=q.device)
         out = flash_attn_varlen_func(
             q=q.flatten(0, 1).contiguous(),
@@ -69,6 +79,7 @@ def flash_attention(
             max_seqlen_q=q.size(1),
             max_seqlen_k=k.size(1),
             softmax_scale=scale,
+            **kwargs,
         )
         out = out[0] if isinstance(out, tuple) else out
         outputs.append(out.view(*q.shape[:-1], value.size(-1)))

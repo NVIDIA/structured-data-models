@@ -127,7 +127,14 @@ def test_sdpa_backend() -> None:
 
 def test_attention_backend_list_registry() -> None:
     names = AttentionBackend.list_registry()
-    assert {"torch", "fa3", "fp8", "fp8_query_scale", "sage"} <= set(names)
+    assert {
+        "torch",
+        "fa3",
+        "fa3_fp8",
+        "fp8",
+        "fp8_query_scale",
+        "sage",
+    } <= set(names)
     assert "fp8_dynamic" not in names
     dynamic = AttentionBackend.from_registry("fp8")
     calibrated = AttentionBackend.from_registry("fp8_query_scale")
@@ -135,6 +142,47 @@ def test_attention_backend_list_registry() -> None:
     assert type(calibrated) is FP8QueryScaleAttentionBackend
     assert not dynamic.use_query_scale
     assert calibrated.use_query_scale
+
+
+@onlyCUDA
+@pytest.mark.parametrize("quantized", [False, True])
+def test_fa3_fp8_attention_backend(quantized: bool) -> None:
+    if torch.cuda.get_device_capability() != (9, 0):
+        pytest.skip("FlashAttention-3 FP8 requires Hopper")
+    pytest.importorskip("flash_attn_interface")
+
+    query = torch.randn(2, 65, 4, 64, device="cuda", dtype=torch.float16)
+    key = torch.randn(2, 129, 2, 64, device="cuda", dtype=torch.float16)
+    value = torch.randn_like(key)
+    # Distinct scales across batch elements and KV heads catch scale mixups.
+    query *= query.new_tensor([0.3, 0.3, 1, 1, 1, 1, 0.5, 0.5]).view(
+        2, 1, 4, 1
+    )
+    key *= key.new_tensor([1, 0.5, 0.7, 1]).view(2, 1, 2, 1)
+    value *= value.new_tensor([0.01, 1, 10, 0.1]).view(2, 1, 2, 1)
+    lengths = torch.tensor([129, 51], dtype=torch.int32, device="cuda")
+
+    entry = KVCacheEntry(key=key, value=value)
+    if quantized:
+        entry = Float8PerHead().quantize(entry)
+    else:
+        # Padded rows should have no effect on attention or input scales.
+        key[1, 51:] = value[1, 51:] = 10_000
+    fa3_fp8 = SDPA(
+        num_query_heads=4,
+        num_key_value_heads=2,
+        scale=0.1,
+        attention_backend="fa3_fp8",
+    )
+    torch_sdpa = SDPA(num_query_heads=4, num_key_value_heads=2, scale=0.1)
+    with torch.inference_mode():
+        actual = fa3_fp8(query, entry.key, entry.value, lengths)
+        expected = torch_sdpa(query, entry.key, entry.value, lengths)
+
+    assert actual.dtype == expected.dtype
+    error = (actual.float() - expected.float()).square().mean(dim=(1, 3))
+    norm = expected.float().square().mean(dim=(1, 3))
+    assert (error / norm).sqrt().max() < 0.08
 
 
 @onlyCUDA

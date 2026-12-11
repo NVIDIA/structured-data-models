@@ -265,6 +265,100 @@ def _output_dtype(query: Tensor) -> torch.dtype:
     return query.dtype
 
 
+@AttentionBackend.register("fa3_fp8")
+class FlashAttention3FP8Backend(AttentionBackend):
+    r"""FlashAttention-3 FP8 (E4M3) inference on Hopper GPUs.
+
+    Requires the optional ``flash-attn-3`` package. It quantizes dense inputs
+    per call and can read keys and values stored as ``fp8_per_head``. Queries
+    sharing a key/value head share a dynamic quantization scale. It supports
+    key/value lengths and equal head dimensions up to 256 divisible by 16.
+    It declines general masks, causal attention, dropout, and gradients.
+    """
+
+    def supports(  # noqa: D102
+        self,
+        query: Tensor,
+        key: Tensor | QuantizedTensor,
+        value: Tensor | QuantizedTensor,
+        *,
+        attn_mask: Tensor | None,
+        seqused_key_value: Tensor | None,
+        is_causal: bool,
+        dropout_p: float,
+        scale: float | None,
+    ) -> bool:
+        channels = query.size(-1)
+        if (
+            not query.is_cuda
+            or torch.cuda.get_device_capability(query.device) != (9, 0)
+            or not 0 < channels <= 256
+            or channels % 16 != 0
+            or key.size(-1) != channels
+            or value.size(-1) != channels
+            or attn_mask is not None
+            or is_causal
+            or dropout_p != 0.0
+            or (torch.is_grad_enabled() and query.requires_grad)
+            or query.dtype
+            not in {torch.float16, torch.bfloat16, torch.float32}
+        ):
+            return False
+        if isinstance(key, Tensor) and isinstance(value, Tensor):
+            return not (
+                torch.is_grad_enabled()
+                and (key.requires_grad or value.requires_grad)
+            )
+        return (
+            isinstance(key, Float8Tensor)
+            and isinstance(value, Float8Tensor)
+            and key.scale.size() == (key.size(0), 1, key.size(-2), 1)
+            and value.scale.size() == (value.size(0), 1, value.size(-2), 1)
+            and not (
+                torch.is_grad_enabled()
+                and (key.scale.requires_grad or value.scale.requires_grad)
+            )
+        )
+
+    def forward(  # noqa: D102
+        self,
+        query: Tensor,
+        key: Tensor | QuantizedTensor,
+        value: Tensor | QuantizedTensor,
+        *,
+        attn_mask: Tensor | None,
+        seqused_key_value: Tensor | None,
+        is_causal: bool,
+        dropout_p: float,
+        scale: float | None,
+        query_scale: Tensor | None,
+    ) -> Tensor:
+        # [B, Q, Hkv, G, C], since FA3 uses one query descale per KV head.
+        grouped_query = query.unflatten(-2, (key.size(-2), -1))
+        fp8_query = Float8Tensor.quantize(grouped_query, dim=(1, 3, 4))
+        if isinstance(key, Tensor) and isinstance(value, Tensor):
+            if seqused_key_value is not None:
+                valid = torch.arange(key.size(1), device=key.device)
+                valid = valid < seqused_key_value[:, None]  # [B, KV]
+                key = key.masked_fill(~valid[..., None, None], 0)
+                value = value.masked_fill(~valid[..., None, None], 0)
+            key = Float8Tensor.quantize(key, dim=(-3, -1))
+            value = Float8Tensor.quantize(value, dim=(-3, -1))
+        key, value = cast(Float8Tensor, key), cast(Float8Tensor, value)
+        return flash_attention(
+            query=fp8_query.qdata.flatten(2, 3),
+            key=key.qdata,
+            value=value.qdata,
+            lengths=seqused_key_value,
+            scale=scale,
+            descales=(
+                fp8_query.scale[:, 0, :, 0, 0],
+                key.scale[:, 0, :, 0],
+                value.scale[:, 0, :, 0],
+            ),
+        ).to(_output_dtype(query))
+
+
 @AttentionBackend.register("fp8")
 class FP8AttentionBackend(AttentionBackend):
     r"""Attention backend with FP8 (E4M3) matrix multiplications.
