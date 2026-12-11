@@ -1235,7 +1235,7 @@ def test_grouped_packed_query_attention(
         channels=128,
         num_heads=2,
         query_scaling=LogScale(num_heads=2, device="cuda"),
-        attention_backend="fp8_dynamic",
+        attention_backend="fp8",
         device="cuda",
     ).eval()
     cache_format = Float8PerHeadPacked()

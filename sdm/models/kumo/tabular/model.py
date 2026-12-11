@@ -31,7 +31,7 @@ from sdm.nn.attention_backend import (
     AttentionBackend,
     FlashAttention3Backend,
     FP8AttentionBackend,
-    FP8DynamicAttentionBackend,
+    FP8QueryScaleAttentionBackend,
     SageAttentionBackend,
     TorchAttentionBackend,
     _per_group,
@@ -87,7 +87,7 @@ _LAYER_STAGING_MIN_CONTEXT = 65_536
 _BUILTIN_ATTENTION_BACKENDS = {
     FlashAttention3Backend,
     FP8AttentionBackend,
-    FP8DynamicAttentionBackend,
+    FP8QueryScaleAttentionBackend,
     SageAttentionBackend,
     TorchAttentionBackend,
 }
