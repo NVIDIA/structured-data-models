@@ -21,7 +21,9 @@ from sdm.cache import (
 from sdm.nn import (
     SDPA,
     Attention,
+    LogScale,
     QASSMax,
+    RotaryEmbedding,
     SoftplusScale,
     TransformerBlock,
 )
@@ -70,6 +72,75 @@ def test_attention_transforms(device: torch.device) -> None:
     query = torch.randn(2, 3, 4, device=device)
 
     assert module(query).shape == query.shape
+
+
+@withCUDA
+def test_attention_rotation(device: torch.device) -> None:
+    rope = RotaryEmbedding(4, layout="split_half", theta=10.0, device=device)
+    module = Attention(
+        channels=8,
+        num_query_heads=2,
+        query_transform=rope,
+        key_transform=rope,
+        device=device,
+    )
+    torch.nn.init.normal_(module.out_lin.weight)
+    query = torch.randn(2, 5, 8, device=device)
+    key_value = torch.randn(2, 7, 8, device=device)
+    query_pos = torch.randint(0, 10, (2, 5), device=device)
+    key_pos = torch.randint(0, 10, (2, 7), device=device)
+
+    def rotation(pos: Tensor) -> tuple[Tensor, Tensor]:
+        freq = pos[..., None, None].float() * rope.inv_freq
+        return freq.cos(), freq.sin()
+
+    expected = module(query, key_value, query_pos=query_pos, key_pos=key_pos)
+    module.query_transform = module.key_transform = None
+    out = module(
+        query,
+        key_value,
+        query_rotation=rotation(query_pos),
+        key_rotation=rotation(key_pos),
+    )
+    assert torch.allclose(out, expected, atol=1e-5)
+
+    # Self-attention rotates keys like queries by default:
+    expected = module(
+        query,
+        query_rotation=rotation(query_pos),
+        key_rotation=rotation(query_pos),
+    )
+    out = module(query, query_rotation=rotation(query_pos))
+    assert torch.allclose(out, expected)
+
+
+@withCUDA
+def test_attention_key_len(device: torch.device) -> None:
+    module = Attention(
+        channels=8,
+        num_query_heads=2,
+        query_scaling=LogScale(2, device=device),
+        device=device,
+    )
+    torch.nn.init.normal_(module.out_lin.weight)
+    query = torch.randn(2, 3, 8, device=device)
+    attn_mask = torch.rand(2, 1, 1, 3, device=device) > 0.3
+    attn_mask[..., 0] = True
+    key_len = attn_mask.sum(dim=-1).squeeze(-2)  # [2, 1]
+
+    expected = module(query, attn_mask=attn_mask)
+    assert torch.allclose(
+        module(query, attn_mask=attn_mask, key_len=key_len), expected
+    )
+    assert not torch.allclose(
+        module(query, attn_mask=attn_mask, key_len=key_len + 5), expected
+    )
+
+    # With explicit key lengths, additive masks support query scaling:
+    additive = torch.zeros(attn_mask.shape, device=device)
+    additive = additive.masked_fill(~attn_mask, -torch.inf)
+    out = module(query, attn_mask=additive, key_len=key_len)
+    assert torch.allclose(out, expected, atol=1e-6)
 
 
 @withCUDA
@@ -711,6 +782,28 @@ def test_transformer_block_batch_size_limit(
     handle.remove()
 
     assert batch_sizes == ([5] if requires_grad else [2, 2, 1])
+
+
+def test_transformer_block_chunked_key_len_and_rotation() -> None:
+    module = TransformerBlock(
+        channels=8,
+        num_query_heads=2,
+        mlp=None,
+        query_scaling=LogScale(2),
+    )
+    torch.nn.init.normal_(module.attn.out_lin.weight)
+    query = torch.randn(5, 3, 8)
+    key_len = torch.randint(1, 10, (5, 3))
+    cos, sin = torch.randn(2, 5, 3, 1, 2).unbind(0)
+
+    kwargs: dict[str, Any] = {
+        "key_len": key_len,
+        "query_rotation": (cos, sin),
+    }
+    with torch.no_grad():
+        expected = module(query, **kwargs)
+        out = module(query, batch_size_limit=2, **kwargs)
+    assert torch.allclose(out, expected, atol=1e-6)
 
 
 @withCUDA
