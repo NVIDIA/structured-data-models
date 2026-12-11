@@ -309,7 +309,6 @@ class RowEmbedding(torch.nn.Module):
             rows: slice,
             tokens: Tensor,  # [N, K + C, D]
         ) -> None:
-            # The last row block writes only the readout tokens.
             last = i == L - 1
             self.row_blocks[i](
                 query=tokens[:, :K, :] if last else tokens,
@@ -336,8 +335,7 @@ class RowEmbedding(torch.nn.Module):
         )
         if cache is not None and entries is not None:
             for i, entry in enumerate(entries):
-                # The estimators (-3) and the columns (-1) of the table in
-                # keys and values of shape `[E, C, I, H, D]`.
+                # `[E, C, I, H, D]`
                 cache._record(
                     f"row_embedding.col_block{i}",
                     entry,

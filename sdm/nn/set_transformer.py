@@ -173,9 +173,6 @@ class InducedTransformerBlock(torch.nn.Module):
         key_len: int,
         batch_size_limit: int | Literal["auto"] | None = None,
     ) -> _AttentionState:  # [..., M, Hq, C // Hq]
-        # Folds one chunk of the keys and values into the attention of the
-        # inducing points, scaling queries for the `key_len` keys of all
-        # chunks. Keys have no positions, masks or padding. Inference only.
         batch_shape = key_value.size()[:-2]
         batch_size = math.prod(batch_shape)
         if batch_size_limit == "auto":
@@ -230,14 +227,10 @@ class InducedTransformerBlock(torch.nn.Module):
         *,
         return_key_value: Literal[True, "temporary"] = True,
     ) -> KVCacheEntry:  # [..., M, Hkv, C // Hq]
-        # The key/value entry that `forward` returns for the whole context,
-        # up to rounding and except for query scales, from the state over all
-        # chunks.
         induced = self.inducing_block._finish(
             query=self.inducing_points,  # [M, C]
             state=state,  # [..., M, Hq, C // Hq]
         )  # [..., M, C]
-        # An empty query leaves only the key and value projections:
         _, entry = self.output_block(
             query=induced[..., :0, :],  # [..., 0, C]
             key_value=induced,  # [..., M, C]

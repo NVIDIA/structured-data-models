@@ -140,13 +140,12 @@ def test_offloaded_tensor_early_exit(device: torch.device) -> None:
     ):
         _write(offloaded, values)
         for rows, chunk in offloaded.chunks():
-            if device.type == "cuda":  # Let copies run ahead of compute.
+            if device.type == "cuda":
                 torch.cuda._sleep(1_000_000)
             chunk.add_(1)
             if rows.stop == 10:
                 break
 
-        # The pass stored the chunks before the last one:
         expected = values.clone()
         expected[:8] += 1
         assert torch.equal(_read(offloaded, values), expected)
@@ -173,7 +172,6 @@ def test_offloaded_tensor_close(device: torch.device) -> None:
 
     with HostWorkspace(device) as workspace:
         offloaded = offloaded_tensor(workspace)
-        # The workspace lends its memory to one tensor at a time:
         with pytest.raises(RuntimeError, match="one token table"):
             offloaded_tensor(workspace)
         with pytest.raises(ValueError, match="stop"):
@@ -181,7 +179,6 @@ def test_offloaded_tensor_close(device: torch.device) -> None:
         with pytest.raises(RuntimeError, match="closed"):
             next(offloaded.chunks())
 
-        # Closing returned the memory:
         with offloaded_tensor(workspace) as offloaded:
             chunks = offloaded.chunks()
             next(chunks)
@@ -229,7 +226,6 @@ def test_host_workspace_pinned_memory() -> None:
     torch.accelerator.empty_host_cache()
     baseline = allocated()
     with HostWorkspace(device) as workspace:
-        # Tensors share one pinned buffer, which grows to the largest one:
         for rows, nbytes in ((256, 2**20), (1024, 2**22), (256, 2**22)):
             write(workspace, rows)
             assert allocated() - baseline == nbytes
@@ -319,7 +315,6 @@ def _induced_block(device: torch.device) -> InducedTransformerBlock:
         output_block=transformer_block(),
         device=device,
     )
-    # Randomize zero-initialized output projections so attention contributes.
     for param in module.parameters():
         torch.nn.init.normal_(param, std=0.5)
     return module
@@ -333,8 +328,6 @@ def _dense(
     row_shape: tuple[int, ...],
     device: torch.device,
 ) -> list[KVCacheEntry]:  # [*B, *lead, T, M, H, D // H] per site
-    # Runs the program on all rows at once, with the keys and values of each
-    # site over the context rows.
     entries: list[list[KVCacheEntry]] = []
     for index in itertools.product(*map(range, batch_shape)):
         entries.append([])
@@ -383,7 +376,6 @@ def test_run_passes(
     context_rows = 7
     rows = context_rows + query_rows
     x = torch.randn(*batch_shape, rows, *row_shape, device=device)
-    # Labels of the context rows:
     labels = torch.randn_like(x)
     labels.narrow(len(batch_shape), context_rows, query_rows).zero_()
     blocks = [_induced_block(device) for _ in range(3)]
@@ -399,7 +391,6 @@ def test_run_passes(
     def readout(index: tuple[int, ...], rows: slice, tokens: Tensor) -> None:
         out[index][rows] = tokens[..., :1, :]
 
-    # Sites on the cells after the first token, two of them back to back:
     program: list[Step | Site] = [
         embed,
         (blocks[0], slice(1, None)),

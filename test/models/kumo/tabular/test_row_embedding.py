@@ -15,8 +15,6 @@ from sdm.testing import onlyCUDA, withCUDA
 
 
 def _randomize_residuals(encoder: RowEmbedding) -> RowEmbedding:
-    # Residual branches are zero-initialized, so that every block would
-    # leave its input unchanged.
     for parameter in encoder.parameters():
         if not parameter.any():
             torch.nn.init.normal_(parameter, std=0.1)
@@ -27,8 +25,6 @@ def _inputs(
     num_classes: int,
     device: torch.device,
 ) -> tuple[Tensor, Tensor, Tensor]:
-    # Two leading dimensions, 6 context rows and 4 query rows with missing
-    # values, including a column without observed context values:
     x = torch.randn(2, 3, 10, 4, device=device)
     x[0, 1, 7, 2] = torch.nan
     x[1, 0, [2, 8], 0] = torch.nan
@@ -37,7 +33,6 @@ def _inputs(
         y = torch.randint(num_classes, (2, 3, 6), device=device)
     else:
         y = torch.randn(2, 3, 6, device=device)
-    # Categorical masks broadcast over leading dimensions:
     categorical_mask = torch.tensor([False, True, False, False], device=device)
     x = x.where(~categorical_mask[..., None, :], x.nan_to_num().round().abs())
     return x, y, categorical_mask
@@ -130,7 +125,6 @@ def test_row_embedding_offload(
         for key in expected_cache:
             assert_close(cache[key], expected_cache[key])
 
-        # Replaying either cache predicts the same:
         expected_cache.freeze()
         cache.freeze()
         assert_close(
@@ -148,7 +142,6 @@ def test_row_embedding_offload(
             ),
         )
 
-        # Context and query rows at once:
         assert_close(
             actual=encoder(x, y, categorical_mask, offload=workspace),
             expected=encoder(x, y, categorical_mask),
@@ -199,15 +192,10 @@ def test_row_embedding_offload_kv_cache_format(
             )
         return torch.cat([context, query], dim=-2), cache
 
-    # Context and query rows attend to the stored keys and values. Rounding
-    # to 8 bits can differ in a few elements, while attending to unquantized
-    # keys and values would shift all outputs:
     actual, cache = fit_predict(offload=True)
     expected, expected_cache = fit_predict(offload=False)
     assert (actual - expected).abs().mean() < 1e-4
 
-    # Keys, values and scales are stored in the memory layout of the default
-    # path, up to the strides of dimensions of size 1:
     for i in range(3):
         key = f"row_embedding.col_block{i}"
         layout, expected_layout = (
@@ -238,7 +226,6 @@ def test_row_embedding_offload_memory(monkeypatch: pytest.MonkeyPatch) -> None:
     x = torch.randn(2**17, 127, device=device)
     y = torch.randn(2**17, device=device)
     categorical_mask = torch.zeros(127, device=device, dtype=torch.bool)
-    # The float16 tokens of the default path take 2 GiB:
     tokens_nbytes = 2**17 * (1 + 127) * 64 * 2
 
     torch.cuda.reset_peak_memory_stats(device)
@@ -274,17 +261,14 @@ def test_row_embedding_out_of_memory() -> None:
         num_readout_tokens=2,
         device=device,
     )
-    # The tokens of 2**22 rows and 1,022 columns take 256 GiB:
     x = torch.randn(1, 1022, device=device).expand(2**22, -1)
     y = torch.randn(2**22, device=device)
     categorical_mask = torch.zeros(1022, device=device, dtype=torch.bool)
 
-    # Contexts point to offloading:
     with torch.no_grad(), pytest.raises(torch.OutOfMemoryError) as info:
         encoder(x, y, categorical_mask)
     assert "offload=True" in info.value.__notes__[0]
 
-    # Query rows, which offloading does not cover, do not:
     cache = Cache()
     with torch.no_grad():
         encoder(x[:8], y[:8], categorical_mask, cache=cache)

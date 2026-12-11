@@ -95,17 +95,6 @@ class KumoTabular(ICLModel):
     16 attention heads. Its four 256-channel readout tokens concatenate
     directly to that width without a projection layer.
 
-    Offloading needs the ``"torch"`` attention backend in the row embedding.
-    It pins ``rows * (4 + columns) * channels`` elements of host memory, with
-    256 channels (128 for ``"small"``): 41 GiB at 170,000 rows and 500 columns
-    in 16-bit precision. With PyTorch below 2.14, pinned
-    memory is rounded up to a power of two. The fitted state of each
-    estimator, which moves to pinned host memory with several estimator
-    batches, takes about 0.73 GiB plus 12 KiB per row for ``"large"`` at 500
-    columns. Device memory still grows with the number of class codes for
-    more than 10 classes, by about 1 GiB per code at 170,000 rows and 500
-    columns.
-
     Args:
         task: The tasks to initialize. If ``None``, all tasks supported by this
             model are initialized.

@@ -19,26 +19,21 @@ from sdm.nn.attention import _AttentionState, _new_like
 
 
 class HostWorkspace:
-    r"""Host memory that one offloaded call lends to its :func:`run_passes`
-    calls, one at a time.
-
-    The workspace keeps one buffer, which grows to the largest token table and
-    is pinned when ``device`` is a CUDA device. :meth:`close` frees it.
+    r"""Host memory that an offloaded call lends to :func:`run_passes`.
 
     Args:
         device: The device that computes on the rows.
-    """  # noqa: D205
+    """
 
     def __init__(self, device: torch.device) -> None:
         self._pin_memory = device.type == "cuda"
         self._buffer: Tensor | None = None
         self._borrowed = False
         if self._pin_memory:
-            # Avoid rounding large buffers up to a power of two:
             set_pinned_max_round_threshold(mb=1)
 
     def close(self) -> None:
-        r"""Free the buffer and the unused cached pinned host memory."""
+        r"""Free the host memory."""
         if self._buffer is None:
             return
         self._buffer = None
@@ -59,8 +54,6 @@ class HostWorkspace:
             )
         nbytes = numel * dtype.itemsize
         if self._buffer is not None and self._buffer.numel() < nbytes:
-            # Freed pinned memory stays cached, so free the smaller buffer
-            # before pinning a larger one:
             self.close()
         if self._buffer is None:
             try:
@@ -83,13 +76,6 @@ class HostWorkspace:
 
 
 class _OffloadedTensor:
-    # A tensor of shape `[rows, *row_shape]` in host memory that a device
-    # processes in chunks of rows through three device buffers. On CUDA
-    # devices, the next chunk loads and the previous chunk stores on side
-    # streams while the current stream computes. It is uninitialized until a
-    # pass stores its rows. `close` waits for pending copies and returns the
-    # host memory to `workspace`.
-
     _num_slots = 3
 
     def __init__(
@@ -122,7 +108,6 @@ class _OffloadedTensor:
 
         self._load_stream: torch.cuda.Stream | None = None
         self._store_stream: torch.cuda.Stream | None = None
-        # Per slot: its load completed, and its previous chunk is done with it.
         self._loaded: list[torch.cuda.Event] = []
         self._freed: list[torch.cuda.Event] = []
         if device.type == "cuda":
@@ -131,7 +116,6 @@ class _OffloadedTensor:
             self._loaded = [torch.cuda.Event() for _ in range(num_slots)]
             self._freed = [torch.cuda.Event() for _ in range(num_slots)]
 
-        # Borrow last, so that a failed allocation does not keep the borrow:
         self._workspace = workspace
         self._host = workspace._borrow(rows * numel, dtype)
         self._host = self._host.view(rows, *row_shape)
@@ -143,28 +127,12 @@ class _OffloadedTensor:
         load: bool = True,
         store: bool = True,
     ) -> Iterator[tuple[slice, Tensor]]:
-        r"""Iterate over the rows in chunks on the device.
-
-        Yields ``(rows, chunk)`` pairs in row order, where ``chunk`` is a
-        writable device tensor of shape ``[N, *row_shape]`` that holds the
-        ``N`` rows selected by ``rows``. Chunks reuse the device buffers, so
-        only the current chunk is valid. Run one pass at a time; on CUDA
-        devices, compute on the stream that is current when the pass starts.
-
-        Args:
-            load: Whether to load the rows of each chunk. If ``False``, chunks
-                are uninitialized.
-            store: Whether to store each chunk once the next chunk is
-                requested. If ``False``, writes to chunks are discarded.
-        """
         self._check_open()
         num_chunks = -(-self._rows // self._rows_per_chunk)
 
         compute: torch.cuda.Stream | None = None
         if self._load_stream is not None and self._store_stream is not None:
             compute = torch.cuda.current_stream(self._slots.device)
-            # Order this pass after the copies and computations of earlier
-            # passes, also of passes that ended early:
             compute.wait_stream(self._load_stream)
             self._load_stream.wait_stream(compute)
             self._load_stream.wait_stream(self._store_stream)
@@ -175,7 +143,7 @@ class _OffloadedTensor:
         for i in range(num_chunks):
             slot = i % len(self._slots)
             if load and i + 1 < num_chunks:
-                self._load(i + 1)  # Prefetch.
+                self._load(i + 1)
             if compute is not None:
                 ready = self._loaded[slot] if load else self._freed[slot]
                 compute.wait_event(ready)
@@ -190,7 +158,6 @@ class _OffloadedTensor:
                 self._freed[slot].record(compute)
 
     def close(self) -> None:
-        r"""Wait for pending copies and return the host memory."""
         if self._closed:
             return
         self._closed = True
@@ -240,11 +207,10 @@ class _OffloadedTensor:
             self._freed[slot].record(self._store_stream)
 
 
-#: Per-row work on one chunk of rows, in place: ``fn(index, rows, tokens)``.
+#: Per-row work on one chunk of rows, in place.
 Step: TypeAlias = Callable[[tuple[int, ...], slice, Tensor], None]
 
-#: A column site: an induced block and the slice of the token dim that holds
-#: its keys.
+#: An induced column block and the slice of tokens that holds its keys.
 Site: TypeAlias = tuple[InducedTransformerBlock, slice]
 
 
@@ -261,48 +227,22 @@ def run_passes(
     return_key_value: bool = False,
     rows_per_chunk: int | None = None,
 ) -> list[KVCacheEntry] | None:
-    r"""Runs a program of per-row steps and induced column sites with the
-    context rows in host memory.
-
-    The context rows take one pass per site, plus one, over a token table in
-    host memory. Each pass applies the previous site, runs the steps up to the
-    next site and folds the rows into that site's summary. Query rows then run
-    the whole program one device chunk at a time. Inference only.
+    r"""Runs per-row steps and induced column sites with context rows on host.
 
     Args:
-        program: Steps and sites in execution order, starting with the step
-            that embeds the rows. A step ``fn(index, rows, tokens)`` receives
-            the index into ``batch_shape``, the chunk's rows as a slice of
-            ``range(rows)`` and the chunk's tokens of shape
-            ``[N, *row_shape]``. It works per row and in place, and writes
-            anything it keeps into its own tensors. A site
-            ``(block, token_slice)`` applies ``block`` in place to the keys
-            ``tokens[..., token_slice, :]``, with the rows moved before the
-            channels, of shape ``[*lead, T, N, D]``, where ``lead`` are the
-            dims of ``row_shape`` before the token dim.
-        batch_shape: The leading dims ``B`` of the input, such as estimators
-            or class codes, which run one index at a time.
+        program: Steps and sites in execution order, starting with a step.
+        batch_shape: The leading dims that run one index at a time.
         rows: The number of rows, context rows first.
-        context_rows: The number of context rows. Only these fold into the
-            summaries of sites. No chunk mixes context and query rows.
-        row_shape: The shape of one row's tokens, with tokens at dim -2 and
-            channels at dim -1.
+        context_rows: The number of context rows.
+        row_shape: The shape of one row's tokens.
         dtype: The dtype of the tokens.
         device: The device that computes.
         workspace: The host memory of the call.
         return_key_value: Whether to return the keys and values of sites.
-        rows_per_chunk: The maximum number of rows per chunk. If ``None``,
-            chunks hold at most 256 MiB and, on CUDA devices, a small share of
-            device memory.
-
-    Returns:
-        If ``return_key_value``, one :class:`~sdm.cache.KVCacheEntry` per site
-        of shape ``[*B, *lead, T, M, Hkv, D // Hq]``, in the memory layout of
-        ``InducedTransformerBlock.forward(..., return_key_value=True)``.
-        Otherwise ``None``.
-    """  # noqa: D205
+        rows_per_chunk: The maximum number of rows per chunk.
+    """
     sites: list[Site] = []
-    passes: list[list[Step]] = [[]]  # Steps between sites.
+    passes: list[list[Step]] = [[]]
     for item in program:
         if isinstance(item, tuple):
             sites.append(cast(Site, item))
@@ -310,7 +250,6 @@ def run_passes(
         else:
             passes[-1].append(item)
     if not passes[0]:
-        # Pass 0 starts from uninitialized rows.
         raise ValueError("The program must start with a step")
     L = len(sites)
 
@@ -375,7 +314,6 @@ def run_passes(
 
             if return_key_value:
                 if not stacked:
-                    # Keep the memory layout of quantized keys and values:
                     stacked = [
                         entry._apply_tensor(
                             lambda t: _new_like(

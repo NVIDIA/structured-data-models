@@ -22,16 +22,11 @@ from sdm.nn.attention_backend import AttentionBackend, _output_dtype
 
 
 class _AttentionState(NamedTuple):
-    # Attention over a subset of keys in float32, with outputs of shape
-    # `[..., Q, H, C]` and the log-sum-exp of the scaled logits of shape
-    # `[..., Q, H]`, which is `-inf` without keys. States over disjoint keys
-    # merge as in the online softmax of https://arxiv.org/abs/1805.02867.
-    out: Tensor
-    lse: Tensor
+    out: Tensor  # [..., Q, H, C]
+    lse: Tensor  # [..., Q, H]
 
     def merge(self, other: "_AttentionState") -> "_AttentionState":
         lse = self.lse.logaddexp(other.lse)  # [..., Q, H]
-        # Queries without keys in either state get zero weights, not NaN:
         shift = lse.masked_fill(lse.isneginf(), 0.0)
         weight = (self.lse - shift).exp().unsqueeze(-1)  # [..., Q, H, 1]
         other_weight = (other.lse - shift).exp().unsqueeze(-1)
@@ -581,8 +576,6 @@ class Attention(torch.nn.Module):
         *,
         key_len: int,
     ) -> _AttentionState:  # [..., Q, Hq, C // Hq]
-        # Merges the attention to one chunk of keys without positions into
-        # `state`, scaling queries for the `key_len` keys of all chunks.
         query = self._scaled_query(query, key_len=key_len)
         key, value = self._project_key_value(key_value)
         key = key.unflatten(-1, [self.num_key_value_heads, self.head_dim])
@@ -932,8 +925,6 @@ class TransformerBlock(torch.nn.Module):
         flat_kv: KVCacheEntry | None = None
 
         if out is not None and (out.dim() <= 3 or out.is_contiguous()):
-            # Flattening keeps the strides of a 3-D `out`, which may be the
-            # query itself:
             flat_out = out.flatten(0, -3)
 
         for start in range(0, batch_size, batch_size_limit):

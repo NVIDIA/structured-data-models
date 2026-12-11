@@ -570,11 +570,8 @@ def _forward(
     )
 
 
-# More than 10 classes run through ECOC codebooks.
 @pytest.mark.parametrize("num_classes", [0, 3, 12])
 def test_offload(num_classes: int, monkeypatch: pytest.MonkeyPatch) -> None:
-    # Offload the 24 context rows and run the 7 query rows of a one-shot call
-    # in chunks of 2 rows:
     monkeypatch.setenv("SDM_OFFLOAD_ROWS_PER_CHUNK", "2")
     model = _build("classification" if num_classes else "regression", "small")
     inputs = _offload_inputs(num_classes)
@@ -596,7 +593,6 @@ def test_offload(num_classes: int, monkeypatch: pytest.MonkeyPatch) -> None:
     ("dtype", "tol"),
     [(torch.float32, 1e-4), (torch.float16, 1e-2), (torch.bfloat16, 5e-2)],
 )
-# Offload all rows in one chunk or one row per chunk:
 @pytest.mark.parametrize("chunk_memory_fraction", ["0.05", "1e-9"])
 @pytest.mark.parametrize("num_classes", [0, 12])
 def test_offload_autocast(
@@ -661,8 +657,6 @@ def test_fit_offload_repeated(monkeypatch: pytest.MonkeyPatch) -> None:
     x = torch.randn(600, 8, device=device)
     y = x.sum(dim=-1, keepdim=True)
 
-    # Offloaded fits with fits in between, with host tables of other sizes
-    # and with two estimator batches each:
     for rows in (300, 100, 500):
         predictions = []
         for offload in (True, False):
@@ -692,8 +686,6 @@ def test_compile_predict_after_offloaded_fit() -> None:
             torch_compile_kwargs={"backend": counter}
         ),
     )
-    # Predictions after offloaded fits on tables with other numbers of rows
-    # and columns share one graph of the model:
     for rows, columns in ((40, 4), (30, 6)):
         x = torch.randn(rows + 8, columns)
         model.fit(
