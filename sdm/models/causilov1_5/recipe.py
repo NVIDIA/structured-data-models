@@ -52,15 +52,7 @@ def default_recipe() -> sp.Recipe:  # noqa: D103
         target=sp.StypeDispatch(
             categorical=[
                 sp.AlignCategories(sort_by="value"),
-                # The first estimator defines the output class order.
-                sp.Choice(
-                    sp.Identity(),
-                    *(
-                        sp.ShuffleCategories(method="shift")
-                        for _ in range(len(views) - 1)
-                    ),
-                    method="round_robin",
-                ),
+                sp.ShuffleCategories(method="shift", keep_first=True),
             ],
             numerical=[
                 sp.Standardize(),
