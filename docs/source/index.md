@@ -35,6 +35,7 @@ processing
 nanotabicl
 finetuning
 explain
+optimization
 nim
 ```
 
