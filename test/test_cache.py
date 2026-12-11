@@ -10,12 +10,14 @@ import torch
 from sdm.cache import (
     Cache,
     Float8PerHead,
+    Float8PerHeadPacked,
     Float8Tensor,
     Int8KeyFloat8Value,
     Int8Tensor,
     KVCacheEntry,
     KVCacheFormat,
     QuantizedTensor,
+    _PackedFloat8Value,
 )
 from sdm.testing import onlyCUDA, withCUDA
 
@@ -220,6 +222,64 @@ def test_cache_fp8_per_head(dtype: torch.dtype) -> None:
     )
     with pytest.raises(ValueError, match="Unsupported key/value cache format"):
         KVCacheFormat.from_registry("unknown")
+
+
+@pytest.mark.parametrize(
+    "shape", [(17, 2, 4), (2, 32, 2, 4), (2, 3, 17, 2, 4)]
+)
+def test_cache_fp8_per_head_packed(shape: tuple[int, ...]) -> None:
+    entry = KVCacheEntry(
+        key=torch.randn(shape),
+        value=torch.randn(shape),
+        query_scale=torch.rand(*shape[:-3], 1, 4, 1),
+    )
+    packed = KVCacheFormat.from_registry("fp8_per_head_packed")
+    assert isinstance(packed, Float8PerHeadPacked)
+    packed_entry = packed.quantize(entry)
+    reference = Float8PerHead().quantize(entry)
+    assert packed_entry.query_scale is entry.query_scale
+
+    for expected, actual in (
+        (reference.key, packed_entry.key),
+        (reference.value, packed_entry.value),
+    ):
+        assert isinstance(expected, Float8Tensor)
+        assert isinstance(actual, Float8Tensor)
+        assert expected.size() == actual.size()
+        assert torch.equal(
+            expected.qdata.view(torch.uint8),
+            actual.qdata.view(torch.uint8),
+        )
+        assert torch.equal(expected.scale, actual.scale)
+        assert torch.equal(
+            expected.dequantize(torch.bfloat16),
+            actual.dequantize(torch.bfloat16),
+        )
+    assert isinstance(packed_entry.key, Float8Tensor)
+    assert packed_entry.key.qdata.transpose(-3, -2).is_contiguous()
+    assert isinstance(packed_entry.value, _PackedFloat8Value)
+    v = packed_entry.value.padded_qdata.movedim(-3, -1)
+    assert v.is_contiguous()
+    assert v.size(-1) == (shape[-3] // 16 + 1) * 16
+    assert not v[..., shape[-3] :].view(torch.uint8).any()
+
+    stream = io.BytesIO()
+    torch.save(Cache(entry=packed_entry).freeze(), stream)
+    stream.seek(0)
+    restored = cast(
+        KVCacheEntry, torch.load(stream, weights_only=False)["entry"]
+    )
+    assert isinstance(restored.value, _PackedFloat8Value)
+    assert restored.value.size() == packed_entry.value.size()
+    assert restored.value.qdata.stride() == packed_entry.value.qdata.stride()
+    assert (
+        restored.value.qdata.data_ptr()
+        == restored.value.padded_qdata.data_ptr()
+    )
+    assert torch.equal(
+        restored.value.qdata.view(torch.uint8),
+        packed_entry.value.qdata.view(torch.uint8),
+    )
 
 
 @pytest.mark.parametrize("rows", [5, 64, 100])

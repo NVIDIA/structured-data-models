@@ -16,13 +16,28 @@ import sdm.processing as sp
 from sdm import (
     CategoricalTensor,
     ColumnarTensor,
+    EnsembleTable,
     RelatedTables,
     StringTensor,
     Stype,
     TableTensor,
+    Task,
 )
-from sdm.cache import Float8PerHead, Int8KeyFloat8Value, KVCacheFormat
-from sdm.models import Callback, CompilationConfig, KumoTabular
+from sdm.cache import (
+    Cache,
+    Float8PerHead,
+    Float8PerHeadPacked,
+    Int8KeyFloat8Value,
+    KVCacheEntry,
+    KVCacheFormat,
+)
+from sdm.models import ECOC, Callback, CompilationConfig, KumoTabular
+from sdm.models.base import model as base_model
+from sdm.models.kumo.tabular import model as tabular_model
+from sdm.models.kumo.tabular._layer_staging import stage_layers
+from sdm.models.kumo.tabular.block import KumoTabularTransformerBlock
+from sdm.nn import LogScale
+from sdm.nn.attention import SDPA
 from sdm.nn.attention_backend import AttentionBackend, TorchAttentionBackend
 from sdm.testing import onlyCUDA, onlyMPS
 
@@ -800,10 +815,13 @@ def test_compile_predict_category_counts() -> None:
 
 @onlyCUDA
 @pytest.mark.usefixtures("compilation")
-def test_compile_predict_offloaded_fp8_cache() -> None:
+@pytest.mark.parametrize("cache_format", [Float8PerHead, Float8PerHeadPacked])
+def test_compile_predict_offloaded_fp8_cache(
+    cache_format: type[Float8PerHead],
+) -> None:
     counter = CompileCounter()
     backend = TorchAttentionBackend()
-    backend.kv_cache_format = Float8PerHead()
+    backend.kv_cache_format = cache_format()
     model = _build(
         "regression",
         "small",
@@ -812,24 +830,508 @@ def test_compile_predict_offloaded_fp8_cache() -> None:
             torch_compile_kwargs={"backend": counter, "fullgraph": True}
         ),
     ).cuda()
-    x = torch.randn(48, 4, device="cuda")
+    x = torch.randn(88, 4, device="cuda")
     # On discrete GPUs, fits of more than one estimator offload the cache to
     # the CPU, and compiled predictions copy it back.
+    for rows in (40, 48, 61):
+        model.fit(
+            x=x[:rows],
+            y=torch.randn(rows, 1, device="cuda"),
+            num_estimators=2,
+        )
+
+        reference = _uncompiled(model)
+        for query in (x[64:72], x[72:75]):
+            torch.testing.assert_close(
+                actual=model.predict(query).numerical,
+                expected=reference.predict(query).numerical,
+                atol=1e-4,
+                rtol=1e-4,
+            )
+    assert counter.frame_count == 1
+
+
+def test_predict_query_batches() -> None:
+    model = _build("regression", "small")
+    x = torch.randn(76, 4)
+    model.fit(x[:40], torch.randn(40, 1), num_estimators=3)
+    chunks = x[40:].split(7)
+    expected = cast(
+        TableTensor,
+        torch.cat([model.predict(chunk) for chunk in chunks], dim=-2),
+    )
+    actual = model.predict(x[40:], query_batch_size=7)
+    assert actual.numerical_columns == expected.numerical_columns
+    assert torch.equal(actual.numerical, expected.numerical)
+    with pytest.raises(ValueError, match="query_batch_size"):
+        model.predict(x[40:], query_batch_size=0)
+
+
+@onlyCUDA
+def test_predict_query_batches_reuse_offloaded_cache(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if torch.cuda.get_device_properties().is_integrated:
+        pytest.skip("This GPU keeps the cache on-device")
+    backend = TorchAttentionBackend()
+    backend.kv_cache_format = Float8PerHead()
+    model = _build(
+        "regression", "small", attention_backend={"icl": backend}
+    ).cuda()
+    x = torch.randn(97, 4, device="cuda")
     model.fit(
-        x=x[:40],
-        y=torch.randn(40, 1, device="cuda"),
+        x[:40],
+        torch.randn(40, 1, device="cuda"),
+        num_estimators=3,
+        estimator_batch_size=1,
+    )
+    query = TableTensor.from_tensor(x[40:])
+    chunks = query.split(6, dim=-2)
+    expected = cast(
+        TableTensor,
+        torch.cat([model.predict(chunk) for chunk in chunks], dim=-2),
+    )
+    transfer = base_model._transfer
+    calls = 0
+
+    def count_transfers(*args: Any, **kwargs: Any) -> Any:
+        nonlocal calls
+        calls += 1
+        return transfer(*args, **kwargs)
+
+    monkeypatch.setattr(base_model, "_transfer", count_transfers)
+    actual = model.predict(query, query_batch_size=6)
+    assert calls == 6  # Three estimator caches across two query windows.
+    assert actual.numerical_columns == expected.numerical_columns
+    assert torch.equal(actual.numerical, expected.numerical)
+
+    calls = 0
+    large_query = torch.randn(1025, 4, device="cuda")
+    model.predict(large_query, query_batch_size=600)
+    assert calls == 6  # Two batches prepared separately to bound memory.
+
+
+@onlyCUDA
+def test_predict_query_batches_preserve_forward_hook_order() -> None:
+    if torch.cuda.get_device_properties().is_integrated:
+        pytest.skip("This GPU keeps the cache on-device")
+    model = _build("regression", "small").cuda()
+    x = torch.randn(42, 3, device="cuda")
+    model.fit(x[:32], torch.randn(32, 1, device="cuda"), num_estimators=3)
+    calls = 0
+
+    def offset(
+        _module: torch.nn.Module, _args: tuple[Any, ...], out: Tensor
+    ) -> Tensor:
+        nonlocal calls
+        calls += 1
+        return out + calls
+
+    query = x[32:]
+    with model.models[Task.regression].register_forward_hook(offset):
+        outputs = [model.predict(chunk).numerical for chunk in query.split(4)]
+        calls = 0
+        batched = model.predict(query, query_batch_size=4)
+
+    assert torch.equal(batched.numerical, torch.cat(outputs, dim=-2))
+
+
+@onlyCUDA
+def test_predict_query_batches_preserve_attention_dropout_order() -> None:
+    if torch.cuda.get_device_properties().is_integrated:
+        pytest.skip("This GPU keeps the cache on-device")
+    model = _build("regression", "small").cuda()
+    x = torch.randn(44, 3, device="cuda")
+    model.fit(x[:32], torch.randn(32, 1, device="cuda"), num_estimators=3)
+    attention = next(
+        module
+        for name, module in model.models[Task.regression].named_modules()
+        if name.startswith("icl_block.") and isinstance(module, SDPA)
+    )
+    attention.dropout = 0.5
+    attention.train()
+    query = x[32:]
+
+    with torch.random.fork_rng(devices=[query.device]):
+        torch.manual_seed(1729)
+        expected = [model.predict(chunk).numerical for chunk in query.split(4)]
+        torch.manual_seed(1729)
+        actual = model.predict(query, query_batch_size=4)
+
+    assert torch.equal(actual.numerical, torch.cat(expected, dim=-2))
+
+
+@onlyCUDA
+def test_predict_query_batches_preserve_custom_attention_order() -> None:
+    if torch.cuda.get_device_properties().is_integrated:
+        pytest.skip("This GPU keeps the cache on-device")
+
+    class SequencedAttention(TorchAttentionBackend):
+        def __init__(self) -> None:
+            self.calls: list[int] = []
+
+        def forward(self, query: Tensor, *args: Any, **kwargs: Any) -> Tensor:
+            self.calls.append(query.size(-3))
+            return super().forward(query, *args, **kwargs)
+
+    model = _build("regression", "small").cuda()
+    x = torch.randn(42, 3, device="cuda")
+    model.fit(x[:32], torch.randn(32, 1, device="cuda"), num_estimators=3)
+    backend = SequencedAttention()
+    for module in model.models[Task.regression].modules():
+        if isinstance(module, SDPA):
+            module.backend = backend
+
+    query = x[32:]
+    for chunk in query.split(4):
+        model.predict(chunk)
+    expected = backend.calls.copy()
+    backend.calls.clear()
+
+    model.predict(query, query_batch_size=4)
+    assert expected
+    assert backend.calls == expected
+
+
+@onlyCUDA
+@pytest.mark.parametrize("override", ["model", "backend", "outer"])
+def test_predict_query_batches_preserve_forward_override_order(
+    override: Literal["model", "backend", "outer"],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if torch.cuda.get_device_properties().is_integrated:
+        pytest.skip("This GPU keeps the cache on-device")
+    model = _build("regression", "small").cuda()
+    x = torch.randn(42, 3, device="cuda")
+    model.fit(x[:32], torch.randn(32, 1, device="cuda"), num_estimators=3)
+    module = model.models[Task.regression]
+    calls: list[int] = []
+
+    if override == "model":
+        model_forward = module.forward
+
+        def record_model(*args: Any, **kwargs: Any) -> Tensor:
+            value = model_forward(*args, **kwargs)
+            calls.append(value.size(-2))
+            return value
+
+        monkeypatch.setattr(module, "forward", record_model)
+    elif override == "backend":
+        backend = TorchAttentionBackend()
+        backend_forward = backend.forward
+
+        def record_backend(query: Tensor, *args: Any, **kwargs: Any) -> Tensor:
+            calls.append(query.size(-3))
+            return backend_forward(query, *args, **kwargs)
+
+        monkeypatch.setattr(backend, "forward", record_backend)
+        for part in module.modules():
+            if isinstance(part, SDPA):
+                monkeypatch.setattr(part, "backend", backend)
+    else:
+        forward = model._forward
+
+        def record_forward(*args: Any, **kwargs: Any) -> TableTensor:
+            value = forward(*args, **kwargs)
+            calls.append(value.size(-2))
+            return value
+
+        monkeypatch.setattr(model, "_forward", record_forward)
+
+    query = x[32:]
+    for chunk in query.split(4):
+        model.predict(chunk)
+    expected = calls.copy()
+    calls.clear()
+
+    model.predict(query, query_batch_size=4)
+    assert expected
+    assert calls == expected
+
+
+@onlyCUDA
+def test_predict_query_batches_preserve_fitted_recipe_order(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if torch.cuda.get_device_properties().is_integrated:
+        pytest.skip("This GPU keeps the cache on-device")
+    model = _build("regression", "small").cuda()
+    x = torch.randn(42, 3, device="cuda")
+    model.fit(x[:32], torch.randn(32, 1, device="cuda"), num_estimators=3)
+    calls: list[str] = []
+    recipe = model.recipe
+    transform = recipe.features.transform_ensemble
+
+    def record_features(table: EnsembleTable) -> EnsembleTable:
+        calls.append("features")
+        return transform(table)
+
+    def record_output(table: TableTensor) -> TableTensor:
+        calls.append("output")
+        return table
+
+    monkeypatch.setattr(recipe.features, "transform_ensemble", record_features)
+    recipe.append_output(record_output)
+    query = x[32:]
+    values = [model.predict(chunk).numerical for chunk in query.split(4)]
+    expected = calls.copy()
+    calls.clear()
+
+    actual = model.predict(query, query_batch_size=4)
+    assert "features" in expected
+    assert "output" in expected
+    assert calls == expected
+    assert torch.equal(actual.numerical, torch.cat(values, dim=-2))
+
+
+@onlyCUDA
+@pytest.mark.parametrize("task", ["classification", "regression"])
+@pytest.mark.parametrize("size", ["small", "medium", "large"])
+def test_predict_query_batches_stage_packed_layers(
+    task: Literal["classification", "regression"],
+    size: Literal["small", "medium", "large"],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if torch.cuda.get_device_capability() not in {(10, 3), (10, 7)}:
+        pytest.skip("Layer staging is enabled on GB300 and Rubin")
+    backend = TorchAttentionBackend()
+    backend.kv_cache_format = Float8PerHeadPacked()
+    model = _build(task, size, attention_backend={"icl": backend}).cuda()
+    x = torch.randn(84, 4, device="cuda")
+    y = (
+        (torch.arange(64, device="cuda") % 3).unsqueeze(-1)
+        if task == "classification"
+        else torch.randn(64, 1, device="cuda")
+    )
+    query = x[64:]
+    monkeypatch.setattr(tabular_model, "_LAYER_STAGING_MIN_CONTEXT", 1)
+    stage = tabular_model.stage_layers
+    calls = 0
+
+    def record(*args: Any, **kwargs: Any) -> Any:
+        nonlocal calls
+        calls += 1
+        return stage(*args, **kwargs)
+
+    monkeypatch.setattr(tabular_model, "stage_layers", record)
+    for context in (49, 64):
+        with torch.autocast("cuda", torch.bfloat16):
+            model.fit(
+                x[:context],
+                y[:context],
+                num_estimators=3,
+            )
+            expected = [model.predict(chunk) for chunk in query.split(7)]
+            actual = model.predict(query, query_batch_size=7)
+        assert actual.columns == expected[0].columns
+        assert torch.equal(
+            actual.numerical,
+            torch.cat([out.numerical for out in expected], dim=-2),
+        )
+    assert calls == 6
+
+
+@onlyCUDA
+@pytest.mark.parametrize(
+    ("over_capacity", "estimator_batch_size"), [(True, 1), (False, 2)]
+)
+def test_predict_query_batches_stage_only_supported_caches(
+    over_capacity: bool,
+    estimator_batch_size: int,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if torch.cuda.get_device_capability() not in {(10, 3), (10, 7)}:
+        pytest.skip("Layer staging is enabled on GB300 and Rubin")
+    backend = TorchAttentionBackend()
+    backend.kv_cache_format = Float8PerHeadPacked()
+    model = _build(
+        "classification", "small", attention_backend={"icl": backend}
+    ).cuda()
+    monkeypatch.setattr(tabular_model, "_LAYER_STAGING_MIN_CONTEXT", 1)
+    classes = model.ecoc.max_classes + 2 if over_capacity else 3
+    x = torch.randn(84, 4, device="cuda")
+    y = (torch.arange(64, device="cuda") % classes).unsqueeze(-1)
+    model.fit(
+        x[:64],
+        y,
         num_estimators=2,
+        estimator_batch_size=estimator_batch_size,
+    )
+    assert model._cache is not None
+    cache = cast(Cache, model._cache[0])
+    assert ("ecoc_model" in cache) is over_capacity
+    assert (
+        len(cast(tuple[Any, ...], cache["x_schemas"])) == estimator_batch_size
+    )
+    query = x[64:]
+    assert model._layer_staging_plan(query.device) is None
+    expected = [model.predict(chunk) for chunk in query.split(7)]
+    actual = model.predict(query, query_batch_size=7)
+
+    assert actual.columns == expected[0].columns
+    assert torch.equal(
+        actual.numerical,
+        torch.cat([out.numerical for out in expected], dim=-2),
     )
 
-    reference = _uncompiled(model)
-    for query in (x[40:], x[41:44]):
-        torch.testing.assert_close(
-            actual=model.predict(query).numerical,
-            expected=reference.predict(query).numerical,
-            atol=1e-4,
-            rtol=1e-4,
+
+@onlyCUDA
+@pytest.mark.parametrize("override", ["ecoc", "model", "icl", "outer"])
+def test_predict_query_batches_respect_custom_forwards(
+    override: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if torch.cuda.get_device_capability() not in {(10, 3), (10, 7)}:
+        pytest.skip("Layer staging is enabled on GB300 and Rubin")
+    backend = TorchAttentionBackend()
+    backend.kv_cache_format = Float8PerHeadPacked()
+    model = _build(
+        "classification", "small", attention_backend={"icl": backend}
+    ).cuda()
+    inner = model.models[Task.classification]
+
+    x = torch.randn(84, 4, device="cuda")
+    y = (torch.arange(64, device="cuda") % 3).unsqueeze(-1)
+    model.fit(
+        x[:64],
+        y,
+        num_estimators=2,
+    )
+    monkeypatch.setattr(tabular_model, "_LAYER_STAGING_MIN_CONTEXT", 1)
+
+    if override == "ecoc":
+
+        class CustomECOC(ECOC):
+            def forward(self, *args: Any, **kwargs: Any) -> Tensor:
+                return _offset_first_column(super().forward(*args, **kwargs))
+
+        model.ecoc = CustomECOC(model.ecoc.max_classes)
+    elif override == "outer":
+        base_forward = model._forward
+
+        def custom_outer(*args: Any, **kwargs: Any) -> TableTensor:
+            output = base_forward(*args, **kwargs)
+            return output.replace_blocks(
+                numerical=_offset_first_column(output.numerical),
+            )
+
+        monkeypatch.setattr(model, "_forward", custom_outer)
+    else:
+        module = inner if override == "model" else inner.icl_block
+        forward = module.forward
+
+        def custom_forward(*args: Any, **kwargs: Any) -> Tensor:
+            return _offset_first_column(forward(*args, **kwargs))
+
+        monkeypatch.setattr(module, "forward", custom_forward)
+
+    query = x[64:]
+    expected = [model.predict(chunk).numerical for chunk in query.split(7)]
+    actual = model.predict(query, query_batch_size=7)
+    assert torch.equal(actual.numerical, torch.cat(expected, dim=-2))
+
+
+def _offset_first_column(value: Tensor) -> Tensor:
+    value = value.clone()
+    value[..., 0] += 1
+    return value
+
+
+@onlyCUDA
+@pytest.mark.parametrize("key_heads", [1, 2])
+def test_grouped_packed_query_attention(
+    key_heads: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if torch.cuda.get_device_capability() != (10, 7):
+        pytest.skip("Grouped packed query attention is enabled on Rubin")
+    block = KumoTabularTransformerBlock(
+        channels=128,
+        num_heads=2,
+        query_scaling=LogScale(num_heads=2, device="cuda"),
+        attention_backend="fp8",
+        device="cuda",
+    ).eval()
+    cache_format = Float8PerHeadPacked()
+    with torch.inference_mode(), torch.autocast("cuda", torch.bfloat16):
+        key = torch.randn(
+            4097, key_heads, 64, device="cuda", dtype=torch.bfloat16
         )
-    assert counter.frame_count == 1
+        entry = cache_format.quantize(
+            KVCacheEntry(key=key, value=torch.randn_like(key))
+        )
+        chunks = [
+            torch.randn(size, 128, device="cuda", dtype=torch.bfloat16)
+            for size in (128, 128, 128, 37)
+        ]
+        expected = []
+        for chunk in chunks:
+            out = chunk.clone()
+            expected.append(
+                block(
+                    query=out,
+                    key_value=entry,
+                    out=out,
+                )
+            )
+        observed = [chunk.clone() for chunk in chunks]
+        assert block._replay_packed_queries(observed, entry) == 3
+        tail = observed[-1]
+        observed[-1] = block(query=tail, key_value=entry, out=tail)
+        assert all(
+            torch.equal(a, b) for a, b in zip(expected, observed, strict=True)
+        )
+
+        backend = block.attn.sdpa.backend
+        with monkeypatch.context() as configuration:
+            configuration.setattr(backend, "use_query_scale", True)
+            assert block._replay_packed_queries(chunks, entry) == 0
+        supports = backend.supports
+        with monkeypatch.context() as configuration:
+            configuration.setattr(
+                backend,
+                "supports",
+                lambda *args, **kwargs: supports(*args, **kwargs),
+            )
+            assert block._replay_packed_queries(chunks, entry) == 0
+
+        forward = block.attn.forward
+        monkeypatch.setattr(
+            block.attn,
+            "forward",
+            lambda *args, **kwargs: forward(*args, **kwargs),
+        )
+        assert block._replay_packed_queries(chunks, entry) == 0
+
+
+@onlyCUDA
+def test_stage_layers_reuses_buffers_after_compute() -> None:
+    if torch.version.hip is not None:
+        pytest.skip("This test uses CUDA stream delays")
+    device = torch.device("cuda:0")
+    transfer = torch.cuda.Stream(device)
+    streams = [torch.cuda.Stream(device) for _ in range(2)]
+    entries = [
+        KVCacheEntry(
+            key=torch.full((513, 2, 32), float(i), pin_memory=True),
+            value=torch.full((513, 2, 32), 10.0 * i, pin_memory=True),
+        )
+        for i in range(12)
+    ]
+    results = []
+    for stream in streams:
+        with (
+            torch.cuda.stream(stream),
+            stage_layers(entries, device, transfer) as staged,
+        ):
+            observed = []
+            for entry in staged:
+                torch.cuda._sleep(200_000)
+                key, value = cast(Tensor, entry.key), cast(Tensor, entry.value)
+                observed.append((key + value).mean())
+            results.append(torch.stack(observed))
+    expected = 11.0 * torch.arange(len(entries))
+    for stream, result in zip(streams, results, strict=True):
+        stream.synchronize()
+        assert torch.equal(result.cpu(), expected)
 
 
 @onlyMPS

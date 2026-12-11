@@ -3,6 +3,7 @@
 
 # ruff: noqa: D101, D102
 
+from collections.abc import Iterable
 from typing import Any, cast
 
 import torch
@@ -59,6 +60,26 @@ class ICLBlock(torch.nn.Module):
             GELU(),
             Linear(2 * channels, out_channels, **factory_kwargs),
         )
+
+    def _replay_queries(
+        self,
+        queries: list[Tensor],
+        layers: Iterable[KVCacheEntry],
+    ) -> list[Tensor]:
+        for layer, entry in zip(self.layers, layers, strict=True):
+            count = (
+                layer._replay_packed_queries(queries, entry)
+                if isinstance(layer, KumoTabularTransformerBlock)
+                else 0
+            )
+            for i in range(count, len(queries)):
+                query = queries[i]
+                queries[i] = layer(
+                    query=query,
+                    key_value=entry,
+                    out=query,
+                )
+        return [self.head(self.norm(query)) for query in queries]
 
     def forward(
         self,

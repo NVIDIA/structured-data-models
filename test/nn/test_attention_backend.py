@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 from dataclasses import replace
+from importlib import import_module
 from typing import cast
 
 import pytest
@@ -11,6 +12,7 @@ from torch import Tensor
 
 from sdm.cache import (
     Float8PerHead,
+    Float8PerHeadPacked,
     Float8Tensor,
     Int8KeyFloat8Value,
     Int8Tensor,
@@ -146,7 +148,9 @@ def test_attention_backend_list_registry() -> None:
 def test_fp8_attention_backend(channels: int, context: int) -> None:
     pytest.importorskip("triton")
     capability = torch.cuda.get_device_capability()
-    if capability not in {(8, 9), (9, 0), (12, 0), (12, 1)}:
+    if capability not in {(8, 9), (9, 0), (12, 0), (12, 1)} and (
+        capability != (10, 7) or channels != 64
+    ):
         pytest.skip("FP8AttentionBackend does not support this GPU")
     query = torch.randn(
         2, 129, 8, channels, device="cuda", dtype=torch.float16
@@ -357,7 +361,7 @@ def test_sage_attention_backend(channels: int, context: int) -> None:
 def test_fp8_attention_backend_query_scale() -> None:
     pytest.importorskip("triton")
     capability = torch.cuda.get_device_capability()
-    if capability not in {(8, 9), (9, 0), (12, 0), (12, 1)}:
+    if capability not in {(8, 9), (9, 0), (10, 7), (12, 0), (12, 1)}:
         pytest.skip("FP8QueryScaleAttentionBackend does not support this GPU")
     query = torch.randn(2, 129, 8, 64, device="cuda", dtype=torch.float16)
     key = torch.randn(2, 513, 2, 64, device="cuda", dtype=torch.float16)
@@ -386,3 +390,68 @@ def test_fp8_attention_backend_query_scale() -> None:
         out = backend.forward(query, query_scale=query_scale, **options)
 
     assert not out.equal(expected)
+
+
+@onlyCUDA
+@pytest.mark.usefixtures("compilation")
+@pytest.mark.parametrize(
+    ("batch", "context"), [(2, 513), (1, 8193), (1, 8192)]
+)
+def test_fp8_attention_backend_packed_cache(
+    batch: int, context: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pytest.importorskip("triton")
+    if torch.cuda.get_device_capability() not in {
+        (8, 9),
+        (9, 0),
+        (10, 7),
+        (12, 0),
+        (12, 1),
+    }:
+        pytest.skip("FP8AttentionBackend does not support this GPU")
+    query = torch.randn(batch, 129, 8, 64, device="cuda", dtype=torch.bfloat16)
+    key = torch.randn(batch, context, 2, 64, device="cuda", dtype=query.dtype)
+    entry = KVCacheEntry(key=key, value=torch.randn_like(key))
+    normal = Float8PerHead().quantize(entry)
+    packed = Float8PerHeadPacked().quantize(entry)
+    module = SDPA(
+        num_query_heads=8, num_key_value_heads=2, attention_backend="fp8"
+    )
+    assert isinstance(packed.key, Float8Tensor)
+    assert isinstance(packed.value, Float8Tensor)
+    shorter = Float8Tensor(
+        qdata=packed.value.qdata[..., :-1, :, :], scale=packed.value.scale
+    )
+    assert not FP8AttentionBackend().supports(
+        query,
+        packed.key,
+        shorter,
+        attn_mask=None,
+        seqused_key_value=None,
+        is_causal=False,
+        dropout_p=0.0,
+        scale=None,
+    )
+    op = import_module("sdm._kernels.fp8_attention")
+    original = op._triton_fp8_attention
+    assert original is not None
+    launches = []
+
+    def observe(**kwargs: Tensor) -> Tensor:
+        launches.append((kwargs["k"].data_ptr(), kwargs["v"].data_ptr()))
+        return original(**kwargs)
+
+    with torch.inference_mode():
+        expected = module(query, normal.key, normal.value)
+        with monkeypatch.context() as patch:
+            patch.setattr(op, "_triton_fp8_attention", observe)
+            assert torch.equal(
+                expected, module(query, packed.key, packed.value)
+            )
+        assert launches == [
+            (packed.key.qdata.data_ptr(), packed.value.qdata.data_ptr())
+        ]
+        compiled = torch.compile(module, fullgraph=True)
+        assert torch.equal(expected, compiled(query, packed.key, packed.value))
+        copied = packed._apply_tensor(lambda t: t.contiguous())
+        assert torch.equal(expected, module(query, copied.key, copied.value))
