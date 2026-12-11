@@ -1,14 +1,12 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-import copy
-from typing import Literal, cast
+from typing import cast
 
 import pytest
 import torch
-from torch._dynamo.testing import CompileCounter
 
-from sdm import Recipe, TableTensor
+from sdm import Recipe
 from sdm.cache import Cache, Float8PerHead, KVCacheEntry, QuantizedTensor
 from sdm.models import TabICLv2
 from sdm.models.tabiclv2.model import _TabICLv2

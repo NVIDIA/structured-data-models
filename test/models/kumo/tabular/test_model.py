@@ -1,23 +1,17 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-import copy
-import pickle
 from collections.abc import Mapping
-from typing import Any, ClassVar, Literal, cast
+from typing import Any, ClassVar, Literal
 
-import pandas as pd
 import pytest
 import torch
 from torch import Tensor
-from torch._dynamo.testing import CompileCounter
 
 import sdm.processing as sp
 from sdm import (
     CategoricalTensor,
-    ColumnarTensor,
     RelatedTables,
-    StringTensor,
     Stype,
     TableTensor,
 )
@@ -501,8 +495,6 @@ def test_estimator_batching_many_classes(
     actual = model.predict(x_query)
     assert actual.columns == expected.columns
     torch.testing.assert_close(actual.numerical, expected.numerical)
-
-
 
 
 @onlyMPS

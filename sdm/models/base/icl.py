@@ -583,7 +583,8 @@ class ICLModel(Model):
             and not torch.is_grad_enabled()
         ):
             return _call_compiled_model(model, x, y, cache, **kwargs)
-        return model(x=x, y=y, cache=cache, **kwargs)
+        # Compiled in place: `model(...)` would compile fits and grad calls.
+        return model.forward(x=x, y=y, cache=cache, **kwargs)
 
     # Abstract Methods ########################################################
 

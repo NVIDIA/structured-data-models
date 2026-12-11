@@ -1,13 +1,9 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-import copy
-from typing import Literal
-
 import pandas as pd
 import pytest
 import torch
-from torch._dynamo.testing import CompileCounter
 
 from sdm import (
     CategoricalTensor,

@@ -263,9 +263,9 @@ class TabICLv2(ICLModel):
         # Up to 10 classes, the model does not depend on their number, so one
         # compiled model serves all of them. The tree of hierarchical
         # classification of more classes depends on the fitted table, so it
-        # skips the compiled call.
+        # calls the eager `forward`, which compiling in place leaves as is.
         if len(classes) > 10:
-            out = self.models[Task.classification](
+            out = self.models[Task.classification].forward(
                 x, y, cache=cache, num_classes=len(classes)
             )
         else:
