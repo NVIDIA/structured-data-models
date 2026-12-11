@@ -62,6 +62,7 @@ from sdm.processing.output import (
     ClipNonnegative,
     RoundIntegers,
     KeepFirstAtZeroMinimum,
+    ZeroUnobserved,
 )
 from sdm.processing.recipe import Recipe
 
@@ -119,5 +120,6 @@ __all__ = [
     "ClipNonnegative",
     "RoundIntegers",
     "KeepFirstAtZeroMinimum",
+    "ZeroUnobserved",
     "Recipe",
 ]

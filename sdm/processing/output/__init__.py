@@ -9,6 +9,7 @@ from sdm.processing.output.sort import SortQuantiles
 from sdm.processing.output.clip import ClipNonnegative
 from sdm.processing.output.round import RoundIntegers
 from sdm.processing.output.keep import KeepFirstAtZeroMinimum
+from sdm.processing.output.zero import ZeroUnobserved
 
 __all__ = [
     "AverageEstimators",
@@ -17,4 +18,5 @@ __all__ = [
     "ClipNonnegative",
     "RoundIntegers",
     "KeepFirstAtZeroMinimum",
+    "ZeroUnobserved",
 ]

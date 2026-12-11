@@ -245,6 +245,7 @@ def test_all_public_processors_have_contract_cases() -> None:
         sp.ClipNonnegative,
         sp.RoundIntegers,
         sp.KeepFirstAtZeroMinimum,
+        sp.ZeroUnobserved,
     }
     assert public_processors == covered_processors | specialized_processors
 
