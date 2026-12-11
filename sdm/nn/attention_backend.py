@@ -262,7 +262,7 @@ def _output_dtype(query: Tensor) -> torch.dtype:
 
 @AttentionBackend.register("fp8")
 class FP8AttentionBackend(AttentionBackend):
-    r"""FP8 (E4M3) attention with query scales computed per call by default.
+    r"""Attention backend with FP8 (E4M3) matrix multiplications.
 
     It reads keys and values quantized with ``Float8PerHead`` and uses one
     query scale per batch element and head. It runs on GPUs with compute
