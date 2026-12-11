@@ -23,4 +23,24 @@ with torch.amp.autocast(device.type, torch.float16, enabled=table.is_cuda):
         y=table[:300, "target"],
         num_estimators=2,
     )
+    model.predict(table[300:].drop_columns("target"))  # Compiles.
+
+    # Other query sizes reuse the compiled model:
+    model.predict(table[300:350].drop_columns("target"))
+    model.predict(table[300:301].drop_columns("target"))
+
+    # So do fits on other numbers of context rows:
+    model.fit(
+        x=table[:200].drop_columns("target"),
+        y=table[:200, "target"],
+        num_estimators=2,
+    )
     model.predict(table[300:].drop_columns("target"))
+
+    # And on other numbers of columns:
+    model.fit(
+        x=table[:300].drop_columns(["target", "mean radius"]),
+        y=table[:300, "target"],
+        num_estimators=2,
+    )
+    model.predict(table[300:].drop_columns(["target", "mean radius"]))
