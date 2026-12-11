@@ -84,6 +84,7 @@ class AttentionBackend(abc.ABC):
         is_causal: bool,
         dropout_p: float,
         scale: float | None,
+        return_lse: bool,
     ) -> bool:
         r"""Returns whether this backend can compute the attention call.
 
@@ -98,6 +99,8 @@ class AttentionBackend(abc.ABC):
             dropout_p: Attention dropout probability.
             scale: Attention score multiplier. ``None`` uses
                 ``1 / sqrt(C)``.
+            return_lse: Whether to also return the log-sum-exp of the scaled
+                attention logits.
         """
 
     @abc.abstractmethod
@@ -113,12 +116,18 @@ class AttentionBackend(abc.ABC):
         dropout_p: float,
         scale: float | None,
         query_scale: Tensor | None,
-    ) -> Tensor:
-        r"""Returns the attention output with shape ``[B, Q, Hq, Cv]``.
+        return_lse: bool,
+    ) -> Tensor | tuple[Tensor, Tensor]:
+        r"""Returns the attention output with shape ``[B, Q, Hq, Cv]`` in the
+        attention compute dtype.
 
-        Backends with ``use_query_scale`` set use ``query_scale`` with shape
+        With ``return_lse``, also returns the log-sum-exp of the scaled
+        attention logits over the keys that take part with shape
+        ``[B, Q, Hq]`` and :external+torch:ref:`torch.float32 <dtype-doc>`
+        dtype, which is ``-inf`` where no key takes part. Backends with
+        ``use_query_scale`` set use ``query_scale`` with shape
         ``[B, 1, Hq, 1]`` as their scales if given.
-        """
+        """  # noqa: D205
 
 
 @AttentionBackend.register("torch")
@@ -136,8 +145,27 @@ class TorchAttentionBackend(AttentionBackend):
         is_causal: bool,
         dropout_p: float,
         scale: float | None,
+        return_lse: bool,
     ) -> bool:
-        return isinstance(key, Tensor) and isinstance(value, Tensor)
+        if not isinstance(key, Tensor) or not isinstance(value, Tensor):
+            return False
+        if not return_lse:
+            return True
+        return (
+            attn_mask is None
+            and seqused_key_value is None
+            and not is_causal
+            and dropout_p == 0.0
+            and not (
+                torch.is_grad_enabled()
+                and (
+                    query.requires_grad
+                    or key.requires_grad
+                    or value.requires_grad
+                )
+            )
+            and (not query.is_cuda or _supports_efficient(query, key, value))
+        )
 
     def forward(  # noqa: D102
         self,
@@ -151,8 +179,14 @@ class TorchAttentionBackend(AttentionBackend):
         dropout_p: float,
         scale: float | None,
         query_scale: Tensor | None,
-    ) -> Tensor:  # [B, Q, Hq, Cv]
+        return_lse: bool,
+    ) -> Tensor | tuple[Tensor, Tensor]:  # [B, Q, Hq, Cv], [B, Q, Hq]
         key, value = cast(Tensor, key), cast(Tensor, value)
+        if return_lse and query.is_cuda:
+            return _efficient_attention(query, key, value, scale=scale)
+        if return_lse:
+            return _math_attention(query, key, value, scale=scale)
+
         if seqused_key_value is not None:
             key_index = torch.arange(key.size(-3), device=key.device)
             attn_mask = key_index < seqused_key_value[:, None]  # [B, KV]
@@ -195,6 +229,7 @@ class FlashAttention3Backend(AttentionBackend):
         is_causal: bool,
         dropout_p: float,
         scale: float | None,
+        return_lse: bool,
     ) -> bool:
         return (
             isinstance(key, Tensor)
@@ -202,6 +237,7 @@ class FlashAttention3Backend(AttentionBackend):
             and attn_mask is None
             and not is_causal
             and dropout_p == 0.0
+            and not return_lse
         )
 
     def forward(  # noqa: D102
@@ -216,6 +252,7 @@ class FlashAttention3Backend(AttentionBackend):
         dropout_p: float,
         scale: float | None,
         query_scale: Tensor | None,
+        return_lse: bool,
     ) -> Tensor:  # [B, Q, Hq, C]
         return flash_attention(
             query=query,
@@ -265,6 +302,82 @@ def _output_dtype(query: Tensor) -> torch.dtype:
     return query.dtype
 
 
+_MAX_BATCH_SIZE = 65_535
+
+
+def _supports_efficient(query: Tensor, key: Tensor, value: Tensor) -> bool:
+    dtype = _output_dtype(query)
+    batch_size = min(query.size(0), _MAX_BATCH_SIZE)
+    q, k, v = (
+        tensor.new_empty(tensor.size(-1), dtype=dtype).expand(
+            batch_size, query.size(-2), tensor.size(-3), tensor.size(-1)
+        )
+        for tensor in (query, key, value)
+    )  # [B, Hq, S, C]
+    params = torch.backends.cuda.SDPAParams(
+        q,
+        k,
+        v,
+        None,  # attn_mask
+        0.0,  # dropout_p
+        False,  # is_causal
+        False,  # enable_gqa
+    )
+    return torch.backends.cuda.can_use_efficient_attention(params)
+
+
+def _efficient_attention(
+    query: Tensor,  # [B, Q, Hq, C]
+    key: Tensor,  # [B, KV, Hkv, C]
+    value: Tensor,  # [B, KV, Hkv, Cv]
+    scale: float | None,
+) -> tuple[Tensor, Tensor]:  # [B, Q, Hq, Cv], [B, Q, Hq]
+    # Autocast does not apply to private operators:
+    dtype = _output_dtype(query)
+    query, key, value = query.to(dtype), key.to(dtype), value.to(dtype)
+    if query.size(-2) != key.size(-2):
+        groups = query.size(-2) // key.size(-2)
+        key = key.repeat_interleave(groups, dim=-2)  # [B, KV, Hq, C]
+        value = value.repeat_interleave(groups, dim=-2)  # [B, KV, Hq, Cv]
+
+    outs, lses = [], []
+    for start in range(0, query.size(0), _MAX_BATCH_SIZE):
+        batch = slice(start, start + _MAX_BATCH_SIZE)
+        out, lse, *_ = torch.ops.aten._scaled_dot_product_efficient_attention(
+            query=query[batch].transpose(1, 2),  # [B, Hq, Q, C]
+            key=key[batch].transpose(1, 2),  # [B, Hq, KV, C]
+            value=value[batch].transpose(1, 2),  # [B, Hq, KV, Cv]
+            attn_bias=None,
+            compute_log_sumexp=True,
+            scale=scale,
+        )  # [B, Hq, Q, Cv], [B, Hq, Q rounded up to 32]
+        outs.append(out.transpose(1, 2))
+        lses.append(lse[..., : query.size(1)].transpose(1, 2))
+    if len(outs) == 1:
+        return outs[0], lses[0]
+    return torch.cat(outs), torch.cat(lses)
+
+
+def _math_attention(
+    query: Tensor,  # [B, Q, Hq, C]
+    key: Tensor,  # [B, KV, Hkv, C]
+    value: Tensor,  # [B, KV, Hkv, Cv]
+    scale: float | None,
+) -> tuple[Tensor, Tensor]:  # [B, Q, Hq, Cv], [B, Q, Hq]
+    dtype = _output_dtype(query)
+    with torch.autocast(query.device.type, enabled=False):
+        query = query.float().unflatten(-2, (key.size(-2), -1))
+        scale = query.size(-1) ** -0.5 if scale is None else scale
+        logits = torch.einsum(
+            "bqhgc,bkhc->bhgqk", query * scale, key.float()
+        )  # [B, Hkv, G, Q, KV]
+        lse = logits.logsumexp(dim=-1)  # [B, Hkv, G, Q]
+        out = torch.einsum(
+            "bhgqk,bkhc->bqhgc", logits.softmax(dim=-1), value.float()
+        )  # [B, Q, Hkv, G, Cv]
+    return out.flatten(2, 3).to(dtype), lse.flatten(1, 2).transpose(1, 2)
+
+
 @AttentionBackend.register("fp8")
 class FP8AttentionBackend(AttentionBackend):
     r"""Attention backend with FP8 (E4M3) matrix multiplications.
@@ -288,9 +401,11 @@ class FP8AttentionBackend(AttentionBackend):
         is_causal: bool,
         dropout_p: float,
         scale: float | None,
+        return_lse: bool,
     ) -> bool:
         return (
-            _triton_fp8_attention is not None
+            not return_lse
+            and _triton_fp8_attention is not None
             and isinstance(key, Float8Tensor)
             and isinstance(value, Float8Tensor)
             and _supports_quantized(
@@ -320,6 +435,7 @@ class FP8AttentionBackend(AttentionBackend):
         dropout_p: float,
         scale: float | None,
         query_scale: Tensor | None,
+        return_lse: bool,
     ) -> Tensor:  # [B, Q, Hq, C]
         key, value = cast(Float8Tensor, key), cast(Float8Tensor, value)
         out = fp8_attention(
@@ -375,9 +491,11 @@ class SageAttentionBackend(AttentionBackend):
         is_causal: bool,
         dropout_p: float,
         scale: float | None,
+        return_lse: bool,
     ) -> bool:
         return (
-            _triton_sage_attention is not None
+            not return_lse
+            and _triton_sage_attention is not None
             and isinstance(key, Int8Tensor)
             and isinstance(value, Float8Tensor)
             and _supports_quantized(
@@ -415,6 +533,7 @@ class SageAttentionBackend(AttentionBackend):
         dropout_p: float,
         scale: float | None,
         query_scale: Tensor | None,
+        return_lse: bool,
     ) -> Tensor:  # [B, Q, Hq, C]
         key, value = cast(Int8Tensor, key), cast(Float8Tensor, value)
         out = sage_attention(

@@ -394,7 +394,9 @@ def test_fit_predict_quantized_attention_backend(
 class HeadSizes(TorchAttentionBackend):
     head_sizes: ClassVar[set[int]] = set()
 
-    def forward(self, query: Tensor, *args: Any, **kwargs: Any) -> Tensor:
+    def forward(
+        self, query: Tensor, *args: Any, **kwargs: Any
+    ) -> Tensor | tuple[Tensor, Tensor]:
         HeadSizes.head_sizes.add(query.size(-1))
         return super().forward(query, *args, **kwargs)
 
