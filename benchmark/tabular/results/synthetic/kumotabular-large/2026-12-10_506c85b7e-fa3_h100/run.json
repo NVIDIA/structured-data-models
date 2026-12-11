@@ -1,0 +1,80 @@
+{
+  "model": "KumoTabular-Large",
+  "benchmark": "synthetic-runtime-grid",
+  "settings": [
+    "16-bit",
+    "fa3"
+  ],
+  "settings_note": "eager; 16-bit = torch backend; fa3 = FlashAttention3Backend on the in-context (ICL) attention layers via attention_backend={'icl': 'fa3'}; K/V cache stays 16-bit",
+  "num_estimators": 16,
+  "autocast": "float16",
+  "commit": "506c85b7e2bf010a0dba2676a1adbfccbdd2b4aa",
+  "commit_note": "origin/main at 2026-12-10 (Rename FP8 attention backends, #1549)",
+  "gpu": "H100 80GB HBM3",
+  "gpu_count": 1,
+  "gpu_note": "5 one-GPU jobs on 5 different nodes of an AI Hub cluster; both settings of a shape ran in the same job on the same card, so the ratios compare like with like; ratios across context sizes come from different cards",
+  "local_changes": [
+    "local_changes.patch"
+  ],
+  "local_changes_note": "adds the untracked benchmark/tabular/synthetic/sweep.py (the file of the 109709402 RTX PRO 6000 run), extended to accept --backends fa3 and to count FlashAttention3Backend calls; also adds fa3 to the --attention-backend choices of tabarena/main.py and sets MIN_CONTEXT_ROWS = 0 in benchmark/tabular/fp8.py (used by the TabArena part only). No change to SDM code",
+  "fa3_check": "a profiled fit and predict at 4,096 context rows and 20 columns ran 752 FlashAttention3Backend.forward calls with supports() True on every call, and the profiler showed flash_attn_3::fwd and the Hopper FlashAttnFwdSm90 kernels; the torch arm ran cuDNN SDPA. FA3 vs torch max abs probability difference 7e-5, argmax agreement 1.0. Every fa3 row of the grid has fa3_kernel_calls > 0 (column)",
+  "grid": {
+    "context_rows": [
+      1024,
+      4096,
+      8192,
+      131072,
+      262144
+    ],
+    "query_rows": [
+      1,
+      128,
+      1024,
+      8192,
+      16384
+    ],
+    "columns": [
+      10,
+      50,
+      100,
+      500
+    ],
+    "task": "binary classification",
+    "column_types": "all numerical",
+    "data": "random normal features, learnable binary target (same generator as the 109709402 run)"
+  },
+  "timing": {
+    "repeats": "3 timed repeats up to 8,192 rows and for 131,072 rows with 10, 50 and 100 columns; 1 repeat where the untimed warm-up took longer than 240 s (131,072 x 500 and all 262,144 rows); median reported",
+    "method": "wall-clock around fit and predict with CUDA synchronization after an untimed full-shape warm-up fit and predict; one fit per (context rows, columns) per repeat shared by all query sizes, so fit seconds repeat across query rows; fit under autocast, predict under autocast and inference mode",
+    "cooldown": "for 131,072 and 262,144 rows wait until the GPU is at or below 55 C (at most 300 s) before each timed fit or predict; not applied to 1,024 to 8,192 rows",
+    "harness_caveat": "the harness is unchanged from the 109709402 run, including free_host_cache() calling torch._C._host_emptyCache() before each timed fit, which inflates small-context fit time equally for both settings"
+  },
+  "env": {
+    "python": "3.12.3",
+    "torch": "2.15.0+cu132",
+    "torch_cuda": "13.2",
+    "triton": "3.9.0",
+    "flash-attn-3": "3.0.1",
+    "driver": "595.112.07",
+    "install": "uv pip install of the checkout (torch 2.15 cu132) plus flash-attn-3 from the PyTorch cu132 wheel index"
+  },
+  "failed_shapes": [
+    {
+      "context_rows": 262144,
+      "columns": 500,
+      "settings": [
+        "16-bit",
+        "fa3"
+      ],
+      "error": "CUDA out of memory in the untimed warm-up fit, all 5 query sizes"
+    }
+  ],
+  "failed_shapes_note": "10 of 200 rows are OOM (262,144 x 500, both settings); 190 rows ok",
+  "timing_reliable": "no",
+  "timing_reliability_reason": "Strict rule applied: every H100 on the cluster showed a non-zero lifetime SW Thermal Slowdown counter before the run (8 of 8 GPUs checked on 8 nodes), so no clean card was available. That counter equals the SW Power Capping counter exactly on every card, before and after every job, and every in-run sample showed only the SW power cap bit (0x4) and no thermal bit, so it looks like a driver reporting artifact rather than real thermal slowdown, but this could not be proven. HW Thermal Slowdown was 0 us before and after all speed jobs except the 262,144-row x 10 and 50 column job, whose card had 40 ms before and 99 ms after (thermal_event_in_run=yes for those rows).",
+  "files": {
+    "runtime_grid.csv": "one row per shape and setting; thermal_event_in_run and fa3_kernel_calls are added columns",
+    "raw_all.jsonl": "raw per-row output of the five sweep jobs",
+    "gpu_telemetry_*.csv": "nvidia-smi sample every 30 s per job"
+  }
+}

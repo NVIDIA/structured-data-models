@@ -1,0 +1,57 @@
+{
+  "benchmark": "TabArena",
+  "model": "KumoTabular-Large",
+  "commit": "506c85b7e2bf010a0dba2676a1adbfccbdd2b4aa",
+  "gpu": "H100 80GB HBM3",
+  "gpu_count": 1,
+  "settings": [
+    "16-bit",
+    "fa3"
+  ],
+  "start": "2026-12-11T01:06:32Z",
+  "end": "2026-12-11T02:00:00Z",
+  "datasets": 51,
+  "min_context_rows_8bit": 0,
+  "local_changes": [
+    "local_changes.patch"
+  ],
+  "local_changes_note": "fa3 added to the --attention-backend choices of tabarena/main.py and MIN_CONTEXT_ROWS = 0 in benchmark/tabular/fp8.py so fa3 runs on every dataset; the same patch file as the speed sweep",
+  "command": {
+    "16-bit": "python -m benchmark.tabular.tabarena.main --model kumo-tabular-large --dataset <dataset>",
+    "fa3": "python -m benchmark.tabular.tabarena.main --model kumo-tabular-large --dataset <dataset> --attention-backend fa3"
+  },
+  "harness": {
+    "tabarena": "0.1.1.dev20261205235939",
+    "autogluon.tabular": "1.6.4b20261206",
+    "bencheval": "0.1.1.dev20261205235939"
+  },
+  "env": {
+    "python": "3.12.3",
+    "torch": "2.15.0+cu132",
+    "torch_cuda": "13.2",
+    "triton": "3.9.0",
+    "flash-attn-3": "3.0.1",
+    "driver": "595.112.07",
+    "install": "uv pip install of the checkout (torch 2.15 cu132) plus flash-attn-3 from the PyTorch cu132 wheel index"
+  },
+  "elo": {
+    "16-bit": {
+      "elo": 1979.8,
+      "elo+": 141.1,
+      "elo-": 86.9
+    },
+    "fa3": {
+      "elo": 1980.0,
+      "elo+": 141.1,
+      "elo-": 86.2
+    },
+    "note": "both evaluated together against the TabArena leaderboard, 816 splits each over 51 datasets; per-split metric error of fa3 vs 16-bit: 121 identical, median relative difference 1.3e-5, max 0.43%"
+  },
+  "jobs_note": "7 one-GPU jobs; each dataset ran torch then fa3 on the same card. The first attempt of 8 regression datasets failed in the warm-up (Kumo regression weights missing from the offline Hugging Face cache); they were rerun with Hub access (rerun_with_hub_access=yes in runs.csv). One dataset (wine_quality) fa3 ran in the first pass and torch in the rerun",
+  "timing_reliable": "no",
+  "timing_reliability_reason": "Strict rule applied: every H100 on the cluster showed a non-zero lifetime SW Thermal Slowdown counter before the run (8 of 8 GPUs checked on 8 nodes), so no clean card was available. That counter equals the SW Power Capping counter exactly on every card, before and after every job, and every in-run sample showed only the SW power cap bit (0x4) and no thermal bit, so it looks like a driver reporting artifact rather than real thermal slowdown, but this could not be proven. HW Thermal Slowdown was 0 us before and after all speed jobs except the 262,144-row x 10 and 50 column job, whose card had 40 ms before and 99 ms after (thermal_event_in_run=yes for those rows). The rerun card of 7 datasets had 20.6 s of lifetime HW Thermal Slowdown before the job.",
+  "timing_unreliable_results": "all",
+  "timing_reliable_results_count": 0,
+  "timing_unreliable_results_count": 102,
+  "timing_unknown_results_count": 0
+}
