@@ -359,6 +359,7 @@ def _math_attention(
     value: Tensor,  # [B, KV, Hkv, Cv]
     scale: float | None,
 ) -> tuple[Tensor, Tensor]:  # [B, Q, Hq, Cv], [B, Q, Hq]
+    dtype = _output_dtype(query)
     with torch.autocast(query.device.type, enabled=False):
         query = query.float().unflatten(-2, (key.size(-2), -1))
         scale = query.size(-1) ** -0.5 if scale is None else scale
@@ -369,7 +370,7 @@ def _math_attention(
         out = torch.einsum(
             "bhgqk,bkhc->bqhgc", logits.softmax(dim=-1), value.float()
         )  # [B, Q, Hkv, G, Cv]
-    return out.flatten(2, 3), lse.flatten(1, 2).transpose(1, 2)
+    return out.flatten(2, 3).to(dtype), lse.flatten(1, 2).transpose(1, 2)
 
 
 @AttentionBackend.register("fp8")

@@ -354,6 +354,7 @@ def test_sdpa_lse(
 
     out, lse = module(query, key, value, return_lse=True)
 
+    assert out.dtype == dtype
     assert lse.dtype == torch.float32
     tol = {torch.float32: 1e-4, torch.float16: 2e-3, torch.bfloat16: 2e-2}
     query, key, value = query.float(), key.float(), value.float()
