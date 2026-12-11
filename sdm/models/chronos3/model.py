@@ -22,6 +22,7 @@ from sdm import Recipe, RelatedTables, Stype, TableTensor, Task
 from sdm.cache import Cache
 from sdm.models._huggingface import download_checkpoint
 from sdm.models.base import ICLModel
+from sdm.models.chronos2.util import rollout_quantiles
 from sdm.models.chronos3.block import Chronos3Block
 from sdm.models.chronos3.ckpt import remap_ckpt
 from sdm.models.chronos3.recipe import default_recipe
@@ -51,7 +52,7 @@ class Chronos3(ICLModel):
     103 quantile forecasts per target series and query time step: the 0.1st,
     0.5th, 99.5th and 99.9th percentiles, and every percentile from the 1st
     to the 99th. Forecasts of up to 1,024 time steps are decoded in a single
-    forward pass.
+    forward pass; longer horizons use autoregressive rollout.
 
     Within the :class:`~sdm.models.ICLModel` protocol, :class:`Chronos3`
     treats rows as ordered time steps and uses up to 32,768 time steps as
@@ -354,14 +355,46 @@ class _Chronos3(torch.nn.Module):
         context: Tensor,  # [..., V, R_context]
         query: Tensor,  # [..., V, R_query]
     ) -> Tensor:  # [..., V, Q, R_query]
+        prediction_size = remaining = query.size(-1)
+        out = self._predict(context, query)
+        remaining -= out.size(-1)
+        outs = [out]
+
+        # Roll out nine quantile paths as separate groups:
+        num_paths = 9
+        paths = [QUANTILES.index(i / 10) for i in range(1, 10)]
+        if remaining > 0:
+            context = context.unsqueeze(-3).expand(
+                *context.size()[:-2], num_paths, *context.size()[-2:]
+            )
+            query = query.unsqueeze(-3).expand(
+                *query.size()[:-2], num_paths, *query.size()[-2:]
+            )
+
+        while remaining > 0:
+            out = out[..., paths, :].transpose(-3, -2)  # [..., 9, V, R]
+            known = query[..., : out.size(-1)]
+            out = out.where(known.isnan(), known)
+            context = torch.cat([context, out], dim=-1)
+            context = context[..., -self.context_length :]
+            query = query[..., out.size(-1) :]
+
+            out = self._predict(context, query)  # [..., 9, V, Q, R]
+            out = out.transpose(-4, -3).flatten(-3, -2)  # [..., V, 9 * Q, R]
+            out = rollout_quantiles(out, QUANTILES)
+            outs.append(out)
+            remaining -= out.size(-1)
+
+        return torch.cat(outs, dim=-1)[..., :prediction_size]
+
+    def _predict(
+        self,
+        context: Tensor,  # [..., V, R_context]
+        query: Tensor,  # [..., V, R_query]
+    ) -> Tensor:  # [..., V, Q, min(R_query, max. horizon)]
+        query = query[..., : self.max_output_patches * self.patch_size]
         num_queries = query.size(-1)
         num_output_patches = math.ceil(num_queries / self.patch_size)
-        if num_output_patches > self.max_output_patches:
-            raise ValueError(
-                f"'{Chronos3.__name__}' forecasts at most "
-                f"{self.max_output_patches * self.patch_size} time steps "
-                f"(got {num_queries})"
-            )
         shape = context.size()[:-1]
         context = context.reshape(-1, *context.shape[-2:])  # [G, V, R_context]
         query = query.reshape(-1, *query.shape[-2:])  # [G, V, R_query]

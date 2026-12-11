@@ -59,11 +59,12 @@ def test_unobserved_target() -> None:
     assert (out.numerical[..., 103:] == 0).all()
 
 
-def test_max_horizon() -> None:
+def test_long_horizon() -> None:
     model = Chronos3(pretrained=False)
-    with pytest.raises(ValueError, match="at most 1024 time steps"):
-        model(
-            x_context=torch.empty(1, 32, 0),
-            y_context=torch.randn(1, 32, 1),
-            x_query=torch.empty(1, 1025, 0),
-        )
+    out = model(
+        x_context=torch.empty(1, 32, 0),
+        y_context=torch.randn(1, 32, 1),
+        x_query=torch.empty(1, 1025, 0),
+    )
+    assert out.size() == (1, 1025, 103)
+    assert out.numerical.isfinite().all()
