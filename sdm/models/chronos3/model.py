@@ -9,7 +9,6 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
 from typing import Any, ClassVar, cast
 
 import torch
@@ -28,9 +27,7 @@ from sdm.models.chronos3.ckpt import remap_ckpt
 from sdm.models.chronos3.recipe import default_recipe
 from sdm.models.chronos3.util import (
     QUANTILES,
-    first_observed,
     frame_features,
-    instance_norm,
     quantile_increments,
 )
 from sdm.nn import ResidualMLP, RMSNorm
@@ -41,34 +38,6 @@ class Chronos3(ICLModel):
     """The time series forecasting foundation model Chronos-3 from
     `amazon-science/chronos-forecasting
     <https://github.com/amazon-science/chronos-forecasting>`_.
-
-    :class:`Chronos3` forecasts one or more target series jointly with
-    historical covariates and covariates known into the future. Each series is
-    split into patches of 16 time steps, which are embedded together with
-    their time indices and observation masks. Alternating time attention within
-    each series and group attention across the series of an example share
-    information over time and across variates, where group attention rotates
-    queries and keys by a phase learned from each series' history. It returns
-    103 quantile forecasts per target series and query time step: the 0.1st,
-    0.5th, 99.5th and 99.9th percentiles, and every percentile from the 1st
-    to the 99th. Forecasts of up to 1,024 time steps are decoded in a single
-    forward pass; longer horizons use autoregressive rollout.
-
-    Within the :class:`~sdm.models.ICLModel` protocol, :class:`Chronos3`
-    treats rows as ordered time steps and uses up to 32,768 time steps as
-    context. In a default forward pass, ``x_context`` contains historical
-    covariates, ``y_context`` contains one or more past target series, and
-    ``x_query`` contains future-known covariates (which must also be present in
-    ``x_context``). By default, examples in a batch are forecasted
-    independently; ``cross_learning=True`` allows group attention to share
-    information across examples in the batch.
-
-    With ``num_estimators=2``, the default recipe averages forecasts over a
-    second estimator that negates all series, except for targets floored at
-    zero, as in the original model. Forecasts of
-    targets with nonnegative or integer context values are clipped at zero or
-    rounded, respectively, and targets without observed context values are
-    forecast as zero.
 
     Args:
         pretrained: Whether to load the pretrained checkpoint.
@@ -88,31 +57,6 @@ class Chronos3(ICLModel):
     supports_multi_target: ClassVar[bool] = True
     supports_context_only_columns: ClassVar[bool] = True
     supports_related_tables: ClassVar[bool] = False
-
-    paper: ClassVar[str] = "https://huggingface.co/amazon/chronos-3-base"
-    source: ClassVar[str] = (
-        "https://github.com/amazon-science/chronos-forecasting"
-    )
-    release_date: ClassVar[str] = "2026-12-06"
-    parameter_count: ClassVar[str] = "424.47M"
-    code_license: ClassVar[tuple[str, str]] = (
-        "Apache-2.0",
-        "https://github.com/amazon-science/chronos-forecasting/blob/main/LICENSE",
-    )
-    weights_license: ClassVar[tuple[str, str]] = (
-        "Apache-2.0",
-        "https://huggingface.co/amazon/chronos-3-base",
-    )
-    metadata: ClassVar[Mapping[str, str]] = {
-        "Output": (
-            "103 quantiles per target and time step named "
-            '``"{target}__q0.1"``, ``"{target}__q0.5"``, ``"{target}__q01"`` '
-            'through ``"{target}__q99"``, ``"{target}__q99.5"``, '
-            '``"{target}__q99.9"``'
-        ),
-        "Missing Values": "Handled natively",
-        "Pretraining Scope": "Up to 32,768 rows",
-    }
 
     def __init__(
         self,
@@ -141,9 +85,7 @@ class Chronos3(ICLModel):
         y_context = y_context[..., -self.model.context_length :, :]
         if cross_learning:  # Keep estimator groups separate:
             kwargs["estimator_batch_size"] = 1
-        kwargs.setdefault("num_estimators", 1)
-        # The default recipe keeps only the first estimator for targets with
-        # observed minimum zero, so skip the others if all targets have it:
+        # Keeps only one estimator for targets with observed minimum zero:
         values = (
             y_context.numerical
             if isinstance(y_context, TableTensor)
@@ -151,7 +93,7 @@ class Chronos3(ICLModel):
         )
         if (
             kwargs.get("recipe") is None
-            and kwargs["num_estimators"] is not None
+            and kwargs.get("num_estimators") not in (None, 1)
             and (values.nan_to_num(nan=torch.inf).amin(dim=-2) == 0).all()
         ):
             kwargs["num_estimators"] = 1
@@ -176,13 +118,11 @@ class Chronos3(ICLModel):
         y = y[..., -self.model.context_length :, :]
         if cross_learning:  # Keep estimator groups separate:
             kwargs["estimator_batch_size"] = 1
-        kwargs.setdefault("num_estimators", 1)
-        # The default recipe keeps only the first estimator for targets with
-        # observed minimum zero, so skip the others if all targets have it:
+        # Keeps only one estimator for targets with observed minimum zero:
         values = y.numerical if isinstance(y, TableTensor) else y
         if (
             kwargs.get("recipe") is None
-            and kwargs["num_estimators"] is not None
+            and kwargs.get("num_estimators") not in (None, 1)
             and (values.nan_to_num(nan=torch.inf).amin(dim=-2) == 0).all()
         ):
             kwargs["num_estimators"] = 1
@@ -400,11 +340,18 @@ class _Chronos3(torch.nn.Module):
         query = query.reshape(-1, *query.shape[-2:])  # [G, V, R_query]
         num_groups, num_series = context.shape[:2]
 
-        # Normalize each series by its context:
+        # Normalize each series by its observed context values:
         context = context[..., -self.context_length :].float()
-        loc, scale = instance_norm(context.flatten(0, 1))
-        loc = loc.view(num_groups, num_series, 1)
-        scale = scale.view(num_groups, num_series, 1)
+        loc = context.nanmean(dim=-1, keepdim=True).nan_to_num(0.0)
+        scale = (context - loc).square().nanmean(dim=-1, keepdim=True)
+        scale = scale.sqrt().nan_to_num(1.0)
+        # Constant series normalize to exactly zero:
+        observed = ~context.isnan()
+        high = context.where(observed, -torch.inf).amax(dim=-1, keepdim=True)
+        low = context.where(observed, torch.inf).amin(dim=-1, keepdim=True)
+        constant = high == low
+        loc = high.where(constant, loc)  # [G, V, 1]
+        scale = scale.masked_fill(constant | (scale == 0), 1e-5)  # [G, V, 1]
         values = ((context - loc) / scale).asinh()
         future = ((query.float() - loc) / scale).asinh()
 
@@ -458,10 +405,13 @@ class _Chronos3(torch.nn.Module):
         )
         keep = F.pad(patch_mask, (3, 1 + num_output_patches), value=True)
 
-        # Prefix tokens sit just before the group's first observed patch:
+        # Prefix tokens sit just before the group's first observed patch, or
+        # before its last patch if none is observed:
+        first = patch_mask.int().argmax(dim=-1)  # [G, V]
+        first = first.where(patch_mask.any(dim=-1), num_patches).amin(dim=-1)
+        anchor = (first.clamp(max=num_patches - 1) - 1)[:, None, None]
         num_positions = num_patches + 1 + num_output_patches
         pos = torch.arange(num_positions, device=x.device)
-        anchor = (first_observed(patch_mask) - 1)[:, None, None]
         pos = torch.cat(
             [
                 anchor.expand(-1, num_series, 3),

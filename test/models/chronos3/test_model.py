@@ -31,6 +31,7 @@ def test_forward(cross_learning: bool) -> None:
         x_context=x_context,
         y_context=y_context,
         x_query=x_query,
+        num_estimators=1,
         cross_learning=cross_learning,
     )
     assert out.size() == (2, 3, 3 * 103)
@@ -42,6 +43,7 @@ def test_forward(cross_learning: bool) -> None:
         x=x_context,
         y=y_context,
         context_only_columns=["x1", "x3"],
+        num_estimators=1,
         cross_learning=cross_learning,
     )
     torch.testing.assert_close(model.predict(x_query).numerical, out.numerical)
@@ -55,6 +57,7 @@ def test_unobserved_target() -> None:
         x_context=torch.empty(1, 32, 0),
         y_context=y,
         x_query=torch.empty(1, 5, 0),
+        num_estimators=1,
     )
     assert (out.numerical[..., 103:] == 0).all()
 
@@ -65,6 +68,7 @@ def test_long_horizon() -> None:
         x_context=torch.empty(1, 32, 0),
         y_context=torch.randn(1, 32, 1),
         x_query=torch.empty(1, 1025, 0),
+        num_estimators=1,
     )
     assert out.size() == (1, 1025, 103)
     assert out.numerical.isfinite().all()
