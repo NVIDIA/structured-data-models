@@ -74,6 +74,7 @@ class ICLBlock(torch.nn.Module):
         num_classes: int | None = None,
         seqused_train: Tensor | None = None,  # [...]
         cache: Cache | None = None,
+        batch_size_limit: int | None = None,
     ) -> Tensor:  # [..., R_test, out_channels or num_classes]
         if num_classes is None or num_classes <= self.num_classes:
             return self._forward(
@@ -82,6 +83,7 @@ class ICLBlock(torch.nn.Module):
                 seqused_train=seqused_train,
                 cache=cache,
                 cache_prefix="icl_block",
+                batch_size_limit=batch_size_limit,
             )
 
         if self.num_classes < 2:
@@ -105,6 +107,7 @@ class ICLBlock(torch.nn.Module):
             y=y,
             num_classes=num_classes,
             cache=cache,
+            batch_size_limit=batch_size_limit,
         )
 
     def _forward(
@@ -114,6 +117,7 @@ class ICLBlock(torch.nn.Module):
         *,
         seqused_train: Tensor | None,  # [...]
         cache: Cache | None,
+        batch_size_limit: int | None = None,
         cache_prefix: str,
     ) -> Tensor:  # [..., R_test, out_channels]
         R_train = y.size(-1)
@@ -155,6 +159,9 @@ class ICLBlock(torch.nn.Module):
                 else x[..., R_train:, :]
                 if last_layer
                 else x,
+                batch_size_limit="auto"
+                if batch_size_limit is None
+                else batch_size_limit,
             )
 
             if cache is not None and cache.is_recording:
@@ -184,6 +191,7 @@ class ICLBlock(torch.nn.Module):
         *,
         num_classes: int,
         cache: Cache | None,
+        batch_size_limit: int | None = None,
     ) -> Tensor:  # [..., R_test, C]
         *batch_shape, num_rows, channels = x.size()
         train_size = y.size(-1)
@@ -211,6 +219,7 @@ class ICLBlock(torch.nn.Module):
                     num_classes=num_classes,
                     cache=cache,
                     cache_prefix=f"icl_block.table{table_idx}.node",
+                    batch_size_limit=batch_size_limit,
                 )
                 for table_idx, (rows, tree) in enumerate(zip(flat_rows, trees))
             ]
@@ -225,6 +234,7 @@ class ICLBlock(torch.nn.Module):
                     test_rows=rows[train_size:],
                     cache=cache,
                     cache_prefix=f"icl_block.table{table_idx}.node",
+                    batch_size_limit=batch_size_limit,
                 )
                 trees.append(tree)
                 table_outputs.append(
@@ -252,6 +262,7 @@ class ICLBlock(torch.nn.Module):
         *,
         num_classes: int,
         cache: Cache,
+        batch_size_limit: int | None = None,
         cache_prefix: str,
     ) -> Tensor:  # [R_test, C]
         class_ids, local_log_probs = self._replay_node(
@@ -259,6 +270,7 @@ class ICLBlock(torch.nn.Module):
             node=node,
             cache=cache,
             cache_prefix=cache_prefix,
+            batch_size_limit=batch_size_limit,
         )
         return self._expand_log_probs(
             class_ids=class_ids,
@@ -273,6 +285,7 @@ class ICLBlock(torch.nn.Module):
         test_rows: Tensor,  # [R_test, D]
         *,
         cache: Cache | None,
+        batch_size_limit: int | None = None,
         cache_prefix: str,
     ) -> tuple[Tensor, Tensor, _Node]:  # [C_node], [R_test, C_node]
         class_ids, local_labels = train_labels.unique(
@@ -295,6 +308,7 @@ class ICLBlock(torch.nn.Module):
                     num_classes=node_num_classes,
                     cache=cache,
                     cache_prefix=cache_prefix,
+                    batch_size_limit=batch_size_limit,
                 )
 
             return class_ids, local_log_probs, node
@@ -314,6 +328,7 @@ class ICLBlock(torch.nn.Module):
             num_classes=num_groups,
             cache=cache,
             cache_prefix=cache_prefix,
+            batch_size_limit=batch_size_limit,
         )
 
         child_class_ids: list[Tensor] = []
@@ -327,6 +342,7 @@ class ICLBlock(torch.nn.Module):
                 test_rows=test_rows,
                 cache=cache,
                 cache_prefix=f"{cache_prefix}.child{group_idx}",
+                batch_size_limit=batch_size_limit,
             )
             child_class_ids.append(child_ids)
             children_log_probs.append(
@@ -348,6 +364,7 @@ class ICLBlock(torch.nn.Module):
         node: _Node,
         *,
         cache: Cache,
+        batch_size_limit: int | None = None,
         cache_prefix: str,
     ) -> tuple[Tensor, Tensor]:  # [C_node], [R_test, C_node]
         class_ids = cast(Tensor, node["class_ids"])
@@ -366,6 +383,7 @@ class ICLBlock(torch.nn.Module):
                     num_classes=class_ids.numel(),
                     cache=cache,
                     cache_prefix=cache_prefix,
+                    batch_size_limit=batch_size_limit,
                 )
             return class_ids, local_log_probs
 
@@ -375,6 +393,7 @@ class ICLBlock(torch.nn.Module):
             num_classes=len(children),
             cache=cache,
             cache_prefix=cache_prefix,
+            batch_size_limit=batch_size_limit,
         )
         child_class_ids: list[Tensor] = []
         children_log_probs: list[Tensor] = []
@@ -384,6 +403,7 @@ class ICLBlock(torch.nn.Module):
                 node=child,
                 cache=cache,
                 cache_prefix=f"{cache_prefix}.child{group_idx}",
+                batch_size_limit=batch_size_limit,
             )
             child_class_ids.append(child_ids)
             children_log_probs.append(
@@ -402,6 +422,7 @@ class ICLBlock(torch.nn.Module):
         *,
         num_classes: int,
         cache: Cache | None,
+        batch_size_limit: int | None = None,
         cache_prefix: str,
     ) -> Tensor:  # [R_test, C_node]
         logits = self._forward(
@@ -412,6 +433,7 @@ class ICLBlock(torch.nn.Module):
             seqused_train=None,
             cache=cache,
             cache_prefix=cache_prefix,
+            batch_size_limit=batch_size_limit,
         )
         return (logits[:, :num_classes] / self.temperature).log_softmax(dim=-1)
 

@@ -1400,3 +1400,67 @@ def test_autocast_compile(device: torch.device) -> None:
         predicted.numerical,
         expected_predicted.numerical,
     )
+
+
+@withCUDA
+def test_batch_size_limit_matches_unchunked(device: torch.device) -> None:
+    torch.manual_seed(0)
+    model = TabICLv2(pretrained=False, device=device)
+    _randomize_residual_exits(model)
+
+    R_context, R_query, C = 12, 5, 6
+    x_context = torch.randn(R_context, C, device=device)
+    x_query = torch.randn(R_query, C, device=device)
+    y_context = torch.randint(0, 10, (R_context, 1), device=device)
+
+    # A pass-through recipe keeps the comparison deterministic: the default
+    # recipe draws from the global generator on every call.
+    expected = model(x_context, y_context, x_query, recipe=Recipe())
+    out = model(
+        x_context,
+        y_context,
+        x_query,
+        recipe=Recipe(),
+        batch_size_limit=1,
+    )
+    torch.testing.assert_close(
+        out.numerical,
+        expected.numerical,
+        atol=1e-3,
+        rtol=1e-3,
+    )
+
+    # `predict` replays the keyword arguments captured by `fit`, so the
+    # memory cap set at fit time also bounds the cached replay.
+    model.fit(x_context, y_context, recipe=Recipe(), batch_size_limit=1)
+    predicted = model.predict(x_query)
+    model.clear()
+    torch.testing.assert_close(
+        predicted.numerical,
+        expected.numerical,
+        atol=1e-3,
+        rtol=1e-3,
+    )
+
+
+@withCUDA
+@pytest.mark.parametrize("field", ["seqused_train", "seqused_cols"])
+def test_seqused_fit_owns_counts(device: torch.device, field: str) -> None:
+    model = TabICLv2(pretrained=False, device=device)
+    _randomize_residual_exits(model)
+    x_context = torch.randn(6, 5, device=device)
+    y_context = torch.tensor([[0], [1], [0], [1], [0], [1]], device=device)
+    x_query = torch.randn(2, 5, device=device)
+    count = torch.tensor(2, dtype=torch.int32, device=device)
+
+    model.fit(
+        x=x_context,
+        y=y_context,
+        recipe=Recipe(),
+        seqused_train=count if field == "seqused_train" else None,
+        seqused_cols=count if field == "seqused_cols" else None,
+    )
+    expected = model.predict(x_query)
+    count.fill_(4)
+    actual = model.predict(x_query)
+    torch.testing.assert_close(actual.numerical, expected.numerical)

@@ -234,6 +234,7 @@ class TabICLv2(ICLModel):
         *,
         seqused_train: Tensor | None = None,  # [...]
         seqused_cols: Tensor | None = None,  # []
+        batch_size_limit: int | None = None,
         **kwargs: Any,
     ) -> TableTensor:  # [..., R_query, num_classes or 999]
 
@@ -269,6 +270,7 @@ class TabICLv2(ICLModel):
                 y=y,
                 seqused_train=seqused_train,
                 seqused_cols=seqused_cols,
+                batch_size_limit=batch_size_limit,
                 cache=cache,
             )
             return TableTensor(
@@ -289,6 +291,7 @@ class TabICLv2(ICLModel):
             y=y,
             seqused_train=seqused_train,
             seqused_cols=seqused_cols,
+            batch_size_limit=batch_size_limit,
             cache=cache,
             num_classes=max(len(classes), 10),
         )
@@ -357,6 +360,7 @@ class _TabICLv2(torch.nn.Module):
         *,
         seqused_train: Tensor | None = None,  # [...]
         seqused_cols: Tensor | None = None,  # []
+        batch_size_limit: int | None = None,
         cache: Cache | None = None,
         num_classes: int | None = None,
     ) -> Tensor:  # [..., R_test, out_channels or num_classes]
@@ -387,6 +391,9 @@ class _TabICLv2(torch.nn.Module):
             icl_kwargs["seqused_train"] = seqused_train
         if seqused_cols is not None:
             row_kwargs["seqused_cols"] = seqused_cols
+        if batch_size_limit is not None:
+            row_kwargs["batch_size_limit"] = batch_size_limit
+            icl_kwargs["batch_size_limit"] = batch_size_limit
 
         x = self.row_embedding(
             x,
