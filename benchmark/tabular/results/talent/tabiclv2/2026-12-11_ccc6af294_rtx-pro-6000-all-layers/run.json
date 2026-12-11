@@ -1,0 +1,41 @@
+{
+  "benchmark": "TALENT",
+  "model": "TabICLv2",
+  "commit": "ccc6af2941efb79b0a5fdfbb0b0a17653035b61b",
+  "gpu": "RTX PRO 6000 Blackwell Server Edition",
+  "gpu_count": 1,
+  "settings": [
+    "fp8",
+    "int8"
+  ],
+  "start": "2026-12-11T02:18:00Z",
+  "end": "2026-12-11T05:34:49Z",
+  "datasets": 300,
+  "excluded_datasets": [],
+  "min_context_rows_8bit": 0,
+  "local_changes": [
+    "MIN_CONTEXT_ROWS = 0 in benchmark/tabular/fp8.py (local_changes.patch)",
+    "set_attention_backend in benchmark/tabular/fp8.py also applies to the row embedding (local_changes.patch): ICL layers run the 8-bit backend as before; the three cached row-embedding layers (col_layers.*.output_block) store keys/values in the backend's cache format (fp8: Float8PerHead, int8: Int8KeyFloat8Value) and run torch attention on the dequantized keys/values. Other row-embedding layers stay 16-bit.",
+    "Why not TabICLv2(attention_backend=<name>): on this commit it raises RuntimeError at the first row-embedding attention call, because the row-embedding head size is 16 and the FP8/INT8 kernels support 32/64/128/256 only (uncached row-embedding layers also get unquantized keys)."
+  ],
+  "baseline": "16-bit and ICL-only 8-bit: talent/tabiclv2/2026-12-08_4b4b1f3d4_rtx-pro-6000 (fp8 there = fp8_query_scale here)",
+  "datasets_8bit": 300,
+  "command": {
+    "fp8": "python -m benchmark.tabular.talent.main --model tabiclv2 --dataset-path <dataset-path> --output-dir <output-dir> --dataset <dataset> --attention-backend fp8_query_scale",
+    "int8": "python -m benchmark.tabular.talent.main --model tabiclv2 --dataset-path <dataset-path> --output-dir <output-dir> --dataset <dataset> --attention-backend sage"
+  },
+  "harness": {
+    "talent": "14869a7",
+    "talent_results_for_ranks": "08301d6"
+  },
+  "env": {
+    "python": "3.12",
+    "torch": "2.15.0+cu132",
+    "torch_cuda": "13.2",
+    "triton": "3.9.0",
+    "driver": "595.112.07",
+    "vars": null
+  },
+  "timing_reliable": "unknown",
+  "timing_reliability_reason": "Accuracy check; thermal state was not logged per result."
+}
