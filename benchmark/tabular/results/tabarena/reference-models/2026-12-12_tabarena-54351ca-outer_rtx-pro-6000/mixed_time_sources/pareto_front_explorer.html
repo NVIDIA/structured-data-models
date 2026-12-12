@@ -1,0 +1,2184 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TabArena Pareto explorer</title>
+<style>
+  :root {
+        --fam-foundation: #b07cf0;
+    --fam-foundation-edge: #6a4a90;
+    --fam-nn: #5aa9e6;
+    --fam-nn-edge: #36658a;
+    --fam-tree: #5cb85c;
+    --fam-tree-edge: #376e37;
+    --fam-system: #f0a35a;
+    --fam-system-edge: #906236;
+    --fam-baseline: #9e9e9e;
+    --fam-baseline-edge: #5f5f5f;
+    --fam-other: #9e9e9e;
+    --fam-other-edge: #5f5f5f;
+    --fam-system-llm: #dc8540;
+    --fam-system-llm-edge: #845026;
+    --paper: #ffffff;
+    --card: #ffffff;
+    --ink: #14161a;
+    --muted: #6d6c65;
+    --line: #e4e3db;
+    --accent: #2a78d6;
+    --chip-bg: #f2f1ec;
+    --pt-muted: #b9b8b1;
+    /* The same family hues as *text*. The mark colors are tuned for fills and
+    drop below readable contrast as small labels on the light surface, so
+    light mode darkens them; dark mode reuses the mark colors as-is. */
+    --fam-foundation-ink: #7d3fc2;
+    --fam-nn-ink: #1c6fa8;
+    --fam-tree-ink: #2f7d32;
+    /* The one family that does not darken for the light surface: a mid orange taken to the
+    lightness the others use reads as brown, and any tone dark enough to gain contrast stops
+    matching the swatch beside it. The static paper figures print system names in the family
+    colour itself, so this does too, and the two agree. */
+    --fam-system-ink: var(--fam-system);
+    --fam-baseline-ink: #5f5f5f;
+    --fam-other-ink: #5f5f5f;
+    /* Tuning-variant series (default / tuned / tuned + ensembled). Light mode
+    is the paper view's surface, so it uses the *static figures' own* seaborn
+    pastels — figures exported from here drop straight into a paper beside
+    them. The cost is colorblind separation: green vs. orange is 4.0 deutan
+    ΔE, well inside the band that needs secondary encoding, which here is the
+    fixed concentric bar widths plus the legend and the data table. Dark mode
+    (the website) keeps the stepped, better-separated version below. */
+    --var-default: #a1c9f4;
+    --var-tuned: #ffb482;
+    --var-tunedens: #8de5a1;
+    /* Systems are not a tuning variant, so they sit outside the blue -> orange -> green
+    progression rather than inside it. Everything else in that chart already claims a hue:
+    orange reads as Tuned, green as Tuned + Ens., blue as Default, and purple as the
+    Foundation Model family, whose colour the method names below the axis are set in — which
+    rules out magenta too, close enough to that purple to be read as it. Wine is far from all
+    of them and dark enough to hold its own weight; a system bar is never nested inside
+    another, so it does not have to stay light to keep one legible. */
+    --var-system: #f2aac6;
+    --optimal: #228b22;
+    --tooltip-bg: #14161a;
+    --tooltip-ink: #fbfbf9;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --paper: #131316;
+      --card: #1b1b1f;
+      --ink: #f0efea;
+      --muted: #9b9a92;
+      --line: #2e2e33;
+      --accent: #3987e5;
+      --chip-bg: #232327;
+      --pt-muted: #55555c;
+      --fam-foundation-ink: var(--fam-foundation);
+      --fam-nn-ink: var(--fam-nn);
+      --fam-tree-ink: var(--fam-tree);
+      --fam-system-ink: var(--fam-system);
+      --fam-baseline-ink: var(--fam-baseline);
+      --fam-other-ink: var(--fam-other);
+      /* An emphasized marker's face already carries its family on the dark surface; its edge
+      only separates neighbours, so it takes the card color. */
+      --fam-foundation-edge: var(--card);
+      --fam-nn-edge: var(--card);
+      --fam-tree-edge: var(--card);
+      --fam-system-edge: var(--card);
+      --fam-system-llm-edge: var(--card);
+      --fam-baseline-edge: var(--card);
+      --fam-other-edge: var(--card);
+      --var-default: #4386d5;
+      --var-tuned: #c05f38;
+      --var-tunedens: #289972;
+      --var-system: #b04a72;
+      --optimal: #2ea043;
+      --tooltip-bg: #f0efea;
+      --tooltip-ink: #14161a;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --paper: #131316;
+    --card: #1b1b1f;
+    --ink: #f0efea;
+    --muted: #9b9a92;
+    --line: #2e2e33;
+    --accent: #3987e5;
+    --chip-bg: #232327;
+    --pt-muted: #55555c;
+    --fam-foundation-ink: var(--fam-foundation);
+    --fam-nn-ink: var(--fam-nn);
+    --fam-tree-ink: var(--fam-tree);
+    --fam-system-ink: var(--fam-system);
+    --fam-baseline-ink: var(--fam-baseline);
+    --fam-other-ink: var(--fam-other);
+    /* An emphasized marker's face already carries its family on the dark surface; its edge
+    only separates neighbours, so it takes the card color. */
+    --fam-foundation-edge: var(--card);
+    --fam-nn-edge: var(--card);
+    --fam-tree-edge: var(--card);
+    --fam-system-edge: var(--card);
+    --fam-system-llm-edge: var(--card);
+    --fam-baseline-edge: var(--card);
+    --fam-other-edge: var(--card);
+    --var-default: #4386d5;
+    --var-tuned: #c05f38;
+    --var-tunedens: #289972;
+    --var-system: #b04a72;
+    --optimal: #2ea043;
+    --tooltip-bg: #f0efea;
+    --tooltip-ink: #14161a;
+    color-scheme: dark;
+  }
+  :root[data-theme="light"] {
+        --fam-foundation: #b07cf0;
+    --fam-foundation-edge: #6a4a90;
+    --fam-nn: #5aa9e6;
+    --fam-nn-edge: #36658a;
+    --fam-tree: #5cb85c;
+    --fam-tree-edge: #376e37;
+    --fam-system: #f0a35a;
+    --fam-system-edge: #906236;
+    --fam-baseline: #9e9e9e;
+    --fam-baseline-edge: #5f5f5f;
+    --fam-other: #9e9e9e;
+    --fam-other-edge: #5f5f5f;
+    --fam-system-llm: #dc8540;
+    --fam-system-llm-edge: #845026;
+    --paper: #ffffff;
+    --card: #ffffff;
+    --ink: #14161a;
+    --muted: #6d6c65;
+    --line: #e4e3db;
+    --accent: #2a78d6;
+    --chip-bg: #f2f1ec;
+    --pt-muted: #b9b8b1;
+    /* The same family hues as *text*. The mark colors are tuned for fills and
+    drop below readable contrast as small labels on the light surface, so
+    light mode darkens them; dark mode reuses the mark colors as-is. */
+    --fam-foundation-ink: #7d3fc2;
+    --fam-nn-ink: #1c6fa8;
+    --fam-tree-ink: #2f7d32;
+    /* The one family that does not darken for the light surface: a mid orange taken to the
+    lightness the others use reads as brown, and any tone dark enough to gain contrast stops
+    matching the swatch beside it. The static paper figures print system names in the family
+    colour itself, so this does too, and the two agree. */
+    --fam-system-ink: var(--fam-system);
+    --fam-baseline-ink: #5f5f5f;
+    --fam-other-ink: #5f5f5f;
+    /* Tuning-variant series (default / tuned / tuned + ensembled). Light mode
+    is the paper view's surface, so it uses the *static figures' own* seaborn
+    pastels — figures exported from here drop straight into a paper beside
+    them. The cost is colorblind separation: green vs. orange is 4.0 deutan
+    ΔE, well inside the band that needs secondary encoding, which here is the
+    fixed concentric bar widths plus the legend and the data table. Dark mode
+    (the website) keeps the stepped, better-separated version below. */
+    --var-default: #a1c9f4;
+    --var-tuned: #ffb482;
+    --var-tunedens: #8de5a1;
+    /* Systems are not a tuning variant, so they sit outside the blue -> orange -> green
+    progression rather than inside it. Everything else in that chart already claims a hue:
+    orange reads as Tuned, green as Tuned + Ens., blue as Default, and purple as the
+    Foundation Model family, whose colour the method names below the axis are set in — which
+    rules out magenta too, close enough to that purple to be read as it. Wine is far from all
+    of them and dark enough to hold its own weight; a system bar is never nested inside
+    another, so it does not have to stay light to keep one legible. */
+    --var-system: #f2aac6;
+    --optimal: #228b22;
+    --tooltip-bg: #14161a;
+    --tooltip-ink: #fbfbf9;
+    color-scheme: light;
+  }
+  html, body { margin: 0; background: var(--paper); }
+  /* The colour emoji fonts are named *before* the generic `sans-serif`. A generic
+     family matches every character through the browser's own fallback chain, so
+     anything listed after it is unreachable — and that fallback resolves emoji to
+     a monochrome font on Linux, which flattens the family symbols on the chips.
+     Latin glyphs are unaffected: the emoji fonts carry none. */
+  body {
+    color: var(--ink);
+    font-family: system-ui, -apple-system, "Segoe UI",
+      "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+    line-height: 1.5;
+    padding: 10px 12px 14px;
+  }
+  /* The [hidden] attribute must beat author display rules (e.g. the
+     inline-flex on .metricpick), else hidden controls render empty. */
+  [hidden] { display: none !important; }
+  /* A method with a leakage warning (`leakageOf`): a red badge after its name in the table. */
+  .leak-tag {
+    display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 4px;
+    background: #d6363c; color: #fff; font-size: 10.5px; font-weight: 800; letter-spacing: 0.04em;
+    text-transform: uppercase; vertical-align: 1px; white-space: nowrap;
+  }
+
+  .explorer-title { font-size: 15px; font-weight: 650; margin: 0 0 8px; }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 10px; }
+  .controls .hint { font-size: 12.5px; color: var(--muted); }
+  .btnrow { display: flex; gap: 6px; flex-wrap: wrap; }
+  .btn {
+    font: 600 12.5px/1 system-ui, sans-serif; color: var(--ink);
+    background: var(--chip-bg); border: 1px solid var(--line); border-radius: 7px;
+    padding: 6px 11px; cursor: pointer;
+  }
+  .btn:hover { border-color: var(--muted); }
+  .btn:focus-visible, .chip:focus-visible, .famchip:focus-visible, select:focus-visible {
+    outline: 2px solid var(--accent); outline-offset: 2px;
+  }
+  .metricpick { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+  .metricpick select {
+    font: 600 12.5px/1.2 system-ui, sans-serif; color: var(--ink);
+    background: var(--chip-bg); border: 1px solid var(--line); border-radius: 7px;
+    padding: 5px 7px; cursor: pointer;
+  }
+
+  .chips { display: flex; flex-direction: column; gap: 9px; }
+  /* One block per family: the family toggle on top, its chips wrapping below. */
+  .chiprow { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; }
+  .famchip {
+    display: inline-flex; align-items: center; gap: 6px;
+    font: 650 10.5px/1.3 system-ui, sans-serif; letter-spacing: 0.06em; text-transform: uppercase;
+    color: var(--muted); background: var(--chip-bg); border: 1px dashed var(--line);
+    border-radius: 999px; padding: 5px 10px; cursor: pointer;
+  }
+  .famchip .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--fam); flex: none; }
+  .famchip .count { font-weight: 500; letter-spacing: 0; opacity: 0.75; }
+  /* The family symbol sits at text size, not the chip's small-caps size. */
+  .famchip .sym { font-size: 1.05em; letter-spacing: 0; }
+  .famchip:hover { border-color: var(--fam); color: var(--ink); }
+  .famchip[aria-pressed="true"] {
+    border: 1px solid var(--fam);
+    background: color-mix(in srgb, var(--fam) 13%, transparent);
+    color: var(--ink);
+  }
+  /* A toggle button that carries its own colour: off is faded with a neutral
+     border, on takes the colour as border and tint. Opt-in via `.toggle` so the
+     older explorers, which fade their variant buttons with inline styles, are
+     unaffected. */
+  .btn.toggle[aria-pressed] { opacity: 0.5; }
+  .btn.toggle[aria-pressed="true"] {
+    opacity: 1;
+    border-color: var(--fam);
+    background: color-mix(in srgb, var(--fam) 18%, var(--chip-bg));
+  }
+  .btn.toggle .swatch {
+    display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+    background: var(--fam); margin-right: 6px; vertical-align: middle;
+  }
+  .btn.toggle[aria-pressed="false"] .swatch { background: var(--pt-muted); }
+  .grouplabel { font-size: 12.5px; font-weight: 600; color: var(--muted); }
+
+  .chipset { display: flex; flex-wrap: wrap; gap: 4px; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 5px;
+    font: 500 12.5px/1 system-ui, sans-serif; color: var(--ink);
+    background: none; border: 1px solid var(--line); border-radius: 999px;
+    padding: 5px 10px 5px 8px; cursor: pointer;
+  }
+  .chip .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--pt-muted); flex: none; }
+  .chip .imp-mark { color: var(--muted); font-weight: 700; margin-left: -2px; }
+  .chip[aria-pressed="true"] { border-color: var(--fam); background: color-mix(in srgb, var(--fam) 13%, transparent); font-weight: 650; }
+  .chip[aria-pressed="true"] .dot { background: var(--fam); }
+  .chip:hover { border-color: var(--muted); }
+
+  .legendstrip {
+    display: flex; flex-wrap: wrap; gap: 5px 16px; align-items: center;
+    font-size: 12.5px; color: var(--muted); padding: 2px 2px 8px;
+  }
+  .legendstrip .item { display: inline-flex; align-items: center; gap: 6px; }
+
+  .tooltip {
+    position: absolute; pointer-events: none; display: none;
+    background: var(--tooltip-bg); color: var(--tooltip-ink);
+    border-radius: 8px; padding: 8px 11px; font-size: 12px; line-height: 1.45;
+    max-width: 260px; z-index: 5; font-variant-numeric: tabular-nums;
+    box-shadow: 0 4px 14px rgba(0,0,0,0.25);
+  }
+  .tooltip .t-name { font-weight: 700; font-size: 12.5px; }
+  .tooltip .t-var { opacity: 0.75; }
+  .tooltip .t-imp { opacity: 0.85; font-style: italic; }
+
+  details.datatable { margin-top: 8px; font-size: 12.5px; }
+  details.datatable summary { cursor: pointer; color: var(--muted); font-weight: 600; }
+  details.datatable .tblwrap { overflow-x: auto; margin-top: 8px; }
+  details.datatable table { border-collapse: collapse; font-variant-numeric: tabular-nums; min-width: 560px; }
+  details.datatable th, details.datatable td {
+    text-align: left; padding: 3px 12px 3px 0; border-bottom: 1px solid var(--line);
+  }
+  details.datatable th { font-size: 11px; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
+
+  svg text {
+    font-family: system-ui, -apple-system, "Segoe UI",
+      "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .chip, .btn, .famchip { transition: border-color 120ms ease, background-color 120ms ease; }
+  }
+
+  /* --- Paper view -----------------------------------------------------------
+     A figure-ready state for slides and papers: white surface, and only the
+     things needed to read the plot — the caption, the legend and the chart.
+     The controls, the chip list and the data table are interactive scaffolding,
+     not part of the figure. Entered via the "Paper view" button (which stamps
+     data-theme="light" on the root, see the scopes above). */
+  /* One toggle, in the same place in both states and never hidden — an exit
+     tucked into a corner of the figure was easy to miss. */
+  .viewbar { display: flex; align-items: center; gap: 10px; margin: 0 0 9px; }
+  body.paper .controls,
+  body.paper .chips,
+  body.paper .sidebox,
+  body.paper details.datatable { display: none !important; }
+  body.paper { padding: 14px 18px 18px; }
+  /* Export controls, revealed with the paper view. */
+  .exportbar { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; }
+  .exportbar .hint { font-size: 12.5px; font-weight: 600; color: var(--muted); }
+
+  /* the selectors' labels stay on one line beside long option texts */
+  .metricpick { white-space: nowrap; }
+  .metricpick select { max-width: 100%; }
+
+  /* Two-column layout: controls + chips in a side panel, chart beside it.
+     ``chips-right`` mirrors the columns. Wraps to stacked when narrow. */
+  .explorer-grid { display: flex; gap: 18px; align-items: flex-start; }
+  .explorer-grid.chips-right { flex-direction: row-reverse; }
+  .sidebox { flex: 0 0 330px; min-width: 250px; display: flex; flex-direction: column; gap: 10px; }
+  .mainbox { flex: 1 1 auto; min-width: 0; }
+  @media (max-width: 860px) {
+    .explorer-grid { flex-wrap: wrap; }
+    .sidebox { flex: 1 1 100%; }
+  }
+
+  .legendstrip .legendbreak { flex-basis: 100%; height: 0; }
+  /* A typed chart width caps the legend's width, padding included, so the exports match the chart. */
+  .mainbox .legendstrip { box-sizing: border-box; }
+  .chartbox { position: relative; }
+  /* The chart is sized in device pixels by render() rather than scaled from a
+     viewBox: scaling stretched the type along with the plot, and a viewBox tall
+     enough to read made the whole panel own the screen. */
+  .chartbox svg { display: block; }
+  /* Chips scroll within the column so the panel height follows the chart. */
+  .sidebox .chips { overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--pt-muted) transparent; }
+  .sidebox .chips::-webkit-scrollbar { width: 9px; }
+  .sidebox .chips::-webkit-scrollbar-thumb {
+    background: var(--pt-muted); border-radius: 8px; border: 3px solid transparent; background-clip: content-box;
+  }
+
+  /* Typed axis limits: one row per axis, min and max side by side. An empty box shows the
+     automatic limit as its placeholder; a value the axis cannot use is outlined dashed. */
+  .limits {
+    display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr); align-items: center;
+    gap: 5px 7px; width: 100%; font-size: 12.5px; font-weight: 600; color: var(--muted);
+  }
+  .limits .limits-head { font-size: 11.5px; font-weight: 600; }
+  .limits input {
+    width: 100%; box-sizing: border-box; min-width: 0;
+    font: 600 12.5px/1.2 system-ui, sans-serif; color: var(--ink);
+    background: var(--chip-bg); border: 1px solid var(--line); border-radius: 7px; padding: 5px 7px;
+  }
+  .limits input::placeholder { color: var(--muted); font-weight: 500; }
+  .limits input[aria-invalid="true"] { border: 1.5px dashed var(--muted); }
+  .limits input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .limits .btnrow { grid-column: 1 / -1; }
+
+  /* The figure title box spans the panel. */
+  .titlepick { width: 100%; }
+  .titlepick input {
+    flex: 1 1 auto; min-width: 0; box-sizing: border-box;
+    font: 600 12.5px/1.2 system-ui, sans-serif; color: var(--ink);
+    background: var(--chip-bg); border: 1px solid var(--line); border-radius: 7px; padding: 5px 7px;
+  }
+  .titlepick input::placeholder { color: var(--muted); font-weight: 500; }
+  .titlepick input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  /* A method chip's rename button sits on the chip's corner while the chip is hovered or focused,
+     so the chips keep their layout; the rename box takes the chip's place while it is open. */
+  .chipwrap { position: relative; display: inline-flex; }
+  .chip-edit {
+    position: absolute; top: -7px; right: -6px; width: 18px; height: 18px; padding: 0;
+    display: none; align-items: center; justify-content: center;
+    font: 600 11px/1 system-ui, sans-serif; color: var(--ink); cursor: pointer;
+    background: var(--card); border: 1px solid var(--line); border-radius: 50%;
+  }
+  .chipwrap:hover .chip-edit, .chipwrap:focus-within .chip-edit { display: inline-flex; }
+  .chip-edit:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .chip-rename {
+    font: 500 12.5px/1 system-ui, sans-serif; color: var(--ink); background: var(--card);
+    border: 1px solid var(--accent); border-radius: 999px; padding: 4px 9px; min-width: 9ch; max-width: 100%;
+  }
+  .chip-rename:focus-visible { outline: none; }
+</style>
+</head>
+<body>
+  <div class="viewbar">
+    <button class="btn" id="btn-paper" title="White background, chart and legend only — for slides and papers">Paper view</button>
+    <button class="btn" id="btn-save-view"
+      title="Download this page opening on the current view (subset, axes, selection, title, limits, size and names); it stays editable">Save view</button>
+  </div>
+  <div class="explorer-grid" id="grid">
+    <div class="sidebox">
+      <div class="controls">
+        <label class="metricpick titlepick">Title
+          <input id="fig-title" type="text" spellcheck="false" placeholder="No title" aria-label="Figure title">
+        </label>
+        <label class="metricpick" id="subsetpick" hidden>Subset
+          <select id="subset-select"></select>
+        </label>
+        <label class="metricpick" id="metricpick" hidden>Y-axis
+          <select id="metric-select"></select>
+        </label>
+        <label class="metricpick" id="xaxispick" hidden>X-axis
+          <select id="xaxis-select"></select>
+        </label>
+        <div class="btnrow">
+          <button class="btn" id="btn-front">Pareto front</button>
+          <button class="btn" id="btn-all">All</button>
+          <button class="btn" id="btn-none">Clear</button>
+          <button class="btn toggle" id="btn-hide-off"
+            title="Hide the unselected methods instead of greying them out; the dashed front then joins the shown points">Hide unselected</button>
+          <button class="btn" id="btn-reset-names" hidden title="Back to the methods' own names">Reset names</button>
+        </div>
+        <div class="limits" id="limits" role="group" aria-label="Axis limits for this view">
+          <span>Axis limits</span><span class="limits-head">min</span><span class="limits-head">max</span>
+          <span>X</span>
+          <input id="lim-xmin" type="number" step="any" min="0" aria-label="X-axis minimum">
+          <input id="lim-xmax" type="number" step="any" min="0" aria-label="X-axis maximum">
+          <span>Y</span>
+          <input id="lim-ymin" type="number" step="any" aria-label="Y-axis minimum">
+          <input id="lim-ymax" type="number" step="any" aria-label="Y-axis maximum">
+          <div class="btnrow">
+            <button class="btn" id="btn-auto-limits" title="Back to the automatic limits for this view">Auto limits</button>
+          </div>
+        </div>
+        <div class="limits" id="chart-size" role="group" aria-label="Chart size in pixels">
+          <span>Chart size</span><span class="limits-head">width</span><span class="limits-head">height</span>
+          <span>px</span>
+          <input id="size-w" type="number" step="10" min="240" aria-label="Chart width in pixels">
+          <input id="size-h" type="number" step="10" min="200" aria-label="Chart height in pixels">
+          <div class="btnrow">
+            <button class="btn" id="btn-auto-size" title="Back to the panel's width and the default height">Auto size</button>
+          </div>
+        </div>
+        <span class="hint">Click methods or family buttons to highlight &middot; &#9998; on a method renames it &middot; hover points for details</span>
+      </div>
+      <div class="chips" id="chips"></div>
+    </div>
+    <div class="mainbox">
+      <div class="exportbar" id="exportbar" hidden>
+        <span class="hint">Export figure</span>
+        <button class="btn" id="btn-svg" title="Download as SVG — vector, keeps text selectable">SVG</button>
+        <button class="btn" id="btn-pdf" title="Download as a one-page PDF">PDF</button>
+        <button class="btn" id="btn-png" title="Download as PNG at 3x scale">PNG</button>
+      </div>
+      <!-- Legend above the chart so readers decode the marks before the data. -->
+      <div class="legendstrip" id="legendstrip"></div>
+      <div class="chartbox" id="chartbox">
+        <svg id="chart" role="img" aria-label="Pareto front explorer"></svg>
+        <div class="tooltip"></div>
+      </div>
+    </div>
+  </div>
+  <details class="datatable">
+    <summary>Data table</summary>
+    <div class="tblwrap" id="tblwrap"></div>
+  </details>
+
+<script type="application/json" id="saved-view">null</script>
+<script>
+(function () {
+  "use strict";
+  const CONFIG = {"mode": "scatter", "title": null, "metrics": [{"key": "imp", "label": "Improvability (%)", "axisLabel": "Improvability (%) \u2014 lower is better", "lowerBetter": true, "fromZero": true, "decimals": 1, "suffix": "%"}, {"key": "elo", "label": "Elo", "axisLabel": "Elo \u2014 higher is better", "lowerBetter": false, "fromZero": false, "decimals": 0, "suffix": ""}], "xAxes": [{"key": "x_total", "label": "Total time (per 1K samples, median)", "group": "Median, per 1K samples", "axisLabel": "Total (train + inference) time per 1K samples (s), median over datasets \u2014 log scale", "short": "Total (s/1K, median)"}, {"key": "x_infer", "label": "Inference time (per 1K samples, median)", "group": "Median, per 1K samples", "axisLabel": "Inference time per 1K samples (s), median over datasets \u2014 log scale", "short": "Inference (s/1K, median)"}, {"key": "x_train", "label": "Train time (per 1K samples, median)", "group": "Median, per 1K samples", "axisLabel": "Train time per 1K samples (s), median over datasets \u2014 log scale", "short": "Train (s/1K, median)"}, {"key": "x_total_mean", "label": "Total time (per 1K samples, mean)", "group": "Mean, per 1K samples", "axisLabel": "Total (train + inference) time per 1K samples (s), mean over datasets \u2014 log scale", "short": "Total (s/1K, mean)"}, {"key": "x_infer_mean", "label": "Inference time (per 1K samples, mean)", "group": "Mean, per 1K samples", "axisLabel": "Inference time per 1K samples (s), mean over datasets \u2014 log scale", "short": "Inference (s/1K, mean)"}, {"key": "x_train_mean", "label": "Train time (per 1K samples, mean)", "group": "Mean, per 1K samples", "axisLabel": "Train time per 1K samples (s), mean over datasets \u2014 log scale", "short": "Train (s/1K, mean)"}, {"key": "x_total_task", "label": "Total time (per task, median)", "group": "Median, per task", "axisLabel": "Total (train + inference) time per task (s), median over datasets \u2014 log scale", "short": "Total (s/task, median)"}, {"key": "x_infer_task", "label": "Inference time (per task, median)", "group": "Median, per task", "axisLabel": "Inference time per task (s), median over datasets \u2014 log scale", "short": "Inference (s/task, median)"}, {"key": "x_train_task", "label": "Train time (per task, median)", "group": "Median, per task", "axisLabel": "Train time per task (s), median over datasets \u2014 log scale", "short": "Train (s/task, median)"}, {"key": "x_total_task_mean", "label": "Total time (per task, mean)", "group": "Mean, per task", "axisLabel": "Total (train + inference) time per task (s), mean over datasets \u2014 log scale", "short": "Total (s/task, mean)"}, {"key": "x_infer_task_mean", "label": "Inference time (per task, mean)", "group": "Mean, per task", "axisLabel": "Inference time per task (s), mean over datasets \u2014 log scale", "short": "Inference (s/task, mean)"}, {"key": "x_train_task_mean", "label": "Train time (per task, mean)", "group": "Mean, per task", "axisLabel": "Train time per task (s), mean over datasets \u2014 log scale", "short": "Train (s/task, mean)"}], "subsets": null, "chipsSide": "left", "dimOffFront": false, "hideUnselected": false, "methodNames": {}};
+  const POINTS = [{"method":"APLR","family":"Other","x_total":6.1764353088,"x_infer":0.0580303982,"x_train":6.12140399,"x_total_mean":8.9404351091,"x_infer_mean":0.2049826525,"x_train_mean":8.7354524566,"x_total_task":15.0856927236,"x_infer_task":0.1036662526,"x_train_task":14.9983350436,"x_total_task_mean":130.7311803789,"x_infer_task_mean":2.4991502246,"x_train_task_mean":128.2320301543,"imp":26.9340311158,"elo":1074.7,"imputed":false,"imputed_pct":0.0,"variant":"Default","shade":null,"api":false},{"method":"APLR","family":"Other","x_total":1533.8108719675,"x_infer":0.1063977242,"x_train":1533.7593980328,"x_total_mean":2280.0634893487,"x_infer_mean":0.2800258124,"x_train_mean":2279.7834635362,"x_total_task":4018.0649039745,"x_infer_task":0.1689125962,"x_train_task":4018.01085186,"x_total_task_mean":36562.5668578051,"x_infer_task_mean":3.8356409153,"x_train_task_mean":36558.7312168897,"imp":24.1102065186,"elo":1142.4,"imputed":false,"imputed_pct":0.0,"variant":"Tuned","shade":null,"api":false},{"method":"APLR","family":"Other","x_total":1534.5691203725,"x_infer":1.1281189521,"x_train":1533.7593980328,"x_total_mean":2283.9052488793,"x_infer_mean":4.121785343,"x_train_mean":2279.7834635362,"x_total_task":4019.0432504813,"x_infer_task":2.4715862274,"x_train_task":4018.01085186,"x_total_task_mean":36619.9329937515,"x_infer_task_mean":61.2017768617,"x_train_task_mean":36558.7312168897,"imp":23.0534528218,"elo":1183.7,"imputed":false,"imputed_pct":0.0,"variant":"Tuned + Ens.","shade":null,"api":false},{"method":"AutoGluon 1.4 (best, 4h)","family":"System","x_total":1736.8856306421,"x_infer":2.5579539552,"x_train":1735.7213389823,"x_total_mean":3379.5097121025,"x_infer_mean":3.8795988461,"x_train_mean":3375.6301132564,"x_total_task":8093.2444015344,"x_infer_task":3.9421268834,"x_train_task":8083.7994191382,"x_total_task_mean":9171.2808770241,"x_infer_task_mean":33.478031663,"x_train_task_mean":9137.802845361,"imp":15.9929370073,"elo":1461.9,"imputed":false,"imputed_pct":0.0,"variant":"End-to-end","shade":null,"api":false},{"method":"AutoGluon 1.5 (extreme, 4h)","family":"System","x_total":293.4070141016,"x_infer":4.0305769385,"x_train":289.073021818,"x_total_mean":420.6957173794,"x_infer_mean":6.4826020782,"x_train_mean":414.2131153012,"x_total_task":2476.0858771536,"x_infer_task":12.9994587104,"x_train_task":2459.9611043665,"x_total_task_mean":3809.8114766299,"x_infer_task_mean":28.5482872652,"x_train_task_mean":3781.2631893647,"imp":11.7353508912,"elo":1616.1,"imputed":false,"imputed_pct":0.0,"variant":"End-to-end","shade":null,"api":false},{"method":"AutoGluon 1.6 (extreme, 4h)","family":"System","x_total":12.2918884516,"x_infer":0.6082915782,"x_train":11.5805107917,"x_total_mean":15.2610252299,"x_infer_mean":1.2510790106,"x_train_mean":14.0099462193,"x_total_task":35.9131823911,"x_infer_task":1.4391288492,"x_train_task":33.8236801624,"x_total_task_mean":143.0075372599,"x_infer_task_mean":5.9558625021,"x_train_task_mean":137.0516747578,"imp":10.678833722,"elo":1706.5,"imputed":false,"imputed_pct":0.0,"variant":"End-to-end","shade":null,"api":false},{"method":"AutoGluon 1.6 (noncommercial, 4h)","family":"System","x_total":14.9908771632,"x_infer":0.8182698798,"x_train":14.4751207264,"x_total_mean":19.9394495547,"x_infer_mean":1.4232927899,"x_train_mean":18.5161567648,"x_total_task":46.9850038422,"x_infer_task":1.8773181174,"x_train_task":43.7136602137,"x_total_task_mean":164.7323073543,"x_infer_task_mean":6.9518009104,"x_train_task_mean":157.7805064439,"imp":10.1265116267,"elo":1749.7,"imputed":false,"imputed_pct":0.0,"variant":"End-to-end","shade":null,"api":false},{"method":"BetaTabPFN","family":"Foundation Model","x_total":206.6854494846,"x_infer":1.3429487991,"x_train":205.88373935,"x_total_mean":245.9371022705,"x_infer_mean":2.2462136364,"x_train_mean":243.6908886342,"x_total_task":613.3884641488,"x_infer_task":2.198293225,"x_train_task":611.2648628076,"x_total_task_mean":1307.6112990525,"x_infer_task_mean":7.3617729172,"x_train_task_mean":1300.2495261353,"imp":21.3565593491,"elo":1268.3,"imputed":true,"imputed_pct":25.4901960784,"variant":"Default","shade":null,"api":false},{"method":"CTBoost","family":"Tree-based","x_total":6.1364813082,"x_infer":0.0388811851,"x_train":5.979664552,"x_total_mean":10.3322226876,"x_infer_mean":0.0646653211,"x_train_mean":10.2675573665,"x_total_task":20.7253756762,"x_infer_task":0.1119347148,"x_train_task":20.6834226847,"x_total_task_mean":64.1117852632,"x_infer_task_mean":0.3946819627,"x_train_task_mean":63.7171033005,"imp":24.0103928436,"elo":1170.1,"imputed":false,"imputed_pct":0.0,"variant":"Default","shade":null,"api":false},{"method":"CTBoost","family":"Tree-based","x_total":1404.2192159839,"x_infer":0.0611612094,"x_train":1404.156516389,"x_total_mean":1923.833543597,"x_infer_mean":0.0785495701,"x_train_mean":1923.7549940269,"x_total_task":4255.8694387436,"x_infer_task":0.1283978356,"x_train_task":4255.7785105069,"x_total_task_mean":13659.6354449929,"x_infer_task_mean":0.486129615,"x_train_task_mean":13659.1493153779,"imp":20.212590327,"elo":1292.4,"imputed":false,"imputed_pct":0.0,"variant":"Tuned","shade":null,"api":false},{"method":"CTBoost","family":"Tree-based","x_total":1404.6305313597,"x_infer":0.4621063468,"x_train":1404.156516389,"x_total_mean":1924.3960413468,"x_infer_mean":0.6410473199,"x_train_mean":1923.7549940269,"x_total_task":4256.2793047349,"x_infer_task":1.2039829625,"x_train_task":4255.7785105069,"x_total_task_mean":13663.7904239963,"x_infer_task_mean":4.6411086183,"x_train_task_mean":13659.1493153779,"imp":19.6873704537,"elo":1323.4,"imputed":false,"imputed_pct":0.0,"variant":"Tuned + Ens.","shade":null,"api":false},{"method":"CatBoost","family":"Tree-based","x_total":5.9108714129,"x_infer":0.0248961767,"x_train":5.876676442,"x_total_mean":60.7955080237,"x_infer_mean":0.0808439218,"x_train_mean":60.7146641019,"x_total_task":17.7646699217,"x_infer_task":0.053467777,"x_train_task":17.6519613001,"x_total_task_mean":116.0500068404,"x_infer_task_mean":0.148900481,"x_train_task_mean":115.9011063593,"imp":18.5141998171,"elo":1355.4,"imputed":false,"imputed_pct":0.0,"variant":"Default","shade":null,"api":false},{"method":"CatBoost","family":"Tree-based","x_total":1346.2256405042,"x_infer":0.0380928654,"x_train":1346.2106911803,"x_total_mean":2927.4071462281,"x_infer_mean":0.0914180489,"x_train_mean":2927.3157281792,"x_total_task":4918.642533493,"x_infer_task":0.0987488429,"x_train_task":4918.0915085634,"x_total_task_mean":11213.8675003697,"x_infer_task_mean":0.2371885224,"x_train_task_mean":11213.6303118473,"imp":17.9023840952,"elo":1379.5,"imputed":false,"imputed_pct":0.0,"variant":"Tuned","shade":null,"api":false},{"method":"CatBoost","family":"Tree-based","x_total":1346.3832351617,"x_infer":0.3442282032,"x_train":1346.2106911803,"x_total_mean":2928.0547485232,"x_infer_mean":0.739020344,"x_train_mean":2927.3157281792,"x_total_task":4921.0120031595,"x_infer_task":0.8234117826,"x_train_task":4918.0915085634,"x_total_task_mean":11215.7076557142,"x_infer_task_mean":2.0773438669,"x_train_task_mean":11213.6303118473,"imp":17.6919131769,"elo":1389.8,"imputed":false,"imputed_pct":0.0,"variant":"Tuned + Ens.","shade":null,"api":false},{"method":"Causilo","family":"Other","x_total":0.1832705467,"x_infer":0.1184674861,"x_train":0.0773887216,"x_total_mean":0.5477554676,"x_infer_mean":0.2467195506,"x_train_mean":0.301035917,"x_total_task":0.631512348,"x_infer_task":0.3433045144,"x_train_task":0.2635709813,"x_total_task_mean":2.6510116478,"x_infer_task_mean":1.404508261,"x_train_task_mean":1.2465033868,"imp":10.4555065576,"elo":1751.1,"imputed":false,"imputed_pct":0.0,"variant":"End-to-end","shade":null,"api":false},{"method":"Causilo-1.5","family":"Other","x_total":0.3375954919,"x_infer":0.3186860326,"x_train":0.0109397857,"x_total_mean":0.9083633242,"x_infer_mean":0.8827497539,"x_train_mean":0.0256135703,"x_total_task":0.8103937102,"x_infer_task":0.773056532,"x_train_task":0.0373371782,"x_total_task_mean":4.1779993847,"x_infer_task_mean":4.0677761649,"x_train_task_mean":0.1102232198,"imp":4.5125261781,"elo":2018.2,"imputed":false,"imputed_pct":0.0,"variant":"End-to-end","shade":null,"api":false},{"method":"Chakra-Tab (full)","family":"System","x_total":16.8474763931,"x_infer":16.8472206547,"x_train":8.4238660657,"x_total_mean":28.7098294743,"x_infer_mean":28.7093180041,"x_train_mean":14.3551704722,"x_total_task":28.6240625394,"x_infer_task":28.6233288349,"x_train_task":28.6240625394,"x_total_task_mean":96.2562726656,"x_infer_task_mean":96.2550326197,"x_train_task_mean":96.2562726656,"imp":7.713878027,"elo":1893.6,"imputed":false,"imputed_pct":0.0,"variant":"End-to-end","shade":null,"api":true},{"method":"Chakra-Tab (medium)","family":"System","x_total":9.3864394938,"x_infer":9.3861858071,"x_train":4.6933465903,"x_total_mean":14.7522670448,"x_infer_mean":14.7517572934,"x_train_mean":7.3763883981,"x_total_task":15.9025273973,"x_infer_task":15.9017915381,"x_train_task":15.9025273973,"x_total_task_mean":46.5692738169,"x_infer_task_mean":46.5680798331,"x_train_task_mean":46.5692738169,"imp":7.7894608723,"elo":1884.6,"imputed":false,"imputed_pct":0.0,"variant":"End-to-end","shade":null,"api":true},{"method":"ChimeraBoost","family":"Tree-based","x_total":2.7053609806,"x_infer":0.0515807238,"x_train":2.6537802568,"x_total_mean":5.9498237173,"x_infer_mean":0.076561428,"x_train_mean":5.8732622893,"x_total_task":11.2144522137,"x_infer_task":0.1117066542,"x_train_task":10.9197616577,"x_total_task_mean":14.8610953441,"x_infer_task_mean":0.4244795152,"x_train_task_mean":14.436615829,"imp":20.2038506172,"elo":1298.8,"imputed":false,"imputed_pct":0.0,"variant":"Default","shade":null,"api":false},{"method":"ChimeraBoost","family":"Tree-based","x_total":518.5207486624,"x_infer":0.0503248844,"x_train":518.4320707489,"x_total_mean":1156.438200959,"x_infer_mean":0.0909643742,"x_train_mean":1156.3472365848,"x_total_task":2230.9474226634,"x_infer_task":0.1058192783,"x_train_task":2230.8765201039,"x_total_task_mean":2897.578985485,"x_infer_task_mean":0.580571817,"x_train_task_mean":2896.998413668,"imp":19.4208534729,"elo":1332.0,"imputed":false,"imputed_pct":0.0,"variant":"Tuned","shade":null,"api":false},{"method":"ChimeraBoost","family":"Tree-based","x_total":518.8716645667,"x_infer":0.4692529093,"x_train":518.4320707489,"x_total_mean":1157.3059105106,"x_infer_mean":0.9586739259,"x_train_mean":1156.3472365848,"x_total_task":2231.2912038962,"x_infer_task":1.0536798901,"x_train_task":2230.8765201039,"x_total_task_mean":2902.9997073883,"x_infer_task_mean":6.0012937202,"x_train_task_mean":2896.998413668,"imp":18.9955182453,"elo":1356.8,"imputed":false,"imputed_pct":0.0,"variant":"Tuned + Ens.","shade":null,"api":false},{"method":"EBM","family":"Tree-based","x_total":6.6910862784,"x_infer":0.0143528648,"x_train":6.6731468509,"x_total_mean":34.5745394078,"x_infer_mean":0.0671041874,"x_train_mean":34.5074352203,"x_total_task":14.4008352121,"x_infer_task":0.0457329485,"x_train_task":14.3780059099,"x_total_task_mean":184.1762830691,"x_infer_task_mean":0.1842346842,"x_train_task_mean":183.9920483849,"imp":22.9928050529,"elo":1189.0,"imputed":false,"imputed_pct":0.0,"variant":"Default","shade":null,"api":false},{"method":"EBM","family":"Tree-based","x_total":1711.2574861019,"x_infer":0.0150308987,"x_train":1711.2458519871,"x_total_mean":13563.6687676705,"x_infer_mean":0.1036770212,"x_train_mean":13563.5650906494,"x_total_task":6941.256068937,"x_infer_task":0.0477053854,"x_train_task":6941.2159275611,"x_total_task_mean":51147.071605001,"x_infer_task_mean":0.2579708354,"x_train_task_mean":51146.8136341656,"imp":22.1187359015,"elo":1217.2,"imputed":false,"imputed_pct":0.0,"variant":"Tuned","shade":null,"api":false},{"method":"EBM","family":"Tree-based","x_total":1711.3684086901,"x_infer":0.1412900124,"x_train":1711.2458519871,"x_total_mean":13564.4130384696,"x_infer_mean":0.8479478202,"x_train_mean":13563.5650906494,"x_total_task":6941.552471145,"x_infer_task":0.4801904096,"x_train_task":6941.2159275611,"x_total_task_mean":51149.0454015209,"x_infer_task_mean":2.2317673552,"x_train_task_mean":51146.8136341656,"imp":21.5036848956,"elo":1249.0,"imputed":false,"imputed_pct":0.0,"variant":"Tuned + Ens.","shade":null,"api":false},{"method":"EXAONE-Tabular","family":"Other","x_total":0.6317199341,"x_infer":0.6254639539,"x_train":0.0152535466,"x_total_mean":1.7604288935,"x_infer_mean":1.6493977295,"x_train_mean":0.1110311639,"x_total_task":1.5370291657,"x_infer_task":1.5218409821,"x_train_task":0.0305354683,"x_total_task_mean":12.2479644283,"x_infer_task_mean":10.9764654607,"x_train_task_mean":1.2714989676,"imp":11.0759235177,"elo":1711.8,"imputed":false,"imputed_pct":0.0,"variant":"End-to-end","shade":null,"api":false},{"method":"ExtraTrees","family":"Tree-based","x_total":2.1778969528,"x_infer":0.2834081321,"x_train":1.8719729433,"x_total_mean":4.6592809831,"x_infer_mean":0.5571978382,"x_train_mean":4.1020831449,"x_total_task":7.9925319513,"x_infer_task":0.6308575736,"x_train_task":7.3714768887,"x_total_task_mean":12.2774999646,"x_infer_task_mean":0.7383454037,"x_train_task_mean":11.5391545609,"imp":28.5711693977,"elo":1006.6,"imputed":false,"imputed_pct":0.0,"variant":"Default","shade":null,"api":false},{"method":"ExtraTrees","family":"Tree-based","x_total":263.1038210169,"x_infer":0.0712129939,"x_train":263.0379305179,"x_total_mean":655.6067596365,"x_infer_mean":0.1667147387,"x_train_mean":655.4400448978,"x_total_task":1240.4877081871,"x_infer_task":0.1726746029,"x_train_task":1240.3444641511,"x_total_task_mean":1418.2449958598,"x_infer_task_mean":0.2050663994,"x_train_task_mean":1418.0399294604,"imp":23.1874319138,"elo":1178.8,"imputed":false,"imputed_pct":0.0,"variant":"Tuned","shade":null,"api":false},{"method":"ExtraTrees","family":"Tree-based","x_total":263.8456545115,"x_infer":0.7662402325,"x_train":263.0379305179,"x_total_mean":656.8384605807,"x_infer_mean":1.3984156828,"x_train_mean":655.4400448978,"x_total_task":1240.9962161938,"x_infer_task":1.7492609289,"x_train_task":1240.3444641511,"x_total_task_mean":1420.2159654266,"x_infer_task_mean":2.1760359662,"x_train_task_mean":1418.0399294604,"imp":22.4776831945,"elo":1199.5,"imputed":false,"imputed_pct":0.0,"variant":"Tuned + Ens.","shade":null,"api":false},{"method":"FTFM","family":"Other","x_total":1.9988326903,"x_infer":1.8468255645,"x_train":0.0219795672,"x_total_mean":6.8464806053,"x_infer_mean":6.5365925628,"x_train_mean":0.3098880425,"x_total_task":6.9285628227,"x_infer_task":3.0780426076,"x_train_task":0.0374632228,"x_total_task_mean":34.1535959377,"x_infer_task_mean":31.7463437044,"x_train_task_mean":2.4072522333,"imp":14.6733861673,"elo":1497.0,"imputed":true,"imputed_pct":25.4901960784,"variant":"End-to-end","shade":null,"api":false},{"method":"FastaiMLP","family":"Neural Network","x_total":3.0946953043,"x_infer":0.3731781389,"x_train":2.8561491959,"x_total_mean":5.4578171313,"x_infer_mean":0.5054555598,"x_train_mean":4.9523615715,"x_total_task":13.4576559332,"x_infer_task":0.8480017715,"x_train_task":12.973222759,"x_total_task_mean":29.0634308243,"x_infer_task_mean":1.0700637107,"x_train_task_mean":27.9933671136,"imp":28.0838877481,"elo":1006.3,"imputed":false,"imputed_pct":0.0,"variant":"Default","shade":null,"api":false},{"method":"FastaiMLP","family":"Neural Network","x_total":593.5441799441,"x_infer":0.3063915412,"x_train":593.2377884029,"x_total_mean":1344.484774537,"x_infer_mean":0.6088453942,"x_train_mean":1343.8759291428,"x_total_task":3183.6580688424,"x_infer_task":0.8112125397,"x_train_task":3182.8950982889,"x_total_task_mean":6630.6781662355,"x_infer_task_mean":1.0291698354,"x_train_task_mean":6629.6489964001,"imp":23.7207957123,"elo":1138.4,"imputed":false,"imputed_pct":0.0,"variant":"Tuned","shade":null,"api":false},{"method":"FastaiMLP","family":"Neural Network","x_total":599.211305242,"x_infer":4.4666950703,"x_train":593.2377884029,"x_total_mean":1351.5765672131,"x_infer_mean":7.7006380702,"x_train_mean":1343.8759291428,"x_total_task":3190.748345693,"x_infer_task":10.7959942288,"x_train_task":3182.8950982889,"x_total_task_mean":6645.8118662716,"x_infer_task_mean":16.1628698715,"x_train_task_mean":6629.6489964001,"imp":22.3983735019,"elo":1192.1,"imputed":false,"imputed_pct":0.0,"variant":"Tuned + Ens.","shade":null,"api":false},{"method":"FirePFN","family":"Other","x_total":0.088953189,"x_infer":0.0347317205,"x_train":0.0565728776,"x_total_mean":0.3800536988,"x_infer_mean":0.0456662863,"x_train_mean":0.3343874125,"x_total_task":0.2832508409,"x_infer_task":0.052802584,"x_train_task":0.1965257349,"x_total_task_mean":2.8573824372,"x_infer_task_mean":0.2002104214,"x_train_task_mean":2.6571720159,"imp":18.0924206677,"elo":1367.4,"imputed":true,"imputed_pct":25.4901960784,"variant":"End-to-end","shade":null,"api":false},{"method":"Inpriora","family":"Other","x_total":0.2249116744,"x_infer":0.1681141764,"x_train":0.0370068181,"x_total_mean":0.5261524157,"x_infer_mean":0.4442567801,"x_train_mean":0.0818956356,"x_total_task":0.5242694861,"x_infer_task":0.4118150411,"x_train_task":0.1119124318,"x_total_task_mean":2.7228752066,"x_infer_task_mean":2.4039238579,"x_train_task_mean":0.3189513487,"imp":9.0041606713,"elo":1809.5,"imputed":false,"imputed_pct":0.0,"variant":"End-to-end","shade":null,"api":false},{"method":"KNN","family":"Baseline","x_total":0.2799737643,"x_infer":0.0360663774,"x_train":0.1928615936,"x_total_mean":0.6188984832,"x_infer_mean":0.0646912265,"x_train_mean":0.5542072567,"x_total_task":0.8536412981,"x_infer_task":0.0670013958,"x_train_task":0.7193832133,"x_total_task_mean":3.2091504976,"x_infer_task_mean":0.6527516411,"x_train_task_mean":2.5563988566,"imp":47.4046610429,"elo":633.6,"imputed":false,"imputed_pct":0.0,"variant":"Default","shade":null,"api":false},{"method":"KNN","family":"Baseline","x_total":129.1336232798,"x_infer":0.180429697,"x_train":129.0837692715,"x_total_mean":352.4815802237,"x_infer_mean":1.24904807,"x_train_mean":351.2325321537,"x_total_task":419.5271238486,"x_infer_task":0.4108756648,"x_train_task":418.8691332075,"x_total_task_mean":7504.3192001542,"x_infer_task_mean":28.1746577058,"x_train_task_mean":7476.1445424484,"imp":34.7697012129,"elo":885.8,"imputed":false,"imputed_pct":0.0,"variant":"Tuned","shade":null,"api":false},{"method":"KNN","family":"Baseline","x_total":129.6697336626,"x_infer":1.8014316638,"x_train":129.0837692715,"x_total_mean":368.7631136193,"x_infer_mean":17.5305814656,"x_train_mean":351.2325321537,"x_total_task":432.0259422991,"x_infer_task":6.0047722128,"x_train_task":418.8691332075,"x_total_task_mean":7758.9021270438,"x_infer_task_mean":282.7575845954,"x_train_task_mean":7476.1445424484,"imp":30.0952293674,"elo":989.4,"imputed":false,"imputed_pct":0.0,"variant":"Tuned + Ens.","shade":null,"api":false},{"method":"Kumo-Tabular","family":"Other","x_total":0.6588371149,"x_infer":0.6405131978,"x_train":0.0122119448,"x_total_mean":1.143558929,"x_infer_mean":1.1104044813,"x_train_mean":0.0331544478,"x_total_task":1.8551983174,"x_infer_task":1.8085379039,"x_train_task":0.0483736811,"x_total_task_mean":8.4838413902,"x_infer_task_mean":8.4007931254,"x_train_task_mean":0.0830482648,"imp":6.2730893847,"elo":1958.5,"imputed":false,"imputed_pct":0.0,"variant":"End-to-end","shade":null,"api":false},{"method":"Kumo-Tabular-Medium","family":"Other","x_total":0.3697104793,"x_infer":0.3240729197,"x_train":0.0149079704,"x_total_mean":0.5826160437,"x_infer_mean":0.5465630673,"x_train_mean":0.0360529764,"x_total_task":0.7430400423,"x_infer_task":0.6986847407,"x_train_task":0.0548717197,"x_total_task_mean":3.0818667065,"x_infer_task_mean":2.9907600989,"x_train_task_mean":0.0911066077,"imp":7.5768608163,"elo":1883.4,"imputed":false,"imputed_pct":0.0,"variant":"End-to-end","shade":null,"api":false},{"method":"Kumo-Tabular-Small","family":"Other","x_total":0.1981149218,"x_infer":0.1942865371,"x_train":0.0117790602,"x_total_mean":0.3174596284,"x_infer_mean":0.2867126761,"x_train_mean":0.0307469523,"x_total_task":0.3987927406,"x_infer_task":0.3188852549,"x_train_task":0.0434945207,"x_total_task_mean":1.3958659806,"x_infer_task_mean":1.3155890634,"x_train_task_mean":0.0802769171,"imp":10.2686318271,"elo":1768.9,"imputed":false,"imputed_pct":0.0,"variant":"End-to-end","shade":null,"api":false},{"method":"Lattice","family":"Other","x_total":0.1959387317,"x_infer":0.1725884584,"x_train":0.0296791634,"x_total_mean":0.3499655594,"x_infer_mean":0.2822520611,"x_train_mean":0.0677134983,"x_total_task":0.4992261524,"x_infer_task":0.4143743679,"x_train_task":0.0885353196,"x_total_task_mean":2.0135466437,"x_infer_task_mean":1.7698132341,"x_train_task_mean":0.2437334096,"imp":9.7789473115,"elo":1766.6,"imputed":false,"imputed_pct":0.0,"variant":"End-to-end","shade":null,"api":false},{"method":"Lattice-tiny","family":"Other","x_total":0.1066887209,"x_infer":0.0654843246,"x_train":0.0290720045,"x_total_mean":0.1710360488,"x_infer_mean":0.1082748971,"x_train_mean":0.0627611517,"x_total_task":0.2302530782,"x_infer_task":0.1480247591,"x_train_task":0.0815532081,"x_total_task_mean":0.7532602119,"x_infer_task_mean":0.5255756329,"x_train_task_mean":0.227684579,"imp":11.7497858449,"elo":1651.7,"imputed":false,"imputed_pct":0.0,"variant":"End-to-end","shade":null,"api":false},{"method":"LightGBM","family":"Tree-based","x_total":2.1559377046,"x_infer":0.1416787942,"x_train":1.960032688,"x_total_mean":3.299596059,"x_infer_mean":0.2525735376,"x_train_mean":3.0470225213,"x_total_task":6.2910636001,"x_infer_task":0.2858244843,"x_train_task":5.971681065,"x_total_task_mean":9.6205753052,"x_infer_task_mean":1.001156476,"x_train_task_mean":8.6194188291,"imp":22.1444139066,"elo":1184.5,"imputed":false,"imputed_pct":0.0,"variant":"Default","shade":null,"api":false},{"method":"LightGBM","family":"Tree-based","x_total":418.2897939438,"x_infer":0.3337603531,"x_train":417.0474735649,"x_total_mean":772.1702716396,"x_infer_mean":0.7006538439,"x_train_mean":771.4696177957,"x_total_task":1668.2974012295,"x_infer_task":0.5984517203,"x_train_task":1667.6679112514,"x_total_task_mean":3091.5636467311,"x_infer_task_mean":3.2801516364,"x_train_task_mean":3088.2834950947,"imp":18.6613374413,"elo":1357.1,"imputed":false,"imputed_pct":0.0,"variant":"Tuned","shade":null,"api":false},{"method":"LightGBM","family":"Tree-based","x_total":421.9369984696,"x_infer":2.638673831,"x_train":417.0474735649,"x_total_mean":775.5491290628,"x_infer_mean":4.0795112671,"x_train_mean":771.4696177957,"x_total_task":1671.177548639,"x_infer_task":3.7860276964,"x_train_task":1667.6679112514,"x_total_task_mean":3110.3418756012,"x_infer_task_mean":22.0583805065,"x_train_task_mean":3088.2834950947,"imp":18.0470040711,"elo":1397.2,"imputed":false,"imputed_pct":0.0,"variant":"Tuned + Ens.","shade":null,"api":false},{"method":"LightGBM-Prep-FTE200","family":"System","x_total":1597.5961656285,"x_infer":8.7132352477,"x_train":1588.9967213299,"x_total_mean":1876.6892739378,"x_infer_mean":13.2907006335,"x_train_mean":1863.3985733043,"x_total_task":4349.9266993661,"x_infer_task":20.9642845539,"x_train_task":4261.4844193733,"x_total_task_mean":9393.1501838716,"x_infer_task_mean":100.3086506619,"x_train_task_mean":9292.8415332097,"imp":13.6701549836,"elo":1528.5,"imputed":false,"imputed_pct":0.0,"variant":"End-to-end","shade":null,"api":false},{"method":"LightPFN","family":"Other","x_total":0.0633874419,"x_infer":0.0453556761,"x_train":0.0069718269,"x_total_mean":0.1354505522,"x_infer_mean":0.1173267354,"x_train_mean":0.0181238168,"x_total_task":0.1575035881,"x_infer_task":0.121126549,"x_train_task":0.0270662611,"x_total_task_mean":0.4070930185,"x_infer_task_mean":0.3440352286,"x_train_task_mean":0.0630577899,"imp":17.1221323792,"elo":1411.4,"imputed":false,"imputed_pct":0.0,"variant":"End-to-end","shade":null,"api":false},{"method":"LightPFN-2","family":"Other","x_total":0.0801248805,"x_infer":0.0608378698,"x_train":0.0097451884,"x_total_mean":0.1388340603,"x_infer_mean":0.1152189772,"x_train_mean":0.0236150831,"x_total_task":0.2001665256,"x_infer_task":0.1581501003,"x_train_task":0.0326879052,"x_total_task_mean":0.5502077636,"x_infer_task_mean":0.4681373803,"x_train_task_mean":0.0820703833,"imp":13.3688458927,"elo":1598.0,"imputed":false,"imputed_pct":0.0,"variant":"End-to-end","shade":null,"api":false},{"method":"LimiX","family":"Other","x_total":4.0280385566,"x_infer":4.0095058482,"x_train":0.0069914288,"x_total_mean":14.6284625246,"x_infer_mean":14.5939679592,"x_train_mean":0.0344945654,"x_total_task":6.8280261082,"x_infer_task":6.8048390016,"x_train_task":0.0282976924,"x_total_task_mean":63.9383418924,"x_infer_task_mean":63.1218704871,"x_train_task_mean":0.8164714053,"imp":18.4729229443,"elo":1331.1,"imputed":true,"imputed_pct":3.7037037037,"variant":"End-to-end","shade":null,"api":false},{"method":"LimiX-2-1016","family":"Other","x_total":11.0790534091,"x_infer":11.0774750796,"x_train":0.0074902223,"x_total_mean":24.1237844506,"x_infer_mean":24.1027193498,"x_train_mean":0.0210651007,"x_total_task":19.6862390048,"x_infer_task":19.6508591183,"x_train_task":0.0338198626,"x_total_task_mean":133.0427037024,"x_infer_task_mean":132.9856436139,"x_train_task_mean":0.0570600885,"imp":5.3123480667,"elo":1987.3,"imputed":false,"imputed_pct":0.0,"variant":"End-to-end","shade":null,"api":false},{"method":"Linear","family":"Baseline","x_total":2.800229969,"x_infer":0.082158187,"x_train":2.6096734588,"x_total_mean":6.1305398019,"x_infer_mean":0.1178933938,"x_train_mean":6.0126464081,"x_total_task":11.0725750622,"x_infer_task":0.091901534,"x_train_task":10.8925468527,"x_total_task_mean":12.5187802227,"x_infer_task_mean":0.3339953346,"x_train_task_mean":12.1847848881,"imp":38.7802640017,"elo":854.2,"imputed":false,"imputed_pct":0.0,"variant":"Default","shade":null,"api":false},{"method":"Linear","family":"Baseline","x_total":1175.3714278924,"x_infer":0.0557266125,"x_train":1175.3168008278,"x_total_mean":1795.5380850156,"x_infer_mean":0.0941124278,"x_train_mean":1795.4439725879,"x_total_task":2366.4006519854,"x_infer_task":0.078041581,"x_train_task":2366.3410421857,"x_total_task_mean":12995.920283991,"x_infer_task_mean":0.3101641092,"x_train_task_mean":12995.6101198819,"imp":35.2085156421,"elo":944.2,"imputed":false,"imputed_pct":0.0,"variant":"Tuned","shade":null,"api":false},{"method":"Linear","family":"Baseline","x_total":1175.8300647081,"x_infer":0.3019655439,"x_train":1175.3168008278,"x_total_mean":1795.9957875637,"x_infer_mean":0.5518149758,"x_train_mean":1795.4439725879,"x_total_task":2366.4804315937,"x_infer_task":0.4878839088,"x_train_task":2366.3410421857,"x_total_task_mean":12997.3425711746,"x_infer_task_mean":1.7324512928,"x_train_task_mean":12995.6101198819,"imp":34.4395513583,"elo":981.7,"imputed":false,"imputed_pct":0.0,"variant":"Tuned + Ens.","shade":null,"api":false},{"method":"MLP-A","family":"Other","x_total":1.0849325234,"x_infer":0.0201672007,"x_train":1.0690089127,"x_total_mean":1.5976797163,"x_infer_mean":0.0727190887,"x_train_mean":1.5249606276,"x_total_task":4.2786142402,"x_infer_task":0.0370663266,"x_train_task":4.2146536368,"x_total_task_mean":5.1227116037,"x_infer_task_mean":0.1793323952,"x_train_task_mean":4.9433792085,"imp":27.140676893,"elo":1024.6,"imputed":false,"imputed_pct":0.0,"variant":"End-to-end","shade":null,"api":false},{"method":"Mitra","family":"Foundation Model","x_total":89.9570721504,"x_infer":2.5047910539,"x_train":87.6450813939,"x_total_mean":126.0845197245,"x_infer_mean":3.2026112852,"x_train_mean":122.8819084393,"x_total_task":80.4247845809,"x_infer_task":1.0269193014,"x_train_task":79.2951238155,"x_total_task_mean":424.6907542609,"x_infer_task_mean":6.4481665537,"x_train_task_mean":418.2425877072,"imp":20.1145645631,"elo":1310.7,"imputed":true,"imputed_pct":35.2941176471,"variant":"Default","shade":null,"api":false},{"method":"Mitra-v2","family":"Other","x_total":8.222928157,"x_infer":0.1942608915,"x_train":8.0774000838,"x_total_mean":14.820753038,"x_infer_mean":0.4684941914,"x_train_mean":14.3522588467,"x_total_task":54.4636774084,"x_infer_task":0.4928068191,"x_train_task":53.9528759422,"x_total_task_mean":93.8489440346,"x_infer_task_mean":2.3386686304,"x_train_task_mean":91.5102754042,"imp":12.0127126416,"elo":1628.7,"imputed":false,"imputed_pct":0.0,"variant":"End-to-end","shade":null,"api":false},{"method":"ModernNCA_GPU","family":"Other","x_total":1.3261276803,"x_infer":0.0309137364,"x_train":1.2902480476,"x_total_mean":1.9162594476,"x_infer_mean":0.0688170696,"x_train_mean":1.847442378,"x_total_task":3.9129467505,"x_infer_task":0.0534501588,"x_train_task":3.8975571484,"x_total_task_mean":15.0990058489,"x_infer_task_mean":0.2842491762,"x_train_task_mean":14.8147566727,"imp":27.9851805862,"elo":1044.0,"imputed":false,"imputed_pct":0.0,"variant":"End-to-end","shade":null,"api":false},{"method":"Nori","family":"Foundation Model","x_total":0.6237448749,"x_infer":0.0799350228,"x_train":0.5265501441,"x_total_mean":3.6406800712,"x_infer_mean":0.5145245862,"x_train_mean":3.126155485,"x_total_task":1.8740691344,"x_infer_task":0.1496533288,"x_train_task":1.8179794682,"x_total_task_mean":15.0652767934,"x_infer_task_mean":1.5825530225,"x_train_task_mean":13.4827237709,"imp":25.9264159007,"elo":1145.7,"imputed":true,"imputed_pct":74.5098039216,"variant":"Default","shade":null,"api":false},{"method":"Nori-30M","family":"Other","x_total":0.6237448749,"x_infer":0.0799350228,"x_train":0.2268975468,"x_total_mean":1.6009076139,"x_infer_mean":0.9746405538,"x_train_mean":0.62626706,"x_total_task":1.3468541039,"x_infer_task":0.1496533288,"x_train_task":0.8584637642,"x_total_task_mean":7.0240804573,"x_infer_task_mean":4.04103338,"x_train_task_mean":2.9830470773,"imp":25.6669315979,"elo":1159.8,"imputed":true,"imputed_pct":74.5098039216,"variant":"End-to-end","shade":null,"api":false},{"method":"OrionMSP","family":"Other","x_total":1.3828752742,"x_infer":1.2439453421,"x_train":0.1610758592,"x_total_mean":4.3295601096,"x_infer_mean":3.7240277626,"x_train_mean":0.605532347,"x_total_task":5.1156972647,"x_infer_task":2.0632132164,"x_train_task":0.5009084622,"x_total_task_mean":20.6965050171,"x_infer_task_mean":17.171155585,"x_train_task_mean":3.5253494321,"imp":26.0283783565,"elo":1091.1,"imputed":true,"imputed_pct":27.2331154684,"variant":"End-to-end","shade":null,"api":false},{"method":"PerpetualBooster","family":"Tree-based","x_total":27.3791822131,"x_infer":0.0285805066,"x_train":27.322832323,"x_total_mean":408.554228176,"x_infer_mean":0.2665053373,"x_train_mean":408.2877228387,"x_total_task":39.5832675828,"x_infer_task":0.0815481345,"x_train_task":39.4159260326,"x_total_task_mean":734.0431095574,"x_infer_task_mean":0.527036012,"x_train_task_mean":733.5160735454,"imp":33.7894582187,"elo":938.5,"imputed":false,"imputed_pct":0.0,"variant":"Default","shade":null,"api":false},{"method":"PerpetualBooster","family":"Tree-based","x_total":185.5648440989,"x_infer":0.2581384468,"x_train":185.3067056521,"x_total_mean":2711.3581969679,"x_infer_mean":1.5824793371,"x_train_mean":2709.7757176309,"x_total_task":404.1695246167,"x_infer_task":0.6776923603,"x_train_task":383.4562286536,"x_total_task_mean":5042.2995996821,"x_infer_task_mean":4.6504486729,"x_train_task_mean":5037.6491510092,"imp":30.0349212306,"elo":1058.1,"imputed":false,"imputed_pct":0.0,"variant":"Tuned","shade":null,"api":false},{"method":"PerpetualBooster","family":"Tree-based","x_total":190.0553341183,"x_infer":0.5997539679,"x_train":185.3067056521,"x_total_mean":2713.9414511864,"x_infer_mean":4.1657335555,"x_train_mean":2709.7757176309,"x_total_task":422.1968159676,"x_infer_task":2.0557584763,"x_train_task":383.4562286536,"x_total_task_mean":5052.3641600661,"x_infer_task_mean":14.7150090569,"x_train_task_mean":5037.6491510092,"imp":28.7263242913,"elo":1092.5,"imputed":false,"imputed_pct":0.0,"variant":"Tuned + Ens.","shade":null,"api":false},{"method":"PrismBoost","family":"Tree-based","x_total":5.3998905125,"x_infer":0.1514941113,"x_train":5.2333272733,"x_total_mean":8.2457016597,"x_infer_mean":0.4720328822,"x_train_mean":7.7736687775,"x_total_task":14.9524678297,"x_infer_task":0.555410169,"x_train_task":14.7757368957,"x_total_task_mean":43.5426466456,"x_infer_task_mean":2.4114262241,"x_train_task_mean":41.1312204215,"imp":25.5563572866,"elo":1125.2,"imputed":false,"imputed_pct":0.0,"variant":"Default","shade":null,"api":false},{"method":"PrismBoost","family":"Tree-based","x_total":1193.2338357411,"x_infer":0.4067125101,"x_train":1192.8339775828,"x_total_mean":1783.1503954447,"x_infer_mean":1.4317719658,"x_train_mean":1781.7186234789,"x_total_task":3359.9771670091,"x_infer_task":1.1538093656,"x_train_task":3357.6934125167,"x_total_task_mean":14442.9713547212,"x_infer_task_mean":7.0912572816,"x_train_task_mean":14435.8800974396,"imp":23.9679291757,"elo":1182.0,"imputed":false,"imputed_pct":0.0,"variant":"Tuned","shade":null,"api":false},{"method":"PrismBoost","family":"Tree-based","x_total":1201.0714501153,"x_infer":2.466685573,"x_train":1192.8339775828,"x_total_mean":1789.2045587076,"x_infer_mean":7.4859352287,"x_train_mean":1781.7186234789,"x_total_task":3372.6497977502,"x_infer_task":7.0012531832,"x_train_task":3357.6934125167,"x_total_task_mean":14483.127328,"x_infer_task_mean":47.2472305604,"x_train_task_mean":14435.8800974396,"imp":23.4321090102,"elo":1212.1,"imputed":false,"imputed_pct":0.0,"variant":"Tuned + Ens.","shade":null,"api":false},{"method":"RandomForest","family":"Tree-based","x_total":0.494898265,"x_infer":0.0535405758,"x_train":0.4343250827,"x_total_mean":0.967106879,"x_infer_mean":0.0755370045,"x_train_mean":0.8915698746,"x_total_task":1.3468541039,"x_infer_task":0.0877580113,"x_train_task":1.2628253036,"x_total_task_mean":5.4769994327,"x_infer_task_mean":0.1874780311,"x_train_task_mean":5.2895214016,"imp":28.6788471289,"elo":1000.0,"imputed":false,"imputed_pct":0.0,"variant":"Default","shade":null,"api":false},{"method":"RandomForest","family":"Tree-based","x_total":373.4962127425,"x_infer":0.0852279186,"x_train":373.2371055096,"x_total_mean":531.2205418702,"x_infer_mean":0.1557819324,"x_train_mean":531.0647599378,"x_total_task":887.2106343905,"x_infer_task":0.1740259594,"x_train_task":886.9249708388,"x_total_task_mean":2245.292670532,"x_infer_task_mean":0.2778017886,"x_train_task_mean":2245.0148687435,"imp":24.1417132947,"elo":1136.2,"imputed":false,"imputed_pct":0.0,"variant":"Tuned","shade":null,"api":false},{"method":"RandomForest","family":"Tree-based","x_total":375.3918440364,"x_infer":0.7709478321,"x_train":373.2371055096,"x_total_mean":532.2840834214,"x_infer_mean":1.2193234836,"x_train_mean":531.0647599378,"x_total_task":891.2605186833,"x_infer_task":1.8479143514,"x_train_task":886.9249708388,"x_total_task_mean":2247.6473730544,"x_infer_task_mean":2.632504311,"x_train_task_mean":2245.0148687435,"imp":23.4744227817,"elo":1170.3,"imputed":false,"imputed_pct":0.0,"variant":"Tuned + Ens.","shade":null,"api":false},{"method":"RealMLP_GPU","family":"Other","x_total":3.94551553,"x_infer":0.0203327694,"x_train":3.9381327046,"x_total_mean":4.0103810391,"x_infer_mean":0.0315868934,"x_train_mean":3.9787941457,"x_total_task":16.3028566832,"x_infer_task":0.0267130618,"x_train_task":16.2821213258,"x_total_task_mean":58.6268890276,"x_infer_task_mean":0.0606881798,"x_train_task_mean":58.5662008479,"imp":41.932150363,"elo":822.3,"imputed":false,"imputed_pct":0.0,"variant":"End-to-end","shade":null,"api":false},{"method":"RealTabPFN-2.5","family":"Foundation Model","x_total":6.5528459061,"x_infer":0.6449695981,"x_train":5.8097985299,"x_total_mean":9.5858018372,"x_infer_mean":1.3500482326,"x_train_mean":8.2357536046,"x_total_task":18.1797392103,"x_infer_task":1.6366738743,"x_train_task":16.3037981192,"x_total_task_mean":81.253318771,"x_infer_task_mean":11.3136009466,"x_train_task_mean":69.9397178244,"imp":15.0787604131,"elo":1485.3,"imputed":false,"imputed_pct":0.0,"variant":"Default","shade":null,"api":false},{"method":"RealTabPFN-2.5","family":"Foundation Model","x_total":2040.8273163736,"x_infer":1.2178786994,"x_train":2040.2228420973,"x_total_mean":2793.228331795,"x_infer_mean":1.8788504833,"x_train_mean":2791.3494813117,"x_total_task":7149.1547952096,"x_infer_task":2.5319048299,"x_train_task":7147.7948623498,"x_total_task_mean":18829.5733597945,"x_infer_task_mean":16.88968871,"x_train_task_mean":18812.6836710845,"imp":14.5426245065,"elo":1511.0,"imputed":false,"imputed_pct":0.0,"variant":"Tuned","shade":null,"api":false},{"method":"RealTabPFN-2.5","family":"Foundation Model","x_total":2045.9112526278,"x_infer":8.9076602204,"x_train":2040.2228420973,"x_total_mean":2812.9060552256,"x_infer_mean":21.5565739139,"x_train_mean":2791.3494813117,"x_total_task":7186.4704301092,"x_infer_task":22.4890327719,"x_train_task":7147.7948623498,"x_total_task_mean":18988.7830965284,"x_infer_task_mean":176.0994254439,"x_train_task_mean":18812.6836710845,"imp":13.9434989691,"elo":1541.1,"imputed":false,"imputed_pct":0.0,"variant":"Tuned + Ens.","shade":null,"api":false},{"method":"SAP-RPT-OSS","family":"Foundation Model","x_total":21.2773366154,"x_infer":2.0745579697,"x_train":14.1132668455,"x_total_mean":32.768841289,"x_infer_mean":10.9618979736,"x_train_mean":21.8069433154,"x_total_task":36.1068690353,"x_infer_task":6.39657961,"x_train_task":29.7602295876,"x_total_task_mean":529.266307034,"x_infer_task_mean":164.366839916,"x_train_task_mean":364.8994671179,"imp":21.2829671403,"elo":1267.0,"imputed":false,"imputed_pct":0.0,"variant":"Default","shade":null,"api":false},{"method":"Seldon","family":"Foundation Model","x_total":1.9135250772,"x_infer":0.1244045106,"x_train":1.7799631999,"x_total_mean":3.1840744778,"x_infer_mean":0.2342715457,"x_train_mean":2.9498029321,"x_total_task":8.9606486538,"x_infer_task":0.3269763319,"x_train_task":8.6336723219,"x_total_task_mean":35.4426264899,"x_infer_task_mean":1.5605477083,"x_train_task_mean":33.8820787816,"imp":7.0730188161,"elo":1886.4,"imputed":false,"imputed_pct":0.0,"variant":"Default","shade":null,"api":false},{"method":"Seldon-Mini","family":"Foundation Model","x_total":0.6016326711,"x_infer":0.0359095015,"x_train":0.5567337973,"x_total_mean":1.0976832071,"x_infer_mean":0.075183891,"x_train_mean":1.0224993162,"x_total_task":2.0310743242,"x_infer_task":0.0693165621,"x_train_task":1.9580077104,"x_total_task_mean":6.4968587306,"x_infer_task_mean":0.2790801237,"x_train_task_mean":6.2177786068,"imp":9.7176337408,"elo":1784.1,"imputed":false,"imputed_pct":0.0,"variant":"Default","shade":null,"api":false},{"method":"TabAbax","family":"Other","x_total":0.5045112592,"x_infer":0.4069865017,"x_train":0.0714019923,"x_total_mean":1.1435693884,"x_infer_mean":0.8644572825,"x_train_mean":0.2791121059,"x_total_task":0.9401745389,"x_infer_task":0.7107464233,"x_train_task":0.2283647923,"x_total_task_mean":3.9767422823,"x_infer_task_mean":2.9555127219,"x_train_task_mean":1.0212295604,"imp":12.4134567638,"elo":1650.7,"imputed":false,"imputed_pct":0.0,"variant":"End-to-end","shade":null,"api":false},{"method":"TabDPT-1.3","family":"Other","x_total":0.2120969374,"x_infer":0.2013538827,"x_train":0.0067711243,"x_total_mean":0.2781271853,"x_infer_mean":0.2601113844,"x_train_mean":0.0180158009,"x_total_task":0.3028145024,"x_infer_task":0.2815394518,"x_train_task":0.0271120343,"x_total_task_mean":1.7932235311,"x_infer_task_mean":1.7337751494,"x_train_task_mean":0.0594483818,"imp":15.3079829409,"elo":1506.2,"imputed":false,"imputed_pct":0.0,"variant":"End-to-end","shade":null,"api":false},{"method":"TabDPT-Turbo","family":"Other","x_total":0.2772160952,"x_infer":0.2217039071,"x_train":0.0864540342,"x_total_mean":0.4911407201,"x_infer_mean":0.2847585112,"x_train_mean":0.2063822088,"x_total_task":0.6699458113,"x_infer_task":0.2876541553,"x_train_task":0.3811646386,"x_total_task_mean":2.1989695827,"x_infer_task_mean":1.7766120208,"x_train_task_mean":0.4223575618,"imp":17.0648234715,"elo":1424.6,"imputed":false,"imputed_pct":0.0,"variant":"End-to-end","shade":null,"api":false},{"method":"TabDPT_GPU","family":"Other","x_total":25.0675459597,"x_infer":24.9721258604,"x_train":0.1064390574,"x_total_mean":23.6911200102,"x_infer_mean":23.4391485483,"x_train_mean":0.2519714618,"x_total_task":64.5580967984,"x_infer_task":64.1078083222,"x_train_task":0.4649492478,"x_total_task_mean":169.2989891757,"x_infer_task_mean":168.7952627778,"x_train_task_mean":0.503726398,"imp":20.1375301353,"elo":1304.4,"imputed":true,"imputed_pct":1.3071895425,"variant":"End-to-end","shade":null,"api":false},{"method":"TabFM","family":"Other","x_total":6.8893241207,"x_infer":6.8725542073,"x_train":0.0742039447,"x_total_mean":12.0968881564,"x_infer_mean":11.8185134164,"x_train_mean":0.27837474,"x_total_task":21.4563001241,"x_infer_task":21.2245419937,"x_train_task":0.2389751441,"x_total_task_mean":135.931596849,"x_infer_task_mean":134.8888187194,"x_train_task_mean":1.0427781296,"imp":8.3256033449,"elo":1782.8,"imputed":false,"imputed_pct":0.0,"variant":"End-to-end","shade":null,"api":false},{"method":"TabFM+","family":"System","x_total":32.1465362375,"x_infer":7.6288954385,"x_train":20.043276445,"x_total_mean":52.2956576363,"x_infer_mean":13.5737905637,"x_train_mean":38.7218670725,"x_total_task":127.9260775248,"x_infer_task":25.9874616729,"x_train_task":97.1474219163,"x_total_task_mean":304.5743234634,"x_infer_task_mean":147.1250752972,"x_train_task_mean":157.4492481662,"imp":7.969903626,"elo":1820.3,"imputed":false,"imputed_pct":0.0,"variant":"End-to-end","shade":null,"api":false},{"method":"TabFlex","family":"Foundation Model","x_total":0.9379606788,"x_infer":0.1226521934,"x_train":0.7886124945,"x_total_mean":2.8821089406,"x_infer_mean":0.4289591699,"x_train_mean":2.4531497707,"x_total_task":5.104799668,"x_infer_task":0.3884775003,"x_train_task":4.7086293432,"x_total_task_mean":9.0189382622,"x_infer_task_mean":0.688991634,"x_train_task_mean":8.3299466282,"imp":29.9531827135,"elo":1011.8,"imputed":true,"imputed_pct":25.4901960784,"variant":"Default","shade":null,"api":false},{"method":"TabH2O","family":"Foundation Model","x_total":0.8142115509,"x_infer":0.1800635122,"x_train":0.6015723967,"x_total_mean":2.8811660902,"x_infer_mean":0.6326925421,"x_train_mean":2.2484735481,"x_total_task":3.4098918823,"x_infer_task":0.4323707217,"x_train_task":2.8767627211,"x_total_task_mean":15.3682817241,"x_infer_task_mean":2.1724195006,"x_train_task_mean":13.1958622235,"imp":14.211068729,"elo":1545.5,"imputed":false,"imputed_pct":0.0,"variant":"Default","shade":null,"api":false},{"method":"TabICL_GPU","family":"Other","x_total":0.5543846416,"x_infer":0.3362437595,"x_train":0.1174956945,"x_total_mean":1.1014060954,"x_infer_mean":0.4343660349,"x_train_mean":0.6670400606,"x_total_task":1.4385091848,"x_infer_task":0.6299164072,"x_train_task":0.4298435741,"x_total_task_mean":8.0746817252,"x_infer_task_mean":4.5127699991,"x_train_task_mean":3.5619117262,"imp":20.1054671968,"elo":1290.0,"imputed":true,"imputed_pct":29.4117647059,"variant":"End-to-end","shade":null,"api":false},{"method":"TabICLv2","family":"Other","x_total":0.2247406398,"x_infer":0.1474751508,"x_train":0.0772654891,"x_total_mean":0.6756136404,"x_infer_mean":0.3838498517,"x_train_mean":0.2917637888,"x_total_task":0.6214855886,"x_infer_task":0.3784531258,"x_train_task":0.2412582954,"x_total_task_mean":2.7670443125,"x_infer_task_mean":1.6776371678,"x_train_task_mean":1.0894071447,"imp":13.6737505185,"elo":1544.1,"imputed":false,"imputed_pct":0.0,"variant":"End-to-end","shade":null,"api":false},{"method":"TabM","family":"Other","x_total":0.9230585714,"x_infer":0.0160914589,"x_train":0.9038007758,"x_total_mean":1.1201424543,"x_infer_mean":0.0302374108,"x_train_mean":1.0899050435,"x_total_task":3.2692376282,"x_infer_task":0.0243614649,"x_train_task":3.2165541917,"x_total_task_mean":5.8577801175,"x_infer_task_mean":0.0742879596,"x_train_task_mean":5.7834921578,"imp":23.9333116813,"elo":1135.2,"imputed":false,"imputed_pct":0.0,"variant":"End-to-end","shade":null,"api":false},{"method":"TabM-A","family":"Other","x_total":0.9204246574,"x_infer":0.020379092,"x_train":0.8785629293,"x_total_mean":1.209632382,"x_infer_mean":0.0716703309,"x_train_mean":1.1379620511,"x_total_task":3.3195756626,"x_infer_task":0.0427615928,"x_train_task":3.2637377111,"x_total_task_mean":5.338681003,"x_infer_task_mean":0.1821202522,"x_train_task_mean":5.1565607509,"imp":24.0994420432,"elo":1125.2,"imputed":false,"imputed_pct":0.0,"variant":"End-to-end","shade":null,"api":false},{"method":"TabPFN-2.6","family":"Foundation Model","x_total":6.0373833404,"x_infer":0.5548034626,"x_train":5.4825798778,"x_total_mean":9.9533217326,"x_infer_mean":0.9384565844,"x_train_mean":9.0148651482,"x_total_task":15.8596917523,"x_infer_task":0.9918069839,"x_train_task":14.8678847684,"x_total_task_mean":117.3941377834,"x_infer_task_mean":9.1110724331,"x_train_task_mean":108.2830653503,"imp":14.1256587716,"elo":1548.2,"imputed":false,"imputed_pct":0.0,"variant":"Default","shade":null,"api":false},{"method":"TabPFN-3","family":"Foundation Model","x_total":1.639998331,"x_infer":0.3816372809,"x_train":1.2903119118,"x_total_mean":2.5683027085,"x_infer_mean":0.4465266798,"x_train_mean":2.1217760288,"x_total_task":4.9236993461,"x_infer_task":0.5773151122,"x_train_task":4.3088515698,"x_total_task_mean":17.3100295913,"x_infer_task_mean":2.3855318933,"x_train_task_mean":14.924497698,"imp":12.9087140405,"elo":1603.2,"imputed":false,"imputed_pct":0.0,"variant":"Default","shade":null,"api":false},{"method":"TabPFN-3.5","family":"Foundation Model","x_total":2.1813428444,"x_infer":0.4727023578,"x_train":1.8393251448,"x_total_mean":4.1726341664,"x_infer_mean":0.7918068501,"x_train_mean":3.3808273163,"x_total_task":7.4050472806,"x_infer_task":0.9312236448,"x_train_task":6.5442135532,"x_total_task_mean":31.7389004747,"x_infer_task_mean":4.5437573874,"x_train_task_mean":27.1951430873,"imp":9.0323353266,"elo":1833.8,"imputed":false,"imputed_pct":0.0,"variant":"Default","shade":null,"api":false},{"method":"TabPFN-3.5-Fast","family":"Foundation Model","x_total":0.8551520424,"x_infer":0.15244689,"x_train":0.7209650229,"x_total_mean":1.9510522202,"x_infer_mean":0.3304877253,"x_train_mean":1.6205644949,"x_total_task":2.9244547333,"x_infer_task":0.3242632144,"x_train_task":2.5671111698,"x_total_task_mean":11.1460644949,"x_infer_task_mean":1.4005959412,"x_train_task_mean":9.7454685537,"imp":10.353234721,"elo":1748.9,"imputed":false,"imputed_pct":0.0,"variant":"Default","shade":null,"api":false},{"method":"TabPFN-3.5-Thinking (xhigh)","family":"System","x_total":22.1956031127,"x_infer":2.7151945261,"x_train":19.0971733478,"x_total_mean":26.8613080134,"x_infer_mean":4.409030622,"x_train_mean":22.4522773915,"x_total_task":98.9802720661,"x_infer_task":4.9422822071,"x_train_task":95.0096301256,"x_total_task_mean":216.5312015014,"x_infer_task_mean":17.1373166188,"x_train_task_mean":199.3938848826,"imp":6.2019922982,"elo":1976.8,"imputed":false,"imputed_pct":0.0,"variant":"End-to-end","shade":null,"api":true},{"method":"TabPFN-4-Plus","family":"System","x_total":1.0945991751,"x_infer":0.7949847694,"x_train":0.6971067904,"x_total_mean":2.6930969347,"x_infer_mean":1.9101417235,"x_train_mean":1.7380260729,"x_total_task":2.9158206742,"x_infer_task":1.8204392649,"x_train_task":2.9158206742,"x_total_task_mean":5.449931471,"x_infer_task_mean":3.2224839137,"x_train_task_mean":5.449931471,"imp":5.7949015584,"elo":1979.2,"imputed":false,"imputed_pct":0.0,"variant":"End-to-end","shade":null,"api":true},{"method":"TabPFN-4-Thinking (xhigh)","family":"System","x_total":30.1356196102,"x_infer":5.6072331302,"x_train":24.4778392936,"x_total_mean":43.352949495,"x_infer_mean":7.7204837802,"x_train_mean":35.6324657149,"x_total_task":119.5342882443,"x_infer_task":8.9359400741,"x_train_task":107.2952347188,"x_total_task_mean":273.996253354,"x_infer_task_mean":24.6297611596,"x_train_task_mean":249.3664921943,"imp":4.4326759793,"elo":2060.2,"imputed":false,"imputed_pct":0.0,"variant":"End-to-end","shade":null,"api":true},{"method":"TabPFNv2","family":"Foundation Model","x_total":3.8656605346,"x_infer":0.3129231924,"x_train":3.3572004182,"x_total_mean":4.9326940263,"x_infer_mean":0.4529141366,"x_train_mean":4.4797798897,"x_total_task":9.5627968947,"x_infer_task":0.4211916526,"x_train_task":9.117408726,"x_total_task_mean":12.8711463902,"x_infer_task_mean":0.8258823794,"x_train_task_mean":12.0452640108,"imp":21.7857338033,"elo":1244.3,"imputed":true,"imputed_pct":35.2941176471,"variant":"Default","shade":null,"api":false},{"method":"TabPFNv2","family":"Foundation Model","x_total":3031.935468646,"x_infer":0.4619844041,"x_train":3031.4979650506,"x_total_mean":2850.6887587912,"x_infer_mean":1.6627901692,"x_train_mean":2849.025968622,"x_total_task":2099.0530809244,"x_infer_task":0.5097733657,"x_train_task":2098.550690643,"x_total_task_mean":9341.9340597356,"x_infer_task_mean":3.5085184327,"x_train_task_mean":9338.4255413028,"imp":21.0299360172,"elo":1268.5,"imputed":true,"imputed_pct":35.2941176471,"variant":"Tuned","shade":null,"api":false},{"method":"TabPFNv2","family":"Foundation Model","x_total":3078.2872773668,"x_infer":21.4417453448,"x_train":3031.4979650506,"x_total_mean":2896.692709959,"x_infer_mean":47.666741337,"x_train_mean":2849.025968622,"x_total_task":2110.1761098385,"x_infer_task":13.7989405394,"x_train_task":2098.550690643,"x_total_task_mean":9433.8950589847,"x_infer_task_mean":95.4695176819,"x_train_task_mean":9338.4255413028,"imp":19.6390712798,"elo":1319.9,"imputed":true,"imputed_pct":35.2941176471,"variant":"Tuned + Ens.","shade":null,"api":false},{"method":"TabPack","family":"Other","x_total":5.9713143686,"x_infer":0.0123593499,"x_train":5.9576913748,"x_total_mean":10.1077904653,"x_infer_mean":0.0328008581,"x_train_mean":10.0749896072,"x_total_task":18.7458698382,"x_infer_task":0.0235249054,"x_train_task":18.7234092354,"x_total_task_mean":44.1109051134,"x_infer_task_mean":0.1016920692,"x_train_task_mean":44.0092130442,"imp":21.7585774408,"elo":1213.3,"imputed":false,"imputed_pct":0.0,"variant":"End-to-end","shade":null,"api":false},{"method":"TabSTAR-v1.1","family":"Other","x_total":6.4346082308,"x_infer":0.4658941411,"x_train":5.8662824119,"x_total_mean":7.4283985835,"x_infer_mean":0.5532612671,"x_train_mean":6.8751373164,"x_total_task":23.4241554026,"x_infer_task":1.481793655,"x_train_task":22.397999716,"x_total_task_mean":61.5299332141,"x_infer_task_mean":3.4026679208,"x_train_task_mean":58.1272652933,"imp":27.993223034,"elo":1062.0,"imputed":false,"imputed_pct":0.0,"variant":"End-to-end","shade":null,"api":false},{"method":"TabSil","family":"Foundation Model","x_total":2.4398088759,"x_infer":0.6365859786,"x_train":1.8870644239,"x_total_mean":5.3091029439,"x_infer_mean":1.3339935946,"x_train_mean":3.9751093493,"x_total_task":11.1602888933,"x_infer_task":1.6980003859,"x_train_task":9.4622885074,"x_total_task_mean":54.5184574528,"x_infer_task_mean":8.4559551873,"x_train_task_mean":46.0625022654,"imp":10.5364451589,"elo":1705.8,"imputed":false,"imputed_pct":0.0,"variant":"Default","shade":null,"api":false},{"method":"TabSil-1.5","family":"Other","x_total":0.7657426528,"x_infer":0.6680342695,"x_train":0.1292246746,"x_total_mean":1.9231712134,"x_infer_mean":1.4342851268,"x_train_mean":0.4888860866,"x_total_task":2.2033714007,"x_infer_task":1.7450339322,"x_train_task":0.4541330135,"x_total_task_mean":10.8436102468,"x_infer_task_mean":8.751726681,"x_train_task_mean":2.0918835658,"imp":7.7254347055,"elo":1864.9,"imputed":false,"imputed_pct":0.0,"variant":"End-to-end","shade":null,"api":false},{"method":"TabSwift","family":"Other","x_total":0.1476712852,"x_infer":0.0837149746,"x_train":0.0600048858,"x_total_mean":0.3322538701,"x_infer_mean":0.1074978653,"x_train_mean":0.2247560048,"x_total_task":0.4129914511,"x_infer_task":0.1662991177,"x_train_task":0.2042756198,"x_total_task_mean":2.0871566095,"x_infer_task_mean":1.2651256712,"x_train_task_mean":0.8220309384,"imp":19.0903478167,"elo":1327.3,"imputed":false,"imputed_pct":0.0,"variant":"End-to-end","shade":null,"api":false},{"method":"TorchMLP","family":"Neural Network","x_total":10.3291396935,"x_infer":0.1258046788,"x_train":9.9925632138,"x_total_mean":14.8982908869,"x_infer_mean":0.1991384516,"x_train_mean":14.6991524352,"x_total_task":34.6547058423,"x_infer_task":0.2264595826,"x_train_task":34.1924023628,"x_total_task_mean":75.3996210089,"x_infer_task_mean":0.5412627521,"x_train_task_mean":74.8583582568,"imp":25.4195817544,"elo":1074.8,"imputed":false,"imputed_pct":0.0,"variant":"Default","shade":null,"api":false},{"method":"TorchMLP","family":"Neural Network","x_total":2876.1263261198,"x_infer":0.1311128328,"x_train":2875.5203407747,"x_total_mean":3730.6970010251,"x_infer_mean":0.2086638494,"x_train_mean":3730.4883371756,"x_total_task":10851.62604528,"x_infer_task":0.2631075382,"x_train_task":10848.6602080928,"x_total_task_mean":29590.8474479896,"x_infer_task_mean":0.7234875786,"x_train_task_mean":29590.123960411,"imp":21.7247868812,"elo":1200.9,"imputed":false,"imputed_pct":0.0,"variant":"Tuned","shade":null,"api":false},{"method":"TorchMLP","family":"Neural Network","x_total":2888.6251339567,"x_infer":1.95162543,"x_train":2875.5203407747,"x_total_mean":3734.048909765,"x_infer_mean":3.5605725894,"x_train_mean":3730.4883371756,"x_total_task":10912.5228611098,"x_infer_task":3.946354972,"x_train_task":10848.6602080928,"x_total_task_mean":29603.3075731132,"x_infer_task_mean":13.1836127021,"x_train_task_mean":29590.123960411,"imp":20.1303395893,"elo":1266.4,"imputed":false,"imputed_pct":0.0,"variant":"Tuned + Ens.","shade":null,"api":false},{"method":"XGBoost","family":"Tree-based","x_total":2.0526130187,"x_infer":0.1226232881,"x_train":1.9409389396,"x_total_mean":3.4832225229,"x_infer_mean":0.2999385047,"x_train_mean":3.1832840182,"x_total_task":6.1127826373,"x_infer_task":0.3283502261,"x_train_task":5.8219204744,"x_total_task_mean":13.5266288952,"x_infer_task_mean":0.6666093942,"x_train_task_mean":12.8600195011,"imp":21.6704979129,"elo":1204.0,"imputed":false,"imputed_pct":0.0,"variant":"Default","shade":null,"api":false},{"method":"XGBoost","family":"Tree-based","x_total":693.5508467267,"x_infer":0.3080760155,"x_train":693.4907982506,"x_total_mean":1230.039775194,"x_infer_mean":0.700121682,"x_train_mean":1229.3396535121,"x_total_task":2257.5151345995,"x_infer_task":0.4177474181,"x_train_task":2256.9276883072,"x_total_task_mean":6067.7940891686,"x_infer_task_mean":1.6190793797,"x_train_task_mean":6066.1750097888,"imp":19.0724586639,"elo":1328.0,"imputed":false,"imputed_pct":0.0,"variant":"Tuned","shade":null,"api":false},{"method":"XGBoost","family":"Tree-based","x_total":694.0462164336,"x_infer":1.689445163,"x_train":693.4907982506,"x_total_mean":1232.4592710965,"x_infer_mean":3.1196175844,"x_train_mean":1229.3396535121,"x_total_task":2260.8352881008,"x_infer_task":3.059897995,"x_train_task":2256.9276883072,"x_total_task_mean":6074.1754554495,"x_infer_task_mean":8.0004456607,"x_train_task_mean":6066.1750097888,"imp":18.7736500029,"elo":1349.2,"imputed":false,"imputed_pct":0.0,"variant":"Tuned + Ens.","shade":null,"api":false},{"method":"Xiaomi-TabLDM","family":"Other","x_total":0.4721001839,"x_infer":0.3465440241,"x_train":0.0808884659,"x_total_mean":1.14292197,"x_infer_mean":0.8470669458,"x_train_mean":0.2958550243,"x_total_task":1.0749477461,"x_infer_task":0.6096488058,"x_train_task":0.2477201662,"x_total_task_mean":4.9979872381,"x_infer_task_mean":3.8978404169,"x_train_task_mean":1.1001468213,"imp":13.3447991661,"elo":1568.0,"imputed":false,"imputed_pct":0.0,"variant":"End-to-end","shade":null,"api":false},{"method":"Xiaomi-TabLDM+","family":"System","x_total":3.3209938789,"x_infer":1.5568918331,"x_train":1.7058821066,"x_total_mean":5.492292153,"x_infer_mean":1.6206257156,"x_train_mean":3.8716664374,"x_total_task":13.0835569686,"x_infer_task":3.3526263641,"x_train_task":7.7018561961,"x_total_task_mean":22.2399938676,"x_infer_task_mean":7.3674354183,"x_train_task_mean":14.8725584493,"imp":12.9186769335,"elo":1611.5,"imputed":false,"imputed_pct":0.0,"variant":"End-to-end","shade":null,"api":false},{"method":"iLTM","family":"Other","x_total":3.853661994,"x_infer":0.1914399888,"x_train":3.7182507106,"x_total_mean":4.1781243962,"x_infer_mean":0.2736358335,"x_train_mean":3.9044885628,"x_total_task":18.9610994089,"x_infer_task":0.3136421053,"x_train_task":18.4082768294,"x_total_task_mean":23.5482159936,"x_infer_task_mean":1.0994923909,"x_train_task_mean":22.4487236027,"imp":22.8941345517,"elo":1162.3,"imputed":false,"imputed_pct":0.0,"variant":"End-to-end","shade":null,"api":false},{"method":"xRFM","family":"Other","x_total":4.0850259894,"x_infer":0.9186215876,"x_train":3.2328671519,"x_total_mean":7.8709929396,"x_infer_mean":1.7185014486,"x_train_mean":6.152491491,"x_total_task":12.4025110139,"x_infer_task":1.4153007189,"x_train_task":10.8147300084,"x_total_task_mean":43.9451823823,"x_infer_task_mean":3.4472246723,"x_train_task_mean":40.49795771,"imp":28.8912936929,"elo":1041.6,"imputed":false,"imputed_pct":0.0,"variant":"Default","shade":null,"api":false},{"method":"xRFM","family":"Other","x_total":847.1570027481,"x_infer":0.1302743502,"x_train":846.8860702337,"x_total_mean":1378.635011246,"x_infer_mean":0.2973775528,"x_train_mean":1378.3376336932,"x_total_task":2178.6187231143,"x_infer_task":0.2251250479,"x_train_task":2178.440492781,"x_total_task_mean":13435.2421262366,"x_infer_task_mean":2.5208161423,"x_train_task_mean":13432.7213100943,"imp":20.2989981505,"elo":1290.2,"imputed":false,"imputed_pct":0.0,"variant":"Tuned","shade":null,"api":false},{"method":"xRFM","family":"Other","x_total":850.8098813954,"x_infer":2.5492595349,"x_train":846.8860702337,"x_total_mean":1382.9827482853,"x_infer_mean":4.6451145921,"x_train_mean":1378.3376336932,"x_total_task":2182.332715408,"x_infer_task":4.6316661835,"x_train_task":2178.440492781,"x_total_task_mean":13468.4664891384,"x_infer_task_mean":35.7451790441,"x_train_task_mean":13432.7213100943,"imp":19.2378677099,"elo":1330.1,"imputed":false,"imputed_pct":0.0,"variant":"Tuned + Ens.","shade":null,"api":false}];
+  // The page as it loaded, before any script changed it: "Save view" writes a view into a copy of it.
+  const PRISTINE = document.documentElement.cloneNode(true);
+
+
+  const NS = "http://www.w3.org/2000/svg";
+  // Methods with a leakage warning: test data is proven to have leaked into their training on some
+  // datasets, so any of their results may be too good. The website's converter writes them into the
+  // page (`window.TABARENA_LEAKAGE`, method -> the datasets it is proven on; `inject_leakage`), and
+  // every chart puts the mark after their name wherever it shows one. A name may carry its variant
+  // ("LimiX-2 (default)"), so a flagged method matches with or without it.
+  const LEAKAGE = new Map(Object.entries(window.TABARENA_LEAKAGE || {}));
+  const LEAKAGE_MARK = " \u26a0\ufe0e";
+  function leakageOf(name) {
+    for (const [method, datasets] of LEAKAGE) {
+      if (name === method || String(name).startsWith(method + " (")) return datasets;
+    }
+    return null;
+  }
+  function leakageMark(name) { return leakageOf(name) ? LEAKAGE_MARK : ""; }
+  // The embedding page's theme. The leaderboard loads each page from its URL with `#theme=dark` or
+  // `#theme=light`, read here before any chart is drawn; a page embedded as srcdoc carries a
+  // `data-theme` stamp instead, and standalone there is neither, so the viewer's OS preference
+  // applies (see the scopes in EXPLORER_BASE_CSS).
+  const HASH_THEME = (/(?:^#|&)theme=(dark|light)\b/.exec(location.hash) || [])[1];
+  if (HASH_THEME) document.documentElement.setAttribute("data-theme", HASH_THEME);
+  // Baseline and Other are one bucket, as in the site's own type legend: they
+  // already share a color, and each holds only a handful of methods.
+  const FAM_MERGED = "Baseline / Other";
+  const famOf = (family) => (family === "Baseline" || family === "Other" ? FAM_MERGED : family);
+  // Normalized up front so every later lookup — colors, chips, sorting — sees
+  // the merged family. Both templates declare POINTS above this block.
+  for (const p of POINTS) p.family = famOf(p.family);
+
+  const FAM_ORDER = ["Foundation Model", "Tree-based", "Neural Network", "System", FAM_MERGED];
+  const FAM_VAR = {
+    "Foundation Model": "var(--fam-foundation)",
+    "Tree-based": "var(--fam-tree)",
+    "Neural Network": "var(--fam-nn)",
+    "System": "var(--fam-system)",
+    [FAM_MERGED]: "var(--fam-baseline)",
+  };
+  // The symbol the website shows for each family, so a family chip here reads the
+  // same as the Type column on the site. Baseline and Other are one bucket, so
+  // that chip carries both symbols.
+  const FAM_SYMBOL = {
+    "Foundation Model": "🧠⚡",
+    "Tree-based": "🌳",
+    "Neural Network": "🧠🔁",
+    "System": "📊",
+    [FAM_MERGED]: "📏 ❓",
+  };
+  // Tuning-variant colours, matching the --var-* tokens the charts plot with.
+  const VARIANT_VAR = {
+    "Default": "var(--var-default)",
+    "Tuned": "var(--var-tuned)",
+    "Tuned + Ens.": "var(--var-tunedens)",
+  };
+
+  // A family chip's label: its symbol, its name and how many methods it holds.
+  function famChipLabel(family, count) {
+    const symbol = FAM_SYMBOL[family];
+    return '<span class="dot"></span>' + (symbol ? '<span class="sym">' + symbol + "</span> " : "") +
+      family + ' <span class="count">&times;' + count + "</span>";
+  }
+
+  // The same hues stepped for use as text (see the --fam-*-ink tokens).
+  const FAM_INK = {
+    "Foundation Model": "var(--fam-foundation-ink)",
+    "Tree-based": "var(--fam-tree-ink)",
+    "Neural Network": "var(--fam-nn-ink)",
+    "System": "var(--fam-system-ink)",
+    [FAM_MERGED]: "var(--fam-baseline-ink)",
+  };
+  // The edge of an emphasized marker (see the --fam-*-edge tokens).
+  const FAM_EDGE = {
+    "Foundation Model": "var(--fam-foundation-edge)",
+    "Tree-based": "var(--fam-tree-edge)",
+    "Neural Network": "var(--fam-nn-edge)",
+    "System": "var(--fam-system-edge)",
+    [FAM_MERGED]: "var(--fam-baseline-edge)",
+  };
+
+  // A system's shade (its `shade`, a tag from website_format.SYSTEM_SHADE_TAGS): a darker System
+  // colour. A record without one takes its family's colours. Like the System colour, a shade is
+  // its own text colour on both surfaces. A closed-source API is no shade: it keeps its colour
+  // and its mark gets a dashed outline (`api`).
+  const SHADE_ORDER = ["with-llm"];
+  const SHADE_VAR = {
+    "with-llm": "var(--fam-system-llm)",
+  };
+  const SHADE_EDGE = {
+    "with-llm": "var(--fam-system-llm-edge)",
+  };
+  const SHADE_LABEL = {
+    "with-llm": "System with LLMs",
+  };
+  // Mark, text and marker-edge colour of one record (a point, a method, a label).
+  const famColor = (r) => SHADE_VAR[r.shade] || FAM_VAR[r.family];
+  const famInk = (r) => SHADE_VAR[r.shade] || FAM_INK[r.family];
+  const famEdge = (r) => SHADE_EDGE[r.shade] || FAM_EDGE[r.family];
+  // What a tooltip names as the record's kind: its shade's label, or its family, followed by a
+  // note when the method, model or system, sits behind a closed-source API (`api`).
+  const famLabel = (r) => {
+    const kind = SHADE_LABEL[r.shade] || r.family;
+    return r.api ? `${kind} · 🔒 closed-source API` : kind;
+  };
+
+  // The colours a family legend names for `records`: each family present, with the shade of each
+  // kind of system present right after System, which itself appears only for an unshaded one.
+  function legendSwatches(records) {
+    const out = [];
+    for (const fam of FAM_ORDER) {
+      const members = records.filter(r => r.family === fam);
+      if (members.some(r => !SHADE_VAR[r.shade])) out.push({ label: fam, color: FAM_VAR[fam], ink: FAM_INK[fam] });
+      for (const shade of SHADE_ORDER) {
+        if (members.some(r => r.shade === shade)) {
+          out.push({ label: SHADE_LABEL[shade], color: SHADE_VAR[shade], ink: SHADE_VAR[shade] });
+        }
+      }
+    }
+    return out;
+  }
+
+  // Create an SVG element with attributes, optionally appended to `parent`.
+  function el(name, attrs, parent) {
+    const node = document.createElementNS(NS, name);
+    for (const k in attrs) node.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(node);
+    return node;
+  }
+
+  // Rendered width of a string, measured in the live document: font metrics are
+  // not knowable up front, and the label layouts need real widths to decide
+  // where a name breaks and on which side of a point it fits. Memoized per
+  // (weight, size), since the layouts measure the same words repeatedly.
+  function makeTextMeasurer(svg, { size = 13, weight = 400 } = {}) {
+    const cache = new Map();
+    return function textWidth(text) {
+      let w = cache.get(text);
+      if (w === undefined) {
+        const probe = el("text", {
+          "font-size": size, "font-weight": weight, visibility: "hidden",
+        }, svg);
+        probe.textContent = text;
+        w = probe.getComputedTextLength();
+        probe.remove();
+        // A frame that has loaded but not been laid out yet measures every string as 0. Caching
+        // that would bake a broken layout in for good: the label-fitting code would keep reading
+        // 0 on every later redraw and go on stacking names on top of each other. Treat it as
+        // "not measurable yet" and try again next time.
+        if (w > 0 || !text) cache.set(text, w);
+      }
+      return w;
+    };
+  }
+
+  // Redraw when `el` first has a real width, and whenever that width changes.
+  //
+  // A chart sizes itself from its container, so one drawn before layout collapses to its
+  // minimum. `window.onresize` recovers the cases where the viewport changes, but not the one
+  // that actually bites: a frame loaded off-screen is laid out later without its viewport ever
+  // changing, so no resize fires and the collapsed chart is what the reader eventually scrolls
+  // to. A ResizeObserver sees that transition; `onresize` never does.
+  function redrawOnResize(el, draw) {
+    let last = 0, timer = null;
+    const check = () => {
+      const width = Math.round(el.getBoundingClientRect().width);
+      if (!width || width === last) return;
+      last = width;
+      clearTimeout(timer);
+      timer = setTimeout(draw, 60);
+    };
+    if (window.ResizeObserver) new ResizeObserver(check).observe(el);
+    window.addEventListener("resize", check);
+    return check;
+  }
+
+  // Plain, ungrouped numbers with a "." decimal separator. `toFixed` is
+  // locale-independent by definition, which is the point: `toLocaleString`
+  // would follow the *viewer's* browser locale and print 1234,5 for a German
+  // visitor, disagreeing with the figures and CSVs beside it.
+  function fmtNum(v, decimals) {
+    if (v == null || !isFinite(v)) return "—";
+    return v.toFixed(decimals);
+  }
+
+  function fmtMetric(metric, v) {
+    if (v == null || !isFinite(v)) return "—";
+    return fmtNum(v, metric.decimals) + (metric.suffix || "");
+  }
+
+  function fmtTime(v) {
+    if (v >= 100) return fmtNum(v, 0) + " s";
+    if (v >= 1) return fmtNum(v, 1) + " s";
+    if (v >= 0.1) return fmtNum(v, 2) + " s";
+    return fmtNum(v, 3) + " s";
+  }
+
+  // Smallest "nice" (1/2/2.5/5 x a power of ten) step that is at least `raw`.
+  function niceStep(raw) {
+    if (!(raw > 0)) return 1;
+    const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+    for (const m of [1, 2, 2.5, 5, 10]) {
+      if (mag * m >= raw) return mag * m;
+    }
+    return mag * 10;
+  }
+
+  // ~`target` evenly spaced "nice" tick values covering [min, max]. Stepped by
+  // index rather than by accumulation so fractional steps do not drift.
+  function ticks(min, max, target) {
+    const step = niceStep((max - min) / target);
+    const first = Math.ceil(min / step);
+    const out = [];
+    for (let i = 0; first * step + i * step <= max + 1e-9; i++) out.push((first + i) * step);
+    return out.length ? out : [min];
+  }
+
+  // A hover tooltip anchored inside `box` (which must be position:relative).
+  function makeTooltip(box) {
+    const node = box.querySelector(".tooltip");
+    return {
+      show(html, ev) { node.innerHTML = html; node.style.display = "block"; this.move(ev); },
+      move(ev) {
+        const r = box.getBoundingClientRect();
+        let tx = ev.clientX - r.left + 14;
+        const ty = ev.clientY - r.top + 12;
+        if (tx > r.width - 270) tx = ev.clientX - r.left - 274;
+        node.style.left = tx + "px";
+        node.style.top = ty + "px";
+      },
+      hide() { node.style.display = "none"; },
+    };
+  }
+
+  // Paper view — white surface, legend + chart only — is the *default*: what a
+  // reader wants first is the figure, and it is the state worth exporting. The
+  // controls, chip list and data table are one click away behind "Edit view".
+  // `afterToggle` re-renders charts whose size is measured from the layout.
+  // `options.openInPaper` (default true) decides the state the page opens in. A
+  // chart opens as the figure; the leaderboard table opens with its controls,
+  // since there the interaction is the point rather than scaffolding around it.
+  function setUpPaperView(afterToggle, options) {
+    const opts = options || {};
+    const root = document.documentElement;
+    // The embedding page's choice, read before this function touches the stamp. Captured here
+    // and not on entering paper view: a page that opens *out* of paper view (the tables, where
+    // the controls are the point) would otherwise clear the stamp on its very first call and
+    // then follow the viewer's OS preference rather than the site's theme. A
+    // `tabarena-explorer-theme` message replaces it when the reader switches the site's theme.
+    let hostTheme = root.getAttribute("data-theme");
+    const btn = document.getElementById("btn-paper");
+    const embedded = window.parent !== window;
+
+    function setPaper(on) {
+      document.body.classList.toggle("paper", on);
+      if (on) {
+        root.setAttribute("data-theme", "light");
+      } else if (hostTheme) {
+        root.setAttribute("data-theme", hostTheme);
+      } else {
+        root.removeAttribute("data-theme");
+      }
+      btn.textContent = on ? "Edit view" : "Paper view";
+      document.getElementById("exportbar").hidden = !on || embedded;
+      if (afterToggle) requestAnimationFrame(afterToggle);
+      postHeight();
+    }
+    btn.addEventListener("click", () => setPaper(!document.body.classList.contains("paper")));
+    // Embedded, the host page owns these controls — they sit beside the panel's
+    // static-figure toggle and are driven from the outside. Standalone (the
+    // shareable single file) this page needs its own.
+    if (embedded) document.querySelector(".viewbar").hidden = true;
+    window.addEventListener("message", ev => {
+      const d = ev.data;
+      if (d && d.type === "tabarena-explorer-paper" && typeof d.on === "boolean") setPaper(d.on);
+      if (d && d.type === "tabarena-explorer-theme" && (d.theme === "dark" || d.theme === "light")) {
+        hostTheme = d.theme;
+        // Paper view stays white; the edit view takes the new theme at once.
+        if (!document.body.classList.contains("paper")) setPaper(false);
+      }
+    });
+    // Only standalone: embedded, the host owns the button and would not see the
+    // key press, so its label would fall out of step with the frame.
+    if (!embedded) {
+      document.addEventListener("keydown", ev => {
+        if (ev.key === "Escape" && !document.body.classList.contains("paper")) setPaper(true);
+      });
+    }
+    setPaper(opts.openInPaper !== false);   // for a chart, the figure is what opens
+  }
+
+  // --- Figure export ---------------------------------------------------------
+  // The chart is live SVG, so a file can be built from it directly. Three things
+  // a copy has to fix up: the colors are CSS custom properties (var(--x) means
+  // nothing outside this document), it has no background or font of its own, and
+  // the legend is HTML rather than part of the SVG.
+
+  // Rebuild the HTML legend as SVG, reusing its live layout: each item's glyph is
+  // cloned and its label re-emitted at the measured position. foreignObject would
+  // be far simpler, but Chrome refuses to rasterize it onto a canvas, which would
+  // break the PNG path.
+  // Rewrite every var(--x) in a clone's paint attributes; they resolve to nothing
+  // once the node leaves this document.
+  function resolveVars(root, resolve) {
+    for (const node of [root, ...root.querySelectorAll("*")]) {
+      for (const attr of ["fill", "stroke"]) {
+        const value = node.getAttribute(attr);
+        if (value && value.includes("var(")) node.setAttribute(attr, resolve(value));
+      }
+    }
+  }
+
+  function legendToSvg(container, resolve) {
+    const base = container.getBoundingClientRect();
+    const group = document.createElementNS(NS, "g");
+    let height = 0;
+    for (const item of container.querySelectorAll(".item")) {
+      const box = item.getBoundingClientRect();
+      if (!box.width) continue;
+      height = Math.max(height, box.bottom - base.top);
+      let textLeft = box.left - base.left;
+      const glyph = item.querySelector("svg");
+      if (glyph) {
+        const gbox = glyph.getBoundingClientRect();
+        const wrap = el("g", {
+          transform: `translate(${gbox.left - base.left} ${gbox.top - base.top})`,
+        }, group);
+        const glyphClone = glyph.cloneNode(true);
+        resolveVars(glyphClone, resolve);
+        wrap.appendChild(glyphClone);
+        textLeft = gbox.right - base.left + 5;
+      }
+      const label = item.textContent.trim();
+      if (!label) continue;
+      const colored = item.querySelector("[style*='color']");
+      const text = el("text", {
+        x: textLeft, y: box.top - base.top + box.height / 2 + 4, "font-size": 12.5,
+        fill: resolve(getComputedStyle(colored || item).color),
+      }, group);
+      text.textContent = label;
+    }
+    return { group, height: Math.ceil(height) };
+  }
+
+  // `parts` is a list of {svg, dx}, so a chart split across panes (the sticky
+  // y-axis beside the scrolling plot) still exports as one figure.
+  function buildExportSvg(parts, legendEl, pad = 10) {
+    const rootStyle = getComputedStyle(document.documentElement);
+    const resolve = value => String(value).replace(
+      /var\((--[\w-]+)\)/g, (_, name) => rootStyle.getPropertyValue(name).trim() || "none");
+    const paper = rootStyle.getPropertyValue("--paper").trim() || "#ffffff";
+
+    let chartW = 0, chartH = 0;
+    for (const part of parts) {
+      chartW = Math.max(chartW, part.dx + Number(part.svg.getAttribute("width")));
+      chartH = Math.max(chartH, Number(part.svg.getAttribute("height")));
+    }
+
+    const out = document.createElementNS(NS, "svg");
+    out.setAttribute("xmlns", NS);
+    out.setAttribute("font-family", 'system-ui, -apple-system, "Segoe UI", sans-serif');
+    let top = pad;
+    const later = [];   // built after the width is known
+    const legend = legendEl ? legendToSvg(legendEl, resolve) : null;
+    if (legend && legend.height) {
+      legend.group.setAttribute("transform", `translate(${pad} ${top})`);
+      later.push(() => out.appendChild(legend.group));
+      top += legend.height + 8;
+    }
+
+    const width = Math.max(chartW, legendEl ? legendEl.getBoundingClientRect().width : 0) + pad * 2;
+    const height = top + chartH + pad;
+    out.setAttribute("width", Math.ceil(width));
+    out.setAttribute("height", Math.ceil(height));
+    el("rect", { x: 0, y: 0, width: Math.ceil(width), height: Math.ceil(height), fill: paper }, out);
+    for (const build of later) build();
+
+    for (const part of parts) {
+      const group = el("g", { transform: `translate(${part.dx + pad} ${top})` }, out);
+      const clone = part.svg.cloneNode(true);
+      resolveVars(clone, resolve);
+      while (clone.firstChild) group.appendChild(clone.firstChild);
+    }
+    return out;
+  }
+
+  // Page title -> a safe file stem, e.g. "tabarena-leaderboard-explorer-all-tasks".
+  function slugify(text) {
+    return (text || "chart").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80);
+  }
+
+  function downloadUrl(url, filename) {
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+
+  // "Save view" (`#btn-save-view`) downloads the page as it loaded (`pristine`: a copy of the
+  // document taken before any script changed it) with `getView()` written into its `#saved-view`
+  // block, so the file opens on the current view and stays editable; at load, a saved view is handed
+  // to `applyView`. The JSON escapes "<", so no view can close the block's script element early.
+  function setUpSaveView(pristine, getView, applyView, filename) {
+    let saved = null;
+    try {
+      saved = JSON.parse(document.getElementById("saved-view").textContent);
+    } catch (e) {
+      saved = null;
+    }
+    if (saved) applyView(saved);
+    document.getElementById("btn-save-view").addEventListener("click", () => {
+      const page = pristine.cloneNode(true);
+      page.querySelector("#saved-view").textContent = JSON.stringify(getView()).replace(/</g, "\\u003c");
+      const url = URL.createObjectURL(new Blob(["<!doctype html>\n" + page.outerHTML], { type: "text/html" }));
+      downloadUrl(url, filename() + ".html");
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+  }
+
+  // Rasterize the export SVG into a canvas at `scale`, then hand it to `done`.
+  function rasterize(svg, scale, done, fail) {
+    const width = Number(svg.getAttribute("width")), height = Number(svg.getAttribute("height"));
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(width * scale);
+      canvas.height = Math.round(height * scale);
+      const ctx = canvas.getContext("2d");
+      ctx.setTransform(scale, 0, 0, scale, 0, 0);
+      ctx.drawImage(img, 0, 0);
+      done(canvas, width, height);
+    };
+    img.onerror = fail;
+    img.src = "data:image/svg+xml;charset=utf-8,"
+      + encodeURIComponent(new XMLSerializer().serializeToString(svg));
+  }
+
+  // A one-page PDF wrapping the rendered figure, written by hand: a library would
+  // cost this page its zero-dependency, single-file property. The image is stored
+  // losslessly (raw RGB + /FlateDecode via CompressionStream) and the page is sized
+  // in points to the figure's CSS size, so it prints at the size it appears here
+  // and the pixels land at 96*scale dpi.
+  async function buildPdf(canvas, cssWidth, cssHeight) {
+    const pixels = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
+    const rgb = new Uint8Array((pixels.length / 4) * 3);
+    for (let i = 0, j = 0; i < pixels.length; i += 4, j += 3) {
+      rgb[j] = pixels[i];
+      rgb[j + 1] = pixels[i + 1];
+      rgb[j + 2] = pixels[i + 2];
+    }
+    const deflated = new Uint8Array(await new Response(
+      new Blob([rgb]).stream().pipeThrough(new CompressionStream("deflate"))).arrayBuffer());
+
+    const encoder = new TextEncoder();
+    const chunks = [];
+    const offsets = [];
+    let cursor = 0;
+    const put = data => {
+      const bytes = typeof data === "string" ? encoder.encode(data) : data;
+      chunks.push(bytes);
+      cursor += bytes.length;
+    };
+    const object = (id, body, stream) => {
+      offsets[id] = cursor;
+      put(`${id} 0 obj\n${body}\n`);
+      if (stream) {
+        put("stream\n");
+        put(stream);
+        put("\nendstream\n");
+      }
+      put("endobj\n");
+    };
+
+    const ptW = (cssWidth * 0.75).toFixed(2), ptH = (cssHeight * 0.75).toFixed(2);
+    const content = `q ${ptW} 0 0 ${ptH} 0 0 cm /Im0 Do Q`;
+    put("%PDF-1.4\n");
+    put(new Uint8Array([0x25, 0xe2, 0xe3, 0xcf, 0xd3, 0x0a]));   // binary marker
+    object(1, "<< /Type /Catalog /Pages 2 0 R >>");
+    object(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+    object(3, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${ptW} ${ptH}] `
+      + "/Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>");
+    object(4, "<< /Type /XObject /Subtype /Image "
+      + `/Width ${canvas.width} /Height ${canvas.height} /ColorSpace /DeviceRGB `
+      + `/BitsPerComponent 8 /Filter /FlateDecode /Length ${deflated.length} >>`, deflated);
+    object(5, `<< /Length ${content.length} >>`, content);
+
+    const xref = cursor;
+    let table = "xref\n0 6\n0000000000 65535 f \n";
+    for (let id = 1; id <= 5; id++) table += String(offsets[id]).padStart(10, "0") + " 00000 n \n";
+    put(table);
+    put(`trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+    return new Blob(chunks, { type: "application/pdf" });
+  }
+
+  // Wire up the export buttons; `getParts` is called per click so the file always
+  // matches what is on screen. Returns a `run(format)` the host page can drive.
+  function setUpExport(getParts, basename) {
+    const buttons = {
+      svg: document.getElementById("btn-svg"),
+      png: document.getElementById("btn-png"),
+      pdf: document.getElementById("btn-pdf"),
+    };
+    const figure = () => buildExportSvg(getParts(), document.getElementById("legendstrip"));
+
+    // A sandboxed frame has no modals, so a failure is reported on the button.
+    function complain(format) {
+      const button = buttons[format];
+      if (!button) return;
+      const label = button.textContent;
+      button.textContent = "failed";
+      setTimeout(() => { button.textContent = label; }, 2500);
+    }
+
+    function run(format) {
+      const svg = figure();
+      const name = basename();
+      if (format === "svg") {
+        downloadUrl("data:image/svg+xml;charset=utf-8,"
+          + encodeURIComponent(new XMLSerializer().serializeToString(svg)), name + ".svg");
+        return;
+      }
+      // 3x for a screen-resolution PNG; 2x for the PDF, whose page is sized in
+      // points so the pixels already land near 200 dpi at print size.
+      rasterize(svg, format === "pdf" ? 2 : 3, (canvas, cssWidth, cssHeight) => {
+        if (format === "png") {
+          canvas.toBlob(blob => downloadUrl(URL.createObjectURL(blob), name + ".png"), "image/png");
+        } else {
+          buildPdf(canvas, cssWidth, cssHeight)
+            .then(blob => downloadUrl(URL.createObjectURL(blob), name + ".pdf"))
+            .catch(() => complain("pdf"));
+        }
+      }, () => complain(format));
+    }
+
+    for (const format of Object.keys(buttons)) {
+      if (buttons[format]) buttons[format].addEventListener("click", () => run(format));
+    }
+    // Embedded, the buttons live in the host's panel header (see main.taExport).
+    window.addEventListener("message", ev => {
+      const d = ev.data;
+      if (d && d.type === "tabarena-explorer-export" && buttons[d.format] !== undefined) run(d.format);
+    });
+  }
+
+  // Embedded, the host can take methods out of the page altogether: the leaderboard's
+  // "Include non-commercial methods" toggle. This is stronger than a chip toggle, which only
+  // greys a method out and leaves it one click away: an excluded method is dropped from the
+  // chips, the "all" buttons and every computation (fronts, axes, rankings) as if it had not
+  // been published in this cell. The host re-sends the list with every height report, so
+  // `apply` must be cheap to call with an unchanged set. Names are the method's display name
+  // without its tuning variant, which is what every explorer keys its methods on.
+  function onExcludeMessage(apply) {
+    let current = "";
+    window.addEventListener("message", ev => {
+      const d = ev.data;
+      if (!d || d.type !== "tabarena-explorer-exclude" || !Array.isArray(d.methods)) return;
+      const names = d.methods.filter(m => typeof m === "string").sort();
+      const key = names.join("\u0000");
+      if (key === current) return;
+      current = key;
+      apply(new Set(names));
+    });
+  }
+
+  // Embedded, the host can ask every chart of the page to follow some methods (the leaderboard's
+  // "Follow" picker): each chart keeps them highlighted, whatever its own controls select, and
+  // marks them in its own way. Names as in `onExcludeMessage`; a repeat of the current set is
+  // ignored, so the host can re-send it with every height report.
+  function onFollowMessage(apply) {
+    let current = null;
+    window.addEventListener("message", ev => {
+      const d = ev.data;
+      if (!d || d.type !== "tabarena-explorer-follow" || !Array.isArray(d.methods)) return;
+      const names = d.methods.filter(m => typeof m === "string").sort();
+      const key = names.join("\u0000");
+      if (key === current) return;
+      current = key;
+      apply(new Set(names));
+    });
+  }
+
+  // Linked hover. The method under the reader's pointer goes up to the host, which hands it to the
+  // other charts of the page as `tabarena-explorer-hovered`, so one method lights up in each of
+  // them at once; `null` when the pointer leaves. Posted only on a change, since pointer events
+  // fire per pixel.
+  let lastHover = null;
+  function postHover(method) {
+    if (window.parent === window || method === lastHover) return;
+    lastHover = method;
+    window.parent.postMessage({ type: "tabarena-explorer-hover", method: method }, "*");
+  }
+  function onHoverMessage(apply) {
+    window.addEventListener("message", ev => {
+      const d = ev.data;
+      if (d && d.type === "tabarena-explorer-hovered") apply(typeof d.method === "string" ? d.method : null);
+    });
+  }
+
+  // A click on a method's marks (a point, a bar, a label, a row). Embedded, it asks the host to
+  // follow the method, or to stop following it, on every chart of the page; the host answers with
+  // `tabarena-explorer-follow` to every frame, this one included. Standalone there is no host, and
+  // `local` (the chart's own toggle) runs instead. The chips keep their local role either way.
+  const EMBEDDED = window.parent !== window;
+  function pickMethod(method, local) {
+    if (EMBEDDED) window.parent.postMessage({ type: "tabarena-explorer-pick", method: method }, "*");
+    else if (local) local();
+  }
+  // The tooltip line saying so, empty standalone.
+  const PICK_HINT = EMBEDDED ? '<div class="t-var">Click to follow it in every chart</div>' : "";
+
+  // When embedded, report the content height so the host page can size the
+  // iframe to fit (avoids an inner scrollbar). Works from a sandboxed frame.
+  // Measure the body (viewport-independent) — documentElement.scrollHeight is
+  // clamped to at least the iframe's current viewport, which turns the
+  // resize round-trip into a grow-forever feedback loop. The change guard
+  // stops re-posting once the height settles.
+  let lastPostedHeight = 0;
+  function postHeight() {
+    if (window.parent === window) return;
+    const height = Math.ceil(document.body.offsetHeight);
+    if (Math.abs(height - lastPostedHeight) < 3) return;
+    lastPostedHeight = height;
+    window.parent.postMessage({ type: "tabarena-explorer-height", height: height }, "*");
+  }
+
+
+  const TRAJECTORY = CONFIG.mode === "trajectory";
+
+  // Task subsets the page holds (each point names its `subset`); one is shown at a time, the first at load.
+  const SUBSETS = CONFIG.subsets || null;
+  let subsetKey = SUBSETS ? SUBSETS[0].key : null;
+
+  // The figure title, drawn at the top of the chart so that paper view and the exports carry it. Each
+  // subset opens on its own default (the page's title and the subset's label); a title typed for a
+  // subset stays with it, and an emptied box draws no title.
+  const titleInput = document.getElementById("fig-title");
+  const titleBySubset = new Map();
+  function defaultTitle() {
+    const subset = SUBSETS ? SUBSETS.find(s => s.key === subsetKey).label : null;
+    return [CONFIG.title, subset].filter(Boolean).join(" · ");
+  }
+  function figTitle() { return titleBySubset.has(subsetKey) ? titleBySubset.get(subsetKey) : defaultTitle(); }
+  function showTitle() { titleInput.value = figTitle(); }
+  showTitle();
+
+  // Column order: chips/controls left of the chart, or mirrored.
+  document.getElementById("grid").classList.add(CONFIG.chipsSide === "right" ? "chips-right" : "chips-left");
+
+  const svg = document.getElementById("chart");
+  const box = document.getElementById("chartbox");
+  const legendStrip = document.getElementById("legendstrip");
+  const chipsBox = document.getElementById("chips");
+  const controlsBox = document.querySelector(".controls");
+  const tip = makeTooltip(box);
+  // Matches the point labels drawn in `render` — see the side/overlap logic there.
+  const textWidth = makeTextMeasurer(svg, { size: 13, weight: 700 });
+  const axisTitleWidth = makeTextMeasurer(svg, { size: 14, weight: 650 });
+  const figTitleWidth = makeTextMeasurer(svg, { size: 16, weight: 700 });
+
+  // Marker glyph per variant at (cx, cy); trajectories use circles everywhere. `edge`
+  // (a color, or null for none) outlines the glyph; the X glyph has no fill, so its edge
+  // is a wider stroke beneath it.
+  // `dashed` marks a method behind a closed-source API (model or system): its outline is dashed,
+  // whatever its colour, so the implementation reads apart from the family.
+  function drawMark(parent, cx, cy, variant, color, edge, size, opacity, dataM, dashed) {
+    const common = { opacity: opacity, "data-m": dataM };
+    const outline = edge
+      ? { stroke: edge, "stroke-width": dashed ? 1.6 : 1.2, ...(dashed ? { "stroke-dasharray": "2.2 1.6" } : {}) }
+      : {};
+    let node;
+    if (TRAJECTORY || variant === "Default" || !variant) {
+      node = el("circle", { ...common, ...outline, cx, cy, r: size, fill: color }, parent);
+    } else if (variant === "Tuned") {
+      const s = size * 1.75;
+      node = el("rect", { ...common, ...outline, x: cx - s / 2, y: cy - s / 2, width: s, height: s, rx: 1.5, fill: color }, parent);
+    } else if (variant === "Tuned + Ens.") {
+      const d = size * 0.95;
+      const cross = {
+        ...common,
+        d: `M${cx - d},${cy - d} L${cx + d},${cy + d} M${cx - d},${cy + d} L${cx + d},${cy - d}`,
+        fill: "none", "stroke-linecap": "round",
+      };
+      if (edge) {
+        el("path", {
+          ...cross, stroke: edge, "stroke-width": size * 0.62 + 2.4,
+          ...(dashed ? { "stroke-linecap": "butt", "stroke-dasharray": "2.2 1.6" } : {}),
+        }, parent);
+      }
+      node = el("path", { ...cross, stroke: color, "stroke-width": size * 0.62 }, parent);
+    } else {
+      // Any other variant (e.g. "End-to-end", holdout types): diamond.
+      const s = size * 1.45;
+      node = el("rect", {
+        ...common, ...outline, x: cx - s / 2, y: cy - s / 2, width: s, height: s, rx: 1,
+        fill: color, transform: `rotate(45 ${cx} ${cy})`,
+      }, parent);
+    }
+    return node;
+  }
+
+  function drawImputedRing(parent, cx, cy, size, color, opacity, dataM) {
+    el("circle", {
+      cx, cy, r: size + 4.5, fill: "none", stroke: color, "stroke-width": 1.4,
+      "stroke-dasharray": "3 2.5", opacity: opacity, "data-m": dataM,
+    }, parent);
+  }
+
+  // Fat green arrow pointing into the optimal corner (mirrors the static
+  // figures' "Optimal" arrow so both read the same way).
+  function drawOptimalArrow(parent, lowerBetter, M, W, H) {
+    const cornerY = lowerBetter ? H - M.b - 12 : M.t + 12;
+    const tailY = lowerBetter ? H - M.b - 64 : M.t + 64;
+    const cx = M.l + 12, tx = M.l + 64;
+    const dx = cx - tx, dy = cornerY - tailY;
+    const len = Math.hypot(dx, dy);
+    const ux = dx / len, uy = dy / len;
+    const headLen = 16;
+    const bx = cx - ux * headLen, by = cornerY - uy * headLen; // head base center
+    // line stops at the head base
+    el("line", {
+      x1: tx, y1: tailY, x2: bx, y2: by,
+      stroke: "var(--optimal)", "stroke-width": 13, "stroke-linecap": "round", opacity: 0.92,
+    }, parent);
+    const px = -uy, py = ux; // perpendicular
+    el("polygon", {
+      points: `${cx},${cornerY} ${bx + px * 11},${by + py * 11} ${bx - px * 11},${by - py * 11}`,
+      fill: "var(--optimal)", opacity: 0.92,
+    }, parent);
+    let angle = Math.atan2(dy, dx) * 180 / Math.PI;
+    if (angle > 90 || angle < -90) angle += 180;
+    const mx = (tx + bx) / 2, my = (tailY + by) / 2;
+    const t = el("text", {
+      x: mx, y: my, "text-anchor": "middle", "dominant-baseline": "middle",
+      "font-size": 10.5, "font-weight": 700, fill: "#ffffff",
+      transform: `rotate(${angle} ${mx} ${my})`,
+    }, parent);
+    t.textContent = "Optimal";
+  }
+
+  // ---------- data ----------
+  // `POINTS` is everything the cell published; `SHOWN` is what the host lets the page keep
+  // (see `onExcludeMessage`). Every computation below reads `SHOWN`, so an excluded method is
+  // absent from the front, the axes and the chips alike.
+  // With subsets, `SHOWN` also keeps only the current subset's points.
+  const ALL_POINTS = POINTS.slice();
+  let SHOWN = ALL_POINTS;
+  let excludedMethods = new Set();
+  const byMethod = new Map();
+  function indexPoints() {
+    byMethod.clear();
+    for (const p of SHOWN) {
+      if (!byMethod.has(p.method)) byMethod.set(p.method, []);
+      byMethod.get(p.method).push(p); // insertion order = builder's point order
+    }
+  }
+  function refilter() {
+    SHOWN = ALL_POINTS.filter(p => (subsetKey === null || p.subset === subsetKey) && !excludedMethods.has(p.method));
+    indexPoints();
+  }
+  refilter();
+
+  // Display names: what the chart, chips, tooltips and table call a method. `p.method` stays the
+  // method's key everywhere else (the front, the selection, the host's messages). The builder can
+  // preset names (`CONFIG.methodNames`); a method renamed on its chip keeps the name on every subset
+  // and view, and an empty name gives the method its own back.
+  const names = new Map(Object.entries(CONFIG.methodNames || {}));
+  function plainName(method) { return names.get(method) || method; }
+  function displayName(method) { return plainName(method) + leakageMark(method); }
+  function escHtml(text) {
+    return String(text).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  }
+
+  const METRICS = CONFIG.metrics;
+  let metricKey = METRICS[0].key;
+  const metricByKey = {};
+  for (const m of METRICS) metricByKey[m.key] = m;
+
+  // Time axes offered by the x-axis selector (a single one hides it); the first is shown at
+  // load. `xKey` is the current axis, `xAxis()` its spec.
+  const X_AXES = CONFIG.xAxes;
+  let xKey = X_AXES[0].key;
+  const xAxisByKey = {};
+  for (const a of X_AXES) xAxisByKey[a.key] = a;
+  function xAxis() { return xAxisByKey[xKey]; }
+
+  function mval(p, metric) { return p[metric.key]; }
+
+  // A point is on a view when it has a value on both of its axes (a time axis, on a log scale, also
+  // needs a positive one). Only a page built with `drop_incomplete=False` holds points that lack one;
+  // each view then draws the points it has.
+  function onView(p, metric = metricByKey[metricKey]) {
+    const x = p[xKey], y = mval(p, metric);
+    return x != null && isFinite(x) && (xAxis().scale === "linear" || x > 0) && y != null && isFinite(y);
+  }
+  // `byMethod`, keeping each method's points on the current view.
+  function viewPoints(metric) {
+    const out = new Map();
+    for (const [method, pts] of byMethod) {
+      const kept = pts.filter(p => onView(p, metric));
+      if (kept.length) out.set(method, kept);
+    }
+    return out;
+  }
+
+  function computeFront(metric, among = SHOWN.filter(p => onView(p, metric))) {
+    const xk = xKey;
+    const pts = [...among].sort((a, b) =>
+      a[xk] - b[xk] || (metric.lowerBetter ? mval(a, metric) - mval(b, metric) : mval(b, metric) - mval(a, metric)));
+    const verts = [];
+    const methods = new Set();
+    const points = new Set();
+    let best = null;
+    for (const p of pts) {
+      const v = mval(p, metric);
+      if (best === null || (metric.lowerBetter ? v < best : v > best)) {
+        if (best !== null) verts.push([p[xk], best]);
+        verts.push([p[xk], v]);
+        best = v;
+        methods.add(p.method);
+        points.add(p);
+      }
+    }
+    return { verts, methods, points };
+  }
+
+  // The chart opens on the front, and keeps following it while the metric changes:
+  // each metric has its own front (a method can lead on relative gain and be
+  // mid-field on Elo), so a set carried over from the previous metric would leave
+  // methods drawn on the front but greyed out. `followFront` drops as soon as the
+  // reader picks methods themselves, so their selection is never overwritten.
+  // `hideOff` hides the unselected methods' points rather than greying them out.
+  const state = {
+    active: new Set(computeFront(metricByKey[metricKey]).methods), followFront: true, hideOff: !!CONFIG.hideUnselected,
+  };
+  // Methods the host asks every chart to follow (`onFollowMessage`): drawn as active whatever the
+  // chips select, and ringed. `hovered` is the method under the pointer in another chart of the
+  // page (`onHoverMessage`), and `scale` the last render's axes, to ring it without a redraw.
+  let followed = new Set();
+  let hovered = null;
+  let scale = null;
+  let hoverMark = null;
+
+  // ---------- axis limits ----------
+  // Typed per view: each (subset, metric, time axis) keeps its own limits, so a range set for one
+  // view stays with it while another is shown. A side left empty, or one the axis cannot use (x
+  // must be above 0 on the log axis, and min below max), falls back to the automatic limit.
+  const LIMIT_KEYS = ["xmin", "xmax", "ymin", "ymax"];
+  const limitInputs = {};
+  for (const k of LIMIT_KEYS) limitInputs[k] = document.getElementById("lim-" + k);
+  const limitsByView = new Map();
+  function viewKey() { return JSON.stringify([subsetKey, metricKey, xKey]); }
+  function typedLimits() { return limitsByView.get(viewKey()) || {}; }
+  // [lo, hi] from the typed limits where they make a range, else the automatic ones, and which
+  // typed sides went unused.
+  function axisRange(lo, hi, autoLo, autoHi, positive) {
+    const usable = v => v != null && isFinite(v) && (!positive || v > 0);
+    const a = usable(lo) ? lo : autoLo, b = usable(hi) ? hi : autoHi;
+    if (a < b) return { lo: a, hi: b, badLo: lo != null && !usable(lo), badHi: hi != null && !usable(hi) };
+    return { lo: autoLo, hi: autoHi, badLo: lo != null, badHi: hi != null };
+  }
+  function fmtLimit(v) {
+    const a = Math.abs(v);
+    return a >= 100 ? v.toFixed(0) : a >= 1 ? v.toFixed(2) : v.toPrecision(2);
+  }
+  // The boxes show the current view: its typed values and, as placeholders, the automatic limits
+  // they would replace. A box holding text not yet entered (Enter or leaving it) keeps that text.
+  function showLimits(auto, xr, yr) {
+    const typed = typedLimits();
+    const bad = { xmin: xr.badLo, xmax: xr.badHi, ymin: yr.badLo, ymax: yr.badHi };
+    for (const k of LIMIT_KEYS) {
+      const input = limitInputs[k];
+      input.placeholder = fmtLimit(auto[k]);
+      if (!input.dataset.editing) input.value = typed[k] == null ? "" : String(typed[k]);
+      input.setAttribute("aria-invalid", String(bad[k]));
+      const positive = k.startsWith("x") && xAxis().scale !== "linear";
+      input.title = bad[k] ? (positive ? "Not used: x must be above 0, and min below max" : "Not used: min must be below max") : "";
+    }
+    // A metric on the x-axis (linear) may be negative.
+    limitInputs.xmin.min = limitInputs.xmax.min = xAxis().scale === "linear" ? "" : "0";
+  }
+  for (const k of LIMIT_KEYS) {
+    limitInputs[k].addEventListener("input", ev => { ev.target.dataset.editing = "1"; });
+    limitInputs[k].addEventListener("change", ev => {
+      delete ev.target.dataset.editing;
+      const text = ev.target.value.trim();
+      const typed = { ...typedLimits(), [k]: text === "" ? null : Number(text) };
+      if (LIMIT_KEYS.every(key => typed[key] == null)) limitsByView.delete(viewKey());
+      else limitsByView.set(viewKey(), typed);
+      render();
+    });
+  }
+  titleInput.addEventListener("input", ev => {
+    titleBySubset.set(subsetKey, ev.target.value);
+    render();
+  });
+  document.getElementById("btn-auto-limits").addEventListener("click", () => {
+    limitsByView.delete(viewKey());
+    for (const k of LIMIT_KEYS) {
+      delete limitInputs[k].dataset.editing;
+      limitInputs[k].value = "";
+    }
+    render();
+  });
+
+  // ---------- chart size ----------
+  // Typed for the page rather than per view, so a figure keeps its size whichever subset or axes it
+  // shows. An empty box takes the automatic size (the panel's width, `CHART_H` tall, both shown as
+  // placeholders); a size below the minimum is not used and is outlined dashed. The height is the
+  // plot's: a figure title adds its row above it.
+  const SIZE_KEYS = ["w", "h"];
+  const SIZE_MIN = { w: 240, h: 200 };
+  const sizeInputs = { w: document.getElementById("size-w"), h: document.getElementById("size-h") };
+  const typedSize = { w: null, h: null };
+  function usableSize(k) {
+    const v = typedSize[k];
+    return v != null && isFinite(v) && v >= SIZE_MIN[k] ? Math.round(v) : null;
+  }
+  function showSize(auto) {
+    for (const k of SIZE_KEYS) {
+      const bad = typedSize[k] != null && usableSize(k) == null;
+      sizeInputs[k].placeholder = String(auto[k]);
+      sizeInputs[k].setAttribute("aria-invalid", String(bad));
+      sizeInputs[k].title = bad ? `Not used: at least ${SIZE_MIN[k]} px` : "";
+    }
+  }
+  for (const k of SIZE_KEYS) {
+    sizeInputs[k].addEventListener("change", ev => {
+      const text = ev.target.value.trim();
+      typedSize[k] = text === "" ? null : Number(text);
+      render();
+    });
+  }
+  document.getElementById("btn-auto-size").addEventListener("click", () => {
+    for (const k of SIZE_KEYS) {
+      typedSize[k] = null;
+      sizeInputs[k].value = "";
+    }
+    render();
+  });
+
+  // ---------- chart ----------
+  // A flat, fixed-height plot: two of these panels then fit on one screen.
+  const CHART_H = 400;
+  const M_PLOT = { l: 62, r: 18, t: 14, b: 52 };
+  // The figure title's row above the plot, when there is a title.
+  const TITLE_H = 30;
+  let M = M_PLOT;
+
+  function render() {
+    // Nothing usable to measure yet: the frame is in a collapsed or hidden container, where
+    // the box reports 0 and every string measures 0 too. Drawing now would pin the chart to
+    // its minimum width and stack the labels on top of each other, and that is what the
+    // reader would find when it finally appears. Wait instead — `redrawOnResize` calls back
+    // the moment the box has a real width.
+    if (!box.clientWidth) return;
+    const metric = metricByKey[metricKey];
+    svg.textContent = "";
+    const autoW = Math.max(360, Math.round(box.clientWidth));
+    const W = usableSize("w") || autoW;
+    const title = figTitle().trim();
+    M = title ? { ...M_PLOT, t: M_PLOT.t + TITLE_H } : M_PLOT;
+    const H = (usableSize("h") || CHART_H) + (title ? TITLE_H : 0);
+    showSize({ w: autoW, h: CHART_H });
+    svg.setAttribute("width", W);
+    svg.setAttribute("height", H);
+    // The legend wraps to a typed width too: the exports are as wide as the wider of the two.
+    legendStrip.style.maxWidth = usableSize("w") ? W + "px" : "";
+    // Keep the chip list from outgrowing the chart beside it.
+    chipsBox.style.maxHeight = Math.max(170, H - controlsBox.offsetHeight + 20) + "px";
+
+    // Automatic limits from the points on the view, replaced by the view's typed ones where usable.
+    const VIEW = SHOWN.filter(p => onView(p, metric));
+    const viewBy = viewPoints(metric);
+    const linearX = xAxis().scale === "linear";
+    const xsAll = VIEW.length ? VIEW.map(p => p[xKey]) : (linearX ? [0, 1] : [1, 10]);
+    const vals = VIEW.length ? VIEW.map(p => mval(p, metric)) : [0, 1];
+    const xPad = (Math.max(...xsAll) - Math.min(...xsAll)) * 0.07 || 1;
+    const auto = linearX
+      ? { xmin: Math.min(...xsAll) - xPad, xmax: Math.max(...xsAll) + xPad }
+      : { xmin: Math.min(...xsAll) * 0.65, xmax: Math.max(...xsAll) * 1.6 };
+    if (metric.fromZero) {
+      auto.ymin = 0; auto.ymax = Math.max(...vals) * 1.07;
+    } else {
+      const pad = (Math.max(...vals) - Math.min(...vals)) * 0.07;
+      auto.ymin = Math.min(...vals) - pad; auto.ymax = Math.max(...vals) + pad;
+    }
+    const typed = typedLimits();
+    const xr = axisRange(typed.xmin, typed.xmax, auto.xmin, auto.xmax, !linearX);
+    const yr = axisRange(typed.ymin, typed.ymax, auto.ymin, auto.ymax, false);
+    showLimits(auto, xr, yr);
+
+    // x scale: log for a time axis, linear for a metric one
+    const xmin = xr.lo, xmax = xr.hi;
+    const xt = v => (linearX ? v : Math.log10(v));
+    const lx0 = xt(xmin), lx1 = xt(xmax);
+    const X = v => M.l + (xt(v) - lx0) / (lx1 - lx0) * (W - M.l - M.r);
+    const y0 = yr.lo, y1 = yr.hi;
+    const Y = v => M.t + (1 - (v - y0) / (y1 - y0)) * (H - M.t - M.b);
+    const inView = p => p[xKey] >= xmin && p[xKey] <= xmax && mval(p, metric) >= y0 && mval(p, metric) <= y1;
+
+    // grid + axes
+    const grid = el("g", {}, svg);
+    // A log axis ticks its decades, and on a range under two decades wide (e.g. a narrow typed
+    // range) 2x and 5x too; a linear one ticks round steps.
+    const xTicks = [];
+    if (linearX) {
+      const tv = ticks(xmin, xmax, 6);
+      const decimals = Math.max(0, Math.ceil(-Math.log10(tv.length > 1 ? tv[1] - tv[0] : 1) - 1e-9));
+      for (const v of tv) xTicks.push({ v, label: fmtNum(v, decimals) });
+    } else {
+      const steps = lx1 - lx0 < 2 ? [1, 2, 5] : [1];
+      for (let e = Math.floor(lx0); e <= Math.ceil(lx1); e++) {
+        for (const d of steps) {
+          const v = d * Math.pow(10, e);
+          if (v >= xmin && v <= xmax) xTicks.push({ v, label: fmtNum(v, e >= 0 ? 0 : -e) });
+        }
+      }
+    }
+    for (const t of xTicks) {
+      const gx = X(t.v);
+      el("line", { x1: gx, y1: M.t, x2: gx, y2: H - M.b, stroke: "var(--line)", "stroke-width": 1 }, grid);
+      el("text", { x: gx, y: H - M.b + 20, "text-anchor": "middle", "font-size": 12.5, fill: "var(--muted)" }, grid)
+        .textContent = t.label;
+    }
+    for (const yv of ticks(y0, y1, 6)) {
+      const gy = Y(yv);
+      el("line", { x1: M.l, y1: gy, x2: W - M.r, y2: gy, stroke: "var(--line)", "stroke-width": 1 }, grid);
+      el("text", { x: M.l - 8, y: gy + 4, "text-anchor": "end", "font-size": 12.5, fill: "var(--muted)" }, grid)
+        .textContent = fmtNum(yv, Number.isInteger(yv) ? 0 : metric.decimals);
+    }
+    el("rect", { x: M.l, y: M.t, width: W - M.l - M.r, height: H - M.t - M.b, fill: "none", stroke: "var(--line)" }, grid);
+    // The axis title shortens where the chart is too narrow for it (a tile half the page wide):
+    // first without the aggregation, then to the selector's own label.
+    const full = xAxis().axisLabel;
+    const titles = [full, full.replace(", median over datasets", ""), xAxis().label];
+    const xTitle = titles.find(t => axisTitleWidth(t) <= W - M.l - M.r) || titles[titles.length - 1];
+    el("text", {
+      x: (M.l + W - M.r) / 2, y: H - 10, "text-anchor": "middle", "font-size": 14,
+      "font-weight": 650, fill: "var(--ink)",
+    }, grid).textContent = xTitle;
+    el("text", {
+      x: 0, y: 0, "text-anchor": "middle", "font-size": 14, "font-weight": 650, fill: "var(--ink)",
+      transform: `translate(16 ${(M.t + H - M.b) / 2}) rotate(-90)`,
+    }, grid).textContent = metric.axisLabel;
+
+    if (title) {
+      // Centred over the plot, and set smaller where the chart is too narrow for it.
+      const room = W - M.l - M.r;
+      const size = Math.max(11, Math.min(16, 16 * room / Math.max(1, figTitleWidth(title))));
+      el("text", {
+        x: (M.l + W - M.r) / 2, y: M_PLOT.t + 12, "text-anchor": "middle", "font-size": size,
+        "font-weight": 700, fill: "var(--ink)",
+      }, grid).textContent = title;
+    }
+
+    // A Pareto front (and the optimal corner) is drawn for a metric against time only: a gap has no
+    // better side to trade against time, and a metric on the x-axis is no cost.
+    const drawFront = !linearX && metric.front !== false;
+    if (drawFront) drawOptimalArrow(grid, metric.lowerBetter, M, W, H);
+
+    // Everything drawn from the data sits in the plot's clip, so typed limits cut it at the frame
+    // (and points outside them take no hover).
+    const clip = el("clipPath", { id: "plotclip" }, el("defs", {}, svg));
+    el("rect", { x: M.l, y: M.t, width: W - M.l - M.r, height: H - M.t - M.b }, clip);
+    const plot = el("g", { "clip-path": "url(#plotclip)" }, svg);
+
+    const isOn = m => state.active.has(m) || followed.has(m);
+    // The points drawn: every point, or with `hideOff` the selected methods' only. The axes'
+    // automatic limits stay those of every point, so they hold still while methods are toggled.
+    const visible = state.hideOff ? VIEW.filter(p => isOn(p.method)) : VIEW;
+
+    // pareto front, of the points drawn (see `drawFront`)
+    const front = computeFront(metric, visible);
+    const fv = front.verts;
+    if (drawFront && fv.length) {
+      let d = `M${X(fv[0][0])},${metric.lowerBetter ? M.t : H - M.b}`;
+      for (const [fx, fy] of fv) d += ` L${X(fx)},${Y(fy)}`;
+      d += ` L${W - M.r},${Y(fv[fv.length - 1][1])}`;
+      el("path", { d, fill: "none", stroke: "var(--ink)", "stroke-width": 1.6, "stroke-dasharray": "7 5", opacity: 0.85 }, plot);
+    }
+
+    // y = x, where the x-axis shows the y-axis's metric on validation.
+    if (xAxis().diagonalWith === metricKey) {
+      const lo = Math.max(xmin, y0), hi = Math.min(xmax, y1);
+      if (lo < hi) {
+        el("line", {
+          x1: X(lo), y1: Y(lo), x2: X(hi), y2: Y(hi), stroke: "var(--muted)", "stroke-width": 1.2, "stroke-dasharray": "4 4",
+        }, plot);
+      }
+    }
+
+    // connectors: variant links (scatter) / the trajectory itself
+    const conn = el("g", {}, plot);
+    for (const [method, pts] of viewBy) {
+      if (pts.length < 2) continue;
+      const on = isOn(method);
+      if (!on && (!TRAJECTORY || state.hideOff)) continue; // scatter: connectors only for active methods
+      const dd = pts.map((p, i) => `${i ? "L" : "M"}${X(p[xKey])},${Y(mval(p, metric))}`).join(" ");
+      el("path", {
+        d: dd, fill: "none",
+        stroke: on ? famColor(pts[0]) : "var(--pt-muted)",
+        "stroke-width": on ? (TRAJECTORY ? 2 : 1.4) : 1,
+        opacity: on ? 0.6 : 0.35,
+        "data-m": method,
+      }, conn);
+    }
+
+    // points: inactive first, active on top
+    const ptsOff = el("g", {}, plot);
+    const ptsOn = el("g", {}, plot);
+    for (const [method, pts] of viewBy) {
+      const on = isOn(method);
+      if (!on && state.hideOff) continue;
+      for (const p of pts) {
+        const color = on ? famColor(p) : "var(--pt-muted)";
+        // An active marker's edge is a darker shade of its face on the light surface and
+        // the card color on the dark one (the --fam-*-edge tokens). Muted markers stay
+        // plain grey, easy to ignore.
+        const edge = on ? famEdge(p) : null;
+        // With `dimOffFront`, an active point that is not a vertex of the front is drawn
+        // smaller and fainter, so the front members carry the eye.
+        const dim = CONFIG.dimOffFront && on && !front.points.has(p);
+        const size = (on ? (dim ? 5.5 : 7) : 5) * (TRAJECTORY ? 0.8 : 1);
+        const op = on ? (dim ? 0.7 : 0.95) : 0.5;
+        drawMark(on ? ptsOn : ptsOff, X(p[xKey]), Y(mval(p, metric)), p.variant, color, edge, size, op, p.method, !!p.api);
+        // Imputation ring: every affected point in scatter mode; only the
+        // trajectory's end point in trajectory mode (a ring on all ~8 line
+        // points would read as beads, and the chip's ‡ already flags the line).
+        if (p.imputed && (!TRAJECTORY || p === pts[pts.length - 1])) {
+          drawImputedRing(on ? ptsOn : ptsOff, X(p[xKey]), Y(mval(p, metric)), size, color, op, p.method);
+        }
+      }
+    }
+
+    // Followed methods keep their family colour and gain a ring, on every chart of the page at
+    // once; a trajectory rings its end point only, as the imputation ring does.
+    const rings = el("g", { "pointer-events": "none" }, plot);
+    for (const method of followed) {
+      const pts = viewBy.get(method);
+      if (!pts) continue;
+      for (const p of TRAJECTORY ? pts.slice(-1) : pts) {
+        el("circle", {
+          cx: X(p[xKey]), cy: Y(mval(p, metric)), r: 10.5, fill: "none",
+          stroke: "var(--accent)", "stroke-width": 2.2,
+        }, rings);
+      }
+    }
+
+    // Labels for active methods at their best point. Each one is measured, so it
+    // can be put on whichever side of its point has room for the whole name and
+    // held inside the plot — a system carries its configuration in its name
+    // ("AutoGluon 1.6 (noncommercial, 4h)") and would otherwise run off the edge.
+    const labels = [];
+    for (const [method, pts] of viewBy) {
+      if (!isOn(method)) continue;
+      const best = pts.reduce((a, b) =>
+        (metric.lowerBetter ? mval(a, metric) < mval(b, metric) : mval(a, metric) > mval(b, metric)) ? a : b);
+      if (!inView(best)) continue;
+      const px = X(best[xKey]);
+      const w = textWidth(displayName(method));
+      const toRight = px + 10 + w <= W - M.r;
+      labels.push({
+        method, family: best.family, shade: best.shade, w,
+        anchor: toRight ? "start" : "end",
+        // Anchored at its start the label runs right from `x`, at its end it runs
+        // left to `x`; either way keep the far side off the plot frame.
+        x: toRight ? px + 10 : Math.max(M.l + w + 2, px - 10),
+        y: Y(mval(best, metric)) - 10,
+      });
+    }
+    // Greedy de-overlap: push a label down a line whenever it would sit on top of
+    // one already placed. Measured spans, so a long name displaces its neighbours
+    // for as far as it actually reaches.
+    const spanOf = l => (l.anchor === "start" ? [l.x, l.x + l.w] : [l.x - l.w, l.x]);
+    labels.sort((a, b) => a.y - b.y);
+    for (let i = 1; i < labels.length; i++) {
+      for (let j = 0; j < i; j++) {
+        const [aL, aR] = spanOf(labels[i]), [bL, bR] = spanOf(labels[j]);
+        if (aL < bR + 6 && bL < aR + 6 && Math.abs(labels[i].y - labels[j].y) < 15) {
+          labels[i].y = labels[j].y + 15;
+        }
+      }
+    }
+    const lg = el("g", {}, svg);
+    for (const l of labels) {
+      const t = el("text", {
+        x: l.x, y: Math.max(l.y, M.t + 12), "font-size": 13, "font-weight": 700,
+        fill: famColor(l), "paint-order": "stroke", stroke: "var(--card)", "stroke-width": 3.5,
+        "text-anchor": l.anchor,
+      }, lg);
+      t.textContent = displayName(l.method);
+    }
+
+    // invisible hit targets on top (bigger than marks)
+    const hits = el("g", {}, plot);
+    for (const p of visible) {
+      const h = el("circle", { cx: X(p[xKey]), cy: Y(mval(p, metric)), r: 12, fill: "transparent", cursor: "pointer" }, hits);
+      h.addEventListener("mouseenter", ev => { showTip(p, ev); postHover(p.method); });
+      h.addEventListener("mousemove", ev => tip.move(ev));
+      h.addEventListener("mouseleave", () => { hideTip(p.method); postHover(null); });
+      h.addEventListener("click", () => pickMethod(p.method, () => toggle(p.method)));
+    }
+    scale = { X, Y, metric, plot };
+    hoverMark = null;
+    markHovered();
+  }
+
+  // Ring the method under the pointer in another chart of the page, dashed so it does not read
+  // as followed. Drawn on top, but without hit area, so it never takes this chart's own hover.
+  function markHovered() {
+    if (hoverMark) hoverMark.remove();
+    hoverMark = null;
+    const pts = hovered && scale ? (byMethod.get(hovered) || []).filter(p => onView(p, scale.metric)) : [];
+    if (!pts.length) return;
+    hoverMark = el("g", { "pointer-events": "none" }, scale.plot);
+    for (const p of pts) {
+      el("circle", {
+        cx: scale.X(p[xKey]), cy: scale.Y(mval(p, scale.metric)), r: 9.5, fill: "none",
+        stroke: "var(--ink)", "stroke-width": 1.8, "stroke-dasharray": "3 2.5",
+      }, hoverMark);
+    }
+  }
+  onHoverMessage(method => {
+    hovered = method;
+    markHovered();
+  });
+  onFollowMessage(names => {
+    followed = names;
+    render();
+  });
+
+  // Temporary hover emphasis without a re-render (a re-render would replace
+  // the hit node under the cursor mid-hover).
+  function emphasize(method, on) {
+    svg.querySelectorAll(`[data-m="${CSS.escape(method)}"]`).forEach(n => {
+      if (on) {
+        if (!n.dataset.save) n.dataset.save = n.getAttribute("opacity") || "1";
+        n.setAttribute("opacity", "0.95");
+      } else if (n.dataset.save) {
+        n.setAttribute("opacity", n.dataset.save);
+        delete n.dataset.save;
+      }
+    });
+  }
+
+  function showTip(p, ev) {
+    emphasize(p.method, true);
+    const sub = TRAJECTORY ? (p.n_configs != null ? `${p.n_configs} configs` : "") : (p.variant === "Default" ? "" : p.variant || "");
+    let html = `<div class="t-name">${escHtml(displayName(p.method))}` + (sub ? ` <span class="t-var">(${sub})</span>` : "") + "</div>" +
+      (names.has(p.method) ? `<div class="t-var">${escHtml(p.method)}</div>` : "") +
+      `<div>${famLabel(p)}</div>`;
+    for (const m of METRICS) {
+      html += `<div>${m.label}: <b>${fmtMetric(m, mval(p, m))}</b></div>`;
+    }
+    html += `<div>${xAxis().short}: <b>${fmtTime(p[xKey])}</b></div>`;
+    if (p.imputed) html += `<div class="t-imp">Imputed on ${fmtNum(p.imputed_pct, 0)}% of datasets</div>`;
+    tip.show(html + PICK_HINT, ev);
+  }
+  function hideTip(method) {
+    emphasize(method, false);
+    tip.hide();
+  }
+
+  // ---------- chips ----------
+  const chipByMethod = new Map();
+  const famChips = new Map();
+  function familyMethods(fam) {
+    return [...byMethod.keys()].filter(m => byMethod.get(m)[0].family === fam);
+  }
+  // Chips are listed by leaderboard rank — best Elo first when Elo is
+  // configured, otherwise best value of the primary metric.
+  const RANK_METRIC = metricByKey["elo"] || metricByKey[METRICS[0].key];
+  function bestVal(method) {
+    const vals = byMethod.get(method).map(p => mval(p, RANK_METRIC));
+    return RANK_METRIC.lowerBetter ? Math.min(...vals) : Math.max(...vals);
+  }
+  function rankSorted(methods) {
+    return [...methods].sort((a, b) =>
+      RANK_METRIC.lowerBetter ? bestVal(a) - bestVal(b) : bestVal(b) - bestVal(a));
+  }
+  function buildChips() {
+    for (const fam of FAM_ORDER) {
+      const methods = rankSorted(familyMethods(fam));
+      if (!methods.length) continue;
+      const row = document.createElement("div");
+      row.className = "chiprow";
+      const famBtn = document.createElement("button");
+      famBtn.className = "famchip";
+      famBtn.style.setProperty("--fam", FAM_VAR[fam]);
+      famBtn.innerHTML = famChipLabel(fam, methods.length);
+      famBtn.title = `Toggle all ${methods.length} ${fam} methods`;
+      famBtn.addEventListener("click", () => toggleFamily(fam));
+      row.appendChild(famBtn);
+      famChips.set(fam, famBtn);
+      const set = document.createElement("div");
+      set.className = "chipset";
+      for (const m of methods) {
+        const wrap = document.createElement("span");
+        wrap.className = "chipwrap";
+        const b = document.createElement("button");
+        b.className = "chip";
+        b.style.setProperty("--fam", famColor(byMethod.get(m)[0]));
+        const label = document.createElement("span");
+        label.className = "chip-label";
+        b.appendChild(Object.assign(document.createElement("span"), { className: "dot" }));
+        b.appendChild(label);
+        if (byMethod.get(m).some(p => p.imputed)) {
+          const mark = document.createElement("span");
+          mark.className = "imp-mark";
+          mark.textContent = "‡";
+          b.appendChild(mark);
+        }
+        b.addEventListener("click", () => toggle(m));
+        const edit = document.createElement("button");
+        edit.className = "chip-edit";
+        edit.textContent = "✎";
+        edit.addEventListener("click", ev => { ev.stopPropagation(); startRename(m, wrap, b, edit); });
+        wrap.appendChild(b);
+        wrap.appendChild(edit);
+        set.appendChild(wrap);
+        chipByMethod.set(m, b);
+        nameChip(m);
+      }
+      row.appendChild(set);
+      chipsBox.appendChild(row);
+    }
+  }
+  // A chip's label and hover text from the method's display name.
+  function nameChip(m) {
+    const b = chipByMethod.get(m);
+    const imputed = byMethod.has(m) && byMethod.get(m).some(p => p.imputed);
+    b.querySelector(".chip-label").textContent = displayName(m);
+    b.title = displayName(m) + (names.has(m) ? ` (${m})` : "") + (imputed ? " — partially imputed" : "");
+    b.parentElement.querySelector(".chip-edit").title = `Rename ${displayName(m)}`;
+    b.parentElement.querySelector(".chip-edit").setAttribute("aria-label", `Rename ${displayName(m)}`);
+  }
+  // The rename box opens in the chip's place: Enter or leaving the box applies the name, Escape
+  // keeps the old one. Both keys stop at the box (Escape elsewhere opens paper view, and an Enter
+  // reaching the chip would toggle it); closed from the keyboard, the box hands the focus back to its
+  // chip on the next frame.
+  function startRename(m, wrap, chip, edit) {
+    const input = document.createElement("input");
+    input.className = "chip-rename";
+    input.type = "text";
+    input.spellcheck = false;
+    input.value = plainName(m);
+    input.placeholder = m;
+    input.size = Math.max(9, input.value.length + 1);
+    input.setAttribute("aria-label", `New name for ${m}`);
+    chip.hidden = true;
+    edit.hidden = true;
+    wrap.insertBefore(input, chip);
+    input.focus();
+    input.select();
+    let open = true;
+    function close(apply, refocus) {
+      if (!open) return;
+      open = false;
+      input.remove();
+      chip.hidden = false;
+      edit.hidden = false;
+      if (apply) setName(m, input.value);
+      if (refocus) requestAnimationFrame(() => chip.focus());
+    }
+    input.addEventListener("keydown", ev => {
+      if (ev.key !== "Enter" && ev.key !== "Escape") return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      close(ev.key === "Enter", true);
+    });
+    input.addEventListener("blur", () => close(true, false));
+  }
+  const resetNamesBtn = document.getElementById("btn-reset-names");
+  function setName(m, text) {
+    const name = text.trim();
+    if (!name || name === m) names.delete(m); else names.set(m, name);
+    refreshNames();
+  }
+  function refreshNames() {
+    for (const m of chipByMethod.keys()) nameChip(m);
+    resetNamesBtn.hidden = !names.size;
+    buildTable();
+    render();
+  }
+  resetNamesBtn.addEventListener("click", () => {
+    names.clear();
+    refreshNames();
+  });
+  resetNamesBtn.hidden = !names.size;
+
+  function syncChips() {
+    for (const [m, b] of chipByMethod) {
+      b.setAttribute("aria-pressed", String(state.active.has(m)));
+      b.parentElement.hidden = !byMethod.has(m);
+    }
+    for (const [fam, b] of famChips) {
+      const methods = familyMethods(fam);
+      b.hidden = !methods.length;
+      b.setAttribute("aria-pressed", String(methods.every(m => state.active.has(m))));
+      b.innerHTML = famChipLabel(fam, methods.length);
+    }
+  }
+  // The host's exclusion list (see `onExcludeMessage` in the shared script). Re-indexes the
+  // points and drops the excluded methods from the active set; a chart that was following
+  // the front recomputes it over what is left.
+  onExcludeMessage(excluded => {
+    excludedMethods = excluded;
+    refilter();
+    for (const m of [...state.active]) if (!byMethod.has(m)) state.active.delete(m);
+    if (state.followFront) state.active = new Set(computeFront(metricByKey[metricKey]).methods);
+    syncChips();
+    render();
+  });
+  function toggle(m) {
+    if (state.active.has(m)) state.active.delete(m); else state.active.add(m);
+    state.followFront = false;
+    syncChips();
+    render();
+  }
+  function toggleFamily(fam) {
+    const methods = familyMethods(fam);
+    const allOn = methods.every(m => state.active.has(m));
+    for (const m of methods) {
+      if (allOn) state.active.delete(m); else state.active.add(m);
+    }
+    state.followFront = false;
+    syncChips();
+    render();
+  }
+  function setActive(methods, followFront = false) {
+    state.active = new Set(methods);
+    state.followFront = followFront;
+    syncChips();
+    render();
+  }
+  function showFront() {
+    setActive(computeFront(metricByKey[metricKey]).methods, true);
+  }
+  // Switching an axis moves the front, so the highlighted set moves with it.
+  function setMetric(key) {
+    metricKey = key;
+    if (state.followFront) showFront(); else render();
+  }
+  function setXAxis(key) {
+    xKey = key;
+    buildTable();
+    if (state.followFront) showFront(); else render();
+  }
+  // Another subset brings its own points, so the chips, legend and table are rebuilt; the highlighted
+  // methods stay where the subset has them.
+  function setSubset(key) {
+    subsetKey = key;
+    refilter();
+    chipsBox.innerHTML = "";
+    chipByMethod.clear();
+    famChips.clear();
+    buildChips();
+    for (const m of [...state.active]) if (!byMethod.has(m)) state.active.delete(m);
+    if (state.followFront) state.active = new Set(computeFront(metricByKey[metricKey]).methods);
+    showTitle();
+    buildLegend();
+    buildTable();
+    syncChips();
+    render();
+  }
+  document.getElementById("btn-front").addEventListener("click", showFront);
+  document.getElementById("btn-all").addEventListener("click", () => setActive([...byMethod.keys()]));
+  document.getElementById("btn-none").addEventListener("click", () => setActive([]));
+  const hideOffBtn = document.getElementById("btn-hide-off");
+  hideOffBtn.style.setProperty("--fam", "var(--accent)");
+  hideOffBtn.setAttribute("aria-pressed", String(state.hideOff));
+  hideOffBtn.addEventListener("click", () => {
+    state.hideOff = !state.hideOff;
+    hideOffBtn.setAttribute("aria-pressed", String(state.hideOff));
+    render();
+  });
+
+  // metric selector (hidden when only one metric is configured)
+  const metricPick = document.getElementById("metricpick");
+  const metricSelect = document.getElementById("metric-select");
+  if (METRICS.length > 1) {
+    metricPick.hidden = false;
+    for (const m of METRICS) {
+      const opt = document.createElement("option");
+      opt.value = m.key;
+      opt.textContent = m.label;
+      metricSelect.appendChild(opt);
+    }
+    metricSelect.addEventListener("change", ev => setMetric(ev.target.value));
+  }
+
+  // subset selector (hidden when the page holds no subsets)
+  const subsetPick = document.getElementById("subsetpick");
+  const subsetSelect = document.getElementById("subset-select");
+  if (SUBSETS) {
+    subsetPick.hidden = false;
+    for (const s of SUBSETS) {
+      const opt = document.createElement("option");
+      opt.value = s.key;
+      opt.textContent = s.label;
+      subsetSelect.appendChild(opt);
+    }
+    subsetSelect.addEventListener("change", ev => setSubset(ev.target.value));
+  }
+
+  // x-axis selector (hidden when only one time axis is configured); axes that name a `group`
+  // (e.g. "Median, per 1K samples") are listed under it
+  const xAxisPick = document.getElementById("xaxispick");
+  const xAxisSelect = document.getElementById("xaxis-select");
+  if (X_AXES.length > 1) {
+    xAxisPick.hidden = false;
+    const groups = new Map();
+    for (const a of X_AXES) {
+      const opt = document.createElement("option");
+      opt.value = a.key;
+      opt.textContent = a.label;
+      if (a.group) {
+        if (!groups.has(a.group)) {
+          const og = document.createElement("optgroup");
+          og.label = a.group;
+          groups.set(a.group, og);
+          xAxisSelect.appendChild(og);
+        }
+        groups.get(a.group).appendChild(opt);
+      } else {
+        xAxisSelect.appendChild(opt);
+      }
+    }
+    xAxisSelect.addEventListener("change", ev => setXAxis(ev.target.value));
+  }
+
+  // Embedded, the host can pick the metric for us: the leaderboard's "I care about" control
+  // decides whether the page leads with Elo or Improvability, and every panel follows without
+  // regenerating an artifact per metric. Ignored when the metric is not one this chart offers.
+  // The host re-sends its choice every time the frame reports a height, and a metric picked in
+  // here (or a paper-view toggle) changes the height. So a repeat of the host's last message is
+  // ignored outright, rather than compared with the metric on screen: otherwise the reader's
+  // own pick would be undone by the echo of a choice the host had already made.
+  // The host can pick the time axis the same way (``tabarena-explorer-xaxis``).
+  let lastHostMetric = null;
+  let lastHostXAxis = null;
+  window.addEventListener("message", ev => {
+    const d = ev.data;
+    if (d && d.type === "tabarena-explorer-xaxis") {
+      if (d.xaxis === lastHostXAxis) return;
+      lastHostXAxis = d.xaxis;
+      if (!X_AXES.some(a => a.key === d.xaxis) || d.xaxis === xKey) return;
+      if (xAxisSelect) xAxisSelect.value = d.xaxis;
+      setXAxis(d.xaxis);
+      return;
+    }
+    if (!d || d.type !== "tabarena-explorer-metric") return;
+    if (d.metric === lastHostMetric) return;
+    lastHostMetric = d.metric;
+    if (!METRICS.some(m => m.key === d.metric) || d.metric === metricKey) return;
+    if (metricSelect) metricSelect.value = d.metric;
+    setMetric(d.metric);
+  });
+
+  // ---------- legend strip ----------
+  function buildLegend() {
+    const box2 = document.getElementById("legendstrip");
+    let html = "";
+    if (!TRAJECTORY) {
+      html +=
+        '<span class="item"><svg width="14" height="14" viewBox="0 0 14 14"><circle cx="7" cy="7" r="5" fill="var(--muted)"/></svg> Default</span>' +
+        '<span class="item"><svg width="14" height="14" viewBox="0 0 14 14"><rect x="2" y="2" width="10" height="10" rx="1.5" fill="var(--muted)"/></svg> Tuned</span>' +
+        '<span class="item"><svg width="14" height="14" viewBox="0 0 14 14"><path d="M3,3 L11,11 M3,11 L11,3" stroke="var(--muted)" stroke-width="2.6" stroke-linecap="round"/></svg> Tuned + Ensembled</span>';
+      // Systems draw as diamonds; the legend names them as the leaderboard table does.
+      if (SHOWN.some(p => p.variant === "End-to-end")) {
+        html += '<span class="item" title="A system picked, tuned and combined its own models inside one budget; the tuning regimes do not apply to it"><svg width="14" height="14" viewBox="0 0 14 14"><rect x="3" y="3" width="8" height="8" rx="1" fill="var(--muted)" transform="rotate(45 7 7)"/></svg> End-to-end</span>';
+      }
+    } else {
+      html += '<span class="item"><svg width="26" height="8" viewBox="0 0 26 8"><line x1="0" y1="4" x2="26" y2="4" stroke="var(--muted)" stroke-width="2"/><circle cx="6" cy="4" r="2.6" fill="var(--muted)"/><circle cx="16" cy="4" r="2.6" fill="var(--muted)"/></svg> Tuning trajectory (more configs &rarr; more time)</span>';
+    }
+    // A page with views that draw no front (a gap metric, a metric x-axis) says where the front shows, and names the
+    // y = x line of its validation against test views.
+    const someFrontless = METRICS.some(m => m.front === false) || X_AXES.some(a => a.scale === "linear");
+    html += '<span class="item"><svg width="26" height="8" viewBox="0 0 26 8"><line x1="0" y1="4" x2="26" y2="4" stroke="var(--ink)" stroke-width="1.6" stroke-dasharray="6 4"/></svg> ' +
+      (someFrontless ? "Pareto front (a metric against time)" : "Pareto front (always shown)") + "</span>";
+    if (X_AXES.some(a => a.diagonalWith)) {
+      html += '<span class="item"><svg width="26" height="8" viewBox="0 0 26 8"><line x1="0" y1="4" x2="26" y2="4" stroke="var(--muted)" stroke-width="1.2" stroke-dasharray="4 4"/></svg> Test equals validation</span>';
+    }
+    if (SHOWN.some(p => p.imputed)) {
+      html += '<span class="item"><svg width="18" height="18" viewBox="0 0 18 18"><circle cx="9" cy="9" r="4" fill="var(--muted)"/><circle cx="9" cy="9" r="7.5" fill="none" stroke="var(--muted)" stroke-width="1.3" stroke-dasharray="3 2.5"/></svg> &Dagger; partially imputed</span>';
+    }
+    // Model family, named: highlighted points are colored by family, and in paper
+    // view the chip list that would otherwise decode them is hidden.
+    const swatches = legendSwatches(SHOWN);
+    if (swatches.length > 1) {
+      html += '<span class="legendbreak"></span><span class="item">Family:</span>';
+      for (const sw of swatches) {
+        html += `<span class="item"><svg width="12" height="12" viewBox="0 0 12 12">` +
+          `<circle cx="6" cy="6" r="5" fill="${sw.color}"/></svg> ` +
+          `<span style="color:${sw.ink}">${sw.label}</span></span>`;
+      }
+    }
+    if (SHOWN.some(p => p.api)) {
+      html += '<span class="item"><svg width="12" height="12" viewBox="0 0 12 12">' +
+        '<circle cx="6" cy="6" r="4.6" fill="none" stroke="var(--ink)" stroke-width="1.4" stroke-dasharray="2.2 1.6"/>' +
+        '</svg> 🔒 closed-source API</span>';
+    }
+    box2.innerHTML = html;
+  }
+
+  // ---------- paper view ----------
+  setUpPaperView(render);
+  setUpExport(() => [{ svg: svg, dx: 0 }], () => slugify(figTitle().trim() || document.title));
+
+  // ---------- data table ----------
+  function buildTable() {
+    const m0 = metricByKey[METRICS[0].key];
+    const rows = [...SHOWN].sort((a, b) =>
+      m0.lowerBetter ? mval(a, m0) - mval(b, m0) : mval(b, m0) - mval(a, m0));
+    let html = "<table><thead><tr><th>Method</th>";
+    html += TRAJECTORY ? "<th>Configs</th>" : "<th>Variant</th>";
+    html += "<th>Family</th>";
+    for (const m of METRICS) html += `<th>${m.label}</th>`;
+    html += `<th>${xAxis().short}</th><th>Imputed</th></tr></thead><tbody>`;
+    for (const p of rows) {
+      html += `<tr><td>${escHtml(displayName(p.method))}</td><td>${TRAJECTORY ? (p.n_configs != null ? p.n_configs : "—") : p.variant}</td><td>${p.family}</td>`;
+      for (const m of METRICS) html += `<td>${fmtMetric(m, mval(p, m))}</td>`;
+      html += `<td>${fmtNum(p[xKey], 3)}</td>`;
+      html += `<td>${p.imputed ? fmtNum(p.imputed_pct, 0) + "%" : "—"}</td></tr>`;
+    }
+    html += "</tbody></table>";
+    document.getElementById("tblwrap").innerHTML = html;
+  }
+
+  const _renderInner = render;
+  render = function () {
+    _renderInner();
+    postHeight();
+  };
+  document.querySelector("details.datatable").addEventListener("toggle", postHeight);
+  // Watches the chart's own box, not just the viewport: a frame laid out after it loaded (the
+  // reader scrolled past before it painted) changes this element's width without ever changing
+  // the viewport, and that is the case that leaves a chart stuck at its minimum width.
+  redrawOnResize(box, render);
+  window.addEventListener("load", postHeight);
+
+  // ---------- saved view ----------
+  // Everything the reader set: the subset and axes, the selection (or following the front), the
+  // hidden-unselected toggle, and the titles, limits, size and names typed on the page.
+  function currentView() {
+    return {
+      subset: subsetKey, metric: metricKey, xAxis: xKey, active: [...state.active], followFront: state.followFront,
+      hideOff: state.hideOff, titles: [...titleBySubset], limits: [...limitsByView], size: { ...typedSize },
+      names: [...names],
+    };
+  }
+  // A saved view, applied before the first render; parts the page cannot use (a subset or axis it
+  // does not have, a method missing from the subset) are dropped.
+  function restoreView(v) {
+    if (SUBSETS && SUBSETS.some(s => s.key === v.subset)) subsetKey = v.subset;
+    if (metricByKey[v.metric]) metricKey = v.metric;
+    if (xAxisByKey[v.xAxis]) xKey = v.xAxis;
+    refilter();
+    for (const [k, t] of v.titles || []) titleBySubset.set(k, t);
+    for (const [k, l] of v.limits || []) limitsByView.set(k, l);
+    for (const k of SIZE_KEYS) {
+      typedSize[k] = v.size && v.size[k] != null ? Number(v.size[k]) : null;
+      sizeInputs[k].value = typedSize[k] == null ? "" : String(typedSize[k]);
+    }
+    for (const [m, n] of v.names || []) names.set(m, n);
+    state.hideOff = !!v.hideOff;
+    state.followFront = !!v.followFront;
+    state.active = state.followFront
+      ? new Set(computeFront(metricByKey[metricKey]).methods)
+      : new Set((v.active || []).filter(m => byMethod.has(m)));
+    subsetSelect.value = subsetKey;
+    metricSelect.value = metricKey;
+    xAxisSelect.value = xKey;
+    hideOffBtn.setAttribute("aria-pressed", String(state.hideOff));
+    resetNamesBtn.hidden = !names.size;
+    showTitle();
+  }
+  setUpSaveView(PRISTINE, currentView, restoreView, () => slugify(figTitle().trim() || document.title) + "-view");
+
+  buildChips();
+  buildLegend();
+  buildTable();
+  syncChips();
+  render();
+})();
+</script>
+</body>
+</html>
