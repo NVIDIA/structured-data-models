@@ -3,8 +3,7 @@
 
 import abc
 import copy
-from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
-from functools import partial
+from collections.abc import Hashable, Iterable, Mapping, Sequence
 from typing import Any, ClassVar, cast
 
 import torch
@@ -24,11 +23,7 @@ from sdm._inference import inference_mode
 from sdm._memory import set_pinned_max_round_threshold
 from sdm.cache import Cache
 from sdm.models.base import Callback, Model
-from sdm.models.base.compile import (
-    CompilationConfig,
-    _call_compiled_model,
-    compile_model,
-)
+from sdm.models.base.compile import _call_compiled_model, _compile_kwargs
 from sdm.processing.execution import (
     MemberContext,
     MemberQuery,
@@ -47,10 +42,6 @@ class ICLModel(Model):
     Args:
         task: The tasks to initialize. If ``None``, all tasks supported by this
             model are initialized.
-        compilation_config: The settings to compile the model of each task
-            with, for models that support it. If ``None``, nothing is
-            compiled. Experimental, see
-            :class:`~sdm.models.CompilationConfig`.
     """
 
     #: Semantic types supported for target columns in this model.
@@ -69,12 +60,8 @@ class ICLModel(Model):
     supports_related_tables: ClassVar[bool]
 
     attention_groups: ClassVar[tuple[str, ...]] = ()
-    supported_dynamic_dims: ClassVar[Mapping[str, int]] = {
-        "rows": -2,
-        "columns": -1,
-    }
 
-    # The model of each task, which compiled predictions run compiled.
+    # The model of each task.
     models: "torch.nn.ModuleDict[TaskLike, torch.nn.Module]"
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
@@ -88,28 +75,9 @@ class ICLModel(Model):
     def __init__(
         self,
         task: TaskLike | Iterable[TaskLike] | None = None,
-        compilation_config: CompilationConfig | None = None,
     ) -> None:
         super().__init__()
-
-        if (
-            compilation_config is not None
-            and compilation_config.dynamic_dims is not None
-        ):
-            unknown = set(compilation_config.dynamic_dims) - set(
-                self.supported_dynamic_dims
-            )
-            if unknown:
-                raise ValueError(
-                    f"Unknown dynamic dimensions {sorted(unknown)}. Valid "
-                    f"dimensions are {list(self.supported_dynamic_dims)}."
-                )
-        self._compilation_config = compilation_config
-        # The compiled model of each task, built on the first prediction, see
-        # `_models_to_run`.
-        self._compiled_models: dict[TaskLike, Callable[..., Tensor]] | None = (
-            None
-        )
+        self._compiled = False
 
         if task is None:
             self.tasks = self.supported_tasks
@@ -586,61 +554,30 @@ class ICLModel(Model):
 
     # Compiled Predictions ####################################################
 
-    def _models_to_run(
-        self,
-        cache: Cache | None,
-    ) -> Mapping[TaskLike, Callable[..., Tensor]]:
-        config = self._compilation_config
-        if (
-            config is None
-            or cache is None
-            or not cache.is_replaying
-            or torch.is_grad_enabled()
-        ):
-            return self.models
-        if self._compiled_models is None:
-            names = config.dynamic_dims
-            if names is None:
-                names = self.supported_dynamic_dims
-            self._compiled_models = self._compile_models(
-                dynamic_dims=tuple(
-                    self.supported_dynamic_dims[name] for name in names
-                ),
-                **(config.torch_compile_kwargs or {}),
-            )
-        return self._compiled_models
+    def compile(self, **torch_compile_kwargs: Any) -> None:
+        """"""  # noqa: D419
+        for model in self.models.values():
+            model.compile(**_compile_kwargs(**torch_compile_kwargs))
+        self._compiled = True
 
-    def _compile_models(
+    def _call_model(
         self,
-        dynamic_dims: tuple[int, ...] = (-2, -1),
+        task: TaskLike,
+        x: Tensor,  # [..., R, C]
+        y: Tensor,  # [..., R_context]
+        cache: Cache | None = None,
         **kwargs: Any,
-    ) -> dict[TaskLike, Callable[..., Tensor]]:
-        # `dynamic_dims` are dimensions of the query, `[R, D]`. The model also
-        # sees the estimators of a batch in front, `[E, R, D]`, whose number
-        # is the estimator batch size, so it is dynamic whenever anything is.
-        dims = (-3, *dynamic_dims) if dynamic_dims else ()
-        return {
-            task: partial(
-                _call_compiled_model,
-                model,
-                compile_model(model, **kwargs),
-                dims,
-            )
-            for task, model in self.models.items()
-        }
-
-    def __getstate__(self) -> dict[str, object]:
-        # Like `torch.nn.Module.compile`, compiling is a runtime choice:
-        # copies and loaded models predict uncompiled.
-        state = super().__getstate__()
-        state.pop("_compilation_config", None)
-        state.pop("_compiled_models", None)
-        return state
-
-    def __setstate__(self, state: dict[str, object]) -> None:
-        super().__setstate__(state)
-        self._compilation_config = None
-        self._compiled_models = None
+    ) -> Tensor:  # [..., R, *]
+        model = self.models[task]
+        if (
+            self._compiled
+            and cache is not None
+            and cache.is_replaying
+            and not torch.is_grad_enabled()
+        ):
+            return _call_compiled_model(model, x, y, cache, **kwargs)
+        # Compiled in place: `model(...)` would compile fits and grad calls.
+        return model.forward(x=x, y=y, cache=cache, **kwargs)
 
     # Abstract Methods ########################################################
 

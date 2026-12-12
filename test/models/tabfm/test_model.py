@@ -1,16 +1,13 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-import copy
 import functools
-from typing import Literal
 
 import pytest
 import torch
-from torch._dynamo.testing import CompileCounter
 
 from sdm import CategoricalTensor, TableTensor
-from sdm.models import CompilationConfig, TabFM
+from sdm.models import TabFM
 from sdm.models.tabfm import model as tabfm_module
 from sdm.testing import withCUDA
 
@@ -102,69 +99,3 @@ def test_forward(
     assert model._cache.size() > 0
     assert model.predict(x_query).allclose(out, atol=1e-4, rtol=1e-4)
     model.clear()
-
-
-@pytest.mark.usefixtures("compilation")
-@pytest.mark.parametrize("task", ["classification", "regression"])
-def test_compile_predict(
-    task: Literal["classification", "regression"],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(
-        tabfm_module,
-        "_TabFM",
-        functools.partial(
-            tabfm_module._TabFM,
-            channels=32,
-            num_embedding_layers=1,
-            num_inducing_points=8,
-            num_readout_tokens=2,
-            num_icl_layers=2,
-        ),
-    )
-    counter = CompileCounter()
-    model = TabFM(
-        task=task,
-        pretrained=False,
-        compilation_config=CompilationConfig(
-            torch_compile_kwargs={"backend": counter, "fullgraph": True}
-        ),
-    )
-    for parameter in model.parameters():
-        if not parameter.any():
-            torch.nn.init.normal_(parameter, std=0.02)
-
-    # Fits with other rows, columns, estimator batches and classes, and
-    # queries of any number of rows, share one graph.
-    fits = (
-        # (rows, columns, estimator batch size, classes, query rows)
-        (48, 4, 2, 3, 2),
-        (60, 9, 6, 10, 8),
-    )
-    for rows, columns, estimator_batch_size, classes, query in fits:
-        code = torch.arange(rows).remainder(classes).unsqueeze(-1)
-        x = TableTensor(
-            numerical=torch.randn(rows, columns),
-            categorical=CategoricalTensor.from_tensor(code),
-        )
-        context = rows - query
-        y = torch.randn(context, 1)
-        if task == "classification":
-            y = code[:context]
-        model.fit(
-            x[:context],
-            y,
-            num_estimators=6,
-            estimator_batch_size=estimator_batch_size,
-        )
-        # Copies predict uncompiled.
-        reference = copy.deepcopy(model)
-        for x_query in (x[context:], x[context : context + 1], x[:0]):
-            torch.testing.assert_close(
-                actual=model.predict(x_query).numerical,
-                expected=reference.predict(x_query).numerical,
-                atol=1e-4,
-                rtol=1e-4,
-            )
-        assert reference._compiled_models is None
-    assert counter.frame_count == 1

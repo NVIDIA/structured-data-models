@@ -46,11 +46,10 @@ def _create_tabiclv2(
     device: torch.device,
     compile: bool = False,
 ) -> sdm.models.TabICLv2:
-    return sdm.models.TabICLv2(
-        task="regression",
-        device=device,
-        compilation_config=sdm.models.CompilationConfig() if compile else None,
-    )
+    model = sdm.models.TabICLv2(task="regression", device=device)
+    if compile:
+        model.compile()
+    return model
 
 
 def _create_kumo_tabular(
@@ -58,12 +57,14 @@ def _create_kumo_tabular(
     size: Literal["small", "medium", "large"],
     compile: bool = False,
 ) -> sdm.models.KumoTabular:
-    return sdm.models.KumoTabular(
+    model = sdm.models.KumoTabular(
         task="regression",
         size=size,
         device=device,
-        compilation_config=sdm.models.CompilationConfig() if compile else None,
     )
+    if compile:
+        model.compile()
+    return model
 
 
 MODEL_CONFIGS = {

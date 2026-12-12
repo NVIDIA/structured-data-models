@@ -17,7 +17,7 @@ from torch.nn import ModuleDict
 
 from sdm import Recipe, RelatedTables, Stype, TableTensor, Task, TaskLike
 from sdm.cache import Cache
-from sdm.models import CompilationConfig, ICLModel
+from sdm.models import ICLModel
 from sdm.models._huggingface import download_checkpoint
 from sdm.models.tabiclv2.ckpt import remap_ckpt
 from sdm.models.tabiclv2.icl import ICLBlock
@@ -124,11 +124,6 @@ class TabICLv2(ICLModel):
             :class:`ValueError`. A call that the backend can't run raises a
             :class:`RuntimeError`.
         device: The device.
-        compilation_config: The settings to compile the model of each task
-            with. If ``None``, nothing is compiled. Experimental, see
-            :class:`~sdm.models.CompilationConfig`.
-            Hierarchical classification of more than 10 classes runs
-            uncompiled.
     """
 
     supported_feature_stypes: ClassVar[frozenset[Stype]] = frozenset(
@@ -174,9 +169,8 @@ class TabICLv2(ICLModel):
         | AttentionBackend
         | Mapping[str, str | AttentionBackend] = "torch",
         device: torch.device | str | None = None,
-        compilation_config: CompilationConfig | None = None,
     ) -> None:
-        super().__init__(task=task, compilation_config=compilation_config)
+        super().__init__(task=task)
 
         self.models: ModuleDict[TaskLike, torch.nn.Module] = ModuleDict()
         for task in self.tasks:
@@ -257,10 +251,8 @@ class TabICLv2(ICLModel):
                 dtype=torch.int64 if classes is not None else x.dtype,
             )
 
-        models = self._models_to_run(cache)
-
         if classes is None:
-            out = models[Task.regression](x, y, cache=cache)
+            out = self._call_model(Task.regression, x, y, cache=cache)
             return TableTensor(
                 columns={
                     Stype.numerical: [f"q{i:03d}" for i in range(1, 1000)]
@@ -271,12 +263,15 @@ class TabICLv2(ICLModel):
         # Up to 10 classes, the model does not depend on their number, so one
         # compiled model serves all of them. The tree of hierarchical
         # classification of more classes depends on the fitted table, so it
-        # runs uncompiled.
+        # calls the eager `forward`, which compiling in place leaves as is.
         if len(classes) > 10:
-            models = self.models
-        out = models[Task.classification](
-            x, y, cache=cache, num_classes=max(len(classes), 10)
-        )
+            out = self.models[Task.classification].forward(
+                x, y, cache=cache, num_classes=len(classes)
+            )
+        else:
+            out = self._call_model(
+                Task.classification, x, y, cache=cache, num_classes=10
+            )
         return TableTensor(
             columns={Stype.numerical: [str(i) for i in classes.tolist()]},
             numerical=out[..., : len(classes)],
