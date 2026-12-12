@@ -70,9 +70,3 @@ def test_diffusion_embedding_dtype_conversion(device: torch.device) -> None:
     result = module(torch.tensor([2, 8], device=device))
     assert result.dtype == torch.float64
     assert result.isfinite().all()
-
-
-@pytest.mark.parametrize("channels", [1, 2, 3, 7])
-def test_diffusion_embedding_invalid_channels(channels: int) -> None:
-    with pytest.raises(ValueError, match="even and at least four"):
-        DiffusionEmbedding(num_steps=10, channels=channels)

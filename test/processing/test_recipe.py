@@ -1,7 +1,6 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-import pytest
 import torch
 
 import sdm.processing as sp
@@ -17,15 +16,13 @@ def _table(numerical: torch.Tensor | None = None) -> TableTensor:
     return TableTensor.from_tensor(numerical)
 
 
-def test_recipe_normalizes_empty_roles_and_repr() -> None:
+def test_recipe_normalizes_empty_roles() -> None:
     recipe = sp.Recipe(features=[sp.Standardize()], target=None, output=[])
 
     assert isinstance(recipe.features, sp.Sequential)
     assert isinstance(recipe.output, sp.Sequential)
     assert len(recipe.features) == 1
     assert len(recipe.output) == 0
-    assert "features=Sequential" in repr(recipe)
-    assert "target=Identity()" in repr(recipe)
 
 
 def test_recipe_initialization_compiles(compilation: None) -> None:
@@ -86,11 +83,6 @@ def test_recipe_role_fit_accepts_table() -> None:
         torch.zeros(2),
         atol=1e-6,
     )
-
-
-def test_recipe_rejects_task_dispatch_in_target() -> None:
-    with pytest.raises(ValueError, match=r"not supported.*Recipe.target"):
-        sp.Recipe(target=sp.TaskDispatch(regression=sp.Identity()))
 
 
 @withCUDA

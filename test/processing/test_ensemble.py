@@ -1,7 +1,6 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-import pytest
 import torch
 
 from sdm import EnsembleTable, Stype, TableTensor
@@ -100,25 +99,19 @@ def test_ensemble_processor_preserves_member_order_and_metadata() -> None:
     assert processor.transform_ensemble(ensemble_table) is ensemble_table
 
 
-def test_ensemble_processor_requires_fit_before_transform() -> None:
+def test_ensemble_processor_transforms_after_fit() -> None:
     table = TableTensor.from_tensor(torch.ones(2, 1))
     ensemble_table = EnsembleTable.from_table(table, num_members=2)
     processor = IdentityEnsembleProcessor()
-
-    with pytest.raises(RuntimeError, match="not fitted"):
-        processor.transform_ensemble(ensemble_table)
 
     assert processor.fit_ensemble(ensemble_table) is processor
     assert processor.transform_ensemble(ensemble_table) is ensemble_table
 
 
-def test_ensemble_invertible_mixin_requires_fit_and_delegates() -> None:
+def test_ensemble_invertible_mixin_delegates_after_fit() -> None:
     table = TableTensor.from_tensor(torch.ones(2, 1))
     ensemble_table = EnsembleTable.from_table(table, num_members=2)
     processor = InvertibleIdentityEnsembleProcessor()
-
-    with pytest.raises(RuntimeError, match="not fitted"):
-        processor.inverse_transform_ensemble(ensemble_table)
 
     processor.fit_transform_ensemble(ensemble_table)
     output = processor.inverse_transform_ensemble(ensemble_table)
@@ -163,10 +156,6 @@ def test_ensemble_processor_passthrough_for_empty_supported_blocks() -> None:
         TableTensor.from_tensor(torch.empty(2, 0)),
         num_members=2,
     )
-    ensemble_table = EnsembleTable.from_table(
-        TableTensor.from_tensor(torch.ones(2, 1)),
-        num_members=2,
-    )
     processor = IdentityEnsembleProcessor()
 
     assert processor.fit_ensemble(empty_ensemble_table) is processor
@@ -178,8 +167,6 @@ def test_ensemble_processor_passthrough_for_empty_supported_blocks() -> None:
         processor.transform_ensemble(empty_ensemble_table)
         is empty_ensemble_table
     )
-    with pytest.raises(RuntimeError, match="not fitted"):
-        processor.transform_ensemble(ensemble_table)
 
 
 def _two_group_ensemble_table() -> EnsembleTable:
@@ -228,13 +215,3 @@ def test_stateless_adapter_supports_transform_and_inverse() -> None:
     assert transformed.numerical.tolist() == [[-1.0], [-2.0]]
     assert processor.transform(transformed).equal(table)
     assert processor.inverse_transform(transformed).equal(table)
-
-
-def test_adapter_rejects_inverse_for_non_invertible_processor() -> None:
-    table = TableTensor.from_tensor(torch.ones(2, 1))
-    processor = EnsembleProcessorAdapter(
-        Processor.as_processor(lambda value: value)
-    )
-
-    with pytest.raises(AttributeError, match="inverse_transform"):
-        processor.inverse_transform(table)

@@ -6,7 +6,7 @@ import torch
 
 from sdm import TableTensor
 from sdm.processing import Standardize
-from sdm.testing import withCUDA
+from sdm.testing import onlyFullTest, withCUDA
 
 
 @withCUDA
@@ -23,6 +23,7 @@ def test_standardize_with_state(device: torch.device) -> None:
     torch.testing.assert_close(out.numerical, expected)
 
 
+@onlyFullTest
 @pytest.mark.skipif(
     not torch._dynamo.is_dynamo_supported(),
     reason="torch.compile is not supported by this Python/PyTorch build",

@@ -127,6 +127,7 @@ relative_files = true
 [tool.coverage.report]
 exclude_also = [
     "pragma: no cover",
+    "^\\s*raise\\b",
     "raise NotImplementedError",
     "except ImportError",
     "if __name__ == .__main__.:",

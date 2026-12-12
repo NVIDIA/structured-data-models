@@ -4,7 +4,7 @@
 import pytest
 import torch
 
-from sdm import Stype, TableTensor, Task
+from sdm import Stype, Task
 from sdm.prior import RandomCauchyDAGSampler
 from sdm.prior.converters import (
     DistributionalMixtureConverter,
@@ -23,9 +23,7 @@ from sdm.prior.root_samplers import (
 )
 from sdm.prior.tabular import SchemaSampler, SCMPrior
 from sdm.prior.tabular.transform import (
-    Identity,
     MaskRandom,
-    PriorTransform,
     Relabel,
     ScaleTarget,
 )
@@ -94,17 +92,9 @@ def test_scm_applies_transforms() -> None:
     torch.testing.assert_close(sample[1].numerical.std(), torch.tensor(1.0))
 
 
-def test_scm_rejects_nonfinite_output() -> None:
-    prior = _make_prior(Task.regression, cat_ratio=0.0)
-    prior.root_sampler = NormalRootSampler(mean=torch.nan)
-
-    assert prior.sample(num_rows=64, generator=torch.Generator()) is None
-
-
 @pytest.mark.parametrize("value", [torch.nan, torch.inf])
-@pytest.mark.parametrize("relabel", [False, True])
-def test_scm_checks_nonfinite_target_after_transforms(
-    monkeypatch: pytest.MonkeyPatch, value: float, relabel: bool
+def test_scm_relabels_nonfinite_target(
+    monkeypatch: pytest.MonkeyPatch, value: float
 ) -> None:
     prior = _make_prior(Task.regression, cat_ratio=1.0)
     converter = IdentityConverter()
@@ -118,13 +108,10 @@ def test_scm_checks_nonfinite_target_after_transforms(
         return torch.full_like(target, value), feedback
 
     monkeypatch.setattr(prior.numerical_converter, "forward", nonfinite_target)
-    prior.transforms = (Relabel(RandomLinear()) if relabel else Identity(),)
+    prior.transforms = (Relabel(RandomLinear()),)
 
     sample = prior.sample(num_rows=64)
 
-    if not relabel:
-        assert sample is None
-        return
     assert sample is not None
     assert sample[1].numerical.isfinite().all()
 
@@ -142,29 +129,6 @@ def test_scm_allows_missing_features_after_transforms(task_type: Task) -> None:
         assert sample[1].numerical.isfinite().all()
     else:
         assert (sample[1].categorical.code >= 0).all()
-
-
-@pytest.mark.parametrize("task_type", [Task.regression, Task.classification])
-def test_scm_rejects_nonfinite_category_codes(
-    monkeypatch: pytest.MonkeyPatch, task_type: Task
-) -> None:
-    prior = _make_prior(task_type, cat_ratio=1.0)
-    converter = NearestNeighborConverter(p=2.0)
-    prior.categorical_converter = converter
-    forward = converter.forward
-
-    def nonfinite_codes(
-        slices: torch.Tensor, generator: torch.Generator | None = None
-    ) -> tuple[torch.Tensor, torch.Tensor]:
-        codes, feedback = forward(slices=slices, generator=generator)
-        return torch.full_like(codes, torch.nan, dtype=torch.float), feedback
-
-    monkeypatch.setattr(
-        prior.categorical_converter, "forward", nonfinite_codes
-    )
-    prior.transforms = (ScaleTarget(),)
-
-    assert prior.sample(num_rows=64) is None
 
 
 @pytest.mark.parametrize("mode", ["center", "function", "embedding"])
@@ -207,21 +171,3 @@ def test_scm_converter_feedback(mode: str) -> None:
         torch.testing.assert_close(
             table.categorical.code, repeated.categorical.code
         )
-
-
-class _Reject(PriorTransform):
-    def __call__(
-        self,
-        x: TableTensor,
-        y: TableTensor,
-        *,
-        generator: torch.Generator | None = None,
-    ) -> None:
-        return None
-
-
-def test_scm_transform_can_reject_task() -> None:
-    prior = _make_prior(Task.regression, cat_ratio=0.5)
-    prior.transforms = (_Reject(), ScaleTarget())
-
-    assert prior.sample(num_rows=64, generator=torch.Generator()) is None

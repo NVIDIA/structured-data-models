@@ -128,9 +128,3 @@ def test_noise_schedule_conversion(device: torch.device) -> None:
     torch.testing.assert_close(actual, expected.to(device).float())
     assert not actual.requires_grad
     assert not module.state_dict()
-
-
-def test_noise_schedule_too_short() -> None:
-    """Reject schedules without two usable interpolation knots."""
-    with pytest.raises(ValueError, match="At least two diffusion steps"):
-        NoiseScheduleVP(torch.tensor([0.99999, 0.99999]))

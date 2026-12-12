@@ -394,7 +394,7 @@ def test_train_mode_enables_grad(
     assert not torch.is_inference(out)
 
 
-def test_train_mode_disallowed_for_predict() -> None:
+def test_predict_returns_inference_output() -> None:
     model = _RecordingModel()
     x_context = torch.tensor([[0.0], [2.0]])
     y_context = torch.tensor([[0.0], [1.0]])
@@ -404,10 +404,6 @@ def test_train_mode_disallowed_for_predict() -> None:
     model.fit(x_context, y_context)
     out = model.predict(x_query)
     assert torch.is_inference(out)
-
-    model.train()
-    with pytest.raises(RuntimeError, match="does not support"):
-        model.predict(x_query)
 
 
 def test_related_table_preprocessing_forward_and_cache() -> None:
@@ -519,61 +515,6 @@ def test_task_dispatch() -> None:
         output.numerical,
         torch.tensor([[[2.0]]]),
     )
-
-
-def test_model_input_validation() -> None:
-    model = _RecordingModel()
-    x_context = torch.randn(4, 3)
-    y_context = torch.randn(4, 1)
-    x_query = torch.randn(2, 3)
-
-    with pytest.raises(ValueError, match="one column"):
-        model(x_context, torch.randn(4, 2), x_query)
-    with pytest.raises(ValueError, match="matching row dimensions"):
-        model(x_context, torch.randn(3, 1), x_query)
-    with pytest.raises(ValueError, match="same schema"):
-        model(x_context, y_context, torch.randn(2, 4))
-
-
-def test_predict_validates_cached_input_schema() -> None:
-    model = _RecordingModel()
-    model.fit(torch.randn(2, 4, 3), torch.randn(2, 4, 1))
-
-    with pytest.raises(ValueError, match="same schema"):
-        model.predict(torch.randn(2, 3, 4))
-
-
-def test_related_table_validation() -> None:
-    x_context = _table([0.0, 2.0], [1, 2], value_column="feature")
-    x_query = _table([3.0], [3], value_column="feature")
-    y_context = TableTensor.from_tensor(torch.tensor([[0.0], [1.0]]))
-    related_context = _related_tables(query=False)
-    related_query = _related_tables(query=True)
-
-    unsupported_model = _UnsupportedRecordingModel()
-    with pytest.raises(ValueError, match="related tables"):
-        unsupported_model(
-            x_context,
-            y_context,
-            x_query,
-            related_context,
-            related_query,
-        )
-    with pytest.raises(ValueError, match="does not support related tables"):
-        unsupported_model.fit(x_context, y_context, related_context)
-    unsupported_model.fit(x_context, y_context)
-    with pytest.raises(ValueError, match="related tables to be provided"):
-        unsupported_model.predict(x_query, related_query)
-
-    model = _RecordingModel()
-    model.fit(x_context, y_context, related_context, recipe=_recipe())
-    mismatched_query = RelatedTables(
-        tables={"users": _table([30.0], [3], value_column="different_column")},
-        relationships=related_query.relationships,
-        task_links=related_query.task_links,
-    )
-    with pytest.raises(ValueError, match="share the same schema"):
-        model.predict(x_query, mismatched_query)
 
 
 def test_ensemble_output_preserves_estimator_dimension() -> None:

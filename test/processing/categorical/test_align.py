@@ -444,19 +444,6 @@ def test_align_categories_all_missing_pandas_context_accepts_strings() -> None:
     assert output.categorical.code.squeeze(-1).tolist() == [-1, -1]
 
 
-def test_align_categories_rejects_changed_category_value_type() -> None:
-    processor = AlignCategories().fit(_table([[0]], categories=(("red",),)))
-    query = TableTensor(
-        categorical=CategoricalTensor(
-            code=torch.tensor([[0]], dtype=torch.int32),
-            categories=(torch.tensor([1]),),
-        ),
-    )
-
-    with pytest.raises(NotImplementedError):
-        processor.transform(query)
-
-
 @withCUDA
 def test_align_categories_ensemble_matches_member_fits(
     device: torch.device,

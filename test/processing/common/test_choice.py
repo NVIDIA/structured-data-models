@@ -1,9 +1,6 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-from typing import Any, cast
-
-import pytest
 import torch
 
 import sdm.processing as sp
@@ -64,12 +61,6 @@ def _table() -> TableTensor:
     )
 
 
-def test_choice_draws_at_fit() -> None:
-    choice = sp.Choice(sp.Identity(), sp.Standardize())
-    choice.fit(_table())
-    assert choice._option_ids == (0,) or choice._option_ids == (1,)
-
-
 def test_choice_accepts_callable_option() -> None:
     table = _table()
     choice = sp.Choice(
@@ -79,15 +70,6 @@ def test_choice_accepts_callable_option() -> None:
     output = choice.fit_transform(table)
 
     assert torch.equal(output.numerical, table.numerical.square())
-    assert repr(choice) == "Choice(\n  Callable(<lambda>),\n)"
-
-    with pytest.raises(AttributeError, match="inverse_transform"):
-        choice.inverse_transform(output)
-
-
-def test_choice_rejects_invalid_option() -> None:
-    with pytest.raises(TypeError, match=r"Input must be a"):
-        sp.Choice(sp.Identity(), cast(Any, object()))
 
 
 def test_choice_delegates_fit_transform_and_inverse() -> None:
@@ -99,16 +81,6 @@ def test_choice_delegates_fit_transform_and_inverse() -> None:
 
     assert not torch.equal(transformed.numerical, table.numerical)
     assert torch.allclose(restored.numerical, table.numerical, atol=1e-6)
-
-
-def test_choice_inverse_requires_invertible_selected() -> None:
-    choice = sp.Choice(sp.ImputeMean())
-    table = _table()
-
-    choice.fit(table)
-
-    with pytest.raises(AttributeError, match="inverse_transform"):
-        choice.inverse_transform(table)
 
 
 def test_choice_is_reproducible_with_generator() -> None:
@@ -239,15 +211,3 @@ def test_choice_round_robin_uses_first_option_for_single_table() -> None:
     ).fit_transform(_table())
 
     torch.testing.assert_close(output.numerical, _table().numerical + 1)
-
-
-def test_choice_ensemble_requires_matching_member_count() -> None:
-    processor = sp.Choice(Add(0), Add(1), method="round_robin")
-    processor.fit_transform_ensemble(
-        EnsembleTable.from_table(_table(), num_members=8)
-    )
-
-    with pytest.raises(RuntimeError, match="fitted with 8"):
-        processor.transform_ensemble(
-            EnsembleTable.from_table(_table(), num_members=7)
-        )

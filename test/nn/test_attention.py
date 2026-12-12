@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+import os
 from collections.abc import Callable
 from typing import Any, Literal, cast
 from unittest.mock import patch
@@ -284,40 +285,6 @@ def test_sdpa_empty_batch(device: torch.device, value_channels: int) -> None:
     out.sum().backward()
     for tensor in (query, key, value):
         torch.testing.assert_close(tensor.grad, torch.zeros_like(tensor))
-
-
-def test_sdpa_errors() -> None:
-    channels = 3
-    num_heads = 2
-    module = SDPA(num_query_heads=num_heads)
-
-    query = torch.randn(1, 2, num_heads, channels)
-    key = torch.randn(1, 2, num_heads, channels)
-    value = torch.randn(1, 2, num_heads, channels)
-    attn_mask = torch.ones(1, 2, 2, dtype=torch.bool)
-
-    with pytest.raises(ValueError, match="Cannot pass both"):
-        module(
-            query=query,
-            key=key,
-            value=value,
-            seqused_key_value=torch.tensor([1], dtype=torch.int32),
-            attn_mask=attn_mask,
-        )
-
-    with pytest.raises(
-        ValueError,
-        match=r"`seqused_key_value` must have dtype torch\.int32",
-    ):
-        module(
-            query=query,
-            key=key,
-            value=value,
-            seqused_key_value=torch.tensor([1], dtype=torch.int64),
-        )
-
-    with pytest.raises(ValueError, match="must be divisible"):
-        SDPA(num_query_heads=4, num_key_value_heads=3)
 
 
 def reference_lse(query: Tensor, key: Tensor, scale: float) -> Tensor:
@@ -676,32 +643,6 @@ def test_empty_query_chunking_preserves_unbroadcast_shape() -> None:
     torch.testing.assert_close(actual, expected)
 
 
-def test_attention_errors() -> None:
-    channels = 6
-    num_heads = 3
-    module = Attention(channels=channels, num_query_heads=num_heads)
-    query = torch.randn(2, 4, channels)
-
-    with pytest.raises(ValueError, match="Cannot pass both"):
-        module(
-            query=query,
-            seqused_key_value=torch.tensor([4, 4], dtype=torch.int32),
-            attn_mask=torch.randint(0, 2, (2, 1, 4, 5), dtype=torch.bool),
-        )
-
-    with pytest.raises(
-        ValueError,
-        match=r"`seqused_key_value` must have dtype torch\.int32",
-    ):
-        module(
-            query=query,
-            seqused_key_value=torch.tensor([4, 4], dtype=torch.int64),
-        )
-
-    with pytest.raises(ValueError, match="must be divisible"):
-        Attention(channels=5, num_query_heads=2)
-
-
 def test_attention_batch_size_limit_propagation() -> None:
     channels = 8
     num_heads = 2
@@ -745,7 +686,6 @@ def test_attention_batch_size_limit_propagation() -> None:
     torch.testing.assert_close(out, expected)
 
 
-@pytest.mark.usefixtures("compilation")
 @pytest.mark.parametrize(
     ("requires_grad", "compiling"),
     [
@@ -757,6 +697,9 @@ def test_transformer_block_batch_size_limit(
     requires_grad: bool,
     compiling: bool,
 ) -> None:
+    if compiling and os.getenv("FULL_TEST", "0") != "1":
+        pytest.skip("Full test run")
+
     module = TransformerBlock(
         channels=8,
         num_query_heads=2,

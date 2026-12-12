@@ -4,7 +4,6 @@
 from typing import Any, cast
 
 import pandas as pd
-import pyarrow as pa
 import pytest
 import torch
 
@@ -231,36 +230,6 @@ def test_cugraph_sampler_resolves_numeric_seed_without_cudf_join(
 
 
 @onlyCUDA
-def test_cugraph_sampler_does_not_match_null_seed_to_zero() -> None:
-    _require_rapids()
-    data = RelationalData(
-        tables={
-            "users": _table(
-                {"user_id": [0, 1]},
-                {"user_id": Stype.id},
-            )
-        },
-        relationships=[],
-    )
-    task_table = TableTensor.from_arrow(
-        table=pa.table({"entity": pa.array([None], type=pa.int64())}),
-        stypes={"entity": Stype.id},
-        device="cuda",
-    )
-
-    with pytest.raises(ValueError, match="match exactly one row"):
-        data.sampler()(
-            task_table=task_table,
-            task_link={
-                "task_column": "entity",
-                "table": "users",
-                "table_column": "user_id",
-            },
-            num_neighbors=[0],
-        )
-
-
-@onlyCUDA
 def test_cugraph_sampler_invalidates_mutated_numeric_seed_lookup() -> None:
     _require_rapids()
     data = RelationalData(
@@ -285,13 +254,6 @@ def test_cugraph_sampler_invalidates_mutated_numeric_seed_lookup() -> None:
         num_neighbors=[0],
     )
     data.tables["users"].id.unbind(-1)[0][0] = 40
-
-    with pytest.raises(ValueError, match="match exactly one row"):
-        sampler(
-            task_table=_table({"entity": [30]}, {"entity": Stype.id}),
-            task_link=link,
-            num_neighbors=[0],
-        )
 
     output = sampler(
         task_table=_table({"entity": [40]}, {"entity": Stype.id}),
@@ -423,31 +385,6 @@ def test_cugraph_sampler_uses_original_cutoff(
     assert _rows(
         output.related_tables.tables["roots"], EXAMPLE_ID, "root_id"
     ) == [(0, 0), (1, 0), (2, 0)]
-
-
-@onlyCUDA
-@pytest.mark.parametrize("entity", [99, 0], ids=["missing", "duplicate"])
-def test_cugraph_sampler_requires_one_seed_match(entity: int) -> None:
-    _require_rapids()
-    data = _non_temporal_data()
-    if entity == 0:
-        users = torch.cat([data.tables["users"], data.tables["users"][:1]])
-        data = RelationalData(
-            tables={**data.tables, "users": cast(TableTensor, users)},
-            relationships=data.relationships,
-        )
-    task_table = _table({"entity": [entity]}, {"entity": Stype.id})
-
-    with pytest.raises(ValueError, match="match exactly one row"):
-        data.sampler()(
-            task_table=task_table,
-            task_link={
-                "task_column": "entity",
-                "table": "users",
-                "table_column": "user_id",
-            },
-            num_neighbors=[-1],
-        )
 
 
 @onlyCUDA

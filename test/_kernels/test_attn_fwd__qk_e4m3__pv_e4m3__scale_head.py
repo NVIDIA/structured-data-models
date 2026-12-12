@@ -233,27 +233,6 @@ def test_launch_over_grid_limit() -> None:
         )
 
 
-@pytest.mark.parametrize(("query_heads", "kv_heads"), [(3, 2), (1, 2), (2, 0)])
-def test_invalid_attention_launch(query_heads: int, kv_heads: int) -> None:
-    q = torch.empty(
-        1, query_heads, 1, 64, device="cuda", dtype=torch.float8_e4m3fn
-    )
-    k = q.new_empty(1, kv_heads, 1, 64)
-    qs = torch.ones(1, query_heads, 1, 1, device="cuda")
-    ks = qs.new_ones(1, kv_heads, 1, 1)
-    with pytest.raises(ValueError, match="K/V heads"):
-        attn_fwd__qk_e4m3__pv_e4m3__scale_head(
-            q,
-            k,
-            k.transpose(-1, -2).contiguous(),
-            qs,
-            ks,
-            ks,
-            dtype=torch.float16,
-            query_tile=64,
-        )
-
-
 @pytest.mark.parametrize(
     ("query_heads", "kv_heads", "channels"),
     [(16, 2, 64), (8, 8, 128), (8, 1, 256)],

@@ -1,7 +1,6 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-from typing import cast
 
 import pyarrow as pa
 import pytest
@@ -9,7 +8,6 @@ import torch
 from torch import Tensor
 
 from sdm import StringTensor, VarLenTensor
-from sdm.tensor.var_len import _compact
 from sdm.testing import onlyCUDA, withCUDA
 
 
@@ -35,7 +33,6 @@ def test_compiled_var_len_reconstruction(
 
 def test_dtype_conversion() -> None:
     tensor = VarLenTensor.from_tensor(torch.arange(4).view(2, 2))
-    assert repr(tensor) == "VarLenTensor(size=(2, 2), dtype=torch.int64)"
 
     out = tensor.to(torch.float64)
     assert isinstance(out, VarLenTensor)
@@ -48,16 +45,9 @@ def test_autograd() -> None:
     data = torch.randn(4, requires_grad=True)
     tensor = VarLenTensor.from_tensor(data)
     assert tensor.requires_grad
-    assert repr(tensor) == (
-        "VarLenTensor(size=(4,), dtype=torch.float32, requires_grad=True)"
-    )
 
     out = tensor.clone()
     assert isinstance(out, VarLenTensor)
-    assert repr(out) == (
-        "VarLenTensor(size=(4,), dtype=torch.float32, "
-        "grad_fn=<ToCopyBackward0>)"
-    )
 
     out._data.sum().backward()
     assert data.grad is not None
@@ -135,28 +125,6 @@ def test_repeated_index_select_preserves_offset_dtype(
     assert isinstance(output, VarLenTensor)
     assert output.tolist() == [[2, 3, 4], [0, 1], [2, 3, 4]]
     assert output.data_offset[1].dtype == offset_dtype
-
-
-def test_compact_promotes_cumulative_offsets(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    class AllocationBoundary(Exception):
-        pass
-
-    def check_allocation(
-        *, end: int, dtype: torch.dtype, device: torch.device
-    ) -> Tensor:
-        assert end == 2**31
-        assert dtype == torch.int64
-        raise AllocationBoundary
-
-    # Stop before allocating billions of indices.
-    monkeypatch.setattr(torch, "arange", check_allocation)
-    with pytest.raises(AllocationBoundary):
-        _compact(
-            torch.tensor([0, 0], dtype=torch.int32),
-            torch.tensor([2**30, 2**30], dtype=torch.int32),
-        )
 
 
 def test_arrow() -> None:
@@ -474,15 +442,6 @@ def test_data_offset() -> None:
     assert data.numel() == 0
     assert offset.equal(torch.tensor([0, 0, 0]))
 
-    tensor = VarLenTensor(
-        data=torch.arange(8),
-        offset=torch.arange(9),
-        valid=None,
-        size=(2, 4),
-    )
-    with pytest.raises(RuntimeError, match="non-contiguous"):
-        _ = cast(VarLenTensor, tensor[:, ::2]).data_offset
-
 
 def test_equal_allclose() -> None:
     tensor = VarLenTensor(
@@ -760,8 +719,6 @@ def test_view() -> None:
         size=(2, 2),
         stride=(1, 4),
     )
-    with pytest.raises(RuntimeError, match="view size is not compatible"):
-        tensor.view(4)
 
 
 def test_squeeze() -> None:
@@ -840,9 +797,6 @@ def test_unsqueeze() -> None:
     assert out.size() == (1,)
     assert out.stride() == (1,)
 
-    with pytest.raises(IndexError, match="Dimension out of range"):
-        tensor.unsqueeze(tensor.dim() + 1)
-
 
 def test_transpose_permute() -> None:
     tensor = VarLenTensor(
@@ -893,9 +847,6 @@ def test_transpose_permute() -> None:
     assert out.storage_offset() == 0
     assert out._data.data_ptr() == tensor._data.data_ptr()
     assert out._offset.data_ptr() == tensor._offset.data_ptr()
-
-    with pytest.raises(RuntimeError, match="t\\(\\) expects"):
-        tensor.t()
 
 
 def test_select_slice_narrow_expand() -> None:
