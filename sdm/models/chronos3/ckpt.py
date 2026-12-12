@@ -75,11 +75,11 @@ def remap_ckpt(ckpt: dict[str, Tensor]) -> dict[str, Tensor]:  # noqa: D103
                 f"{attention}.logn_gain"
             ] / math.log(ref)
 
-        target = f"icl_block.group_blocks.{layer}"
-        out[f"{target}.series_phase.signal"] = ckpt[
+        out[f"icl_block.series_phases.{layer}.signal"] = ckpt[
             f"{prefix}.1.series_rope.signal"
         ]
-        out[f"{target}.series_phase.speeds"] = speeds[1::2]
+        out[f"icl_block.series_phases.{layer}.speeds"] = speeds[1::2]
+        target = f"icl_block.group_blocks.{layer}"
         out[f"{target}.mlp.0.weight"] = ckpt[f"{prefix}.2.layer_norm.weight"]
         out[f"{target}.mlp.1.weight"] = ckpt[f"{prefix}.2.mlp.wi.weight"]
         out[f"{target}.mlp.3.weight"] = ckpt[f"{prefix}.2.mlp.wo.weight"]

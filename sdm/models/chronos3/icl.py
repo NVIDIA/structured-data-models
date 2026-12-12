@@ -10,9 +10,13 @@ from typing import Any
 
 import torch
 from torch import Tensor
-from torch.nn import ModuleList
+from torch.nn import Linear, ModuleList, Sequential, SiLU
 
-from sdm.models.chronos3.block import GroupBlock, TimeBlock, _pair_speeds
+from sdm.models.chronos3.block import (
+    Chronos3TransformerBlock,
+    SeriesPhase,
+    _pair_speeds,
+)
 from sdm.nn import RMSNorm
 
 
@@ -37,20 +41,30 @@ class ICLBlock(torch.nn.Module):
             _pair_speeds(channels // num_heads, theta=10_000)[0::2].to(device),
         )
         self.time_blocks = ModuleList(
-            TimeBlock(
+            Chronos3TransformerBlock(
                 channels=channels,
                 num_heads=num_heads,
+                mlp=None,
                 **factory_kwargs,
             )
             for _ in range(num_layers)
         )
         self.group_blocks = ModuleList(
-            GroupBlock(
+            Chronos3TransformerBlock(
                 channels=channels,
                 num_heads=num_heads,
-                hidden_channels=hidden_channels,
+                mlp=Sequential(
+                    RMSNorm(channels, eps=1e-6, **factory_kwargs),
+                    Linear(channels, hidden_channels, False, **factory_kwargs),
+                    SiLU(),
+                    Linear(hidden_channels, channels, False, **factory_kwargs),
+                ),
                 **factory_kwargs,
             )
+            for _ in range(num_layers)
+        )
+        self.series_phases = ModuleList(
+            SeriesPhase(channels, num_heads, **factory_kwargs)
             for _ in range(num_layers)
         )
         self.norm = RMSNorm(channels, eps=1e-6, **factory_kwargs)
@@ -72,10 +86,14 @@ class ICLBlock(torch.nn.Module):
         angle = pos.float()[..., None, None] * self.speeds  # [..., C, S, 1, R]
         cos, sin = angle.cos(), angle.sin()
 
-        for i, (time_block, group_block) in enumerate(
-            zip(self.time_blocks, self.group_blocks, strict=True)
+        for i, (time_block, group_block, series_phase) in enumerate(
+            zip(
+                self.time_blocks,
+                self.group_blocks,
+                self.series_phases,
+                strict=True,
+            )
         ):
-            assert isinstance(group_block, GroupBlock)
             out = None if torch.is_grad_enabled() else x
             if i < len(self.time_blocks) - 1:
                 x = time_block(
@@ -104,9 +122,10 @@ class ICLBlock(torch.nn.Module):
                 group_attn_mask = group_attn_mask[..., -num_output_patches:, :]
 
             if x.size(-3) == 1:  # Each series attends only to itself:
+                assert isinstance(group_block, Chronos3TransformerBlock)
                 x = group_block.forward_single(x)
                 continue
-            rotation = group_block.rotation(
+            rotation = series_phase(
                 source[..., context, :],
                 mask=context_keep,
                 num_positions=x.size(-2),
