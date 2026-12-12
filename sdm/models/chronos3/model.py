@@ -217,7 +217,7 @@ class Chronos3(ICLModel):
         else:
             # Targets, past-only covariates, then known covariates:
             context = torch.cat([y, x_context_only, x_context], dim=-1)
-            context = context.transpose(-2, -1)  # [..., V, R_context]
+            context = context.transpose(-2, -1)  # [..., C, R_context]
             query = context.new_full(
                 (*context.shape[:-1], x_query.size(-2)), torch.nan
             )
@@ -228,7 +228,7 @@ class Chronos3(ICLModel):
             if cross_learning:
                 context = context.flatten(0, -2)
                 query = query.flatten(0, -2)
-            out = self.model(context, query)  # [..., V, Q, R_query]
+            out = self.model(context, query)  # [..., C, Q, R_query]
             if cross_learning:
                 out = out.unflatten(-3, shape)
             out = out[..., : y.size(-1), :, :].movedim(-1, -3).flatten(-2)
@@ -275,11 +275,11 @@ class _Chronos3(torch.nn.Module):
             **factory_kwargs,
         )
         self.reg_token = torch.nn.Parameter(
-            torch.zeros(channels, **factory_kwargs)
+            torch.zeros(1, channels, **factory_kwargs)
         )
         # Without text, the task and text tokens are a learned no-text token:
         self.no_text_token = torch.nn.Parameter(
-            torch.zeros(channels, **factory_kwargs)
+            torch.zeros(1, channels, **factory_kwargs)
         )
         self.frame_embedding = FrameEmbedding(
             channels=channels,
@@ -302,11 +302,15 @@ class _Chronos3(torch.nn.Module):
 
     def forward(
         self,
-        context: Tensor,  # [..., V, R_context]
-        query: Tensor,  # [..., V, R_query]
-    ) -> Tensor:  # [..., V, Q, R_query]
+        context: Tensor,  # [..., C, R_context]
+        query: Tensor,  # [..., C, R_query]
+    ) -> Tensor:  # [..., C, Q, R_query]
         prediction_size = remaining = query.size(-1)
-        out = self._predict(context, query)
+        num_output_patches = min(
+            math.ceil(remaining / self.patch_size),
+            self.max_output_patches,
+        )
+        out = self._predict(context, query, num_output_patches)
         remaining -= out.size(-1)
         outs = [out]
 
@@ -322,15 +326,19 @@ class _Chronos3(torch.nn.Module):
             )
 
         while remaining > 0:
-            out = out[..., paths, :].transpose(-3, -2)  # [..., 9, V, R]
+            out = out[..., paths, :].transpose(-3, -2)  # [..., 9, C, R]
             known = query[..., : out.size(-1)]
             out = out.where(known.isnan(), known)
             context = torch.cat([context, out], dim=-1)
             context = context[..., -self.context_length :]
             query = query[..., out.size(-1) :]
 
-            out = self._predict(context, query)  # [..., 9, V, Q, R]
-            out = out.transpose(-4, -3).flatten(-3, -2)  # [..., V, 9 * Q, R]
+            num_output_patches = min(
+                math.ceil(remaining / self.patch_size),
+                self.max_output_patches,
+            )
+            out = self._predict(context, query, num_output_patches)
+            out = out.transpose(-4, -3).flatten(-3, -2)  # [..., C, 9 * Q, R]
             out = rollout_quantiles(out, QUANTILES)
             outs.append(out)
             remaining -= out.size(-1)
@@ -339,12 +347,10 @@ class _Chronos3(torch.nn.Module):
 
     def _predict(
         self,
-        context: Tensor,  # [..., V, R_context]
-        query: Tensor,  # [..., V, R_query]
-    ) -> Tensor:  # [..., V, Q, min(R_query, max. horizon)]
-        query = query[..., : self.max_output_patches * self.patch_size]
-        num_queries = query.size(-1)
-        num_output_patches = math.ceil(num_queries / self.patch_size)
+        context: Tensor,  # [..., C, R_context]
+        query: Tensor,  # [..., C, R_query]
+        num_output_patches: int,
+    ) -> Tensor:  # [..., C, Q, num_output_patches * patch_size]
 
         # Normalize each series by its observed context values:
         context = context[..., -self.context_length :].float()
@@ -354,9 +360,9 @@ class _Chronos3(torch.nn.Module):
         high = context.where(observed, -torch.inf).amax(dim=-1, keepdim=True)
         low = context.where(observed, torch.inf).amin(dim=-1, keepdim=True)
         constant = high == low
-        loc = high.where(constant, loc)  # [..., V, 1]
-        scale = scale.masked_fill(constant | (scale == 0), 1e-5)  # [..., V, 1]
-        frame = self.frame_embedding(context, loc, scale)  # [..., V, C]
+        loc = high.where(constant, loc)  # [..., C, 1]
+        scale = scale.masked_fill(constant | (scale == 0), 1e-5)  # [..., C, 1]
+        frame = self.frame_embedding(context, loc, scale)  # [..., C, D]
         context = ((context - loc) / scale).asinh()
         query = ((query.float() - loc) / scale).asinh()
 
@@ -372,7 +378,8 @@ class _Chronos3(torch.nn.Module):
         context_size = num_patches * self.patch_size
 
         query_size = num_output_patches * self.patch_size
-        query = F.pad(query, (0, query_size - num_queries), value=torch.nan)
+        query = query[..., :query_size]
+        query = F.pad(query, (0, query_size - query.size(-1)), value=torch.nan)
         query_mask = ~query.isnan()
         query = query.masked_fill(~query_mask, 0)
         query = query.unflatten(-1, (num_output_patches, self.patch_size))
@@ -406,12 +413,12 @@ class _Chronos3(torch.nn.Module):
             dim=-2,
         )
 
-        patch_mask = context_mask.any(dim=-1)  # [..., V, N]
+        patch_mask = context_mask.any(dim=-1)  # [..., C, N]
         keep = F.pad(patch_mask, (3, 1 + num_output_patches), value=True)
 
         # Prefix tokens sit just before the group's first observed patch, or
         # before its last patch if none is observed:
-        first = patch_mask.int().argmax(dim=-1)  # [..., V]
+        first = patch_mask.int().argmax(dim=-1)  # [..., C]
         first = first.where(patch_mask.any(dim=-1), num_patches).amin(dim=-1)
         anchor = first.clamp(max=num_patches - 1) - 1  # [...]
         num_positions = num_patches + 1 + num_output_patches
@@ -422,7 +429,7 @@ class _Chronos3(torch.nn.Module):
                 pos.expand(*patch_mask.shape[:-1], -1),
             ],
             dim=-1,
-        )  # [..., V, S]
+        )  # [..., C, S]
 
         # Logarithmic query scaling by the attended keys except forecasts:
         time_len = keep[..., :-num_output_patches].sum(dim=-1)
@@ -433,8 +440,8 @@ class _Chronos3(torch.nn.Module):
             pos=pos,
             time_len=time_len,
             context=slice(3, 3 + num_patches),
-            num_queries=num_output_patches,
+            num_output_patches=num_output_patches,
         )
-        out = self.head(x)  # [..., V, Q, N_out * P]
+        out = self.head(x)  # [..., C, Q, N_out * P]
         out = out.sinh() * scale[..., None] + loc[..., None]
-        return out.cummax(dim=-2).values[..., :num_queries]
+        return out.cummax(dim=-2).values

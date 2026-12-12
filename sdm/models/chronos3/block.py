@@ -49,9 +49,9 @@ class SeriesPhase(torch.nn.Module):
 
     def forward(
         self,
-        x: Tensor,  # [..., N, C]
+        x: Tensor,  # [..., N, D]
         mask: Tensor,  # [..., N] (bool)
-    ) -> tuple[Tensor, Tensor]:  # [..., H, C // H // 4]
+    ) -> tuple[Tensor, Tensor]:  # [..., H, D // H // 4]
         num_patches = x.size(-2)
         x = x.float()
         u = (x @ self.signal.float().T) * x.square().mean(-1, True).add(
@@ -60,9 +60,9 @@ class SeriesPhase(torch.nn.Module):
         u = u * mask.unsqueeze(-1)  # [..., N, H]
         count = mask.sum(-1).clamp(min=1)[..., None, None]
         time = torch.arange(num_patches, device=x.device) - num_patches
-        clock = time.float()[:, None] * self.speeds  # [N, C // H // 4]
+        clock = time.float()[:, None] * self.speeds  # [N, D // H // 4]
         sums = u.transpose(-1, -2) @ torch.cat([clock.cos(), clock.sin()], -1)
-        real, imag = sums.chunk(2, dim=-1)  # [..., H, C // H // 4]
+        real, imag = sums.chunk(2, dim=-1)  # [..., H, D // H // 4]
         real, imag = 1 + real / count, -imag / count
         norm = real.square() + imag.square()
         inv = norm.clamp(min=torch.finfo(norm.dtype).tiny).rsqrt()
@@ -77,9 +77,9 @@ class _NormRoPE(torch.nn.Module):
 
     def forward(
         self,
-        x: Tensor,  # [..., S, H, C // H]
+        x: Tensor,  # [..., S, H, D // H]
         pos: Tensor | None = None,  # [..., S]
-    ) -> Tensor:  # [..., S, H, C // H]
+    ) -> Tensor:  # [..., S, H, D // H]
         return self.rope(self.norm(x), pos=pos)
 
 
@@ -168,11 +168,11 @@ class GroupBlock(TransformerBlock):
 
     def rotation(
         self,
-        x: Tensor,  # [..., V, N, C]
-        mask: Tensor,  # [..., V, N] (bool)
+        x: Tensor,  # [..., C, N, D]
+        mask: Tensor,  # [..., C, N] (bool)
         num_positions: int,
         start: int = 0,
-    ) -> tuple[Tensor, Tensor]:  # [..., S or 1, V, H, C // H // 4]
+    ) -> tuple[Tensor, Tensor]:  # [..., S or 1, C, H, D // H // 4]
         """Rotation tables by the series phases read from context patches.
 
         The leading quarter of channel pairs is rotated at positions from
@@ -184,7 +184,7 @@ class GroupBlock(TransformerBlock):
             if torch.is_autocast_enabled(device)
             else x.dtype
         )
-        cos, sin = self.series_phase(x, mask)  # [..., V, H, C // H // 4]
+        cos, sin = self.series_phase(x, mask)  # [..., C, H, D // H // 4]
         cos, sin = cos.unsqueeze(-4).to(dtype), sin.unsqueeze(-4).to(dtype)
         if start > 0:  # Prefix positions are not rotated:
             pos = torch.arange(num_positions, device=x.device)
@@ -194,8 +194,8 @@ class GroupBlock(TransformerBlock):
 
     def forward_single(
         self,
-        x: Tensor,  # [..., C]
-    ) -> Tensor:  # [..., C]
+        x: Tensor,  # [..., D]
+    ) -> Tensor:  # [..., D]
         """The forward pass for groups of a single series.
 
         A series attends only to itself, so only values are projected.

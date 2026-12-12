@@ -35,20 +35,20 @@ class FrameEmbedding(ResidualMLP):
 
     def forward(  # ty: ignore[invalid-method-override]
         self,
-        context: Tensor,  # [..., T]
+        context: Tensor,  # [..., R]
         loc: Tensor,  # [..., 1]
         scale: Tensor,  # [..., 1]
-    ) -> Tensor:  # [..., C]
+    ) -> Tensor:  # [..., D]
         """The forward pass.
 
         Args:
-            context: The context values with shape ``[..., T]``.
+            context: The context values with shape ``[..., R]``.
             loc: The location of each series with shape ``[..., 1]``.
             scale: The scale of each series with shape ``[..., 1]``.
         """
         shape = context.shape[:-1]
-        x = context.flatten(0, -2).float()  # [N, T]
-        loc, scale = loc.flatten(0, -2), scale.flatten(0, -2)  # [N, 1]
+        x = context.flatten(0, -2).float()  # [B, R]
+        loc, scale = loc.flatten(0, -2), scale.flatten(0, -2)  # [B, 1]
 
         degenerate = (scale < 1e-3).float()
         scale = scale.clamp(min=1e-3)
@@ -90,10 +90,10 @@ class FrameEmbedding(ResidualMLP):
 
 
 def _quantile(
-    ordered: Tensor,  # [N, T]
-    last: Tensor,  # [N]
+    ordered: Tensor,  # [B, R]
+    last: Tensor,  # [B]
     p: float,
-) -> Tensor:  # [N]
+) -> Tensor:  # [B]
     # Linear interpolation between the sorted values up to index ``last``:
     pos = p * last.float()
     lo = pos.floor().long()

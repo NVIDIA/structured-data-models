@@ -59,17 +59,17 @@ class ICLBlock(torch.nn.Module):
 
     def forward(
         self,
-        x: Tensor,  # [..., V, S, C]
-        keep: Tensor,  # [..., V, S] (bool)
-        pos: Tensor,  # [..., V, S]
-        time_len: Tensor,  # [..., V]
+        x: Tensor,  # [..., C, S, D]
+        keep: Tensor,  # [..., C, S] (bool)
+        pos: Tensor,  # [..., C, S]
+        time_len: Tensor,  # [..., C]
         context: slice,  # The context patch positions.
-        num_queries: int,  # The forecast positions at the end.
-    ) -> Tensor:  # [..., V, num_queries, C]
-        time_mask = keep[..., None, None, :]  # [..., V, 1, 1, S]
+        num_output_patches: int,  # The forecast positions at the end.
+    ) -> Tensor:  # [..., C, num_output_patches, D]
+        time_attn_mask = keep[..., None, None, :]  # [..., C, 1, 1, S]
         # Fused attention kernels need a mask with contiguous last dimension:
-        group_keep = keep.transpose(-2, -1).contiguous()  # [..., S, V]
-        key_len = time_len[..., None]  # [..., V, 1]
+        group_attn_mask = keep.transpose(-2, -1).contiguous()  # [..., S, C]
+        key_len = time_len[..., None]  # [..., C, 1]
         context_keep = keep[..., context]
 
         for i, (time_block, group_block) in enumerate(
@@ -80,7 +80,7 @@ class ICLBlock(torch.nn.Module):
             if i < len(self.time_blocks) - 1:
                 x = time_block(
                     query=x,
-                    attn_mask=time_mask,
+                    attn_mask=time_attn_mask,
                     query_pos=pos,
                     key_len=key_len,
                     batch_size_limit="auto",
@@ -90,15 +90,15 @@ class ICLBlock(torch.nn.Module):
             else:  # Only forecast positions:
                 source, start = x, 0
                 x = time_block(
-                    query=x[..., -num_queries:, :],
+                    query=x[..., -num_output_patches:, :],
                     key_value=x,
-                    attn_mask=time_mask,
-                    query_pos=pos[..., -num_queries:],
+                    attn_mask=time_attn_mask,
+                    query_pos=pos[..., -num_output_patches:],
                     key_pos=pos,
                     key_len=key_len,
                     batch_size_limit="auto",
                 )
-                group_keep = group_keep[..., -num_queries:, :]
+                group_attn_mask = group_attn_mask[..., -num_output_patches:, :]
 
             if x.size(-3) == 1:  # Each series attends only to itself:
                 x = group_block.forward_single(x)
@@ -110,8 +110,8 @@ class ICLBlock(torch.nn.Module):
                 start=start,
             )
             x = group_block(
-                query=x.transpose(-3, -2),  # [..., S, V, C]
-                attn_mask=group_keep[..., None, None, :],
+                query=x.transpose(-3, -2),  # [..., S, C, D]
+                attn_mask=group_attn_mask[..., None, None, :],
                 query_rotation=rotation,
                 batch_size_limit="auto",
                 out=None if torch.is_grad_enabled() else x.transpose(-3, -2),

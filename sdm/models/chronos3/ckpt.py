@@ -13,8 +13,8 @@ from sdm.models.chronos3.head import quantile_increments
 def remap_ckpt(ckpt: dict[str, Tensor]) -> dict[str, Tensor]:  # noqa: D103
     ckpt = {key: value.float() for key, value in ckpt.items()}
     out = {
-        "reg_token": ckpt["shared.weight"][1],
-        "no_text_token": ckpt["text.sentinel.weight"][0],
+        "reg_token": ckpt["shared.weight"][1:2],
+        "no_text_token": ckpt["text.sentinel.weight"],
         "icl_block.norm.weight": ckpt["encoder.final_layer_norm.weight"],
     }
     for source, target in (
@@ -60,7 +60,7 @@ def remap_ckpt(ckpt: dict[str, Tensor]) -> dict[str, Tensor]:  # noqa: D103
             out[f"{target}.key_value_norm.weight"] = norm
             order = orders[block]
             weights = [ckpt[f"{attention}.{name}.weight"] for name in "qkv"]
-            for i in range(2):  # Query and key rows of shape [H * 64, C]:
+            for i in range(2):  # Query and key rows of shape [H * 64, D]:
                 weights[i] = weights[i].unflatten(0, (-1, 64))[:, order]
                 weights[i] = weights[i].flatten(0, 1)
             out[f"{target}.attn.qkv_lin.weight"] = torch.cat(weights)

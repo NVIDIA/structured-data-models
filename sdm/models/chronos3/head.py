@@ -64,12 +64,12 @@ class QuantileHead(ResidualMLP):
 
     def forward(
         self,
-        x: Tensor,  # [..., N, C]
+        x: Tensor,  # [..., N, D]
     ) -> Tensor:  # [..., Q, N * P]
         """The forward pass.
 
         Args:
-            x: The patch embeddings with shape ``[..., N, C]``.
+            x: The patch embeddings with shape ``[..., N, D]``.
 
         Returns:
             The quantiles with shape ``[..., Q, N * P]``.
