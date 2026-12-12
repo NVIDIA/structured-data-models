@@ -255,7 +255,7 @@ class _Chronos3(torch.nn.Module):
         patch_size: int = 16,
         context_length: int = 32_768,
         max_output_patches: int = 64,
-        time_scale: int = 8_192,
+        time_scale: int = 8192,
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:
