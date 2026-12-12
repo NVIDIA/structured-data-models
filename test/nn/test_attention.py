@@ -320,6 +320,71 @@ def test_sdpa_errors() -> None:
         SDPA(num_query_heads=4, num_key_value_heads=3)
 
 
+def reference_lse(query: Tensor, key: Tensor, scale: float) -> Tensor:
+    groups = query.size(-2) // key.size(-2)
+    key = key.repeat_interleave(groups, dim=-2)
+    logits = torch.einsum("...qhc,...khc->...qhk", query, key)
+    return logits.mul(scale).logsumexp(dim=-1)  # [..., Q, H]
+
+
+@withCUDA
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float16])
+def test_sdpa_lse(device: torch.device, dtype: torch.dtype) -> None:
+    module = SDPA(num_query_heads=4, num_key_value_heads=2)
+    query = torch.randn(2, 37, 4, 8, device=device, dtype=dtype)
+    key = torch.randn(2, 11, 2, 8, device=device, dtype=dtype)
+    value = torch.randn(2, 11, 2, 16, device=device, dtype=dtype)
+
+    out, lse = module(query, key, value, return_lse=True)
+
+    assert out.dtype == dtype
+    assert lse.dtype == torch.float32
+    query, key, value = query.float(), key.float(), value.float()
+    torch.testing.assert_close(
+        actual=out.float(),
+        expected=reference_sdpa(query, key, value),
+        rtol=2e-3,
+        atol=2e-3,
+    )
+    torch.testing.assert_close(
+        actual=lse,
+        expected=reference_lse(query, key, scale=8**-0.5),
+        rtol=2e-3,
+        atol=2e-3,
+    )
+
+    out, lse = module(query, key[:, :0], value[:, :0], return_lse=True)
+    torch.testing.assert_close(out, query.new_zeros(2, 37, 4, 16))
+    torch.testing.assert_close(lse, query.new_full((2, 37, 4), -torch.inf))
+
+
+@onlyCUDA
+def test_sdpa_lse_large_batch() -> None:
+    module = SDPA(num_query_heads=1)
+    query = torch.randn(65_537, 3, 1, 8, device="cuda", dtype=torch.float16)
+    key = torch.randn(65_537, 2, 1, 8, device="cuda", dtype=torch.float16)
+
+    with torch.inference_mode():
+        _, lse = module(query, key, key, return_lse=True)
+
+    torch.testing.assert_close(
+        actual=lse,
+        expected=reference_lse(query.float(), key.float(), scale=8**-0.5),
+        rtol=2e-3,
+        atol=2e-3,
+    )
+
+
+@withCUDA
+def test_sdpa_lse_unsupported(device: torch.device) -> None:
+    module = SDPA(num_query_heads=4)
+    query = torch.randn(2, 5, 4, 8, device=device, requires_grad=True)
+    key = torch.randn(2, 3, 4, 8, device=device)
+
+    with pytest.raises(RuntimeError, match="does not support this SDPA call"):
+        module(query, key, key, return_lse=True)
+
+
 @withCUDA
 @pytest.mark.parametrize(
     "num_key_value_heads",
@@ -460,7 +525,7 @@ class FP8QueryBackend(TorchAttentionBackend):
         *,
         query_scale: Tensor | None,
         **kwargs: Any,
-    ) -> Tensor:
+    ) -> Tensor | tuple[Tensor, Tensor]:
         self.query = query
         fp8_query = Float8Tensor.quantize(
             tensor=query,
@@ -1032,6 +1097,7 @@ def test_transformer_block_chunked_sage_cache() -> None:
         "is_causal": False,
         "dropout_p": 0.0,
         "scale": None,
+        "return_lse": False,
     }
 
     outs = []
