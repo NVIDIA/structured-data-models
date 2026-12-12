@@ -34,6 +34,7 @@ class ICLBlock(torch.nn.Module):
             layout="split_half",
             theta=10_000,
             requires_grad=False,
+            partial_rotary_factor=0.5,  # Time rotates half the channel pairs.
             device=device,
         )
         self.time_blocks = ModuleList(
