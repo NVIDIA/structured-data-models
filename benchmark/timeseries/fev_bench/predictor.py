@@ -41,12 +41,18 @@ class SDMPredictor(fev.ForecastingModel):
             if self.model.supports_context_only_columns:
                 all_columns += task.past_dynamic_columns
 
+            batch_size = self.batch_size
+            if self.config.max_batch_series is not None:
+                # Fill each batch up to the given number of series:
+                num_series = len(task.target_columns) + len(all_columns)
+                batch_size = -(-self.config.max_batch_series // num_series)
+
             values = []
             with self._record_inference_time():
                 for ys, xs_context, xs_query in zip(
-                    _from(past, task.target_columns, self.batch_size),
-                    _from(past, all_columns, self.batch_size),
-                    _from(future, task.known_dynamic_columns, self.batch_size),
+                    _from(past, task.target_columns, batch_size),
+                    _from(past, all_columns, batch_size),
+                    _from(future, task.known_dynamic_columns, batch_size),
                     strict=True,
                 ):
                     generator = torch.Generator().manual_seed(42)
@@ -156,7 +162,10 @@ class SDMPredictor(fev.ForecastingModel):
                     pred = torch.cat(preds, dim=-2)[..., : y.size(-1), :]
                     pred = pred.cpu().numpy()  # [B, R, C, Q]
                     levels = out.numerical_columns[: pred.shape[-1]]
-                    levels = [int(q.split("q")[-1]) / 100 for q in levels]
+                    levels = [
+                        round(float(q.split("__q")[-1]) / 100, 6)
+                        for q in levels
+                    ]
                     wanted = [0.5, *task.quantile_levels]
                     index = [levels.index(q) for q in wanted]
                     values.append(pred[..., index])
