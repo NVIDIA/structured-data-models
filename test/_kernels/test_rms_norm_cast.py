@@ -236,3 +236,37 @@ def test_rms_norm_cast_rope_grad_fallback(device: torch.device) -> None:
     actual_grad = torch.autograd.grad(actual.sum(), freq, retain_graph=True)
     expected_grad = torch.autograd.grad(expected.sum(), freq)
     torch.testing.assert_close(actual_grad, expected_grad, rtol=0, atol=0)
+
+
+@withCUDA
+@pytest.mark.parametrize("width", [8, 16, 32])
+def test_rms_norm_cast_rotation_and_factor(
+    device: torch.device,
+    width: int,
+) -> None:
+    # Queries split from a fused projection, with row stride 3 * H * C:
+    qkv = torch.randn(2, 5, 3 * 4 * 64, device=device, dtype=torch.float16)
+    x = qkv[..., : 4 * 64].unflatten(-1, (4, 64))
+    weight = torch.randn(64, device=device)
+    angle = torch.randn(2, 5, 1, width, device=device)  # Broadcast over H.
+    angle[:, 0] = 0  # The first position is not rotated.
+    rotation = (angle.cos(), angle.sin())
+    factor = torch.rand(2, 1, 4, 1, device=device) + 0.5
+
+    with (
+        torch.inference_mode(),
+        torch.autocast(device.type, dtype=torch.float16),
+    ):
+        actual = rms_norm_cast(
+            x, weight, 1e-6, rotation=rotation, factor=factor
+        )
+
+    expected = F.rms_norm(x.float(), (64,), weight, 1e-6)
+    x1, x2, rest = expected.split([width, width, 64 - 2 * width], dim=-1)
+    cos, sin = rotation
+    expected = torch.cat((x1 * cos - x2 * sin, x2 * cos + x1 * sin, rest), -1)
+    expected = (expected * factor).half()
+    torch.testing.assert_close(actual, expected, rtol=2e-3, atol=2e-3)
+    torch.testing.assert_close(
+        actual[:, 0], expected[:, 0], rtol=1e-3, atol=1e-3
+    )

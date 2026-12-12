@@ -19,8 +19,9 @@ from sdm.cache import (
     Unquantized,
     _fp8_scale,
 )
-from sdm.nn import QueryScaling
+from sdm.nn import QueryScaling, RMSNorm
 from sdm.nn.attention_backend import AttentionBackend
+from sdm.nn.rope import rotate
 
 
 class SDPA(torch.nn.Module):
@@ -454,43 +455,14 @@ class Attention(torch.nn.Module):
                 else None,
             ).chunk(2, -1)
 
-        # [..., S, C] -> [..., S, H, C // H], with separate query/kv heads.
-        query = self._transform_query(query, query_pos=query_pos)
-        if query_rotation is not None:
-            query = _rotate(query, *query_rotation)
         if not isinstance(key_value, KVCacheEntry):
             key = key.unflatten(-1, [self.num_key_value_heads, self.head_dim])
             value = value.unflatten(
                 -1, [self.num_key_value_heads, self.head_dim]
             )
 
-        if (
-            not isinstance(key_value, KVCacheEntry)
-            and self.key_transform is not None
-        ):
-            if key_pos is None:
-                key = self.key_transform(key)
-            else:
-                key = self.key_transform(key, pos=key_pos)
-        if (
-            not isinstance(key_value, KVCacheEntry)
-            and key_rotation is not None
-        ):
-            key = _rotate(key, *key_rotation)
-
-        if isinstance(key_value, KVCacheEntry):
-            entry = key_value
-        elif return_key_value:
-            # CUDA autocast runs RMSNorm in fp32, so cast explicitly before
-            # caching: https://github.com/pytorch/pytorch/blob/v2.13.0/aten/src/ATen/autocast_mode.h#L875
-            entry = KVCacheEntry(key=key.to(value.dtype), value=value)
-            entry = (kv_cache_format or Unquantized()).quantize(entry)
-        else:
-            entry = KVCacheEntry(key=key, value=value)
-        key, value = entry.key, entry.value
-
+        num_keys: Tensor | int | None = None
         if self.query_scaling is not None:
-            num_keys: Tensor | int
             if key_len is not None:
                 num_keys = key_len
             elif attn_mask is not None and attn_mask.dtype != torch.bool:
@@ -505,8 +477,44 @@ class Attention(torch.nn.Module):
                 num_keys = seqused_key_value.unsqueeze(-1)
             elif attn_mask is not None and attn_mask.size(-1) > 1:
                 num_keys = attn_mask.sum(dim=-1).squeeze(-2)
+            elif isinstance(key_value, KVCacheEntry):
+                num_keys = key_value.key.size(-3)
             else:
                 num_keys = key.size(-3)
+        # Per-head normalizations take rotations and the query scaling
+        # factor along, so that queries and keys are read only once:
+        factor = None
+        if (
+            num_keys is not None
+            and self.query_scaling is not None
+            and query_pos is None
+            and isinstance(self.query_transform, RMSNorm)
+        ):
+            factor = self.query_scaling.factor(num_keys)
+
+        # [..., S, C] -> [..., S, H, C // H], with separate query/kv heads.
+        query = self._transform_query(
+            query,
+            query_pos=query_pos,
+            rotation=query_rotation,
+            factor=factor,
+        )
+        if not isinstance(key_value, KVCacheEntry):
+            key = _transform(self.key_transform, key, key_pos, key_rotation)
+
+        if isinstance(key_value, KVCacheEntry):
+            entry = key_value
+        elif return_key_value:
+            # CUDA autocast runs RMSNorm in fp32, so cast explicitly before
+            # caching: https://github.com/pytorch/pytorch/blob/v2.13.0/aten/src/ATen/autocast_mode.h#L875
+            entry = KVCacheEntry(key=key.to(value.dtype), value=value)
+            entry = (kv_cache_format or Unquantized()).quantize(entry)
+        else:
+            entry = KVCacheEntry(key=key, value=value)
+        key, value = entry.key, entry.value
+
+        if self.query_scaling is not None and factor is None:
+            assert num_keys is not None
             query = self.query_scaling(query, key_len=num_keys)
 
         # TODO: Take the scale from the context rows only once forward
@@ -564,13 +572,13 @@ class Attention(torch.nn.Module):
         self,
         query: Tensor,  # [..., Q, C]
         query_pos: Tensor | None,
+        rotation: tuple[Tensor, Tensor] | None = None,
+        factor: Tensor | None = None,
     ) -> Tensor:  # [..., Q, Hq, C // Hq]
         query = query.unflatten(-1, [self.num_query_heads, self.head_dim])
-        if self.query_transform is None:
-            return query
-        if query_pos is None:
-            return self.query_transform(query)
-        return self.query_transform(query, pos=query_pos)
+        return _transform(
+            self.query_transform, query, query_pos, rotation, factor
+        )
 
 
 class TransformerBlock(torch.nn.Module):
@@ -1178,14 +1186,18 @@ def _chunk_rotation(
     )
 
 
-def _rotate(
+def _transform(
+    transform: torch.nn.Module | None,
     x: Tensor,  # [..., S, H, C]
-    cos: Tensor,  # [..., S, H or 1, R]
-    sin: Tensor,  # [..., S, H or 1, R]
+    pos: Tensor | None,  # [..., S]
+    rotation: tuple[Tensor, Tensor] | None,
+    factor: Tensor | None = None,  # [..., S or 1, H, 1]
 ) -> Tensor:  # [..., S, H, C]
-    cos, sin = cos.to(x.dtype), sin.to(x.dtype)
-    width = cos.size(-1)
-    x1, x2, rest = x.split([width, width, x.size(-1) - 2 * width], dim=-1)
-    out1 = torch.addcmul(x1 * cos, x2, sin, value=-1)
-    out2 = torch.addcmul(x2 * cos, x1, sin)
-    return torch.cat([out1, out2, rest], dim=-1)
+    if isinstance(transform, RMSNorm) and pos is None:
+        return transform(x, rotation=rotation, factor=factor)
+    assert factor is None
+    if transform is not None:
+        x = transform(x) if pos is None else transform(x, pos=pos)
+    if rotation is not None:
+        x = rotate(x, *rotation)
+    return x

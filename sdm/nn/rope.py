@@ -112,3 +112,17 @@ class RotaryEmbedding(torch.nn.Module):
         if self.rotary_channels == self.channels:
             return rotary
         return torch.cat((rotary, x[..., self.rotary_channels :]), dim=-1)
+
+
+def rotate(
+    x: Tensor,  # [..., S, H, C]
+    cos: Tensor,  # [..., S, H or 1, R]
+    sin: Tensor,  # [..., S, H or 1, R]
+) -> Tensor:  # [..., S, H, C]
+    """Rotate the channel pairs ``(i, i + R)`` by cosine and sine tables."""
+    cos, sin = cos.to(x.dtype), sin.to(x.dtype)
+    width = cos.size(-1)
+    x1, x2, rest = x.split([width, width, x.size(-1) - 2 * width], dim=-1)
+    out1 = torch.addcmul(x1 * cos, x2, sin, value=-1)
+    out2 = torch.addcmul(x2 * cos, x1, sin)
+    return torch.cat([out1, out2, rest], dim=-1)
