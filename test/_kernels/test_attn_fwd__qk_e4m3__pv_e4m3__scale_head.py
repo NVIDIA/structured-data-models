@@ -115,7 +115,7 @@ def test_grouped_query_attention_and_model_scale(
 @pytest.mark.parametrize("accumulation_chunk", [0, 16])
 @pytest.mark.parametrize("optimized", [False, True])
 @pytest.mark.parametrize("context_tile", [64, 128])
-@pytest.mark.parametrize("context", [8193, 65536])
+@pytest.mark.parametrize("context", [8193, 65_536])
 def test_periodic_attention_matches_cached_query_slice(
     context: int, context_tile: int, optimized: bool, accumulation_chunk: int
 ) -> None:
@@ -270,7 +270,7 @@ def test_few_rows_match_many_rows(
             q
             * torch.linspace(0.2, 1, query_heads, device="cuda")[:, None, None]
         ).half()
-        k = torch.randn(2, kv_heads, 30001, channels, device="cuda").half()
+        k = torch.randn(2, kv_heads, 30_001, channels, device="cuda").half()
         v = torch.randn(k.shape, device="cuda")
         v = (
             v * torch.arange(1, kv_heads + 1, device="cuda")[:, None, None]
