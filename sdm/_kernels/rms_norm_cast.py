@@ -8,10 +8,7 @@ import torch
 import torch.nn.functional as F
 from torch import Tensor
 
-_RMSNormCast: TypeAlias = Callable[
-    [Tensor, Tensor | None, float, tuple[Tensor, Tensor] | None, torch.dtype],
-    Tensor,
-]
+_RMSNormCast: TypeAlias = Callable[..., Tensor]
 
 _triton_rms_norm_cast: _RMSNormCast | None = None
 try:
@@ -29,6 +26,8 @@ def rms_norm_cast(
     weight: Tensor | None,
     eps: float,
     rope: tuple[Tensor, Tensor] | None = None,
+    rotation: tuple[Tensor, Tensor] | None = None,
+    factor: Tensor | None = None,
 ) -> Tensor:
     """Apply RMSNorm over the last dimension and cast to the autocast dtype.
 
@@ -44,6 +43,12 @@ def rms_norm_cast(
             for split-half rotary embeddings. The input then has shape
             ``[..., S, H, C]``, where ``S`` is the sequence length and ``H``
             is the number of heads. Rotation rounds in the input dtype.
+        rotation: Optional cosine and sine tables with shape broadcastable
+            to ``[..., R]`` that rotate the normalized channel pairs
+            ``(i, i + R)`` for ``R <= C // 2``. Channels from ``2 * R`` on
+            are not rotated.
+        factor: Optional factor with shape broadcastable to ``[..., 1]``
+            that multiplies the normalized output.
     """
     out_dtype = (
         torch.get_autocast_dtype(x.device.type)
@@ -63,6 +68,7 @@ def rms_norm_cast(
                 and weight.shape == x.shape[-1:]
             )
         )
+        and (rope is None or rotation is None)
         and (
             rope is None
             or (
@@ -80,17 +86,36 @@ def rms_norm_cast(
             (
                 x.requires_grad
                 or (weight is not None and weight.requires_grad)
-                or (
-                    rope is not None
-                    and any(table.requires_grad for table in rope)
+                or any(
+                    table.requires_grad
+                    for tables in (rope, rotation)
+                    if tables is not None
+                    for table in tables
                 )
+                or (factor is not None and factor.requires_grad)
             )
             and torch.is_grad_enabled()
         )
     ):
-        return _triton_rms_norm_cast(x, weight, eps, rope, out_dtype)
+        return _triton_rms_norm_cast(
+            x,
+            weight,
+            eps,
+            rope,
+            out_dtype,
+            rotation=rotation,
+            factor=factor,
+        )
     if rope is not None:
         cos, sin = (table.unsqueeze(-2) for table in rope)
         x1, x2 = x.chunk(2, dim=-1)
         x = torch.cat((x1 * cos - x2 * sin, x2 * cos + x1 * sin), dim=-1)
-    return F.rms_norm(x, (x.size(-1),), weight, eps).to(out_dtype)
+    x = F.rms_norm(x, (x.size(-1),), weight, eps)
+    if rotation is not None:
+        cos, sin = (table.to(x.dtype) for table in rotation)
+        width = cos.size(-1)
+        x1, x2, rest = x.split([width, width, x.size(-1) - 2 * width], dim=-1)
+        x = torch.cat((x1 * cos - x2 * sin, x2 * cos + x1 * sin, rest), dim=-1)
+    if factor is not None:
+        x = x * factor.to(x.dtype)
+    return x.to(out_dtype)

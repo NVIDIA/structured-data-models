@@ -5,7 +5,7 @@ import torch
 from torch import Tensor
 
 from sdm._kernels import rms_norm_cast
-from sdm.nn.rope import RotaryEmbedding
+from sdm.nn.rope import RotaryEmbedding, rotate
 
 
 class RMSNorm(torch.nn.RMSNorm):
@@ -15,6 +15,9 @@ class RMSNorm(torch.nn.RMSNorm):
         self,
         x: Tensor,
         rope: RotaryEmbedding | None = None,
+        *,
+        rotation: tuple[Tensor, Tensor] | None = None,
+        factor: Tensor | None = None,
     ) -> Tensor:
         """Apply optional rotary embeddings before normalization.
 
@@ -23,6 +26,11 @@ class RMSNorm(torch.nn.RMSNorm):
                 rotary embeddings, where ``S`` is the sequence length,
                 ``H`` is the number of heads, and ``C`` is channels per head.
             rope: Optional rotary embedding applied to the input.
+            rotation: Optional cosine and sine tables with shape
+                broadcastable to ``[..., R]`` that rotate the normalized
+                channel pairs ``(i, i + R)`` for ``R <= C // 2``.
+            factor: Optional factor with shape broadcastable to
+                ``[..., 1]`` that multiplies the output.
         """
         if (
             x.is_cuda
@@ -40,6 +48,7 @@ class RMSNorm(torch.nn.RMSNorm):
             if rope is not None:
                 if (
                     not torch.compiler.is_compiling()
+                    and rotation is None
                     and rope.layout == "split_half"
                     and rope.rotary_channels == rope.channels == x.size(-1)
                 ):
@@ -55,5 +64,17 @@ class RMSNorm(torch.nn.RMSNorm):
                 if self.eps is not None
                 else torch.finfo(torch.float32).eps
             )
-            return rms_norm_cast(x, self.weight, eps, rope=cos_sin)
-        return super().forward(x if rope is None else rope(x))
+            return rms_norm_cast(
+                x,
+                self.weight,
+                eps,
+                rope=cos_sin,
+                rotation=rotation,
+                factor=factor,
+            )
+        x = super().forward(x if rope is None else rope(x))
+        if rotation is not None:
+            x = rotate(x, *rotation)
+        if factor is not None:
+            x = x * factor.to(x.dtype)
+        return x

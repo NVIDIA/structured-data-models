@@ -25,6 +25,17 @@ class QueryScaling(torch.nn.Module, abc.ABC):
     def __init__(self) -> None:
         super().__init__()
 
+    def factor(
+        self,
+        key_len: Tensor | int,  # [..., 1] or [..., S] or scalar
+    ) -> Tensor | None:  # [..., 1 or S, H, 1]
+        r"""The per-head factor this scaling multiplies queries by, if any.
+
+        Args:
+            key_len: The number of valid keys used to scale each query.
+        """
+        return None
+
     @abc.abstractmethod
     def forward(
         self,
@@ -185,6 +196,18 @@ class LogScale(QueryScaling):
         )
         return query * log_key_len[..., None, None] * head_scale
 
+    def factor(
+        self,
+        key_len: Tensor | int,  # [..., 1] or [..., S] or scalar
+    ) -> Tensor | None:  # [..., 1 or S, H, 1]
+        r""":meta private:"""  # noqa: D415
+        if isinstance(key_len, int):
+            key_len = self.head_scale.new_full(
+                (), key_len, dtype=torch.float32
+            )
+        log_key_len = key_len.float().clamp(min=1.0).log()
+        return (log_key_len[..., None] * self.head_scale.float())[..., None]
+
 
 class GatedLogScale(LogScale):
     r"""Gated logarithmic query scaling.
@@ -241,3 +264,10 @@ class GatedLogScale(LogScale):
         # layer to view it as 2-D.
         gate = self.gate(query.flatten(0, -2)).view_as(query)
         return query_scaled * (1 + gate.tanh())
+
+    def factor(
+        self,
+        key_len: Tensor | int,  # [..., 1] or [..., S] or scalar
+    ) -> None:
+        r""":meta private:"""  # noqa: D415
+        return

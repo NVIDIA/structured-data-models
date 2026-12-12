@@ -29,7 +29,7 @@ class ICLBlock(torch.nn.Module):
         super().__init__()
         factory_kwargs: dict[str, Any] = {"device": device, "dtype": dtype}
 
-        rope = RotaryEmbedding(
+        self.rope = RotaryEmbedding(
             channels=channels // num_heads,
             layout="split_half",
             theta=10_000,
@@ -41,7 +41,6 @@ class ICLBlock(torch.nn.Module):
             TimeBlock(
                 channels=channels,
                 num_heads=num_heads,
-                rope=rope,
                 **factory_kwargs,
             )
             for _ in range(num_layers)
@@ -71,6 +70,17 @@ class ICLBlock(torch.nn.Module):
         group_keep = keep.transpose(-2, -1).contiguous()  # [G, S, V]
         key_len = time_len[..., None]  # [G, V, 1]
         context_keep = keep[..., context]
+        device = x.device.type
+        dtype = (
+            torch.get_autocast_dtype(device)
+            if torch.is_autocast_enabled(device)
+            else x.dtype
+        )
+        freq = pos.float()[..., None] * self.rope.inv_freq  # [G, V, S, R]
+        time_rotation = (
+            freq.cos()[..., None, :].to(dtype),
+            freq.sin()[..., None, :].to(dtype),
+        )
 
         for i, (time_block, group_block) in enumerate(
             zip(self.time_blocks, self.group_blocks, strict=True)
@@ -81,7 +91,7 @@ class ICLBlock(torch.nn.Module):
                 x = time_block(
                     query=x,
                     attn_mask=time_mask,
-                    query_pos=pos,
+                    query_rotation=time_rotation,
                     key_len=key_len,
                     batch_size_limit="auto",
                     out=out,
@@ -93,8 +103,10 @@ class ICLBlock(torch.nn.Module):
                     query=x[..., -num_queries:, :],
                     key_value=x,
                     attn_mask=time_mask,
-                    query_pos=pos[..., -num_queries:],
-                    key_pos=pos,
+                    query_rotation=tuple(
+                        t[..., -num_queries:, :, :] for t in time_rotation
+                    ),
+                    key_rotation=time_rotation,
                     key_len=key_len,
                     batch_size_limit="auto",
                 )
