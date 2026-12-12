@@ -728,8 +728,5 @@ def _compile_steps(
     return {
         "row_embedding": call_row_embedding,
         "hop": call_hop,
-        # The columns of the tables do not reach the embeddings, `[R, D]`.
-        "icl_block": partial(
-            _call_compiled_model, model.icl_block, dynamic_columns=False
-        ),
+        "icl_block": partial(_call_compiled_model, model.icl_block),
     }
