@@ -243,7 +243,7 @@ def test_tabiclv2_hierarchical_log_probs(
             *,
             num_classes: int | None = None,
             cache: object | None = None,
-            offload: object | None = None,
+            workspace: object | None = None,
         ) -> torch.Tensor:
             return x
 
