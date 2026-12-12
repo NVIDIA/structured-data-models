@@ -349,7 +349,7 @@ class RowEmbedding(torch.nn.Module):
             workspace=workspace,
             return_key_value=cache is not None and cache.is_recording,
         )
-        if cache is not None:
+        if cache is not None and cache.is_recording:
             layers = [
                 (i, j)
                 for i, col_layers in enumerate(self.col_blocks)

@@ -165,7 +165,7 @@ class InducedTransformerBlock(torch.nn.Module):
             out=out,
         )  # [..., Q, C]
 
-    def _accumulate(
+    def _partial(
         self,
         key_value: Tensor,  # [..., KV, C]
         *,
@@ -182,7 +182,7 @@ class InducedTransformerBlock(torch.nn.Module):
                 key_value_length=key_value.size(-2),
             )
         if batch_size_limit is None or batch_size <= batch_size_limit:
-            return self.inducing_block._accumulate(
+            return self.inducing_block._partial(
                 query=self.inducing_points,  # [M, C]
                 key_value=key_value,  # [..., KV, C]
                 key_len=key_len,
@@ -192,7 +192,7 @@ class InducedTransformerBlock(torch.nn.Module):
         state: _AttentionState | None = None
         for start in range(0, batch_size, batch_size_limit):
             end = start + batch_size_limit
-            chunk = self.inducing_block._accumulate(
+            chunk = self.inducing_block._partial(
                 query=self.inducing_points,  # [M, C]
                 key_value=key_value[start:end],  # [b, KV, C]
                 key_len=key_len,

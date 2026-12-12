@@ -568,7 +568,7 @@ class Attention(torch.nn.Module):
             return out, entry
         return out
 
-    def _accumulate(
+    def _partial(
         self,
         query: Tensor,  # [..., Q, C]
         key_value: Tensor,  # [..., KV, C]
@@ -923,6 +923,7 @@ class TransformerBlock(torch.nn.Module):
         flat_kv: KVCacheEntry | None = None
 
         if out is not None and (out.dim() <= 3 or out.is_contiguous()):
+            # Unlike `view`, returns a 3-D `out` itself, keeping its strides.
             flat_out = out.flatten(0, -3)
 
         for start in range(0, batch_size, batch_size_limit):
@@ -1032,7 +1033,7 @@ class TransformerBlock(torch.nn.Module):
         out = self._residual(query, attn_out=attn_out, out=out)
         return (out, kv) if return_key_value else out
 
-    def _accumulate(
+    def _partial(
         self,
         query: Tensor,  # [..., Q, C]
         key_value: Tensor,  # [..., KV, C]
@@ -1041,7 +1042,7 @@ class TransformerBlock(torch.nn.Module):
     ) -> _AttentionState:  # [..., Q, Hq, C // Hq]
         if self.key_value_norm is not None:
             key_value = self.key_value_norm(key_value)
-        return self.attn._accumulate(
+        return self.attn._partial(
             query=query if self.query_norm is None else self.query_norm(query),
             key_value=key_value,
             key_len=key_len,

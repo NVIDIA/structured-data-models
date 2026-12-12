@@ -184,7 +184,7 @@ def run_passes(
     dtype: torch.dtype,
     device: torch.device,
     workspace: _HostWorkspace,
-    return_key_value: bool = False,
+    return_key_value: bool,
     rows_per_chunk: int | None = None,
 ) -> list[KVCacheEntry]:
     r"""Runs row and column steps with context rows on host.
@@ -249,7 +249,7 @@ def run_passes(
                         step(index, chunk_rows, tokens)
                     if p < L:
                         block, token_slice = columns[p]
-                        chunk = block._accumulate(
+                        chunk = block._partial(
                             key_value=_columns(tokens, token_slice),
                             key_len=context_rows,
                             batch_size_limit="auto",
