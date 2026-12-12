@@ -21,7 +21,7 @@ def _compile_kwargs(**kwargs: Any) -> dict[str, Any]:
     # A copy, as `torch.compile` removes entries of the options, which the
     # compiled models share.
     if (
-        kwargs.get("backend", "inductor") == "inductor"
+        kwargs.get("backend") in (None, "inductor")
         and kwargs.get("mode") is None
     ):
         kwargs["options"] = {"allow_buffer_reuse": False} | dict(
@@ -37,6 +37,8 @@ def _call_compiled_model(
     x: Tensor,  # [..., R, C]
     y: Tensor,  # [..., R_context]
     cache: Cache | None = None,
+    *,
+    dynamic_columns: bool = True,
     **kwargs: Any,
 ) -> Tensor:  # [..., R, *]
     # Compiled code assumes sizes of zero and one: a query without rows runs
@@ -73,17 +75,22 @@ def _call_compiled_model(
     # are no inference tensors.
     x = x.contiguous()
     columns = {key: value.clone() for key, value in columns.items()}
+    dynamic_dims = (
+        _DYNAMIC_DIMS
+        if dynamic_columns
+        else tuple(dim for dim in _DYNAMIC_DIMS if dim != -1)
+    )
     # Each input marks the dimensions of the table it has, so that fits with
     # other numbers of estimators (-3), rows (-2) or columns (-1) reuse the
     # compiled model. The query is `[E, R, C]`:
-    _mark_dynamic(x, {-3: -3, -2: -2, -1: -1}, _DYNAMIC_DIMS)
+    _mark_dynamic(x, {-3: -3, -2: -2, -1: -1}, dynamic_dims)
     # Its targets are empty, `[E, 0]`, as the cache holds the context:
-    _mark_dynamic(y, {-3: -2}, _DYNAMIC_DIMS)
+    _mark_dynamic(y, {-3: -2}, dynamic_dims)
     # Tensors per column are `[E, C]`:
     for value in columns.values():
-        _mark_dynamic(value, {-3: -2, -1: -1}, _DYNAMIC_DIMS)
+        _mark_dynamic(value, {-3: -2, -1: -1}, dynamic_dims)
     # Cache entries mark the dimensions they were recorded with:
     if cache is not None:
-        cache._mark_dynamic(_DYNAMIC_DIMS)
+        cache._mark_dynamic(dynamic_dims)
     out = model(x=x, y=y, cache=cache, **(kwargs | columns))
     return out.reshape(*batch, *out.size()[-2:])[..., :rows, :]
