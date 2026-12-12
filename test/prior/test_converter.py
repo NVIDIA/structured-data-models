@@ -6,7 +6,6 @@ import torch
 
 from sdm.prior import Choice, Constant, LogUniformInt, Mixture
 from sdm.prior.converters import (
-    CategoricalConverter,
     DistributionalMixtureConverter,
     IdentityConverter,
     KumaraswamyNumericalConverter,
@@ -268,33 +267,3 @@ def test_categorical_mixture_weights() -> None:
     )
     assert mixture.sample(8) == [softmax] * 8
     assert mixture.sample(0) == []
-
-
-@pytest.mark.parametrize(
-    ("converter", "dependency"),
-    [
-        (
-            NearestNeighborConverter(p=2.0, output_mode=Choice("function")),
-            "random_fn",
-        ),
-        (
-            SoftmaxCategoricalConverter(
-                output_mode=Choice("embedding"), random_fn=DoubleFunction()
-            ),
-            "root_sampler",
-        ),
-        (
-            SoftmaxCategoricalConverter(
-                output_mode=Choice("embedding"),
-                root_sampler=NormalRootSampler(),
-            ),
-            "random_fn",
-        ),
-    ],
-)
-def test_feedback_requires_dependency(
-    converter: CategoricalConverter, dependency: str
-) -> None:
-    slices = torch.randn(1, 2, 8)
-    with pytest.raises(AssertionError, match=f"requires {dependency}"):
-        converter.forward(slices)

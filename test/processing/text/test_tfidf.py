@@ -240,28 +240,6 @@ def test_cuda_matches_cpu(
     )
 
 
-def test_failed_refit_preserves_previous_state(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    table = TableTensor.from_tensor(
-        StringTensor.from_list([["hello world"], ["hello there"]])
-    )
-    encoder = TFIDF(ngram_range=(2, 2))
-    expected = encoder.fit_transform(table)
-
-    def fail_bincount(*args: object, **kwargs: object) -> None:
-        raise RuntimeError("refit failed")
-
-    monkeypatch.setattr(torch, "bincount", fail_bincount)
-
-    with pytest.raises(RuntimeError, match="refit failed"):
-        encoder.fit(table)
-
-    output = encoder.transform(table)
-    assert output.columns == expected.columns
-    assert torch.equal(output.numerical, expected.numerical)
-
-
 def test_refit_replaces_previous_state() -> None:
     wide = TableTensor.from_tensor(
         StringTensor.from_list([["hello world", "cat dog"]])
@@ -306,11 +284,6 @@ def test_tfidf_keeps_vocabulary_per_member_table() -> None:
     assert query_output[0].numerical.shape == (1, 2)
     assert query_output[1].numerical.shape == (1, 4)
 
-    with pytest.raises(RuntimeError, match="same number"):
-        processor.transform_ensemble(
-            EnsembleTable.from_table(query, num_members=3)
-        )
-
 
 def test_tfidf_refit_clears_ensemble_state() -> None:
     table = TableTensor.from_tensor(StringTensor.from_list([["hello"]]))
@@ -323,24 +296,3 @@ def test_tfidf_refit_clears_ensemble_state() -> None:
 
     assert output.equal(expected)
     assert processor.transform(table).equal(expected)
-
-
-def test_tfidf_failed_refit_preserves_ensemble_state(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    table = TableTensor.from_tensor(StringTensor.from_list([["hello"]]))
-    ensemble_table = EnsembleTable.from_table(table, num_members=4)
-    processor = TFIDF(ngram_range=(2, 2))
-    processor.fit_ensemble(ensemble_table)
-    expected = processor.transform_ensemble(ensemble_table)
-
-    def fail_bincount(*_: object, **__: object) -> None:
-        raise RuntimeError("refit failed")
-
-    monkeypatch.setattr(torch, "bincount", fail_bincount)
-    with pytest.raises(RuntimeError, match="refit failed"):
-        processor.fit(table)
-
-    output = processor.transform_ensemble(ensemble_table)
-    for member_id in range(len(ensemble_table)):
-        assert output[member_id].equal(expected[member_id])

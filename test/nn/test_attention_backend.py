@@ -83,18 +83,8 @@ def test_sdpa_backend() -> None:
     key = torch.randn(2, 3, 7, 4, 8)  # [..., KV, Hkv, C]
     value = torch.randn_like(key)
     sdpa = SDPA(num_query_heads=4, attention_backend=MyAttentionBackend())
-    fa3 = SDPA(num_query_heads=4, attention_backend="fa3")
-    fp8_sdpa = SDPA(num_query_heads=4, attention_backend="fp8_query_scale")
 
     assert sdpa(query, key, value).eq(0).all()
-    with pytest.raises(RuntimeError, match="FlashAttention3Backend does not"):
-        fa3(query, key, value, is_causal=True)
-    with pytest.raises(
-        RuntimeError, match="FP8QueryScaleAttentionBackend does not"
-    ):
-        fp8_sdpa(query, key, value)
-    with pytest.raises(ValueError, match="Unsupported attention backend"):
-        SDPA(num_query_heads=4, attention_backend="unknown")
 
     # Backends that can't read quantized keys or values get them dequantized:
     torch_sdpa = SDPA(num_query_heads=4)

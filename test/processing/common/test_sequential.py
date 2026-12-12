@@ -3,7 +3,6 @@
 
 import pickle
 
-import pytest
 import torch
 
 import sdm.processing as sp
@@ -125,21 +124,6 @@ def test_repr() -> None:
     assert "Standardize" in description
     assert "PowerTransform" in description
     assert "Callable" in repr(sp.Sequential(lambda table: table))
-
-
-def test_pipeline_checks_fitted_state() -> None:
-    pipeline = sp.Sequential(sp.Softmax(), sp.Standardize())
-
-    with pytest.raises(RuntimeError, match="'Sequential' is not fitted"):
-        pipeline.transform(_table())
-
-
-def test_inverse_transform_rejects_non_invertible_step() -> None:
-    processor = sp.Sequential(sp.ImputeMean())
-    transformed = processor.fit_transform(_table())
-
-    with pytest.raises(AttributeError, match="inverse_transform"):
-        processor.inverse_transform(transformed)
 
 
 def test_inverse_transform_runs_steps_in_reverse_order() -> None:

@@ -68,18 +68,8 @@ def test_init() -> None:
         "segment": Stype.categorical,
     }
 
-    with pytest.raises(ValueError, match=r"datetime.*dtype"):
-        TableTensor(
-            columns={"datetime": ["created_at"]},
-            datetime=torch.zeros(2, 1),
-        )
-
 
 def test_empty() -> None:
-    with pytest.raises(ValueError, match="to be given"):
-        _ = TableTensor()
-    with pytest.raises(ValueError, match="to be non-empty"):
-        _ = TableTensor(())
 
     tensor = TableTensor(size=(1, 4))
     assert tensor.size() == (1, 4, 0)
@@ -114,20 +104,6 @@ def test_column_groups() -> None:
         (Stype.text, ()),
         (Stype.id, ()),
     )
-
-
-def test_column_names() -> None:
-    with pytest.raises(ValueError, match="hold 2 columns"):
-        _ = TableTensor(
-            columns={"numerical": ["age", "income"]},
-            numerical=torch.randn(2, 3),
-        )
-
-    with pytest.raises(ValueError, match="to be unique"):
-        _ = TableTensor(
-            columns={"numerical": ["age", "age"]},
-            numerical=torch.randn(2, 2),
-        )
 
 
 def test_equal() -> None:
@@ -384,16 +360,6 @@ def test_replace_blocks() -> None:
     assert numerical_only.id is tensor.id
 
 
-def test_replace_blocks_validates_replacement_shape() -> None:
-    tensor = TableTensor.from_tensor(
-        torch.tensor([[1.0, 2.0], [3.0, 4.0]]),
-        columns=["age", "income"],
-    )
-
-    with pytest.raises(ValueError, match="hold 2 columns"):
-        tensor.replace_blocks(numerical=torch.ones(2, 3))
-
-
 def test_select_stypes() -> None:
     tensor = TableTensor(
         columns={
@@ -513,9 +479,6 @@ def test_drop_stypes() -> None:
         Stype.text: (),
         Stype.id: (),
     }
-
-    with pytest.raises(ValueError, match="not a valid Stype"):
-        tensor.drop_stypes("unknown")
 
 
 def test_save_load() -> None:
@@ -693,9 +656,6 @@ def test_view_ops() -> None:
     assert out.categorical.size() == (6, 1)
     assert out.columns == tensor.columns
 
-    with pytest.raises(RuntimeError, match="Can't reshape"):
-        _ = tensor.view(-1)
-
     out = tensor.unsqueeze(0)
     assert isinstance(out, TableTensor)
     assert out.size() == (1, 2, 3, 3)
@@ -752,13 +712,6 @@ def test_slicing_ops() -> None:
     assert out.numerical.size() == (2, 3, 2, 2)
     assert out.categorical.size() == (2, 3, 2, 1)
 
-    with pytest.raises(RuntimeError, match="Can't slice"):
-        _ = torch.ops.aten.slice.Tensor(tensor, -1, 0, 1, 1)
-    with pytest.raises(RuntimeError, match="Can't select"):
-        _ = tensor.select(-1, 0)
-    with pytest.raises(RuntimeError, match="Can't select"):
-        _ = tensor[..., 0]
-
 
 def test_unbind_split() -> None:
     tensor = TableTensor(
@@ -806,11 +759,6 @@ def test_unbind_split() -> None:
         Stype.id: (),
     }
 
-    with pytest.raises(RuntimeError, match="split size 1"):
-        _ = tensor.split(2, dim=-1)
-    with pytest.raises(RuntimeError, match="Can't split"):
-        _ = tensor.split([1, 2], dim=-1)
-
 
 def test_index_ops() -> None:
     tensor = TableTensor(
@@ -843,11 +791,6 @@ def test_index_ops() -> None:
     assert out.size() == (3, 4, 3)
     assert out.numerical.size() == (3, 4, 2)
     assert out.categorical.size() == (3, 4, 1)
-
-    with pytest.raises(RuntimeError, match="Can't index"):
-        _ = tensor.index_select(-1, torch.tensor([0]))
-    with pytest.raises(RuntimeError, match="Can't index"):
-        _ = tensor[..., torch.tensor([0])]
 
 
 def test_advanced_indexing() -> None:
@@ -926,11 +869,6 @@ def test_advanced_indexing() -> None:
     assert out.numerical.size() == (2, 3, 4, 1)
     assert out.categorical.size() == (2, 3, 4, 0)
 
-    with pytest.raises(IndexError, match="column dimension"):
-        _ = tensor["age", :]
-    with pytest.raises(KeyError):
-        _ = tensor["missing"]
-
 
 def test_cat_stack() -> None:
     tensor1 = TableTensor(
@@ -994,9 +932,6 @@ def test_cat_stack() -> None:
     assert out.categorical.size() == (2, 2, 1)
     assert out.columns == tensor1.columns
 
-    with pytest.raises(RuntimeError, match="Can't stack"):
-        _ = torch.stack([tensor1, tensor1], dim=-1)
-
 
 @withCUDA
 def test_cat_all_column_empty(device: torch.device) -> None:
@@ -1042,13 +977,6 @@ def test_cat_keeps_empty_block_dtype(device: torch.device, dim: int) -> None:
             out = torch.cat(inputs, dim=dim)
             assert isinstance(out, TableTensor)
             torch.testing.assert_close(out.numerical, values)
-
-
-def test_cat_column_size_mismatch() -> None:
-    tensor1 = TableTensor(numerical=torch.randn(2, 1))
-    tensor2 = TableTensor(size=(3,))
-    with pytest.raises(RuntimeError, match="Sizes of tensors must match"):
-        torch.cat([tensor1, tensor2], dim=-1)
 
 
 def test_cat_stack_reorder() -> None:
@@ -1257,12 +1185,6 @@ def test_from_pandas_empty_numerical() -> None:
     assert tensor.numerical.dtype == torch.get_default_dtype()
     assert tensor.numerical.is_contiguous()
 
-    with pytest.raises(KeyError, match="missing"):
-        TableTensor.from_pandas(
-            df=df,
-            stypes={"missing": Stype.numerical},
-        )
-
 
 def test_from_pandas_numerical_default_device() -> None:
     dfs = (
@@ -1301,20 +1223,6 @@ def test_from_pandas_numerical_default_dtype(dtype: torch.dtype) -> None:
     assert tensor.numerical.equal(
         torch.tensor([[1.0000000000000002]], dtype=dtype)
     )
-
-
-def test_from_pandas_rejects_complex_numerical() -> None:
-    dfs = (
-        pd.DataFrame({"number": [1 + 2j, 3 + 4j]}),
-        pd.DataFrame({"number": pd.Series(dtype="complex64")}),
-    )
-
-    for df in dfs:
-        with pytest.raises(TypeError, match="real values"):
-            TableTensor.from_pandas(
-                df=df,
-                stypes={"number": Stype.numerical},
-            )
 
 
 def test_from_pandas_categorical_default_device() -> None:

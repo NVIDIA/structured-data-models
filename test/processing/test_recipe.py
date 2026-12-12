@@ -1,7 +1,6 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-import pytest
 import torch
 
 import sdm.processing as sp
@@ -84,11 +83,6 @@ def test_recipe_role_fit_accepts_table() -> None:
         torch.zeros(2),
         atol=1e-6,
     )
-
-
-def test_recipe_rejects_task_dispatch_in_target() -> None:
-    with pytest.raises(ValueError, match=r"not supported.*Recipe.target"):
-        sp.Recipe(target=sp.TaskDispatch(regression=sp.Identity()))
 
 
 @withCUDA

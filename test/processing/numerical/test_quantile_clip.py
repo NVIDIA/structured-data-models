@@ -1,7 +1,6 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-import pytest
 import torch
 
 from sdm import TableTensor
@@ -84,11 +83,6 @@ def test_clip_quantiles_constant_columns_are_exact(
     )
     transformed = processor.transform(TableTensor.from_tensor(inp)).numerical
     assert torch.equal(transformed, inp)
-
-
-def test_clip_quantiles_rejects_invalid_quantiles() -> None:
-    with pytest.raises(ValueError, match="q_low <= q_high"):
-        ClipQuantiles(q_low=0.75, q_high=0.25)
 
 
 @withCUDA

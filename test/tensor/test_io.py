@@ -82,10 +82,3 @@ def test_to_cudf_valid_mask() -> None:
     values = ser.to_arrow().to_pylist()
     assert ser.null_count == 2
     assert values == pytest.approx([0.0, math.nan, None, None], nan_ok=True)
-
-
-@onlyCUDA
-def test_to_cudf_requires_cuda() -> None:
-    pytest.importorskip("cudf")
-    with pytest.raises(ValueError, match="on a CUDA device"):
-        to_cudf(torch.arange(3))

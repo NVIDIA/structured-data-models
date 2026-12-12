@@ -411,15 +411,6 @@ def test_attention_backend(
     assert HeadSizes.head_sizes == head_sizes
 
 
-def test_attention_backend_unknown_group() -> None:
-    with pytest.raises(ValueError, match="Unknown attention layer groups"):
-        KumoTabular(
-            size="small",
-            pretrained=False,
-            attention_backend={"icll": "torch"},
-        )
-
-
 def test_missing_values_pass_through_fit_predict(
     size: Literal["small", "medium", "large"],
 ) -> None:

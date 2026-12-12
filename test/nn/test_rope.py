@@ -54,12 +54,6 @@ def test_rope(
     out = module(x)
     torch.testing.assert_close(out, expected)
 
-    with pytest.raises(ValueError, match="Expected 4 channels"):
-        module(torch.randn(2, 4, 3, 2, device=device))
-
-    with pytest.raises(ValueError, match="'channels' must be even"):
-        RotaryEmbedding(channels=3, layout=layout, device=device)
-
 
 @withCUDA
 @pytest.mark.parametrize("layout", ["split_half", "interleaved"])

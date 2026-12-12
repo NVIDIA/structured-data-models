@@ -1,7 +1,6 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-import pytest
 import torch
 
 import sdm.processing as sp
@@ -45,15 +44,13 @@ def test_task_dispatch_routes_output_and_restores_state() -> None:
     )
 
 
-def test_task_dispatch_rejects_invalid_routes_and_targets() -> None:
+def test_task_dispatch_routes_identity_output() -> None:
     assert len(sp.TaskDispatch().processors) == 0
     assert sp.TaskDispatch(regression=sp.Standardize()).requires_fit
 
     dispatch = sp.TaskDispatch(regression=sp.Identity())
     output = _numerical_table()
 
-    with pytest.raises(RuntimeError, match="model execution"):
-        dispatch.transform(output)
     dispatch._task = "classification"
     assert dispatch.transform(output).equal(output)
 

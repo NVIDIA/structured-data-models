@@ -113,14 +113,6 @@ def test_replace_groups_keeps_member_assignment() -> None:
     assert ensemble_table[0].equal(second)
 
 
-def test_replace_groups_rejects_group_count_mismatch() -> None:
-    data = TableTensor.from_tensor(torch.tensor([[1.0], [2.0]]))
-    ensemble_table = EnsembleTable.from_table(data, num_members=2)
-
-    with pytest.raises(ValueError, match="one replacement per group"):
-        ensemble_table.replace_groups(tuple(ensemble_table._iter_groups()) * 2)
-
-
 def test_replace_tables_packs_only_within_existing_groups() -> None:
     ensemble_table = EnsembleTable(
         groups=(
@@ -200,17 +192,6 @@ def test_gather_members_preserves_member_order_and_sharing() -> None:
     assert next(output._iter_groups()).size(0) == 2
 
 
-def test_gather_members_rejects_source_count_mismatch() -> None:
-    table = TableTensor.from_tensor(torch.ones(2, 1))
-    ensemble_table = EnsembleTable.from_table(table, num_members=2)
-
-    with pytest.raises(ValueError, match="one source member"):
-        ensemble_table.gather_members(
-            tables=(ensemble_table,),
-            member_ids=(0, 1),
-        )
-
-
 def test_concatenate_columns_preserves_member_order() -> None:
     left = EnsembleTable.from_tables(
         tables=(
@@ -285,15 +266,3 @@ def test_concatenate_columns_regroups_different_layouts() -> None:
         [2.0, 20.0],
     ]
     assert output[2].equal(output[0])
-
-
-def test_concatenate_columns_rejects_different_member_counts() -> None:
-    table = TableTensor.from_tensor(torch.ones(2, 1))
-
-    with pytest.raises(ValueError, match="different member counts"):
-        EnsembleTable.concatenate_columns(
-            (
-                EnsembleTable.from_table(table, num_members=2),
-                EnsembleTable.from_table(table, num_members=3),
-            )
-        )

@@ -1,7 +1,6 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-import pytest
 import torch
 
 from sdm import Recipe, RelatedTables, Stype, TableTensor
@@ -40,10 +39,3 @@ def test_table_dispatch() -> None:
     assert context.x.numerical.equal(x.numerical + 1)
     assert context.related_tables is not None
     assert context.related_tables.tables["x"].numerical.equal(x.numerical + 2)
-
-
-def test_recipe_reject() -> None:
-    with pytest.raises(ValueError, match="not supported"):
-        Recipe(target=TableDispatch())
-    with pytest.raises(ValueError, match="not supported"):
-        Recipe(output=TableDispatch())

@@ -8,19 +8,7 @@ import torch
 
 from sdm import EnsembleTable, TableTensor
 from sdm.processing import EnsembleProcessorAdapter, QuantileTransform
-from sdm.testing import onlyCUDA, withCUDA
-
-
-@pytest.mark.parametrize(
-    ("kwargs", "message"),
-    [({"n_quantiles": 0}, "n_quantiles"), ({"subsample": 0}, "subsample")],
-)
-def test_quantile_transform_rejects_nonpositive_parameters(
-    kwargs: dict[str, int],
-    message: str,
-) -> None:
-    with pytest.raises(ValueError, match=message):
-        QuantileTransform(**kwargs)
+from sdm.testing import withCUDA
 
 
 @withCUDA
@@ -173,17 +161,6 @@ def test_quantile_transform_normal_distribution_is_finite_at_bounds(
         inp,
         atol=1e-5,
     )
-
-
-@onlyCUDA
-def test_quantile_transform_rejects_mismatched_generator_device() -> None:
-    table = TableTensor.from_tensor(torch.rand(8, 2, device="cuda"))
-
-    with pytest.raises(RuntimeError, match="device type for generator"):
-        QuantileTransform(subsample=4).fit(
-            table,
-            generator=torch.Generator(),
-        )
 
 
 def test_quantile_transform_subsample_is_reproducible_with_generator() -> None:

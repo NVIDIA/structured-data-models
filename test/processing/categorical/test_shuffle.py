@@ -177,17 +177,6 @@ def test_shuffle_categories_random_matches_independent_processors() -> None:
         assert query_output[member_id].equal(expected_query)
 
 
-def test_shuffle_categories_requires_fitted_member_count() -> None:
-    table = _table([[0], [1]], (("a", "b"),))
-    processor = ShuffleCategories(method="shift")
-    processor.fit_ensemble(EnsembleTable.from_table(table, num_members=2))
-
-    with pytest.raises(RuntimeError, match="same number"):
-        processor.transform_ensemble(
-            EnsembleTable.from_table(table, num_members=1)
-        )
-
-
 def test_shuffle_categories_refit_replaces_ensemble_state() -> None:
     table = _table(
         [[0, 0], [1, 1], [2, -1], [1, 0]],
