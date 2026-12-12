@@ -12,7 +12,7 @@ import torch
 from torch import Tensor
 from torch.nn import ModuleList
 
-from sdm.models.chronos3.block import GroupBlock, TimeBlock, pair_speeds
+from sdm.models.chronos3.block import GroupBlock, TimeBlock, _pair_speeds
 from sdm.nn import RMSNorm
 
 
@@ -34,7 +34,7 @@ class ICLBlock(torch.nn.Module):
         # Time attention rotates the first half of each head by position:
         self.register_buffer(
             "speeds",
-            pair_speeds(channels // num_heads, theta=10_000)[0::2].to(device),
+            _pair_speeds(channels // num_heads, theta=10_000)[0::2].to(device),
         )
         self.time_blocks = ModuleList(
             TimeBlock(

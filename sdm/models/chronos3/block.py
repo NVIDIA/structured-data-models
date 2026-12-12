@@ -16,11 +16,6 @@ from torch.nn import Linear, Sequential, SiLU
 from sdm.nn import LogScale, RMSNorm, TransformerBlock
 
 
-def pair_speeds(channels: int, theta: float) -> Tensor:  # noqa: D103
-    arange = torch.arange(0, channels, 2, dtype=torch.int64).float()
-    return 1.0 / (theta ** (arange / channels))
-
-
 class SeriesPhase(torch.nn.Module):
     """Per-series angles by which group attention rotates queries and keys.
 
@@ -44,7 +39,7 @@ class SeriesPhase(torch.nn.Module):
         )
         self.register_buffer(
             "speeds",
-            pair_speeds(channels // num_heads, theta)[1::2].to(device),
+            _pair_speeds(channels // num_heads, theta)[1::2].to(device),
         )
 
     def forward(
@@ -196,3 +191,8 @@ class GroupBlock(TransformerBlock):
         r""":meta private:"""  # noqa: D415
         length = max(query_length, key_value_length or 0)
         return 10 * length * element_size * self.attn.q_dim
+
+
+def _pair_speeds(channels: int, theta: float) -> Tensor:
+    arange = torch.arange(0, channels, 2, dtype=torch.int64).float()
+    return 1.0 / (theta ** (arange / channels))

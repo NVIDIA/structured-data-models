@@ -6,8 +6,8 @@ import math
 import torch
 from torch import Tensor
 
-from sdm.models.chronos3.block import pair_speeds
-from sdm.models.chronos3.head import quantile_increments
+from sdm.models.chronos3.block import _pair_speeds
+from sdm.models.chronos3.head import _quantile_increments
 
 
 def remap_ckpt(ckpt: dict[str, Tensor]) -> dict[str, Tensor]:  # noqa: D103
@@ -33,7 +33,7 @@ def remap_ckpt(ckpt: dict[str, Tensor]) -> dict[str, Tensor]:  # noqa: D103
                 ]
 
     device = out["reg_token"].device
-    speeds = pair_speeds(64, 10_000).to(device)
+    speeds = _pair_speeds(64, 10_000).to(device)
     # Upstream rotates the channel pairs (i, i + 32) of a head with even i by
     # time and with odd i by series phase. Reordering query and key channels
     # leaves attention unchanged and makes the rotated pairs lead, as pairs
@@ -85,5 +85,5 @@ def remap_ckpt(ckpt: dict[str, Tensor]) -> dict[str, Tensor]:  # noqa: D103
         out[f"{target}.mlp.3.weight"] = ckpt[f"{prefix}.2.mlp.wo.weight"]
 
     out["icl_block.speeds"] = speeds[0::2]
-    out["head.increments"] = quantile_increments().to(device)
+    out["head.increments"] = _quantile_increments().to(device)
     return out
