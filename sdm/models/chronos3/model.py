@@ -356,52 +356,57 @@ class _Chronos3(torch.nn.Module):
         constant = high == low
         loc = high.where(constant, loc)  # [..., V, 1]
         scale = scale.masked_fill(constant | (scale == 0), 1e-5)  # [..., V, 1]
-        values = ((context - loc) / scale).asinh()
-        future = ((query.float() - loc) / scale).asinh()
-
-        # Patch context and future with time indices and observation masks:
-        padding = -values.size(-1) % self.patch_size
-        values = F.pad(values, (padding, 0), value=torch.nan)
-        future = F.pad(
-            future,
-            (0, num_output_patches * self.patch_size - num_queries),
-            value=torch.nan,
-        )
-        x = torch.cat([values, future], dim=-1)
-        observed = ~x.isnan()
-        x = x.where(observed, 0.0)
-        time = torch.arange(
-            -values.size(-1),
-            future.size(-1),
-            device=x.device,
-            dtype=torch.float32,
-        )
-        time = (time / self.time_scale).expand_as(x)
-        x = torch.stack([time, x, observed.float()], dim=-2)
-        x = x.unflatten(-1, (-1, self.patch_size))  # [..., V, 3, N, P]
-        x = self.patch_embedding(x.transpose(-3, -2).flatten(-2))
-        num_patches = values.size(-1) // self.patch_size
-        patch_mask = (
-            observed[..., : values.size(-1)]
-            .unflatten(-1, (num_patches, self.patch_size))
-            .any(dim=-1)
-        )  # [..., V, N]
-
-        # Prepend two no-text tokens and a frame token, and insert [REG]:
         frame = self.frame_embedding(context, loc, scale)  # [..., V, C]
-        no_text = self.no_text_token.expand_as(frame)
-        reg = self.reg_token.expand_as(frame)
-        x = torch.cat(
+        context = ((context - loc) / scale).asinh()
+        query = ((query.float() - loc) / scale).asinh()
+
+        # Patch context and query with time indices and observation masks:
+        context_mask = ~context.isnan()
+        context = context.masked_fill(~context_mask, 0)
+        padding = -context.size(-1) % self.patch_size
+        context = F.pad(context, (padding, 0))
+        context = context.unflatten(-1, (-1, self.patch_size))
+        context_mask = F.pad(context_mask, (padding, 0))
+        context_mask = context_mask.unflatten(-1, (-1, self.patch_size))
+        num_patches = context.size(-2)
+        context_size = num_patches * self.patch_size
+
+        query_size = num_output_patches * self.patch_size
+        query = F.pad(query, (0, query_size - num_queries), value=torch.nan)
+        query_mask = ~query.isnan()
+        query = query.masked_fill(~query_mask, 0)
+        query = query.unflatten(-1, (num_output_patches, self.patch_size))
+        query_mask = query_mask.unflatten(
+            -1, (num_output_patches, self.patch_size)
+        )
+
+        time = torch.arange(
+            -context_size,
+            query_size,
+            device=context.device,
+            dtype=context.dtype,
+        )
+        time = (time / self.time_scale).view(-1, self.patch_size)
+
+        x = torch.cat([context, query], dim=-2)
+        mask = torch.cat([context_mask, query_mask], dim=-2)
+        time = time.expand_as(x)
+
+        x = torch.cat([time, x, mask.to(x.dtype)], dim=-1)
+        x = self.patch_embedding(x)
+
+        x = torch.cat(  # Prepend no-text and frame tokens, inject [REG]:
             [
-                no_text[..., None, :],
-                no_text[..., None, :],
+                self.no_text_token.expand(*x.size()[:-2], 2, -1),
                 frame[..., None, :],
                 x[..., :num_patches, :],
-                reg[..., None, :],
+                self.reg_token.expand(*x.size()[:-2], 1, -1),
                 x[..., num_patches:, :],
             ],
             dim=-2,
         )
+
+        patch_mask = context_mask.any(dim=-1)  # [..., V, N]
         keep = F.pad(patch_mask, (3, 1 + num_output_patches), value=True)
 
         # Prefix tokens sit just before the group's first observed patch, or
