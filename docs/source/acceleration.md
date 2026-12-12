@@ -97,13 +97,13 @@ Tabular models define two groups (exposed on `model.attention_groups`):
 ## Compiled Predictions
 
 An {py:class}`~sdm.models.ICLModel` can run its predictions compiled with {py:func}`torch.compile`.
-Compilation is opt-in: pass a {py:class}`~sdm.models.CompilationConfig` when creating the model.
+Compilation is opt-in: call `model.compile()` on the model before predicting (similar to {py:meth}`torch.nn.Module.compile`).
 
 ```python
 import sdm
-from sdm.models import CompilationConfig
 
-model = sdm.models.KumoTabular(compilation_config=CompilationConfig())
+model = sdm.models.KumoTabular(device="cuda")
+model.compile()
 model.fit(x_context, y_context)
 model.predict(x_query)  # Compiles on the first call.
 ```
@@ -116,11 +116,12 @@ They are supported by {py:class}`~sdm.models.KumoTabular`, {py:class}`~sdm.model
 ### Compile Once, Fit on Any Table
 
 The compiled model does not belong to the table it was compiled with.
-The numbers of context rows, query rows, and columns are dynamic, and the model sees tensors only, not the names of the columns or of the classes.
-You can therefore fit the same model on another dataset and predict without compiling again:
+The numbers of estimators, context rows, query rows, and columns are marked dynamic automatically, and the model sees tensors only, not the names of the columns or of the classes.
+You can therefore fit the same model on another dataset and predict without compiling again (see [`examples/tabular/compile_predict.py`](https://github.com/NVIDIA/structured-data-models/blob/main/examples/tabular/compile_predict.py)):
 
 ```python
-model = sdm.models.KumoTabular(compilation_config=CompilationConfig())
+model = sdm.models.KumoTabular(device="cuda")
+model.compile()
 
 model.fit(x_a, y_a)  # 300 rows, 30 columns, 2 classes
 model.predict(x_a_query)  # Compiles.
@@ -140,17 +141,16 @@ Only the neural network of a prediction that follows a fit runs compiled:
 | `model(x_context, y_context, x_query)`              | No       |
 | Training, and any prediction with gradients         | No       |
 
-Within a compiled prediction, preprocessing of the query still runs uncompiled.
-Copies of the model and models loaded from disk also predict uncompiled, as compiling is a runtime choice.
+Within a compiled prediction, preprocessing of the query still runs uncompiled, and queries with zero rows run uncompiled.
+For classification with more than 10 classes, {py:class}`~sdm.models.KumoTabular` reuses the compiled model via {py:class}`~sdm.models.ECOC`, whereas {py:class}`~sdm.models.TabICLv2` and {py:class}`~sdm.models.KumoRelational` run hierarchical classification uncompiled ({py:class}`~sdm.models.TabFM` supports at most 10 classes).
 
 ### Warm-Up
 
 The first prediction compiles the model, which takes from seconds to minutes.
-A later prediction only compiles again when it differs in more than the numbers of rows and columns:
+A later prediction only compiles again when it differs in more than the numbers of rows, columns, or estimators:
 
 - **Another task:** classification and regression each have their own model.
-- **One column or none:** PyTorch compiles separate code for sizes of zero and one, even if the size is dynamic; see [The Zero-One Specialization Problem](https://docs.pytorch.org/docs/stable/user_guide/torch_compiler/compile/dynamic_shapes_zero_one_specialization.html). Tables of two or more columns share one compiled model.
-- **More than 10 classes:** {py:class}`~sdm.models.KumoTabular` compiles them separately, while {py:class}`~sdm.models.TabICLv2` and {py:class}`~sdm.models.KumoRelational` run them uncompiled. {py:class}`~sdm.models.TabFM` supports at most 10 classes.
+- **Sizes of zero or one:** PyTorch compiles separate code for sizes of zero and one even when a dimension is dynamic (*e.g.*, tables with one column vs. two or more columns, or `estimator_batch_size=1` vs. `> 1`); see [The Zero-One Specialization Problem](https://docs.pytorch.org/docs/stable/user_guide/torch_compiler/compile/dynamic_shapes_zero_one_specialization.html). Single-row queries are padded internally, so queries of any positive row count share one compiled model.
 
 To keep compilation out of the predictions that matter, run each such case once beforehand on any table.
 Compiled code is tuned for the sizes it was compiled with, so warm up with a query of a realistic number of rows.
@@ -159,22 +159,11 @@ The [benchmarks](https://github.com/NVIDIA/structured-data-models/tree/main/benc
 
 ### Configuration
 
-{py:class}`~sdm.models.CompilationConfig` takes two optional settings:
-
-- `dynamic_dims` names the sizes that may change without compiling again. By default, these are all supported ones:
-
-  - `"rows"`: the number of context rows and the number of query rows
-  - `"columns"`: the number of columns
-
-  A size that is not named is fixed: the compiled code can be faster, but compiles again whenever that size changes.
-
-- `torch_compile_kwargs` are passed to {py:func}`torch.compile`, *e.g.*, `mode` or `options`.
+Pass any {py:func}`torch.compile` keyword arguments (*e.g.*, `mode`, `backend`, or `options`) directly to `model.compile()`:
 
 ```python
-model = sdm.models.KumoTabular(
-    compilation_config=CompilationConfig(
-        dynamic_dims=("rows",),
-        torch_compile_kwargs={"mode": "max-autotune-no-cudagraphs"},
-    )
-)
+model = sdm.models.KumoTabular(device="cuda")
+model.compile(mode="max-autotune-no-cudagraphs")
 ```
+
+By default, SDM passes `dynamic=False` (so only the marked estimator, row, and column dimensions are dynamic), `isolate_recompiles=True`, and—when using the default Inductor backend without an explicit `mode`—`options={"allow_buffer_reuse": False}`.
