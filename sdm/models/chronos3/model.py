@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import copy
 import math
 from collections.abc import Mapping
 from typing import Any, ClassVar, cast
@@ -27,7 +28,7 @@ from sdm.models.chronos3.ckpt import remap_ckpt
 from sdm.models.chronos3.frame import FrameEmbedding
 from sdm.models.chronos3.head import QUANTILES, QuantileHead
 from sdm.models.chronos3.icl import ICLBlock
-from sdm.models.chronos3.recipe import default_recipe
+from sdm.models.chronos3.recipe import default_recipe, default_window_recipe
 from sdm.nn import ResidualMLP, RevIN
 from sdm.tensor.table import TableSchema
 
@@ -89,6 +90,10 @@ class Chronos3(ICLModel):
         super().__init__(task=Task.regression)
 
         self.model = _Chronos3(device="meta" if pretrained else device)
+        #: The steps applied to each forecast window: to the context and query
+        #: of the window, and to the model outputs before the target steps
+        #: are inverted.
+        self.window_recipe = default_window_recipe()
 
         if pretrained:
             self._load_from_pretrained(device)
@@ -224,13 +229,8 @@ class Chronos3(ICLModel):
             query[..., y.size(-1) + x_context_only.size(-1) :, :] = (
                 x_query.numerical.transpose(-2, -1)
             )
-            shape = context.size()[:-1]
-            if cross_learning:
-                context = context.flatten(0, -2)
-                query = query.flatten(0, -2)
-            out = self.model(context, query)  # [..., C, Q, R_query]
-            if cross_learning:
-                out = out.unflatten(-3, shape)
+            sizes = (y.size(-1), x_context_only.size(-1), x_context.size(-1))
+            out = self._rollout(context, query, sizes, cross_learning)
             out = out[..., : y.size(-1), :, :].movedim(-1, -3).flatten(-2)
 
         return TableTensor(
@@ -243,6 +243,125 @@ class Chronos3(ICLModel):
             },
             numerical=out,
         )
+
+    def _rollout(
+        self,
+        context: Tensor,  # [..., C, R_context]
+        query: Tensor,  # [..., C, R_query]
+        sizes: tuple[int, int, int],
+        cross_learning: bool,
+    ) -> Tensor:  # [..., C, Q, R_query]
+        # Cross-learning groups the series of all batch dimensions, but keeps
+        # rollout paths apart:
+        batch_dims = context.dim() - 2 if cross_learning else 0
+        patch_size = self.model.patch_size
+        prediction_size = remaining = query.size(-1)
+        num_output_patches = min(
+            math.ceil(remaining / patch_size), self.model.max_output_patches
+        )
+        out = self._window(
+            context, query, sizes, num_output_patches, batch_dims
+        )
+        remaining -= out.size(-1)
+        outs = [out]
+
+        # Roll out nine quantile paths as separate groups:
+        num_paths = 9
+        paths = [QUANTILES.index(i / 10) for i in range(1, 10)]
+        if remaining > 0:
+            context, query = (
+                t.unsqueeze(-3).expand(*t.size()[:-2], num_paths, *t.size()[-2:])
+                for t in (context, query)
+            )
+
+        while remaining > 0:
+            out = out[..., paths, :].transpose(-3, -2)  # [..., 9, C, R]
+            known = query[..., : out.size(-1)]
+            out = out.where(known.isnan(), known)
+            context = torch.cat([context, out], dim=-1)
+            context = context[..., -self.model.context_length :]
+            query = query[..., out.size(-1) :]
+
+            num_output_patches = min(
+                math.ceil(remaining / patch_size),
+                self.model.max_output_patches,
+            )
+            out = self._window(
+                context, query, sizes, num_output_patches, batch_dims
+            )
+            out = out.transpose(-4, -3).flatten(-3, -2)  # [..., C, 9 * Q, R]
+            out = rollout_quantiles(out, QUANTILES)
+            outs.append(out)
+            remaining -= out.size(-1)
+
+        return torch.cat(outs, dim=-1)[..., :prediction_size]
+
+    def _window(
+        self,
+        context: Tensor,  # [..., C, R_context]
+        query: Tensor,  # [..., C, R_query]
+        sizes: tuple[int, int, int],
+        num_output_patches: int,
+        batch_dims: int,
+    ) -> Tensor:  # [..., C, Q, num_output_patches * patch_size]
+        # Targets, past-only and known covariates run through the window
+        # recipe separately, each with its own fitted state:
+        context = context[..., -self.model.context_length :]
+        query = query[..., : num_output_patches * self.model.patch_size]
+        processors = [
+            copy.deepcopy(self.window_recipe.target),
+            copy.deepcopy(self.window_recipe.features),
+            copy.deepcopy(self.window_recipe.features),
+        ]
+        contexts, queries = [], []
+        for processor, c, q in zip(
+            processors,
+            context.split(sizes, dim=-2),
+            query.split(sizes, dim=-2),
+            strict=True,
+        ):
+            if c.size(-2) > 0:
+                c = processor.fit_transform(_table(c.transpose(-2, -1)))
+                q = processor.transform(_table(q.transpose(-2, -1)))
+                c, q = (t.numerical.transpose(-2, -1) for t in (c, q))
+            contexts.append(c)
+            queries.append(q)
+
+        raw = context
+        context, query = torch.cat(contexts, -2), torch.cat(queries, -2)
+        paths = context.dim() - 2 - batch_dims
+        shape = context.size()[:batch_dims] + context.size()[-2:-1]
+        if batch_dims > 0:  # Move rollout paths first, merge batch and series:
+            raw, context, query = (
+                t.movedim(
+                    tuple(range(batch_dims)),
+                    tuple(range(paths, paths + batch_dims)),
+                ).flatten(paths, -2)
+                for t in (raw, context, query)
+            )
+        out = self.model(context, query, raw, num_output_patches)
+        if batch_dims > 0:
+            out = out.unflatten(paths, shape).movedim(
+                tuple(range(paths, paths + batch_dims)),
+                tuple(range(batch_dims)),
+            )  # [..., C, Q, R]
+
+        # Decode and invert the outputs of each group:
+        outs = []
+        for processor, o in zip(processors, out.split(sizes, dim=-3), strict=True):
+            if o.size(-3) > 0:
+                o = o.movedim(-1, -3).flatten(-2)  # [..., R, K * Q]
+                o = self.window_recipe.output.transform(_table(o))
+                o = processor.inverse_transform(o).numerical
+                o = o.unflatten(-1, (-1, len(QUANTILES))).movedim(-3, -1)
+            outs.append(o)
+        return torch.cat(outs, dim=-3)
+
+
+def _table(values: Tensor) -> TableTensor:  # [..., R, D]
+    return TableTensor.from_tensor(
+        values, columns=[f"c{i}" for i in range(values.size(-1))]
+    )
 
 
 class _Chronos3(torch.nn.Module):
@@ -304,67 +423,16 @@ class _Chronos3(torch.nn.Module):
         self,
         context: Tensor,  # [..., C, R_context]
         query: Tensor,  # [..., C, R_query]
-    ) -> Tensor:  # [..., C, Q, R_query]
-        prediction_size = remaining = query.size(-1)
-        num_output_patches = min(
-            math.ceil(remaining / self.patch_size),
-            self.max_output_patches,
-        )
-        out = self._predict(context, query, num_output_patches)
-        remaining -= out.size(-1)
-        outs = [out]
-
-        # Roll out nine quantile paths as separate groups:
-        num_paths = 9
-        paths = [QUANTILES.index(i / 10) for i in range(1, 10)]
-        if remaining > 0:
-            context = context.unsqueeze(-3).expand(
-                *context.size()[:-2], num_paths, *context.size()[-2:]
-            )
-            query = query.unsqueeze(-3).expand(
-                *query.size()[:-2], num_paths, *query.size()[-2:]
-            )
-
-        while remaining > 0:
-            out = out[..., paths, :].transpose(-3, -2)  # [..., 9, C, R]
-            known = query[..., : out.size(-1)]
-            out = out.where(known.isnan(), known)
-            context = torch.cat([context, out], dim=-1)
-            context = context[..., -self.context_length :]
-            query = query[..., out.size(-1) :]
-
-            num_output_patches = min(
-                math.ceil(remaining / self.patch_size),
-                self.max_output_patches,
-            )
-            out = self._predict(context, query, num_output_patches)
-            out = out.transpose(-4, -3).flatten(-3, -2)  # [..., C, 9 * Q, R]
-            out = rollout_quantiles(out, QUANTILES)
-            outs.append(out)
-            remaining -= out.size(-1)
-
-        return torch.cat(outs, dim=-1)[..., :prediction_size]
-
-    def _predict(
-        self,
-        context: Tensor,  # [..., C, R_context]
-        query: Tensor,  # [..., C, R_query]
+        raw: Tensor,  # [..., C, R_context]
         num_output_patches: int,
     ) -> Tensor:  # [..., C, Q, num_output_patches * patch_size]
+        """The quantiles of one forecast window.
 
-        # Normalize each series by its observed context values:
-        context = context[..., -self.context_length :].float()
-        loc, scale = (t.float() for t in RevIN.stats(context, correction=0))
-        # Constant series normalize to exactly zero:
-        observed = ~context.isnan()
-        high = context.where(observed, -torch.inf).amax(dim=-1, keepdim=True)
-        low = context.where(observed, torch.inf).amin(dim=-1, keepdim=True)
-        constant = high == low
-        loc = high.where(constant, loc)  # [..., C, 1]
-        scale = scale.masked_fill(constant | (scale == 0), 1e-5)  # [..., C, 1]
-        frame = self.frame_embedding(context, loc, scale)  # [..., C, D]
-        context = ((context - loc) / scale).asinh()
-        query = ((query.float() - loc) / scale).asinh()
+        ``context`` and ``query`` are the preprocessed values, and ``raw`` the
+        original context values.
+        """
+        loc, scale = _stats(raw.float())
+        frame = self.frame_embedding(raw.float(), loc, scale)  # [..., C, D]
 
         # Patch context and query with time indices and observation masks:
         context_mask = ~context.isnan()
@@ -442,6 +510,16 @@ class _Chronos3(torch.nn.Module):
             context=slice(3, 3 + num_patches),
             num_output_patches=num_output_patches,
         )
-        out = self.head(x)  # [..., C, Q, N_out * P]
-        out = out.sinh() * scale[..., None] + loc[..., None]
-        return out.cummax(dim=-2).values
+        return self.head(x)  # [..., C, Q, N_out * P]
+
+
+def _stats(
+    context: Tensor,  # [..., C, R]
+) -> tuple[Tensor, Tensor]:  # [..., C, 1]
+    # Mean and scale of each series, constant series centered at their value:
+    loc, scale = (t.float() for t in RevIN.stats(context, correction=0))
+    observed = ~context.isnan()
+    high = context.where(observed, -torch.inf).amax(dim=-1, keepdim=True)
+    low = context.where(observed, torch.inf).amin(dim=-1, keepdim=True)
+    constant = high == low
+    return high.where(constant, loc), scale.masked_fill(constant | (scale == 0), 1e-5)

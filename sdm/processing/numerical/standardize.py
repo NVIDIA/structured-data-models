@@ -23,6 +23,8 @@ class Standardize(Processor, InvertibleMixin):
 
     Args:
         eps: Value added to each fitted standard deviation.
+        zero_scale: Scale of constant columns, which are centered exactly at
+            their value.
     """
 
     handles_stypes = (Stype.numerical,)
@@ -31,11 +33,12 @@ class Standardize(Processor, InvertibleMixin):
     mean: Tensor
     scale: Tensor
 
-    def __init__(self, *, eps: float = 0.0) -> None:
+    def __init__(self, *, eps: float = 0.0, zero_scale: float = 1.0) -> None:
         super().__init__()
         if eps < 0:
             raise ValueError("epsilon must be non-negative.")
         self.eps = eps
+        self.zero_scale = zero_scale
         self.register_buffer("mean", torch.empty(0))
         self.register_buffer("scale", torch.empty(0))
 
@@ -75,8 +78,16 @@ class Standardize(Processor, InvertibleMixin):
 
         self._set_buffer("scale", var.sqrt())
         if self.eps == 0:
-            mask = _constant_feature_mask(var, self.mean, num_samples=count)
-            self.scale[mask] = 1.0
+            if self.zero_scale != 1.0:  # Constant only if all values agree:
+                values = table.numerical.masked_fill(~finite, torch.nan)
+                high = values.masked_fill(~finite, -torch.inf).amax(-2, True)
+                low = values.masked_fill(~finite, torch.inf).amin(-2, True)
+                mask = (high == low) | (self.scale == 0)
+                self.mean.copy_(high.where(high == low, self.mean))
+                self.scale[mask] = self.zero_scale
+            else:
+                mask = _constant_feature_mask(var, self.mean, count)
+                self.scale[mask] = 1.0
         else:
             self.scale.add_(self.eps)
 
