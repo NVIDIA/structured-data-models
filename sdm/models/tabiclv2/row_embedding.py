@@ -15,12 +15,12 @@ import torch
 from torch import Tensor
 from torch.nn import Embedding, LayerNorm, ModuleList, Parameter
 
+from sdm._offload import _ColumnStep, _HostWorkspace, _RowStep, run_passes
 from sdm.cache import Cache, KVCacheEntry
 from sdm.models.tabiclv2.block import TabICLv2TransformerBlock
 from sdm.nn import InducedTransformerBlock, RotaryEmbedding
 from sdm.nn.attention_backend import AttentionBackend, _output_dtype
 from sdm.nn.linear import Linear
-from sdm.offload import HostWorkspace, Site, Step, run_passes
 
 
 class RowEmbedding(torch.nn.Module):
@@ -112,7 +112,7 @@ class RowEmbedding(torch.nn.Module):
         num_classes: int | None = None,
         cache: Cache | None = None,
         generator: torch.Generator | None = None,
-        offload: HostWorkspace | None = None,
+        workspace: _HostWorkspace | None = None,
     ) -> Tensor:  # [..., R, K * D]
         *B, R, C = x.size()
         R_train = y.size(-1)
@@ -136,14 +136,14 @@ class RowEmbedding(torch.nn.Module):
             if y.numel() > 0:
                 y = _mixed_radix_digits(y, bases)  # [F, ..., R_train]
 
-        if offload is not None:
+        if workspace is not None:
             out = self._forward_offload(
                 x=x,
                 y=y,
                 group=index,
                 num_digits=num_digits,
                 cache=cache,
-                workspace=offload,
+                workspace=workspace,
             )
             return self.norm(out).view(*B, R, K * D)
 
@@ -261,7 +261,7 @@ class RowEmbedding(torch.nn.Module):
         group: Tensor,  # [C, G]
         num_digits: int,
         cache: Cache | None,
-        workspace: HostWorkspace,
+        workspace: _HostWorkspace,
     ) -> Tensor:  # [..., R, K, D]
         *B, R, C = x.size()
         R_train = y.size(-1)
@@ -307,7 +307,7 @@ class RowEmbedding(torch.nn.Module):
             )
 
         col_layers = cast(Sequence[InducedTransformerBlock], self.col_layers)
-        program: list[Step | Site] = [embed]
+        program: list[_RowStep | _ColumnStep] = [embed]
         program += [(col_layer, slice(K, None)) for col_layer in col_layers]
         program += [readout_step, *(partial(row_step, i) for i in range(L))]
 
@@ -322,10 +322,12 @@ class RowEmbedding(torch.nn.Module):
             workspace=workspace,
             return_key_value=cache is not None and cache.is_recording,
         )
-        if cache is not None and entries is not None:
+        if cache is not None:
             for i, entry in enumerate(entries):
                 if F > 1:  # `[..., F, C, I, H, D]` -> `[F, ..., C, I, H, D]`
-                    entry = entry._apply_tensor(lambda t: t.movedim(len(B), 0))
+                    entry = entry._apply_tensor(
+                        lambda t: t.movedim(len(B), 0).contiguous()
+                    )
                 # `[E, C, I, H, D]`
                 cache._record(
                     f"row_embedding.col_layer{i}",

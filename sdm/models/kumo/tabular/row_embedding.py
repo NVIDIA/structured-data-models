@@ -3,7 +3,6 @@
 
 # ruff: noqa: D101, D102
 
-import math
 from collections.abc import Sequence
 from functools import partial
 from typing import Any, cast
@@ -12,6 +11,7 @@ import torch
 from torch import Tensor
 from torch.nn import Embedding, Linear, ModuleList, Parameter
 
+from sdm._offload import _ColumnStep, _HostWorkspace, _RowStep, run_passes
 from sdm.cache import Cache, KVCacheEntry
 from sdm.models.kumo.tabular.block import KumoTabularTransformerBlock
 from sdm.models.kumo.tabular.cell_embedding import CellEmbedding
@@ -23,7 +23,6 @@ from sdm.nn import (
     RotaryEmbedding,
 )
 from sdm.nn.attention_backend import AttentionBackend, _output_dtype
-from sdm.offload import HostWorkspace, Site, Step, run_passes
 
 
 class RowEmbedding(torch.nn.Module):
@@ -124,16 +123,16 @@ class RowEmbedding(torch.nn.Module):
         cache: Cache | None = None,
         num_columns: Tensor | None = None,
         train_size: Tensor | None = None,
-        offload: HostWorkspace | None = None,
+        workspace: _HostWorkspace | None = None,
     ) -> Tensor:  # [..., R, K * D]
 
-        if offload is not None:
+        if workspace is not None:
             out = self._forward_offload(
                 x=x,
                 y=y,
                 categorical_mask=categorical_mask,
                 cache=cache,
-                workspace=offload,
+                workspace=workspace,
             )
             return self.norm(out).flatten(-2)
 
@@ -157,22 +156,13 @@ class RowEmbedding(torch.nn.Module):
                 cache=cache,
             )  # [..., R, C, D]
         else:
-            dtype = _output_dtype(x)
-            try:
-                buffer = torch.empty(
-                    (*B, R, K + C, D),
-                    device=x.device,
-                    dtype=dtype,
-                )
-            except torch.OutOfMemoryError as error:
-                if cache is None or not cache.is_replaying:
-                    nbytes = math.prod(B) * R * (K + C) * D * dtype.itemsize
-                    error.add_note(
-                        "The per-row activations of the context need "
-                        f"{nbytes / 2**30:.1f} GiB. Pass offload=True to fit "
-                        "or to the one-shot call to keep them in host memory."
-                    )
-                raise
+            buffer = torch.empty(
+                (*B, R, K + C, D),
+                device=x.device,
+                dtype=torch.get_autocast_dtype(x.device.type)
+                if torch.is_autocast_enabled(x.device.type)
+                else x.dtype,
+            )
             buffer[..., :K, :] = self.readout_token.to(buffer.dtype)
             x = self.cell_embedding(
                 x=x,
@@ -274,7 +264,7 @@ class RowEmbedding(torch.nn.Module):
         y: Tensor,  # [..., R_train]
         categorical_mask: Tensor,  # [..., C]
         cache: Cache | None,
-        workspace: HostWorkspace,
+        workspace: _HostWorkspace,
     ) -> Tensor:  # [..., R, K, D]
         *B, R, C = x.size()
         R_train = y.size(-1)
@@ -282,7 +272,7 @@ class RowEmbedding(torch.nn.Module):
         D = self.channels
         L = len(self.row_blocks)
         readout = x.new_empty((*B, R, K, D), dtype=_output_dtype(x))
-        impute_mean = self.cell_embedding.impute_mean(
+        context_mean = self.cell_embedding.context_mean(
             x=x,
             train_size=R_train,
             cache=cache,
@@ -295,7 +285,7 @@ class RowEmbedding(torch.nn.Module):
             self.cell_embedding(
                 x=x[index][rows],
                 categorical_mask=categorical_mask[index],
-                impute_mean=impute_mean[index],
+                context_mean=context_mean[index],
                 batch_size_limit="auto",
                 out=tokens[:, K:, :],
             )
@@ -318,7 +308,7 @@ class RowEmbedding(torch.nn.Module):
             )
 
         col_blocks = cast(Sequence[InducedTransformerBlock], self.col_blocks)
-        program: list[Step | Site] = [embed]
+        program: list[_RowStep | _ColumnStep] = [embed]
         for i, col_block in enumerate(col_blocks):
             program += [(col_block, slice(K, None)), partial(row_step, i)]
 
@@ -333,7 +323,7 @@ class RowEmbedding(torch.nn.Module):
             workspace=workspace,
             return_key_value=cache is not None and cache.is_recording,
         )
-        if cache is not None and entries is not None:
+        if cache is not None:
             for i, entry in enumerate(entries):
                 # `[E, C, I, H, D]`
                 cache._record(

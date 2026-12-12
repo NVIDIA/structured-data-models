@@ -32,12 +32,12 @@ from torch.nn import (
     Sequential,
 )
 
+from sdm._offload import _ColumnStep, _HostWorkspace, _RowStep, run_passes
 from sdm.cache import Cache, KVCacheEntry
 from sdm.models.tabfm.block import TabFMTransformerBlock
 from sdm.models.tabfm.cell_embedding import CellEmbedding
 from sdm.nn import InducedTransformerBlock, RMSNorm, RotaryEmbedding
 from sdm.nn.attention_backend import AttentionBackend, _output_dtype
-from sdm.offload import HostWorkspace, Site, Step, run_passes
 
 
 class RowEmbedding(torch.nn.Module):
@@ -149,16 +149,16 @@ class RowEmbedding(torch.nn.Module):
         categorical_mask: Tensor,  # [..., C]
         *,
         cache: Cache | None = None,
-        offload: HostWorkspace | None = None,
+        workspace: _HostWorkspace | None = None,
     ) -> Tensor:  # [..., R, K * D]
 
-        if offload is not None:
+        if workspace is not None:
             return self._forward_offload(
                 x=x,
                 y=y,
                 categorical_mask=categorical_mask,
                 cache=cache,
-                workspace=offload,
+                workspace=workspace,
             ).flatten(-2)
 
         *B, R, C = x.size()
@@ -271,7 +271,7 @@ class RowEmbedding(torch.nn.Module):
         y: Tensor,  # [..., R_train]
         categorical_mask: Tensor,  # [..., C]
         cache: Cache | None,
-        workspace: HostWorkspace,
+        workspace: _HostWorkspace,
     ) -> Tensor:  # [..., R, K, D]
         *B, R, C = x.size()
         R_train = y.size(-1)
@@ -327,7 +327,7 @@ class RowEmbedding(torch.nn.Module):
             out = readout[index][rows] if i == last[0] else tokens
             out.copy_(self.row_norms[i](out))
 
-        program: list[Step | Site] = [embed]
+        program: list[_RowStep | _ColumnStep] = [embed]
         for i, layers in enumerate(self.col_blocks):
             col_layers = cast(Sequence[InducedTransformerBlock], layers)
             columns = slice(K if i == 0 else 0, None)
@@ -349,7 +349,7 @@ class RowEmbedding(torch.nn.Module):
             workspace=workspace,
             return_key_value=cache is not None and cache.is_recording,
         )
-        if cache is not None and entries is not None:
+        if cache is not None:
             layers = [
                 (i, j)
                 for i, col_layers in enumerate(self.col_blocks)

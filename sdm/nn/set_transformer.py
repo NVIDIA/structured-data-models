@@ -165,10 +165,9 @@ class InducedTransformerBlock(torch.nn.Module):
             out=out,
         )  # [..., Q, C]
 
-    def _partial_induce(
+    def _accumulate(
         self,
         key_value: Tensor,  # [..., KV, C]
-        state: _AttentionState | None,  # [..., M, Hq, C // Hq]
         *,
         key_len: int,
         batch_size_limit: int | Literal["auto"] | None = None,
@@ -183,49 +182,37 @@ class InducedTransformerBlock(torch.nn.Module):
                 key_value_length=key_value.size(-2),
             )
         if batch_size_limit is None or batch_size <= batch_size_limit:
-            return self.inducing_block._partial(
+            return self.inducing_block._accumulate(
                 query=self.inducing_points,  # [M, C]
                 key_value=key_value,  # [..., KV, C]
-                state=state,  # [..., M, Hq, C // Hq]
                 key_len=key_len,
             )
 
         key_value = key_value.flatten(0, -3)  # [B, KV, C]
-        if state is not None:
-            state = _AttentionState(
-                out=state.out.flatten(0, -4),  # [B, M, Hq, C // Hq]
-                lse=state.lse.flatten(0, -3),  # [B, M, Hq]
-            )
-        flat_state: _AttentionState | None = None
+        state: _AttentionState | None = None
         for start in range(0, batch_size, batch_size_limit):
             end = start + batch_size_limit
-            chunk = self.inducing_block._partial(
+            chunk = self.inducing_block._accumulate(
                 query=self.inducing_points,  # [M, C]
                 key_value=key_value[start:end],  # [b, KV, C]
-                state=None
-                if state is None
-                else _AttentionState(
-                    out=state.out[start:end],
-                    lse=state.lse[start:end],
-                ),
                 key_len=key_len,
             )  # [b, M, Hq, C // Hq]
-            if flat_state is None:
-                flat_state = _AttentionState._make(
+            if state is None:
+                state = _AttentionState._make(
                     t.new_empty(batch_size, *t.size()[1:]) for t in chunk
                 )
-            flat_state.out[start:end] = chunk.out
-            flat_state.lse[start:end] = chunk.lse
-        assert flat_state is not None
+            state.out[start:end] = chunk.out
+            state.lse[start:end] = chunk.lse
+        assert state is not None
         return _AttentionState._make(
-            t.unflatten(0, batch_shape) for t in flat_state
+            t.unflatten(0, batch_shape) for t in state
         )
 
-    def _finish_induce(
+    def _finish(
         self,
         state: _AttentionState,  # [..., M, Hq, C // Hq]
         *,
-        return_key_value: Literal[True, "temporary"] = True,
+        return_key_value: Literal[True, "temporary"],
     ) -> KVCacheEntry:  # [..., M, Hkv, C // Hq]
         induced = self.inducing_block._finish(
             query=self.inducing_points,  # [M, C]

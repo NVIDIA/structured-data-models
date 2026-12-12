@@ -27,6 +27,7 @@ from torch import Tensor
 from torch.nn import ModuleDict
 
 from sdm import Recipe, RelatedTables, Stype, TableTensor, Task, TaskLike
+from sdm._offload import _HostWorkspace
 from sdm.cache import Cache
 from sdm.models._huggingface import download_checkpoint
 from sdm.models.base import CompilationConfig, ICLModel
@@ -35,7 +36,6 @@ from sdm.models.tabfm.icl import ICLBlock
 from sdm.models.tabfm.recipe import default_recipe
 from sdm.models.tabfm.row_embedding import RowEmbedding
 from sdm.nn.attention_backend import AttentionBackend, _per_group
-from sdm.offload import HostWorkspace
 
 
 class TabFM(ICLModel):
@@ -95,7 +95,6 @@ class TabFM(ICLModel):
     supports_multi_target: ClassVar[bool] = False
     supports_context_only_columns: ClassVar[bool] = False
     supports_related_tables: ClassVar[bool] = False
-    supports_offload: ClassVar[bool] = True
     attention_groups: ClassVar[tuple[str, ...]] = ("icl", "row_embedding")
 
     paper: ClassVar[str] = "https://arxiv.org/abs/2609.37959"
@@ -202,7 +201,7 @@ class TabFM(ICLModel):
         generator: torch.Generator | None,
         *,
         categorical_mask: Tensor,
-        offload: HostWorkspace | None = None,
+        workspace: _HostWorkspace | None = None,
         **kwargs: Any,
     ) -> TableTensor:  # [..., R_query, num_classes or 1]
 
@@ -239,13 +238,12 @@ class TabFM(ICLModel):
 
         models = self._models_to_run(cache)
         task = Task.classification if classes is not None else Task.regression
-        model_kwargs = {} if offload is None else {"offload": offload}
         out = models[task](
             x=x,
             y=y,
             categorical_mask=categorical_mask,
             cache=cache,
-            **model_kwargs,
+            workspace=workspace,
         )
 
         if classes is None:
@@ -320,13 +318,13 @@ class _TabFM(torch.nn.Module):
         categorical_mask: Tensor,  # [..., C]
         *,
         cache: Cache | None = None,
-        offload: HostWorkspace | None = None,
+        workspace: _HostWorkspace | None = None,
     ) -> Tensor:  # [..., R_test, 1 or num_classes]
         x = self.row_embedding(
             x,
             y,
             categorical_mask,
             cache=cache,
-            offload=offload,
+            workspace=workspace,
         )
         return self.icl_block(x, y, cache=cache)

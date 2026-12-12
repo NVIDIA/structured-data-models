@@ -37,7 +37,7 @@ class CellEmbedding(TabFMCellEmbedding):
             dtype=dtype,
         )
 
-    def impute_mean(
+    def context_mean(
         self,
         x: Tensor,  # [..., R, C]
         train_size: int | Tensor | None,
@@ -72,7 +72,7 @@ class CellEmbedding(TabFMCellEmbedding):
         categorical_mask: Tensor,  # [..., C]
         *,
         train_size: int | Tensor | None = None,
-        impute_mean: Tensor | None = None,  # [..., 1, C]
+        context_mean: Tensor | None = None,  # [..., 1, C]
         num_columns: Tensor | None = None,  # [...]
         cache: Cache | None = None,
         batch_size_limit: int | Literal["auto"] | None = None,
@@ -80,10 +80,10 @@ class CellEmbedding(TabFMCellEmbedding):
     ) -> Tensor:  # [..., R, C, D]
         missing = x.isnan()
 
-        if impute_mean is None:
-            impute_mean = self.impute_mean(x, train_size, cache=cache)
+        if context_mean is None:
+            context_mean = self.context_mean(x, train_size, cache=cache)
 
-        x = torch.where(missing, impute_mean, x)
+        x = torch.where(missing, context_mean, x)
 
         return super().forward(
             x,
