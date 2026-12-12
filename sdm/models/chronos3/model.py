@@ -345,10 +345,6 @@ class _Chronos3(torch.nn.Module):
         query = query[..., : self.max_output_patches * self.patch_size]
         num_queries = query.size(-1)
         num_output_patches = math.ceil(num_queries / self.patch_size)
-        shape = context.size()[:-1]
-        context = context.reshape(-1, *context.shape[-2:])  # [G, V, R_context]
-        query = query.reshape(-1, *query.shape[-2:])  # [G, V, R_query]
-        num_groups, num_series = context.shape[:2]
 
         # Normalize each series by its observed context values:
         context = context[..., -self.context_length :].float()
@@ -358,8 +354,8 @@ class _Chronos3(torch.nn.Module):
         high = context.where(observed, -torch.inf).amax(dim=-1, keepdim=True)
         low = context.where(observed, torch.inf).amin(dim=-1, keepdim=True)
         constant = high == low
-        loc = high.where(constant, loc)  # [G, V, 1]
-        scale = scale.masked_fill(constant | (scale == 0), 1e-5)  # [G, V, 1]
+        loc = high.where(constant, loc)  # [..., V, 1]
+        scale = scale.masked_fill(constant | (scale == 0), 1e-5)  # [..., V, 1]
         values = ((context - loc) / scale).asinh()
         future = ((query.float() - loc) / scale).asinh()
 
@@ -382,17 +378,17 @@ class _Chronos3(torch.nn.Module):
         )
         time = (time / self.time_scale).expand_as(x)
         x = torch.stack([time, x, observed.float()], dim=-2)
-        x = x.unflatten(-1, (-1, self.patch_size))  # [G, V, 3, N, P]
+        x = x.unflatten(-1, (-1, self.patch_size))  # [..., V, 3, N, P]
         x = self.patch_embedding(x.transpose(-3, -2).flatten(-2))
         num_patches = values.size(-1) // self.patch_size
         patch_mask = (
             observed[..., : values.size(-1)]
             .unflatten(-1, (num_patches, self.patch_size))
             .any(dim=-1)
-        )  # [G, V, N]
+        )  # [..., V, N]
 
         # Prepend two no-text tokens and a frame token, and insert [REG]:
-        frame = self.frame_embedding(context, loc, scale)  # [G, V, C]
+        frame = self.frame_embedding(context, loc, scale)  # [..., V, C]
         no_text = self.no_text_token.expand_as(frame)
         reg = self.reg_token.expand_as(frame)
         x = torch.cat(
@@ -410,18 +406,18 @@ class _Chronos3(torch.nn.Module):
 
         # Prefix tokens sit just before the group's first observed patch, or
         # before its last patch if none is observed:
-        first = patch_mask.int().argmax(dim=-1)  # [G, V]
+        first = patch_mask.int().argmax(dim=-1)  # [..., V]
         first = first.where(patch_mask.any(dim=-1), num_patches).amin(dim=-1)
-        anchor = (first.clamp(max=num_patches - 1) - 1)[:, None, None]
+        anchor = first.clamp(max=num_patches - 1) - 1  # [...]
         num_positions = num_patches + 1 + num_output_patches
         pos = torch.arange(num_positions, device=x.device)
         pos = torch.cat(
             [
-                anchor.expand(-1, num_series, 3),
-                pos.expand(num_groups, num_series, -1),
+                anchor[..., None, None].expand(*patch_mask.shape[:-1], 3),
+                pos.expand(*patch_mask.shape[:-1], -1),
             ],
             dim=-1,
-        )
+        )  # [..., V, S]
 
         # Logarithmic query scaling by the attended keys except forecasts:
         time_len = keep[..., :-num_output_patches].sum(dim=-1)
@@ -434,7 +430,6 @@ class _Chronos3(torch.nn.Module):
             context=slice(3, 3 + num_patches),
             num_queries=num_output_patches,
         )
-        out = self.head(x)  # [G, V, Q, N_out * P]
+        out = self.head(x)  # [..., V, Q, N_out * P]
         out = out.sinh() * scale[..., None] + loc[..., None]
-        out = out.cummax(dim=-2).values[..., :num_queries]
-        return out.reshape(*shape, *out.shape[-2:])
+        return out.cummax(dim=-2).values[..., :num_queries]

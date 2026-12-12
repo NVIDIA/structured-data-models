@@ -168,11 +168,11 @@ class GroupBlock(TransformerBlock):
 
     def rotation(
         self,
-        x: Tensor,  # [G, V, N, C]
-        mask: Tensor,  # [G, V, N] (bool)
+        x: Tensor,  # [..., V, N, C]
+        mask: Tensor,  # [..., V, N] (bool)
         num_positions: int,
         start: int = 0,
-    ) -> tuple[Tensor, Tensor]:  # [G, S, V, H, C // H // 4]
+    ) -> tuple[Tensor, Tensor]:  # [..., S or 1, V, H, C // H // 4]
         """Rotation tables by the series phases read from context patches.
 
         The leading quarter of channel pairs is rotated at positions from
@@ -184,11 +184,11 @@ class GroupBlock(TransformerBlock):
             if torch.is_autocast_enabled(device)
             else x.dtype
         )
-        cos, sin = self.series_phase(x, mask)  # [G, V, H, C // H // 4]
-        cos, sin = cos[:, None].to(dtype), sin[:, None].to(dtype)
+        cos, sin = self.series_phase(x, mask)  # [..., V, H, C // H // 4]
+        cos, sin = cos.unsqueeze(-4).to(dtype), sin.unsqueeze(-4).to(dtype)
         if start > 0:  # Prefix positions are not rotated:
             pos = torch.arange(num_positions, device=x.device)
-            rotated = (pos >= start)[:, None, None, None]
+            rotated = (pos >= start)[:, None, None, None]  # [S, 1, 1, 1]
             cos, sin = cos.where(rotated, 1.0), sin.where(rotated, 0.0)
         return cos, sin
 

@@ -59,17 +59,17 @@ class ICLBlock(torch.nn.Module):
 
     def forward(
         self,
-        x: Tensor,  # [G, V, S, C]
-        keep: Tensor,  # [G, V, S] (bool)
-        pos: Tensor,  # [G, V, S]
-        time_len: Tensor,  # [G, V]
+        x: Tensor,  # [..., V, S, C]
+        keep: Tensor,  # [..., V, S] (bool)
+        pos: Tensor,  # [..., V, S]
+        time_len: Tensor,  # [..., V]
         context: slice,  # The context patch positions.
         num_queries: int,  # The forecast positions at the end.
-    ) -> Tensor:  # [G, V, num_queries, C]
-        time_mask = keep[..., None, None, :]  # [G, V, 1, 1, S]
+    ) -> Tensor:  # [..., V, num_queries, C]
+        time_mask = keep[..., None, None, :]  # [..., V, 1, 1, S]
         # Fused attention kernels need a mask with contiguous last dimension:
-        group_keep = keep.transpose(-2, -1).contiguous()  # [G, S, V]
-        key_len = time_len[..., None]  # [G, V, 1]
+        group_keep = keep.transpose(-2, -1).contiguous()  # [..., S, V]
+        key_len = time_len[..., None]  # [..., V, 1]
         context_keep = keep[..., context]
 
         for i, (time_block, group_block) in enumerate(
@@ -110,7 +110,7 @@ class ICLBlock(torch.nn.Module):
                 start=start,
             )
             x = group_block(
-                query=x.transpose(-3, -2),  # [G, S, V, C]
+                query=x.transpose(-3, -2),  # [..., S, V, C]
                 attn_mask=group_keep[..., None, None, :],
                 query_rotation=rotation,
                 batch_size_limit="auto",
