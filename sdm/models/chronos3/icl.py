@@ -12,11 +12,13 @@ import torch
 from torch import Tensor
 from torch.nn import ModuleList
 
-from sdm.models.chronos3.block import GroupBlock, TimeBlock
-from sdm.nn import RMSNorm, RotaryEmbedding
+from sdm.models.chronos3.block import GroupBlock, TimeBlock, pair_speeds
+from sdm.nn import RMSNorm
 
 
 class ICLBlock(torch.nn.Module):
+    speeds: Tensor
+
     def __init__(
         self,
         channels: int,
@@ -29,19 +31,15 @@ class ICLBlock(torch.nn.Module):
         super().__init__()
         factory_kwargs: dict[str, Any] = {"device": device, "dtype": dtype}
 
-        rope = RotaryEmbedding(
-            channels=channels // num_heads,
-            layout="split_half",
-            theta=10_000,
-            requires_grad=False,
-            partial_rotary_factor=0.5,  # Time rotates half the channel pairs.
-            device=device,
+        # Time attention rotates the first half of each head by position:
+        self.register_buffer(
+            "speeds",
+            pair_speeds(channels // num_heads, theta=10_000)[0::2].to(device),
         )
         self.time_blocks = ModuleList(
             TimeBlock(
                 channels=channels,
                 num_heads=num_heads,
-                rope=rope,
                 **factory_kwargs,
             )
             for _ in range(num_layers)
@@ -71,6 +69,8 @@ class ICLBlock(torch.nn.Module):
         group_attn_mask = keep.transpose(-2, -1).contiguous()  # [..., S, C]
         key_len = time_len[..., None]  # [..., C, 1]
         context_keep = keep[..., context]
+        angle = pos.float()[..., None, None] * self.speeds  # [..., C, S, 1, R]
+        cos, sin = angle.cos(), angle.sin()
 
         for i, (time_block, group_block) in enumerate(
             zip(self.time_blocks, self.group_blocks, strict=True)
@@ -81,7 +81,7 @@ class ICLBlock(torch.nn.Module):
                 x = time_block(
                     query=x,
                     attn_mask=time_attn_mask,
-                    query_pos=pos,
+                    query_rotation=(cos, sin),
                     key_len=key_len,
                     batch_size_limit="auto",
                     out=out,
@@ -93,8 +93,11 @@ class ICLBlock(torch.nn.Module):
                     query=x[..., -num_output_patches:, :],
                     key_value=x,
                     attn_mask=time_attn_mask,
-                    query_pos=pos[..., -num_output_patches:],
-                    key_pos=pos,
+                    query_rotation=(
+                        cos[..., -num_output_patches:, :, :],
+                        sin[..., -num_output_patches:, :, :],
+                    ),
+                    key_rotation=(cos, sin),
                     key_len=key_len,
                     batch_size_limit="auto",
                 )

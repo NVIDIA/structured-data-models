@@ -13,7 +13,7 @@ import torch.nn.functional as F
 from torch import Tensor
 from torch.nn import Linear, Sequential, SiLU
 
-from sdm.nn import LogScale, RMSNorm, RotaryEmbedding, TransformerBlock
+from sdm.nn import LogScale, RMSNorm, TransformerBlock
 
 
 def pair_speeds(channels: int, theta: float) -> Tensor:  # noqa: D103
@@ -69,20 +69,6 @@ class SeriesPhase(torch.nn.Module):
         return (real * inv).where(norm > 0, 1.0), imag * inv
 
 
-class _NormRoPE(torch.nn.Module):
-    def __init__(self, norm: RMSNorm, rope: RotaryEmbedding) -> None:
-        super().__init__()
-        self.norm = norm
-        self.rope = rope
-
-    def forward(
-        self,
-        x: Tensor,  # [..., S, H, D // H]
-        pos: Tensor | None = None,  # [..., S]
-    ) -> Tensor:  # [..., S, H, D // H]
-        return self.rope(self.norm(x), pos=pos)
-
-
 class TimeBlock(TransformerBlock):
     """Attention over the positions of each series."""
 
@@ -90,7 +76,6 @@ class TimeBlock(TransformerBlock):
         self,
         channels: int,
         num_heads: int,
-        rope: RotaryEmbedding,
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:
@@ -103,12 +88,8 @@ class TimeBlock(TransformerBlock):
             mlp=None,
             query_norm=norm,
             key_value_norm=norm,
-            query_transform=_NormRoPE(
-                RMSNorm(head_channels, eps=1e-6, **factory_kwargs), rope
-            ),
-            key_transform=_NormRoPE(
-                RMSNorm(head_channels, eps=1e-6, **factory_kwargs), rope
-            ),
+            query_transform=RMSNorm(head_channels, eps=1e-6, **factory_kwargs),
+            key_transform=RMSNorm(head_channels, eps=1e-6, **factory_kwargs),
             query_scaling=LogScale(num_heads, **factory_kwargs),
             scale=1.0,
             bias=False,
