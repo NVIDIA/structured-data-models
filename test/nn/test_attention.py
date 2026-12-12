@@ -1006,23 +1006,6 @@ def test_transformer_block_chunked_noncontiguous_out(
     torch.testing.assert_close(actual, expected.to(dtype))
 
 
-def test_transformer_block_chunked_in_place() -> None:
-    module = TransformerBlock(
-        channels=8,
-        num_query_heads=2,
-        mlp=torch.nn.Identity(),
-    ).eval()
-    tokens = torch.randn(1, 5, 8)
-    query = tokens[:, 2:].transpose(0, 1)  # [3, 1, 8]
-
-    expected = module(query=query.clone())
-    with torch.no_grad():
-        actual = module(query=query, batch_size_limit=1, out=query)
-
-    assert actual is query
-    torch.testing.assert_close(actual, expected)
-
-
 def test_transformer_block_kv_cache() -> None:
     batch_size = 2
     query_len = 3

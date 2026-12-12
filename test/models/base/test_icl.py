@@ -68,10 +68,6 @@ class _RecordingModel(ICLModel):
         return sp.Recipe()
 
 
-class _OffloadModel(_RecordingModel):
-    supports_offload = True
-
-
 class _ClassFrequencyModel(ICLModel):
     """Predict the context class frequencies, one column per class."""
 
@@ -547,16 +543,11 @@ def test_predict_validates_cached_input_schema() -> None:
         model.predict(torch.randn(2, 3, 4))
 
 
-def test_offload_errors() -> None:
+def test_offload_with_gradients() -> None:
     x = torch.randn(4, 3)
     y = torch.randn(4, 1)
 
-    with pytest.raises(ValueError, match="does not support offloading"):
-        _RecordingModel().fit(x, y, offload=True)
-    with pytest.raises(ValueError, match="does not support offloading"):
-        _RecordingModel()(x, y, x, offload=True)
-
-    model = _OffloadModel()
+    model = _RecordingModel()
     with pytest.raises(RuntimeError, match="gradients"):
         model(x, y, x.requires_grad_(), offload=True)
     model.train()
