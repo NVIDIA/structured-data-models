@@ -116,7 +116,7 @@ They are supported by {py:class}`~sdm.models.KumoTabular`, {py:class}`~sdm.model
 ### Compile Once, Fit on Any Table
 
 The compiled model does not belong to the table it was compiled with.
-The numbers of estimators, context rows, query rows, and columns are marked dynamic automatically, and the model sees tensors only, not the names of the columns or of the classes.
+Context rows, query rows, columns, and estimator batch sizes are marked dynamic automatically, and the model sees tensors only, not the names of the columns or of the classes.
 You can therefore fit the same model on another dataset and predict without compiling again (see [`examples/tabular/compile_predict.py`](https://github.com/NVIDIA/structured-data-models/blob/main/examples/tabular/compile_predict.py)):
 
 ```python
@@ -147,10 +147,11 @@ For classification with more than 10 classes, {py:class}`~sdm.models.KumoTabular
 ### Warm-Up
 
 The first prediction compiles the model, which takes from seconds to minutes.
-A later prediction only compiles again when it differs in more than the numbers of rows, columns, or estimators:
+A later prediction only compiles again when it differs in more than the numbers of rows, columns, or estimator batch size:
 
 - **Another task:** classification and regression each have their own model.
-- **Sizes of zero or one:** PyTorch compiles separate code for sizes of zero and one even when a dimension is dynamic (*e.g.*, tables with one column vs. two or more columns, or `estimator_batch_size=1` vs. `> 1`); see [The Zero-One Specialization Problem](https://docs.pytorch.org/docs/stable/user_guide/torch_compiler/compile/dynamic_shapes_zero_one_specialization.html). Single-row queries are padded internally, so queries of any positive row count share one compiled model.
+- **Unstacked vs. batched estimators:** `estimator_batch_size=1` passes unstacked 2D tables, whereas `estimator_batch_size > 1` stacks estimators into 3D batches, so the two compile separately (any batched sizes `>= 2` share one compiled model).
+- **One column or none:** PyTorch compiles separate code for sizes of zero and one even when a dimension is dynamic; see [The Zero-One Specialization Problem](https://docs.pytorch.org/docs/stable/user_guide/torch_compiler/compile/dynamic_shapes_zero_one_specialization.html). Tables of two or more columns share one compiled model, and single-row queries are padded internally so queries of any positive row count share one compiled model.
 
 To keep compilation out of the predictions that matter, run each such case once beforehand on any table.
 Compiled code is tuned for the sizes it was compiled with, so warm up with a query of a realistic number of rows.
@@ -166,4 +167,4 @@ model = sdm.models.KumoTabular(device="cuda")
 model.compile(mode="max-autotune-no-cudagraphs")
 ```
 
-By default, SDM passes `dynamic=False` (so only the marked estimator, row, and column dimensions are dynamic), `isolate_recompiles=True`, and—when using the default Inductor backend without an explicit `mode`—`options={"allow_buffer_reuse": False}`.
+By default, SDM passes `dynamic=False` (so only the marked row, column, and estimator batch dimensions are dynamic), `isolate_recompiles=True`, and—when using the default Inductor backend without an explicit `mode`—`options={"allow_buffer_reuse": False}`.
