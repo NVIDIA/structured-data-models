@@ -1,8 +1,0 @@
-﻿CompilationConfig
-=================
-
-.. currentmodule:: sdm.models
-
-.. autoclass:: CompilationConfig
-   :members:
-   :show-inheritance:
