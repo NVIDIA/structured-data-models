@@ -11,14 +11,16 @@ from sdm.processing import EnsembleProcessorAdapter, QuantileTransform
 from sdm.testing import onlyCUDA, withCUDA
 
 
-def test_quantile_transform_rejects_nonpositive_n_quantiles() -> None:
-    with pytest.raises(ValueError, match="n_quantiles"):
-        QuantileTransform(n_quantiles=0)
-
-
-def test_quantile_transform_rejects_nonpositive_subsample() -> None:
-    with pytest.raises(ValueError, match="subsample"):
-        QuantileTransform(subsample=0)
+@pytest.mark.parametrize(
+    ("kwargs", "message"),
+    [({"n_quantiles": 0}, "n_quantiles"), ({"subsample": 0}, "subsample")],
+)
+def test_quantile_transform_rejects_nonpositive_parameters(
+    kwargs: dict[str, int],
+    message: str,
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        QuantileTransform(**kwargs)
 
 
 @withCUDA

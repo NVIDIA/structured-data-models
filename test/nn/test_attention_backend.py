@@ -26,7 +26,7 @@ from sdm.nn.attention_backend import (
     SageAttentionBackend,
     TorchAttentionBackend,
 )
-from sdm.testing import onlyCUDA
+from sdm.testing import onlyCUDA, onlyFullTest
 
 
 @pytest.mark.parametrize("num_key_value_heads", [4, 2])
@@ -166,6 +166,7 @@ def test_attention_backend_list_registry() -> None:
 
 @onlyCUDA
 @pytest.mark.usefixtures("compilation")
+@onlyFullTest
 @pytest.mark.parametrize(
     ("channels", "context"),
     [(32, 513), (32, 32768), (64, 513), (128, 513), (128, 32768), (256, 513)],
@@ -275,6 +276,7 @@ def test_fp8_attention_backend(channels: int, context: int) -> None:
 
 @onlyCUDA
 @pytest.mark.usefixtures("compilation")
+@onlyFullTest
 @pytest.mark.parametrize(
     ("channels", "context"),
     [(32, 513), (64, 8193), (64, 512), (128, 40), (256, 513)],

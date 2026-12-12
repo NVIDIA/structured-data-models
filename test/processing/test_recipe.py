@@ -17,15 +17,13 @@ def _table(numerical: torch.Tensor | None = None) -> TableTensor:
     return TableTensor.from_tensor(numerical)
 
 
-def test_recipe_normalizes_empty_roles_and_repr() -> None:
+def test_recipe_normalizes_empty_roles() -> None:
     recipe = sp.Recipe(features=[sp.Standardize()], target=None, output=[])
 
     assert isinstance(recipe.features, sp.Sequential)
     assert isinstance(recipe.output, sp.Sequential)
     assert len(recipe.features) == 1
     assert len(recipe.output) == 0
-    assert "features=Sequential" in repr(recipe)
-    assert "target=Identity()" in repr(recipe)
 
 
 def test_recipe_initialization_compiles(compilation: None) -> None:

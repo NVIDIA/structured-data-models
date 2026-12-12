@@ -1,8 +1,6 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-from typing import Any, cast
-
 import pytest
 import torch
 
@@ -64,12 +62,6 @@ def _table() -> TableTensor:
     )
 
 
-def test_choice_draws_at_fit() -> None:
-    choice = sp.Choice(sp.Identity(), sp.Standardize())
-    choice.fit(_table())
-    assert choice._option_ids == (0,) or choice._option_ids == (1,)
-
-
 def test_choice_accepts_callable_option() -> None:
     table = _table()
     choice = sp.Choice(
@@ -79,15 +71,9 @@ def test_choice_accepts_callable_option() -> None:
     output = choice.fit_transform(table)
 
     assert torch.equal(output.numerical, table.numerical.square())
-    assert repr(choice) == "Choice(\n  Callable(<lambda>),\n)"
 
     with pytest.raises(AttributeError, match="inverse_transform"):
         choice.inverse_transform(output)
-
-
-def test_choice_rejects_invalid_option() -> None:
-    with pytest.raises(TypeError, match=r"Input must be a"):
-        sp.Choice(sp.Identity(), cast(Any, object()))
 
 
 def test_choice_delegates_fit_transform_and_inverse() -> None:

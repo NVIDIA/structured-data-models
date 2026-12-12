@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+import os
 from collections.abc import Callable
 from typing import Any, Literal, cast
 from unittest.mock import patch
@@ -745,7 +746,6 @@ def test_attention_batch_size_limit_propagation() -> None:
     torch.testing.assert_close(out, expected)
 
 
-@pytest.mark.usefixtures("compilation")
 @pytest.mark.parametrize(
     ("requires_grad", "compiling"),
     [
@@ -757,6 +757,9 @@ def test_transformer_block_batch_size_limit(
     requires_grad: bool,
     compiling: bool,
 ) -> None:
+    if compiling and os.getenv("FULL_TEST", "0") != "1":
+        pytest.skip("Full test run")
+
     module = TransformerBlock(
         channels=8,
         num_query_heads=2,

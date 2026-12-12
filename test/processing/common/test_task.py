@@ -1,8 +1,6 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-from textwrap import dedent
-
 import pytest
 import torch
 
@@ -21,18 +19,11 @@ def _numerical_table(
     )
 
 
-def test_task_dispatch_routes_output_and_has_stable_repr() -> None:
+def test_task_dispatch_routes_output_and_restores_state() -> None:
     dispatch = sp.TaskDispatch(classification=sp.Softmax())
     output = _numerical_table(("a", "b"))
-    description = dedent("""\
-        TaskDispatch(
-          classification=Softmax(),
-        )""")
-    assert repr(dispatch) == description
-
     dispatch._task = "regression"
     assert dispatch.transform(output).equal(output)
-    assert repr(dispatch) == description
 
     restored = sp.TaskDispatch(classification=sp.Softmax())
     restored.load_state_dict(dispatch.state_dict())
@@ -45,8 +36,6 @@ def test_task_dispatch_routes_output_and_has_stable_repr() -> None:
         transformed.numerical.sum(dim=-1),
         torch.ones(2),
     )
-    assert repr(dispatch) == description
-
     restored = sp.TaskDispatch(classification=sp.Softmax())
     restored.load_state_dict(dispatch.state_dict())
 

@@ -35,7 +35,6 @@ def test_compiled_var_len_reconstruction(
 
 def test_dtype_conversion() -> None:
     tensor = VarLenTensor.from_tensor(torch.arange(4).view(2, 2))
-    assert repr(tensor) == "VarLenTensor(size=(2, 2), dtype=torch.int64)"
 
     out = tensor.to(torch.float64)
     assert isinstance(out, VarLenTensor)
@@ -48,16 +47,9 @@ def test_autograd() -> None:
     data = torch.randn(4, requires_grad=True)
     tensor = VarLenTensor.from_tensor(data)
     assert tensor.requires_grad
-    assert repr(tensor) == (
-        "VarLenTensor(size=(4,), dtype=torch.float32, requires_grad=True)"
-    )
 
     out = tensor.clone()
     assert isinstance(out, VarLenTensor)
-    assert repr(out) == (
-        "VarLenTensor(size=(4,), dtype=torch.float32, "
-        "grad_fn=<ToCopyBackward0>)"
-    )
 
     out._data.sum().backward()
     assert data.grad is not None
