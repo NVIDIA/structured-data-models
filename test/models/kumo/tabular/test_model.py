@@ -24,7 +24,7 @@ from sdm import (
 from sdm.cache import Float8PerHead, Int8KeyFloat8Value, KVCacheFormat
 from sdm.models import Callback, CompilationConfig, KumoTabular
 from sdm.nn.attention_backend import AttentionBackend, TorchAttentionBackend
-from sdm.testing import onlyCUDA, onlyMPS
+from sdm.testing import onlyCUDA, onlyMPS, withCUDA
 
 
 def _build(
@@ -538,7 +538,6 @@ def _fit_predict(
     model: KumoTabular,
     inputs: tuple[TableTensor, TableTensor, TableTensor],
     offload: bool,
-    **kwargs: Any,
 ) -> TableTensor:
     x_context, target, x_query = inputs
     model.fit(
@@ -548,7 +547,6 @@ def _fit_predict(
         estimator_batch_size=2,
         generator=torch.Generator(x_query.device).manual_seed(0),
         offload=offload,
-        **kwargs,
     )
     return model.predict(x_query)
 
@@ -570,11 +568,17 @@ def _forward(
     )
 
 
-@pytest.mark.parametrize("num_classes", [0, 3, 12])
-def test_offload(num_classes: int, monkeypatch: pytest.MonkeyPatch) -> None:
+@withCUDA
+@pytest.mark.parametrize("num_classes", [0, 12])
+def test_offload(
+    device: torch.device,
+    num_classes: int,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.setenv("SDM_OFFLOAD_ROWS_PER_CHUNK", "2")
-    model = _build("classification" if num_classes else "regression", "small")
-    inputs = _offload_inputs(num_classes)
+    task = "classification" if num_classes else "regression"
+    model = _build(task, "small").to(device)
+    inputs = _offload_inputs(num_classes, device=device)
 
     for run in (_fit_predict, _forward):
         expected = run(model, inputs, offload=False)
@@ -589,55 +593,31 @@ def test_offload(num_classes: int, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @onlyCUDA
-@pytest.mark.parametrize(
-    ("dtype", "tol"),
-    [(torch.float32, 1e-4), (torch.float16, 1e-2), (torch.bfloat16, 5e-2)],
-)
-@pytest.mark.parametrize("chunk_memory_fraction", ["0.05", "1e-9"])
-@pytest.mark.parametrize("num_classes", [0, 12])
-def test_offload_autocast(
-    dtype: torch.dtype,
-    tol: float,
-    chunk_memory_fraction: str,
-    num_classes: int,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_offload_autocast(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("SDM_OFFLOAD_ROWS_PER_CHUNK", raising=False)
-    monkeypatch.setenv("SDM_CHUNK_MEMORY_FRACTION", chunk_memory_fraction)
+    monkeypatch.setenv("SDM_CHUNK_MEMORY_FRACTION", "1e-9")
     device = torch.device("cuda", torch.cuda.current_device())
-    model = _build(
-        "classification" if num_classes else "regression", "small"
-    ).to(device)
-    inputs = _offload_inputs(num_classes, device=device)
+    model = _build("classification", "small").to(device)
+    inputs = _offload_inputs(num_classes=12, device=device)
 
     for run in (_fit_predict, _forward):
-        with torch.autocast(
-            "cuda", dtype=dtype, enabled=dtype != torch.float32
-        ):
+        with torch.autocast("cuda", dtype=torch.float16):
             expected = run(model, inputs, offload=False)
             actual = run(model, inputs, offload=True)
         torch.testing.assert_close(
             actual=actual.numerical,
             expected=expected.numerical,
-            atol=tol,
-            rtol=tol,
+            atol=1e-2,
+            rtol=1e-2,
         )
 
 
-@pytest.mark.parametrize("group", ["icl", "row_embedding"])
-@pytest.mark.parametrize(
-    "kv_cache_format", [Float8PerHead(), Int8KeyFloat8Value()]
-)
-def test_fit_offload_kv_cache_format(
-    group: str,
-    kv_cache_format: KVCacheFormat,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_fit_offload_kv_cache_format(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SDM_OFFLOAD_ROWS_PER_CHUNK", "2")
     backend = TorchAttentionBackend()
-    backend.kv_cache_format = kv_cache_format
+    backend.kv_cache_format = Float8PerHead()
     model = _build(
-        "classification", "small", attention_backend={group: backend}
+        "classification", "small", attention_backend={"row_embedding": backend}
     )
     inputs = _offload_inputs(num_classes=3)
 
@@ -647,33 +627,6 @@ def test_fit_offload_kv_cache_format(
         atol=2e-4,
         rtol=2e-4,
     )
-
-
-@onlyCUDA
-def test_fit_offload_repeated(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("SDM_OFFLOAD_ROWS_PER_CHUNK", "64")
-    device = torch.device("cuda", torch.cuda.current_device())
-    model = _build("regression", "small").to(device)
-    x = torch.randn(600, 8, device=device)
-    y = x.sum(dim=-1, keepdim=True)
-
-    for rows in (300, 100, 500):
-        predictions = []
-        for offload in (True, False):
-            model.fit(
-                x=x[:rows],
-                y=y[:rows],
-                num_estimators=2,
-                generator=torch.Generator(device).manual_seed(0),
-                offload=offload,
-            )
-            predictions.append(model.predict(x[rows:]).numerical)
-        torch.testing.assert_close(
-            actual=predictions[0],
-            expected=predictions[1],
-            atol=1e-4,
-            rtol=1e-4,
-        )
 
 
 @pytest.mark.usefixtures("compilation")

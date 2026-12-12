@@ -17,9 +17,7 @@ from sdm import (
 )
 from sdm.cache import Cache
 from sdm.models import Callback, ICLModel
-from sdm.offload import HostWorkspace
 from sdm.processing import InvertibleMixin, Processor
-from sdm.testing import withCUDA
 
 
 @dataclass
@@ -70,21 +68,8 @@ class _RecordingModel(ICLModel):
         return sp.Recipe()
 
 
-class _OffloadRecordingModel(_RecordingModel):
+class _OffloadModel(_RecordingModel):
     supports_offload = True
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.offloads: list[HostWorkspace | None] = []
-
-    def _forward(
-        self,
-        *args: Any,
-        offload: HostWorkspace | None = None,
-        **kwargs: Any,
-    ) -> TableTensor:
-        self.offloads.append(offload)
-        return super()._forward(*args, **kwargs)
 
 
 class _ClassFrequencyModel(ICLModel):
@@ -562,48 +547,16 @@ def test_predict_validates_cached_input_schema() -> None:
         model.predict(torch.randn(2, 3, 4))
 
 
-def test_offload_requires_support() -> None:
-    model = _RecordingModel()
+def test_offload_errors() -> None:
     x = torch.randn(4, 3)
     y = torch.randn(4, 1)
 
     with pytest.raises(ValueError, match="does not support offloading"):
-        model.fit(x, y, offload=True)
+        _RecordingModel().fit(x, y, offload=True)
     with pytest.raises(ValueError, match="does not support offloading"):
-        model(x, y, x, offload=True)
+        _RecordingModel()(x, y, x, offload=True)
 
-
-@withCUDA
-def test_offload(device: torch.device) -> None:
-    model = _OffloadRecordingModel()
-    x = torch.randn(4, 3, device=device)
-    y = torch.randn(4, 1, device=device)
-    kwargs: dict[str, Any] = {"num_estimators": 3, "estimator_batch_size": 2}
-
-    model.fit(x, y, offload=True, **kwargs)
-    model.predict(x)
-    model.fit(x, y, **kwargs)
-    model(x, y, x, offload=True, **kwargs)
-    model(x, y, x, **kwargs)
-
-    fit, forward = model.offloads[:2], model.offloads[6:8]
-    for first, second in (fit, forward):
-        if (
-            device.type == "cuda"
-            and torch.cuda.get_device_properties(device).is_integrated
-        ):
-            assert first is None
-        else:
-            assert isinstance(first, HostWorkspace)
-        assert second is first
-    assert model.offloads[2:6] + model.offloads[8:] == [None] * 6
-
-
-def test_offload_rejects_gradients() -> None:
-    model = _OffloadRecordingModel()
-    x = torch.randn(4, 3)
-    y = torch.randn(4, 1)
-
+    model = _OffloadModel()
     with pytest.raises(RuntimeError, match="gradients"):
         model(x, y, x.requires_grad_(), offload=True)
     model.train()

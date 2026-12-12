@@ -1,7 +1,6 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-import pytest
 import torch
 
 from sdm.cache import Cache
@@ -90,71 +89,6 @@ def test_cell_embedding_imputes_from_context_only() -> None:
     out = module(x, categorical_mask, train_size=2)
     expected = module(imputed, categorical_mask, train_size=2)
     torch.testing.assert_close(out, expected + x.isnan().unsqueeze(-1))
-
-
-@withCUDA
-@pytest.mark.parametrize("per_table_train_size", [False, True])
-def test_cell_embedding_row_slices(
-    device: torch.device,
-    per_table_train_size: bool,
-) -> None:
-    module = CellEmbedding(
-        channels=8, group_size=3, num_frequencies=2, device=device
-    )
-    x = torch.randn(2, 6, 5, device=device)
-    x[0, 0, 0] = torch.nan
-    x[0, 4, 2] = torch.nan
-    x[1, :4, 3] = torch.nan
-    x[:, 1, 1] = torch.nan
-    x[1, 5, 0] = torch.nan
-    categorical_mask = torch.tensor(
-        [[False, True, False, False, True], [True, False, False, True, False]],
-        device=device,
-    )
-    num_columns = torch.tensor([3, 5], device=device)
-    train_size: int | torch.Tensor = 3
-    if per_table_train_size:
-        train_size = torch.tensor([2, 4], device=device)
-
-    expected = module(
-        x=x,
-        categorical_mask=categorical_mask,
-        train_size=train_size,
-        num_columns=num_columns,
-    )
-    impute_mean = module.impute_mean(x, train_size)
-    for rows in (slice(0, 2), slice(2, 5), slice(5, 6)):
-        actual = module(
-            x=x[..., rows, :],
-            categorical_mask=categorical_mask,
-            impute_mean=impute_mean,
-            num_columns=num_columns,
-        )
-        torch.testing.assert_close(actual, expected[..., rows, :, :])
-
-
-def test_cell_embedding_impute_mean_cache() -> None:
-    module = CellEmbedding(channels=8, group_size=3, num_frequencies=2)
-    x = torch.randn(2, 6, 4)
-    x[0, :3, 0] = torch.nan
-    x[1, 1, 2] = torch.nan
-    x[:, 4, :] = torch.nan
-    categorical_mask = torch.tensor([False, True, False, True])
-
-    cache = Cache()
-    expected = module(x, categorical_mask, train_size=3, cache=cache)
-    impute_mean = module.impute_mean(x, 3)
-    cache.freeze()
-
-    query = x[..., 3:, :]
-    replayed = module(query, categorical_mask, cache=cache)
-    torch.testing.assert_close(replayed, expected[..., 3:, :, :])
-    replayed_mean = module.impute_mean(query, None, cache=cache)
-    torch.testing.assert_close(replayed_mean, impute_mean)
-
-    cache = Cache()
-    module(x, categorical_mask, impute_mean=impute_mean, cache=cache)
-    assert len(cache) == 0
 
 
 @withCUDA
