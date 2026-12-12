@@ -102,7 +102,7 @@ class KumoTabular(ICLModel):
             ``"large"``. Defaults to ``"large"``.
         pretrained: Whether to load pretrained checkpoints.
         attention_backend: The backend or its name for all attention layers.
-            The backend also selects the storage format for fitted keys and
+            The backend also selects the format of computed keys and
             values. To list available backend names, call
             ``AttentionBackend.list_registry()``. A mapping sets it per layer
             group, ``"icl"`` (in-context learning) or ``"row_embedding"``;

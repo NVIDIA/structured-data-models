@@ -9,7 +9,7 @@ import torch
 from torch import Tensor
 from torch.nn import GELU, Embedding, Linear, ModuleList, Sequential
 
-from sdm.cache import Cache, KVCacheEntry, QuantizedTensor
+from sdm.cache import Cache, KVCacheEntry
 from sdm.models.kumo.tabular.block import KumoTabularTransformerBlock
 from sdm.nn import LogScale, RMSNorm
 from sdm.nn.attention_backend import AttentionBackend
@@ -92,6 +92,15 @@ class ICLBlock(torch.nn.Module):
             assert isinstance(layer, KumoTabularTransformerBlock)
             cache_key = f"icl_block.layer{i}"
             last_layer = i == len(self.layers) - 1
+            query_scale = None
+            if cache is None or (cache.is_recording and last_layer):
+                # Take the query scale of the context rows.
+                query_scale = layer._query_scale(
+                    x[..., :R_train, :],
+                    key_len=R_train
+                    if train_size is None
+                    else train_size.unsqueeze(-1),
+                )
 
             if self.kv_heads is None or cache is not None:
                 result = layer(
@@ -105,6 +114,7 @@ class ICLBlock(torch.nn.Module):
                     ),
                     seqused_key_value=train_size,
                     return_key_value=cache is not None and cache.is_recording,
+                    query_scale=query_scale,
                     out=None
                     if torch.is_grad_enabled() or train_size is not None
                     else x[..., R_train:, :]
@@ -113,19 +123,7 @@ class ICLBlock(torch.nn.Module):
                 )
 
                 if cache is not None and cache.is_recording:
-                    x_train = x[..., :R_train, :]
                     x, entry = result
-                    if last_layer and isinstance(entry.key, QuantizedTensor):
-                        # The last layer only queries test rows, so take the
-                        # query scale of the context rows here.
-                        entry = entry._replace(
-                            query_scale=layer._query_scale(
-                                x_train,
-                                key_len=R_train
-                                if train_size is None
-                                else train_size.unsqueeze(-1),
-                            )
-                        )
                     kv_heads = self.kv_heads
                     if kv_heads is not None and kv_heads < entry.key.size(-2):
                         # TODO: The query scale has one value per query head,
@@ -155,16 +153,18 @@ class ICLBlock(torch.nn.Module):
                 else x[..., :R_train, :],
                 key_value=x[..., :R_train, :],
                 seqused_key_value=train_size,
-                return_key_value="temporary",
+                return_key_value=True,
+                query_scale=query_scale,
                 out=None
                 if torch.is_grad_enabled() or train_size is not None
                 else x[..., :0, :]
                 if last_layer
                 else x[..., :R_train, :],
             )
-            key_value = KVCacheEntry(
-                key=entry.key[..., : self.kv_heads, :].contiguous(),
-                value=entry.value[..., : self.kv_heads, :].contiguous(),
+            key_value = (
+                entry._replace(query_scale=None)
+                ._apply_tensor(lambda t: t[..., : self.kv_heads, :].clone())
+                ._replace(query_scale=entry.query_scale)
             )
             del entry
             x_query = layer(

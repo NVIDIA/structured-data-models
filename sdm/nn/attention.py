@@ -381,6 +381,7 @@ class Attention(torch.nn.Module):
         *,
         is_causal: bool = False,
         return_key_value: Literal[False] = False,
+        query_scale: Tensor | None = None,
     ) -> Tensor: ...
 
     @overload
@@ -394,7 +395,8 @@ class Attention(torch.nn.Module):
         key_pos: Tensor | None = None,
         *,
         is_causal: bool = False,
-        return_key_value: Literal[True, "temporary"],
+        return_key_value: Literal[True],
+        query_scale: Tensor | None = None,
     ) -> tuple[Tensor, KVCacheEntry]: ...
 
     @overload
@@ -408,7 +410,8 @@ class Attention(torch.nn.Module):
         key_pos: Tensor | None = None,
         *,
         is_causal: bool = False,
-        return_key_value: bool | Literal["temporary"],
+        return_key_value: bool,
+        query_scale: Tensor | None = None,
     ) -> Tensor | tuple[Tensor, KVCacheEntry]: ...
 
     def forward(
@@ -421,7 +424,8 @@ class Attention(torch.nn.Module):
         key_pos: Tensor | None = None,
         *,
         is_causal: bool = False,
-        return_key_value: bool | Literal["temporary"] = False,
+        return_key_value: bool = False,
+        query_scale: Tensor | None = None,
     ) -> Tensor | tuple[Tensor, KVCacheEntry]:  # [..., Q, C]
         r"""The forward pass.
 
@@ -446,10 +450,13 @@ class Attention(torch.nn.Module):
                 ``key_transform``.
             is_causal: Apply an upper-left causal attention mask.
             return_key_value: Whether to return the key and value projections
-                alongside the attention output. ``True`` uses the backend's
-                cache format. Use ``"temporary"`` for unquantized projections
-                reused within the current call. An existing
-                :class:`~sdm.cache.KVCacheEntry` is returned as is.
+                in the backend's cache format alongside the attention output.
+                An existing :class:`~sdm.cache.KVCacheEntry` is returned as is.
+            query_scale: Scales with shape ``[..., 1, Hq, 1]`` for backends
+                with ``use_query_scale`` set, used in this call and returned
+                with the key and value projections. If omitted, they are taken
+                from ``query``.
+                Ignored if ``key_value`` is a :class:`~sdm.cache.KVCacheEntry`.
 
         Returns:
             Tensor with shape ``[..., Q, C]`` when ``return_key_value`` is
@@ -504,12 +511,12 @@ class Attention(torch.nn.Module):
 
         if isinstance(key_value, KVCacheEntry):
             entry = key_value
-        elif return_key_value:
+        elif return_key_value or self.sdpa.backend.kv_cache_format is not None:
             # CUDA autocast runs RMSNorm in fp32, so cast explicitly before
             # caching: https://github.com/pytorch/pytorch/blob/v2.13.0/aten/src/ATen/autocast_mode.h#L875
             entry = KVCacheEntry(key=key.to(value.dtype), value=value)
             kv_cache_format = self.sdpa.backend.kv_cache_format
-            if return_key_value is True and kv_cache_format is not None:
+            if kv_cache_format is not None:
                 entry = kv_cache_format.quantize(entry)
         else:
             entry = KVCacheEntry(key=key, value=value)
@@ -532,9 +539,9 @@ class Attention(torch.nn.Module):
                 key_len = key.size(-3)
             query = self.query_scaling(query, key_len=key_len)
 
-        # TODO: Take the scale from the context rows only once forward
-        # quantizes keys and values in one call with the test rows.
-        if (
+        if query_scale is not None and not isinstance(key_value, KVCacheEntry):
+            entry = entry._replace(query_scale=query_scale)
+        elif (
             isinstance(key, QuantizedTensor)
             and not isinstance(key_value, KVCacheEntry)
             and self.sdpa.backend.use_query_scale
@@ -683,6 +690,7 @@ class TransformerBlock(torch.nn.Module):
         *,
         is_causal: bool = False,
         return_key_value: Literal[False] = False,
+        query_scale: Tensor | None = None,
         batch_size_limit: int | Literal["auto"] | None = None,
         out: Tensor | None = None,
     ) -> Tensor: ...
@@ -698,7 +706,8 @@ class TransformerBlock(torch.nn.Module):
         key_pos: Tensor | None = None,
         *,
         is_causal: bool = False,
-        return_key_value: Literal[True, "temporary"],
+        return_key_value: Literal[True],
+        query_scale: Tensor | None = None,
         batch_size_limit: int | Literal["auto"] | None = None,
         out: Tensor | None = None,
     ) -> tuple[Tensor, KVCacheEntry]: ...
@@ -714,7 +723,8 @@ class TransformerBlock(torch.nn.Module):
         key_pos: Tensor | None = None,
         *,
         is_causal: bool = False,
-        return_key_value: bool | Literal["temporary"],
+        return_key_value: bool,
+        query_scale: Tensor | None = None,
         batch_size_limit: int | Literal["auto"] | None = None,
         out: Tensor | None = None,
     ) -> Tensor | tuple[Tensor, KVCacheEntry]: ...
@@ -729,7 +739,8 @@ class TransformerBlock(torch.nn.Module):
         key_pos: Tensor | None = None,
         *,
         is_causal: bool = False,
-        return_key_value: bool | Literal["temporary"] = False,
+        return_key_value: bool = False,
+        query_scale: Tensor | None = None,
         batch_size_limit: int | Literal["auto"] | None = None,
         out: Tensor | None = None,
     ) -> Tensor | tuple[Tensor, KVCacheEntry]:  # [..., Q, C]
@@ -756,9 +767,13 @@ class TransformerBlock(torch.nn.Module):
                 ``key_transform``.
             is_causal: Apply an upper-left causal attention mask.
             return_key_value: Whether to return the computed key and value
-                projections alongside the block output. ``True`` uses the
-                backend's cache format. Use ``"temporary"`` for unquantized
-                projections reused within the current call.
+                projections in the backend's cache format alongside the block
+                output.
+            query_scale: Scales with shape ``[..., 1, Hq, 1]`` for backends
+                with ``use_query_scale`` set, used in this call and returned
+                with the key and value projections. If omitted, they are taken
+                from ``query``.
+                Ignored if ``key_value`` is a :class:`~sdm.cache.KVCacheEntry`.
             batch_size_limit: Maximum number of batch elements processed at
                 once. Only an integer limit applies in compiled code, which
                 would otherwise recompile when the number of chunks changes.
@@ -796,6 +811,7 @@ class TransformerBlock(torch.nn.Module):
                 key_pos=key_pos,
                 is_causal=is_causal,
                 return_key_value=return_key_value,
+                query_scale=query_scale,
                 out=out,
             )
 
@@ -850,6 +866,7 @@ class TransformerBlock(torch.nn.Module):
                 key_pos=key_pos,
                 is_causal=is_causal,
                 return_key_value=return_key_value,
+                query_scale=query_scale,
                 out=out,
             )
 
@@ -877,6 +894,7 @@ class TransformerBlock(torch.nn.Module):
                 key_pos=_chunk(key_pos, batch_shape, 1, start, end),
                 is_causal=is_causal,
                 return_key_value=return_key_value,
+                query_scale=_chunk(query_scale, batch_shape, 3, start, end),
                 out=flat_out[start:end] if flat_out is not None else None,
             )
 
@@ -932,7 +950,8 @@ class TransformerBlock(torch.nn.Module):
         key_pos: Tensor | None = None,
         *,
         is_causal: bool = False,
-        return_key_value: bool | Literal["temporary"] = False,
+        return_key_value: bool = False,
+        query_scale: Tensor | None = None,
         out: Tensor | None = None,
     ) -> Tensor | tuple[Tensor, KVCacheEntry]:  # [..., Q, C]
 
@@ -955,6 +974,7 @@ class TransformerBlock(torch.nn.Module):
             key_pos=key_pos,
             is_causal=is_causal,
             return_key_value=return_key_value,
+            query_scale=query_scale,
         )
         del key_value
 

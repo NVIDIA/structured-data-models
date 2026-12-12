@@ -32,8 +32,8 @@ class AttentionBackend(abc.ABC):
     r"""Base class for attention kernels of an attention layer.
 
     Attributes:
-        kv_cache_format: Storage format for cached key and value projections.
-            ``None`` keeps the projections as computed.
+        kv_cache_format: Storage format for computed key and value
+            projections. ``None`` keeps the projections as computed.
         use_query_scale: Whether fit stores a query scale for this layer and
             :meth:`forward` uses it.
     """

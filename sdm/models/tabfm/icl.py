@@ -23,7 +23,7 @@ import torch
 from torch import Tensor
 from torch.nn import GELU, Embedding, Linear, ModuleList, RMSNorm, Sequential
 
-from sdm.cache import Cache, KVCacheEntry, QuantizedTensor
+from sdm.cache import Cache, KVCacheEntry
 from sdm.models.tabfm.block import TabFMTransformerBlock
 from sdm.nn.attention_backend import AttentionBackend
 
@@ -92,6 +92,12 @@ class ICLBlock(torch.nn.Module):
             assert isinstance(layer, TabFMTransformerBlock)
             key = f"icl_block.layer{i}"
             last_layer = i == len(self.layers) - 1
+            query_scale = None
+            if cache is None or (cache.is_recording and last_layer):
+                # Take the query scale of the context rows.
+                query_scale = layer._query_scale(
+                    x[..., :R_train, :], key_len=R_train
+                )
             result = layer(
                 query=x[..., R_train:, :] if last_layer else x,
                 key_value=(
@@ -100,6 +106,7 @@ class ICLBlock(torch.nn.Module):
                     else x[..., :R_train, :]
                 ),
                 return_key_value=cache is not None and cache.is_recording,
+                query_scale=query_scale,
                 out=None
                 if torch.is_grad_enabled()
                 else x[..., R_train:, :]
@@ -108,16 +115,7 @@ class ICLBlock(torch.nn.Module):
             )  # [..., R, D] or [..., R_test, D]
 
             if cache is not None and cache.is_recording:
-                x_train = x[..., :R_train, :]
                 x, entry = result
-                if last_layer and isinstance(entry.key, QuantizedTensor):
-                    # The last layer only queries test rows, so take the query
-                    # scale of the context rows here.
-                    entry = entry._replace(
-                        query_scale=layer._query_scale(
-                            x_train, key_len=R_train
-                        )
-                    )
                 # The estimators (-3) and the rows (-2) of the table in keys
                 # and values of shape `[E, R, H, C]`.
                 cache._record(key, entry, dims={-3: -4, -2: -3})

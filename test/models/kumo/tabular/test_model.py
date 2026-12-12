@@ -367,8 +367,15 @@ def test_fit_predict_quantized_attention_backend(
         recipe=_recipe(),
     )
     actual = quantized_model.predict(x[200:])
+    forward = quantized_model(x[:200], y[:200], x[200:], recipe=_recipe())
 
     assert not actual.numerical.equal(expected.numerical)
+    torch.testing.assert_close(
+        actual=forward.numerical,
+        expected=actual.numerical,
+        atol=0.1,
+        rtol=0.02,
+    )
     torch.testing.assert_close(
         actual=actual.numerical,
         expected=expected.numerical,
