@@ -32,5 +32,5 @@ def default_window_recipe() -> sp.Recipe:  # noqa: D103
     return sp.Recipe(
         features=[sp.Standardize(zero_scale=1e-5), sp.Asinh()],
         target=[sp.Standardize(zero_scale=1e-5), sp.Asinh()],
-        output=sp.Identity(),
+        output=sp.MonotoneQuantiles(QUANTILES, spacing="normal"),
     )

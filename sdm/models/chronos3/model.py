@@ -8,7 +8,6 @@
 
 from __future__ import annotations
 
-import copy
 import math
 from collections.abc import Mapping
 from typing import Any, ClassVar, cast
@@ -26,10 +25,11 @@ from sdm.models.base import ICLModel
 from sdm.models.chronos2.util import rollout_quantiles
 from sdm.models.chronos3.ckpt import remap_ckpt
 from sdm.models.chronos3.frame import FrameEmbedding
-from sdm.models.chronos3.head import QUANTILES, QuantileHead
+from sdm.models.chronos3.head import QUANTILES
 from sdm.models.chronos3.icl import ICLBlock
 from sdm.models.chronos3.recipe import default_recipe, default_window_recipe
 from sdm.nn import ResidualMLP, RevIN
+from sdm.processing import InvertibleMixin
 from sdm.tensor.table import TableSchema
 
 
@@ -93,7 +93,7 @@ class Chronos3(ICLModel):
         #: The steps applied to each forecast window: to the context and query
         #: of the window, and to the model outputs before the target steps
         #: are inverted.
-        self.window_recipe = default_window_recipe()
+        self.window_recipe: Recipe = default_window_recipe()
 
         if pretrained:
             self._load_from_pretrained(device)
@@ -270,7 +270,9 @@ class Chronos3(ICLModel):
         paths = [QUANTILES.index(i / 10) for i in range(1, 10)]
         if remaining > 0:
             context, query = (
-                t.unsqueeze(-3).expand(*t.size()[:-2], num_paths, *t.size()[-2:])
+                t.unsqueeze(-3).expand(
+                    *t.size()[:-2], num_paths, *t.size()[-2:]
+                )
                 for t in (context, query)
             )
 
@@ -304,20 +306,17 @@ class Chronos3(ICLModel):
         num_output_patches: int,
         batch_dims: int,
     ) -> Tensor:  # [..., C, Q, num_output_patches * patch_size]
-        # Targets, past-only and known covariates run through the window
-        # recipe separately, each with its own fitted state:
+        # Targets and covariates run through the window recipe separately and
+        # are refitted on every window:
         context = context[..., -self.model.context_length :]
         query = query[..., : num_output_patches * self.model.patch_size]
-        processors = [
-            copy.deepcopy(self.window_recipe.target),
-            copy.deepcopy(self.window_recipe.features),
-            copy.deepcopy(self.window_recipe.features),
-        ]
+        processors = (self.window_recipe.target, self.window_recipe.features)
+        groups = (sizes[0], sizes[1] + sizes[2])
         contexts, queries = [], []
         for processor, c, q in zip(
             processors,
-            context.split(sizes, dim=-2),
-            query.split(sizes, dim=-2),
+            context.split(groups, dim=-2),
+            query.split(groups, dim=-2),
             strict=True,
         ):
             if c.size(-2) > 0:
@@ -348,10 +347,13 @@ class Chronos3(ICLModel):
 
         # Decode and invert the outputs of each group:
         outs = []
-        for processor, o in zip(processors, out.split(sizes, dim=-3), strict=True):
+        for processor, o in zip(
+            processors, out.split(groups, dim=-3), strict=True
+        ):
             if o.size(-3) > 0:
                 o = o.movedim(-1, -3).flatten(-2)  # [..., R, K * Q]
                 o = self.window_recipe.output.transform(_table(o))
+                assert isinstance(processor, InvertibleMixin)
                 o = processor.inverse_transform(o).numerical
                 o = o.unflatten(-1, (-1, len(QUANTILES))).movedim(-3, -1)
             outs.append(o)
@@ -412,10 +414,11 @@ class _Chronos3(torch.nn.Module):
             hidden_channels=hidden_channels,
             **factory_kwargs,
         )
-        self.head = QuantileHead(
-            channels=channels,
+        self.head = ResidualMLP(
+            in_channels=channels,
             hidden_channels=hidden_channels,
-            patch_size=patch_size,
+            out_channels=len(QUANTILES) * patch_size,
+            activation=SiLU(),
             **factory_kwargs,
         )
 
@@ -510,7 +513,9 @@ class _Chronos3(torch.nn.Module):
             context=slice(3, 3 + num_patches),
             num_output_patches=num_output_patches,
         )
-        return self.head(x)  # [..., C, Q, N_out * P]
+        out = self.head(x).float()  # [..., C, N_out, Q * P]
+        out = out.unflatten(-1, (len(QUANTILES), self.patch_size))
+        return out.transpose(-3, -2).flatten(-2)  # [..., C, Q, N_out * P]
 
 
 def _stats(
@@ -522,4 +527,6 @@ def _stats(
     high = context.where(observed, -torch.inf).amax(dim=-1, keepdim=True)
     low = context.where(observed, torch.inf).amin(dim=-1, keepdim=True)
     constant = high == low
-    return high.where(constant, loc), scale.masked_fill(constant | (scale == 0), 1e-5)
+    return high.where(constant, loc), scale.masked_fill(
+        constant | (scale == 0), 1e-5
+    )

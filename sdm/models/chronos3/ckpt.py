@@ -7,7 +7,6 @@ import torch
 from torch import Tensor
 
 from sdm.models.chronos3.block import _pair_speeds
-from sdm.models.chronos3.head import _quantile_increments
 
 
 def remap_ckpt(ckpt: dict[str, Tensor]) -> dict[str, Tensor]:  # noqa: D103
@@ -85,5 +84,4 @@ def remap_ckpt(ckpt: dict[str, Tensor]) -> dict[str, Tensor]:  # noqa: D103
         out[f"{target}.mlp.3.weight"] = ckpt[f"{prefix}.2.mlp.wo.weight"]
 
     out["icl_block.speeds"] = speeds[0::2]
-    out["head.increments"] = _quantile_increments().to(device)
     return out

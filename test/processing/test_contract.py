@@ -146,6 +146,7 @@ PROCESSOR_CASES = (
     ProcessorCase(sp.AddCalendarFields(["month"])),
     ProcessorCase(sp.Softmax()),
     ProcessorCase(sp.SortQuantiles()),
+    ProcessorCase(sp.MonotoneQuantiles((0.1, 0.5, 0.9))),
     ProcessorCase(sp.AverageEstimators(), _make_reduction_table),
     ProcessorCase(
         sp.AverageEstimators(trim_fraction=0.25),
