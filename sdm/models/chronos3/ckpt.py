@@ -6,15 +6,15 @@ import math
 import torch
 from torch import Tensor
 
-from sdm.models.chronos3.block import pair_speeds
-from sdm.models.chronos3.head import quantile_increments
+from sdm.models.chronos3.block import _pair_speeds
+from sdm.models.chronos3.head import _quantile_increments
 
 
 def remap_ckpt(ckpt: dict[str, Tensor]) -> dict[str, Tensor]:  # noqa: D103
     ckpt = {key: value.float() for key, value in ckpt.items()}
     out = {
-        "reg_token": ckpt["shared.weight"][1],
-        "no_text_token": ckpt["text.sentinel.weight"][0],
+        "reg_token": ckpt["shared.weight"][1:2],
+        "no_text_token": ckpt["text.sentinel.weight"],
         "icl_block.norm.weight": ckpt["encoder.final_layer_norm.weight"],
     }
     for source, target in (
@@ -33,7 +33,7 @@ def remap_ckpt(ckpt: dict[str, Tensor]) -> dict[str, Tensor]:  # noqa: D103
                 ]
 
     device = out["reg_token"].device
-    speeds = pair_speeds(64, 10_000).to(device)
+    speeds = _pair_speeds(64, 10_000).to(device)
     # Upstream rotates the channel pairs (i, i + 32) of a head with even i by
     # time and with odd i by series phase. Reordering query and key channels
     # leaves attention unchanged and makes the rotated pairs lead, as pairs
@@ -60,7 +60,7 @@ def remap_ckpt(ckpt: dict[str, Tensor]) -> dict[str, Tensor]:  # noqa: D103
             out[f"{target}.key_value_norm.weight"] = norm
             order = orders[block]
             weights = [ckpt[f"{attention}.{name}.weight"] for name in "qkv"]
-            for i in range(2):  # Query and key rows of shape [H * 64, C]:
+            for i in range(2):  # Query and key rows of shape [H * 64, D]:
                 weights[i] = weights[i].unflatten(0, (-1, 64))[:, order]
                 weights[i] = weights[i].flatten(0, 1)
             out[f"{target}.attn.qkv_lin.weight"] = torch.cat(weights)
@@ -69,25 +69,21 @@ def remap_ckpt(ckpt: dict[str, Tensor]) -> dict[str, Tensor]:  # noqa: D103
             ]
             for side, key in (("query", "q"), ("key", "k")):
                 weight = ckpt[f"{attention}.{key}_norm.weight"][order]
-                if block == "time":
-                    transform = f"{target}.attn.{side}_transform"
-                    out[f"{transform}.norm.weight"] = weight
-                    out[f"{transform}.rope.inv_freq"] = speeds[0::2]
-                else:
-                    out[f"{target}.attn.{side}_transform.weight"] = weight
+                out[f"{target}.attn.{side}_transform.weight"] = weight
             # log(n) / log(ref) scaling with a learned gain per head:
             out[f"{target}.attn.query_scaling.head_scale"] = ckpt[
                 f"{attention}.logn_gain"
             ] / math.log(ref)
 
-        target = f"icl_block.group_blocks.{layer}"
-        out[f"{target}.series_phase.signal"] = ckpt[
+        out[f"icl_block.series_phases.{layer}.signal"] = ckpt[
             f"{prefix}.1.series_rope.signal"
         ]
-        out[f"{target}.series_phase.speeds"] = speeds[1::2]
+        out[f"icl_block.series_phases.{layer}.speeds"] = speeds[1::2]
+        target = f"icl_block.group_blocks.{layer}"
         out[f"{target}.mlp.0.weight"] = ckpt[f"{prefix}.2.layer_norm.weight"]
         out[f"{target}.mlp.1.weight"] = ckpt[f"{prefix}.2.mlp.wi.weight"]
         out[f"{target}.mlp.3.weight"] = ckpt[f"{prefix}.2.mlp.wo.weight"]
 
-    out["head.increments"] = quantile_increments().to(device)
+    out["icl_block.speeds"] = speeds[0::2]
+    out["head.increments"] = _quantile_increments().to(device)
     return out

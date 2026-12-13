@@ -243,7 +243,7 @@ class Chronos3(ICLModel):
         else:
             # Targets, past-only covariates, then known covariates:
             context = torch.cat([y, x_context_only, x_context], dim=-1)
-            context = context.transpose(-2, -1)  # [..., V, R_context]
+            context = context.transpose(-2, -1)  # [..., C, R_context]
             query = context.new_full(
                 (*context.shape[:-1], x_query.size(-2)), torch.nan
             )
@@ -254,7 +254,7 @@ class Chronos3(ICLModel):
             if cross_learning:
                 context = context.flatten(0, -2)
                 query = query.flatten(0, -2)
-            out = self.model(context, query)  # [..., V, Q, R_query]
+            out = self.model(context, query)  # [..., C, Q, R_query]
             if cross_learning:
                 out = out.unflatten(-3, shape)
             out = out[..., : y.size(-1), :, :].movedim(-1, -3).flatten(-2)
@@ -281,7 +281,7 @@ class _Chronos3(torch.nn.Module):
         patch_size: int = 16,
         context_length: int = 32_768,
         max_output_patches: int = 64,
-        time_scale: int = 8_192,
+        time_scale: int = 8192,
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:
@@ -301,11 +301,11 @@ class _Chronos3(torch.nn.Module):
             **factory_kwargs,
         )
         self.reg_token = torch.nn.Parameter(
-            torch.zeros(channels, **factory_kwargs)
+            torch.zeros(1, channels, **factory_kwargs)
         )
         # Without text, the task and text tokens are a learned no-text token:
         self.no_text_token = torch.nn.Parameter(
-            torch.zeros(channels, **factory_kwargs)
+            torch.zeros(1, channels, **factory_kwargs)
         )
         self.frame_embedding = FrameEmbedding(
             channels=channels,
@@ -328,11 +328,15 @@ class _Chronos3(torch.nn.Module):
 
     def forward(
         self,
-        context: Tensor,  # [..., V, R_context]
-        query: Tensor,  # [..., V, R_query]
-    ) -> Tensor:  # [..., V, Q, R_query]
+        context: Tensor,  # [..., C, R_context]
+        query: Tensor,  # [..., C, R_query]
+    ) -> Tensor:  # [..., C, Q, R_query]
         prediction_size = remaining = query.size(-1)
-        out = self._predict(context, query)
+        num_output_patches = min(
+            math.ceil(remaining / self.patch_size),
+            self.max_output_patches,
+        )
+        out = self._predict(context, query, num_output_patches)
         remaining -= out.size(-1)
         outs = [out]
 
@@ -348,15 +352,19 @@ class _Chronos3(torch.nn.Module):
             )
 
         while remaining > 0:
-            out = out[..., paths, :].transpose(-3, -2)  # [..., 9, V, R]
+            out = out[..., paths, :].transpose(-3, -2)  # [..., 9, C, R]
             known = query[..., : out.size(-1)]
             out = out.where(known.isnan(), known)
             context = torch.cat([context, out], dim=-1)
             context = context[..., -self.context_length :]
             query = query[..., out.size(-1) :]
 
-            out = self._predict(context, query)  # [..., 9, V, Q, R]
-            out = out.transpose(-4, -3).flatten(-3, -2)  # [..., V, 9 * Q, R]
+            num_output_patches = min(
+                math.ceil(remaining / self.patch_size),
+                self.max_output_patches,
+            )
+            out = self._predict(context, query, num_output_patches)
+            out = out.transpose(-4, -3).flatten(-3, -2)  # [..., C, 9 * Q, R]
             out = rollout_quantiles(out, QUANTILES)
             outs.append(out)
             remaining -= out.size(-1)
@@ -365,16 +373,10 @@ class _Chronos3(torch.nn.Module):
 
     def _predict(
         self,
-        context: Tensor,  # [..., V, R_context]
-        query: Tensor,  # [..., V, R_query]
-    ) -> Tensor:  # [..., V, Q, min(R_query, max. horizon)]
-        query = query[..., : self.max_output_patches * self.patch_size]
-        num_queries = query.size(-1)
-        num_output_patches = math.ceil(num_queries / self.patch_size)
-        shape = context.size()[:-1]
-        context = context.reshape(-1, *context.shape[-2:])  # [G, V, R_context]
-        query = query.reshape(-1, *query.shape[-2:])  # [G, V, R_query]
-        num_groups, num_series = context.shape[:2]
+        context: Tensor,  # [..., C, R_context]
+        query: Tensor,  # [..., C, R_query]
+        num_output_patches: int,
+    ) -> Tensor:  # [..., C, Q, num_output_patches * patch_size]
 
         # Normalize each series by its observed context values:
         context = context[..., -self.context_length :].float()
@@ -384,70 +386,76 @@ class _Chronos3(torch.nn.Module):
         high = context.where(observed, -torch.inf).amax(dim=-1, keepdim=True)
         low = context.where(observed, torch.inf).amin(dim=-1, keepdim=True)
         constant = high == low
-        loc = high.where(constant, loc)  # [G, V, 1]
-        scale = scale.masked_fill(constant | (scale == 0), 1e-5)  # [G, V, 1]
-        values = ((context - loc) / scale).asinh()
-        future = ((query.float() - loc) / scale).asinh()
+        loc = high.where(constant, loc)  # [..., C, 1]
+        scale = scale.masked_fill(constant | (scale == 0), 1e-5)  # [..., C, 1]
+        frame = self.frame_embedding(context, loc, scale)  # [..., C, D]
+        context = ((context - loc) / scale).asinh()
+        query = ((query.float() - loc) / scale).asinh()
 
-        # Patch context and future with time indices and observation masks:
-        padding = -values.size(-1) % self.patch_size
-        values = F.pad(values, (padding, 0), value=torch.nan)
-        future = F.pad(
-            future,
-            (0, num_output_patches * self.patch_size - num_queries),
-            value=torch.nan,
+        # Patch context and query with time indices and observation masks:
+        context_mask = ~context.isnan()
+        context = context.masked_fill(~context_mask, 0)
+        padding = -context.size(-1) % self.patch_size
+        context = F.pad(context, (padding, 0))
+        context = context.unflatten(-1, (-1, self.patch_size))
+        context_mask = F.pad(context_mask, (padding, 0))
+        context_mask = context_mask.unflatten(-1, (-1, self.patch_size))
+        num_patches = context.size(-2)
+        context_size = num_patches * self.patch_size
+
+        query_size = num_output_patches * self.patch_size
+        query = query[..., :query_size]
+        query = F.pad(query, (0, query_size - query.size(-1)), value=torch.nan)
+        query_mask = ~query.isnan()
+        query = query.masked_fill(~query_mask, 0)
+        query = query.unflatten(-1, (num_output_patches, self.patch_size))
+        query_mask = query_mask.unflatten(
+            -1, (num_output_patches, self.patch_size)
         )
-        x = torch.cat([values, future], dim=-1)
-        observed = ~x.isnan()
-        x = x.where(observed, 0.0)
+
         time = torch.arange(
-            -values.size(-1),
-            future.size(-1),
-            device=x.device,
-            dtype=torch.float32,
+            -context_size,
+            query_size,
+            device=context.device,
+            dtype=context.dtype,
         )
-        time = (time / self.time_scale).expand_as(x)
-        x = torch.stack([time, x, observed.float()], dim=-2)
-        x = x.unflatten(-1, (-1, self.patch_size))  # [G, V, 3, N, P]
-        x = self.patch_embedding(x.transpose(-3, -2).flatten(-2))
-        num_patches = values.size(-1) // self.patch_size
-        patch_mask = (
-            observed[..., : values.size(-1)]
-            .unflatten(-1, (num_patches, self.patch_size))
-            .any(dim=-1)
-        )  # [G, V, N]
+        time = (time / self.time_scale).view(-1, self.patch_size)
 
-        # Prepend two no-text tokens and a frame token, and insert [REG]:
-        frame = self.frame_embedding(context, loc, scale)  # [G, V, C]
-        no_text = self.no_text_token.expand_as(frame)
-        reg = self.reg_token.expand_as(frame)
-        x = torch.cat(
+        x = torch.cat([context, query], dim=-2)
+        mask = torch.cat([context_mask, query_mask], dim=-2)
+        time = time.expand_as(x)
+
+        x = torch.cat([time, x, mask.to(x.dtype)], dim=-1)
+        x = self.patch_embedding(x)
+
+        x = torch.cat(  # Prepend no-text and frame tokens, inject [REG]:
             [
-                no_text[..., None, :],
-                no_text[..., None, :],
+                self.no_text_token.expand(*x.size()[:-2], 2, -1),
                 frame[..., None, :],
                 x[..., :num_patches, :],
-                reg[..., None, :],
+                self.reg_token.expand(*x.size()[:-2], 1, -1),
                 x[..., num_patches:, :],
             ],
             dim=-2,
         )
+
+        patch_mask = context_mask.any(dim=-1)  # [..., C, N]
         keep = F.pad(patch_mask, (3, 1 + num_output_patches), value=True)
 
         # Prefix tokens sit just before the group's first observed patch, or
         # before its last patch if none is observed:
-        first = patch_mask.int().argmax(dim=-1)  # [G, V]
+        first = patch_mask.int().argmax(dim=-1)  # [..., C]
         first = first.where(patch_mask.any(dim=-1), num_patches).amin(dim=-1)
-        anchor = (first.clamp(max=num_patches - 1) - 1)[:, None, None]
+        anchor = first.clamp(max=num_patches - 1) - 1  # [...]
         num_positions = num_patches + 1 + num_output_patches
         pos = torch.arange(num_positions, device=x.device)
         pos = torch.cat(
             [
-                anchor.expand(-1, num_series, 3),
-                pos.expand(num_groups, num_series, -1),
+                anchor[..., None, None].expand(*patch_mask.shape[:-1], 3),
+                pos.expand(*patch_mask.shape[:-1], -1),
             ],
             dim=-1,
-        )
+        )  # [..., C, S]
 
         # Logarithmic query scaling by the attended keys except forecasts:
         time_len = keep[..., :-num_output_patches].sum(dim=-1)
@@ -458,9 +466,8 @@ class _Chronos3(torch.nn.Module):
             pos=pos,
             time_len=time_len,
             context=slice(3, 3 + num_patches),
-            num_queries=num_output_patches,
+            num_output_patches=num_output_patches,
         )
-        out = self.head(x)  # [G, V, Q, N_out * P]
+        out = self.head(x)  # [..., C, Q, N_out * P]
         out = out.sinh() * scale[..., None] + loc[..., None]
-        out = out.cummax(dim=-2).values[..., :num_queries]
-        return out.reshape(*shape, *out.shape[-2:])
+        return out.cummax(dim=-2).values

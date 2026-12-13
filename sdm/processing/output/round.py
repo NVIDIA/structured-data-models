@@ -8,7 +8,7 @@ from sdm.processing import TargetAwareEnsembleProcessor
 
 
 class RoundIntegers(TargetAwareEnsembleProcessor):
-    r"""Round outputs for targets with integer observations, *e.g.*, counts."""
+    r"""Round outputs for targets with only integer observations."""
 
     handles_stypes = (Stype.numerical,)
     requires_fit = False
@@ -23,21 +23,25 @@ class RoundIntegers(TargetAwareEnsembleProcessor):
                 "use it in a 'Recipe' through model execution"
             )
 
-        fractional, observed = [], []
+        observed, integral = [], []
         for target in self._target._iter_groups():
-            values = target.numerical
-            # Missing values count as integers:
-            values = values.nan_to_num()
-            fractional.append((values != values.round()).any(-2).any(0))
-            observed.append((~target.numerical.isnan()).any(-2).any(0))
+            numerical = target.numerical  # [B, ..., R_context, Y]
+            missing = numerical.isnan()
+            observed.append((~missing).any(dim=(0, -2)))
+            integer = (numerical == numerical.round()) | missing
+            integral.append(integer.all(dim=(0, -2)))
 
-        mask = ~torch.stack(fractional).any(dim=0)
-        mask &= torch.stack(observed).any(dim=0)
-        mask = mask.unsqueeze(-2).unsqueeze(-1)
+        should_round = torch.stack(observed).any(dim=0)  # [..., Y]
+        should_round &= torch.stack(integral).all(dim=0)
+        num_targets = should_round.size(-1)
+        should_round = should_round[..., None, :, None]  # [..., 1, Y, 1]
 
         groups = []
         for group in ensemble_table._iter_groups():
-            values = group.numerical.unflatten(-1, (mask.size(-2), -1))
-            values = values.round().where(mask, values)
-            groups.append(group.replace_blocks(numerical=values.flatten(-2)))
+            # [B, ..., R_query, Y * Q] -> [B, ..., R_query, Y, Q]
+            numerical = group.numerical.unflatten(-1, (num_targets, -1))
+            numerical = torch.where(should_round, numerical.round(), numerical)
+            groups.append(
+                group.replace_blocks(numerical=numerical.flatten(-2))
+            )
         return ensemble_table.replace_groups(groups)
