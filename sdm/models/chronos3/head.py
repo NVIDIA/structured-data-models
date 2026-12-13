@@ -23,18 +23,6 @@ QUANTILES = (
 )
 
 
-def quantile_increments() -> Tensor:  # [Q]
-    """Scales of the softplus increments from the median quantile.
-
-    The scales are gaps of standard normal quantiles, and positive increments
-    keep predicted quantiles from crossing.
-    """
-    levels = torch.tensor(QUANTILES, dtype=torch.float64)
-    gaps = torch.special.ndtri(levels).diff() / math.log(2.0)
-    median = QUANTILES.index(0.5)
-    return torch.cat([gaps[:median], gaps.new_zeros(1), gaps[median:]]).float()
-
-
 class QuantileHead(ResidualMLP):
     """Non-crossing quantiles of forecast patches.
 
@@ -60,16 +48,16 @@ class QuantileHead(ResidualMLP):
             **factory_kwargs,
         )
         self.patch_size = patch_size
-        self.register_buffer("increments", quantile_increments().to(device))
+        self.register_buffer("increments", _quantile_increments().to(device))
 
     def forward(
         self,
-        x: Tensor,  # [..., N, C]
+        x: Tensor,  # [..., N, D]
     ) -> Tensor:  # [..., Q, N * P]
         """The forward pass.
 
         Args:
-            x: The patch embeddings with shape ``[..., N, C]``.
+            x: The patch embeddings with shape ``[..., N, D]``.
 
         Returns:
             The quantiles with shape ``[..., Q, N * P]``.
@@ -83,3 +71,15 @@ class QuantileHead(ResidualMLP):
         upper = center + steps[..., median + 1 :, :].cumsum(dim=-2)
         lower = center - steps[..., :median, :].flip(-2).cumsum(-2).flip(-2)
         return torch.cat([lower, center, upper], dim=-2)
+
+
+def _quantile_increments() -> Tensor:  # [Q]
+    """Scales of the softplus increments from the median quantile.
+
+    The scales are gaps of standard normal quantiles, and positive increments
+    keep predicted quantiles from crossing.
+    """
+    levels = torch.tensor(QUANTILES, dtype=torch.float64)
+    gaps = torch.special.ndtri(levels).diff() / math.log(2.0)
+    median = QUANTILES.index(0.5)
+    return torch.cat([gaps[:median], gaps.new_zeros(1), gaps[median:]]).float()

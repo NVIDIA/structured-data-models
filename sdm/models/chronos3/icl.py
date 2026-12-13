@@ -10,13 +10,19 @@ from typing import Any
 
 import torch
 from torch import Tensor
-from torch.nn import ModuleList
+from torch.nn import Linear, ModuleList, Sequential, SiLU
 
-from sdm.models.chronos3.block import GroupBlock, TimeBlock
-from sdm.nn import RMSNorm, RotaryEmbedding
+from sdm.models.chronos3.block import (
+    Chronos3TransformerBlock,
+    SeriesPhase,
+    _pair_speeds,
+)
+from sdm.nn import RMSNorm
 
 
 class ICLBlock(torch.nn.Module):
+    speeds: Tensor
+
     def __init__(
         self,
         channels: int,
@@ -29,59 +35,71 @@ class ICLBlock(torch.nn.Module):
         super().__init__()
         factory_kwargs: dict[str, Any] = {"device": device, "dtype": dtype}
 
-        rope = RotaryEmbedding(
-            channels=channels // num_heads,
-            layout="split_half",
-            theta=10_000,
-            requires_grad=False,
-            partial_rotary_factor=0.5,  # Time rotates half the channel pairs.
-            device=device,
+        # Time attention rotates the first half of each head by position:
+        self.register_buffer(
+            "speeds",
+            _pair_speeds(channels // num_heads, theta=10_000)[0::2].to(device),
         )
         self.time_blocks = ModuleList(
-            TimeBlock(
+            Chronos3TransformerBlock(
                 channels=channels,
                 num_heads=num_heads,
-                rope=rope,
+                mlp=None,
                 **factory_kwargs,
             )
             for _ in range(num_layers)
         )
         self.group_blocks = ModuleList(
-            GroupBlock(
+            Chronos3TransformerBlock(
                 channels=channels,
                 num_heads=num_heads,
-                hidden_channels=hidden_channels,
+                mlp=Sequential(
+                    RMSNorm(channels, eps=1e-6, **factory_kwargs),
+                    Linear(channels, hidden_channels, False, **factory_kwargs),
+                    SiLU(),
+                    Linear(hidden_channels, channels, False, **factory_kwargs),
+                ),
                 **factory_kwargs,
             )
+            for _ in range(num_layers)
+        )
+        self.series_phases = ModuleList(
+            SeriesPhase(channels, num_heads, **factory_kwargs)
             for _ in range(num_layers)
         )
         self.norm = RMSNorm(channels, eps=1e-6, **factory_kwargs)
 
     def forward(
         self,
-        x: Tensor,  # [G, V, S, C]
-        keep: Tensor,  # [G, V, S] (bool)
-        pos: Tensor,  # [G, V, S]
-        time_len: Tensor,  # [G, V]
+        x: Tensor,  # [..., C, S, D]
+        keep: Tensor,  # [..., C, S] (bool)
+        pos: Tensor,  # [..., C, S]
+        time_len: Tensor,  # [..., C]
         context: slice,  # The context patch positions.
-        num_queries: int,  # The forecast positions at the end.
-    ) -> Tensor:  # [G, V, num_queries, C]
-        time_mask = keep[..., None, None, :]  # [G, V, 1, 1, S]
+        num_output_patches: int,  # The forecast positions at the end.
+    ) -> Tensor:  # [..., C, num_output_patches, D]
+        time_attn_mask = keep[..., None, None, :]  # [..., C, 1, 1, S]
         # Fused attention kernels need a mask with contiguous last dimension:
-        group_keep = keep.transpose(-2, -1).contiguous()  # [G, S, V]
-        key_len = time_len[..., None]  # [G, V, 1]
+        group_attn_mask = keep.transpose(-2, -1).contiguous()  # [..., S, C]
+        key_len = time_len[..., None]  # [..., C, 1]
         context_keep = keep[..., context]
+        angle = pos.float()[..., None, None] * self.speeds  # [..., C, S, 1, R]
+        cos, sin = angle.cos(), angle.sin()
 
-        for i, (time_block, group_block) in enumerate(
-            zip(self.time_blocks, self.group_blocks, strict=True)
+        for i, (time_block, group_block, series_phase) in enumerate(
+            zip(
+                self.time_blocks,
+                self.group_blocks,
+                self.series_phases,
+                strict=True,
+            )
         ):
-            assert isinstance(group_block, GroupBlock)
             out = None if torch.is_grad_enabled() else x
             if i < len(self.time_blocks) - 1:
                 x = time_block(
                     query=x,
-                    attn_mask=time_mask,
-                    query_pos=pos,
+                    attn_mask=time_attn_mask,
+                    query_rotation=(cos, sin),
                     key_len=key_len,
                     batch_size_limit="auto",
                     out=out,
@@ -90,28 +108,32 @@ class ICLBlock(torch.nn.Module):
             else:  # Only forecast positions:
                 source, start = x, 0
                 x = time_block(
-                    query=x[..., -num_queries:, :],
+                    query=x[..., -num_output_patches:, :],
                     key_value=x,
-                    attn_mask=time_mask,
-                    query_pos=pos[..., -num_queries:],
-                    key_pos=pos,
+                    attn_mask=time_attn_mask,
+                    query_rotation=(
+                        cos[..., -num_output_patches:, :, :],
+                        sin[..., -num_output_patches:, :, :],
+                    ),
+                    key_rotation=(cos, sin),
                     key_len=key_len,
                     batch_size_limit="auto",
                 )
-                group_keep = group_keep[..., -num_queries:, :]
+                group_attn_mask = group_attn_mask[..., -num_output_patches:, :]
 
             if x.size(-3) == 1:  # Each series attends only to itself:
+                assert isinstance(group_block, Chronos3TransformerBlock)
                 x = group_block.forward_single(x)
                 continue
-            rotation = group_block.rotation(
+            rotation = series_phase(
                 source[..., context, :],
                 mask=context_keep,
                 num_positions=x.size(-2),
                 start=start,
             )
             x = group_block(
-                query=x.transpose(-3, -2),  # [G, S, V, C]
-                attn_mask=group_keep[..., None, None, :],
+                query=x.transpose(-3, -2),  # [..., S, C, D]
+                attn_mask=group_attn_mask[..., None, None, :],
                 query_rotation=rotation,
                 batch_size_limit="auto",
                 out=None if torch.is_grad_enabled() else x.transpose(-3, -2),

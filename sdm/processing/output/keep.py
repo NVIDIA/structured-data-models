@@ -43,8 +43,10 @@ class KeepFirstAtZeroMinimum(TargetAwareEnsembleProcessor):
 
         groups = []
         for group in ensemble_table._iter_groups():
-            # [members, E, ..., Y, Q]
-            values = group.numerical.unflatten(-1, (mask.size(-2), -1))
-            values = values[:, :1].where(mask, values)
-            groups.append(group.replace_blocks(numerical=values.flatten(-2)))
+            # [B, E, ..., R_query, Y, Q]
+            numerical = group.numerical.unflatten(-1, (mask.size(-2), -1))
+            numerical = numerical[:, :1].where(mask, numerical)
+            groups.append(
+                group.replace_blocks(numerical=numerical.flatten(-2))
+            )
         return ensemble_table.replace_groups(groups)
