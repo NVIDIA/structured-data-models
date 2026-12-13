@@ -35,70 +35,65 @@ class FrameEmbedding(ResidualMLP):
 
     def forward(  # ty: ignore[invalid-method-override]
         self,
-        context: Tensor,  # [..., T]
+        context: Tensor,  # [..., R]
         loc: Tensor,  # [..., 1]
         scale: Tensor,  # [..., 1]
-    ) -> Tensor:  # [..., C]
+    ) -> Tensor:  # [..., D]
         """The forward pass.
 
         Args:
-            context: The context values with shape ``[..., T]``.
+            context: The context values with shape ``[..., R]``.
             loc: The location of each series with shape ``[..., 1]``.
             scale: The scale of each series with shape ``[..., 1]``.
         """
-        features = _frame_features(
-            context.flatten(0, -2), loc.flatten(0, -2), scale.flatten(0, -2)
-        )
-        return super().forward(features.view(*context.shape[:-1], -1))
+        shape = context.shape[:-1]
+        x = context.flatten(0, -2).float()  # [B, R]
+        loc, scale = loc.flatten(0, -2), scale.flatten(0, -2)  # [B, 1]
 
+        degenerate = (scale < 1e-3).float()
+        scale = scale.clamp(min=1e-3)
+        features = [
+            (loc / scale).asinh(),
+            loc.sign() * loc.abs().log1p(),
+            scale.log(),
+            degenerate,
+        ]
 
-def _frame_features(
-    context: Tensor,  # [N, T]
-    loc: Tensor,  # [N, 1]
-    scale: Tensor,  # [N, 1]
-) -> Tensor:  # [N, 11]
-    degenerate = (scale < 1e-3).float()
-    scale = scale.clamp(min=1e-3)
-    features = [
-        (loc / scale).asinh(),
-        loc.sign() * loc.abs().log1p(),
-        scale.log(),
-        degenerate,
-    ]
+        length = x.size(-1)
+        finite = x.isfinite()
+        first = finite.int().argmax(-1).where(finite.any(-1), length)
+        num_steps = (length - first).double()
+        spreads = []
+        for fraction in (1.0, 0.5, 0.25, 0.125):
+            window = (num_steps * fraction).floor().long()
+            width = min(length, math.ceil(fraction * length))
+            values, observed = x[:, -width:], finite[:, -width:]
+            from_end = torch.arange(width - 1, -1, -1, device=x.device)
+            in_window = (from_end < window[:, None]) & observed
+            count = in_window.sum(-1)
+            mean = values.where(in_window, 0.0).sum(-1) / count.clamp(min=1)
+            deviation = (values - mean[:, None]).where(in_window, 0.0)
+            var = deviation.square().sum(-1) / count.clamp(min=1)
+            enough = count >= 2
+            ordered = values.where(in_window, torch.inf).sort(dim=-1).values
+            last = (count - 1).clamp(min=0)
+            if fraction < 1.0:
+                spreads.append(var.sqrt().where(enough, 0.0))
+            upper = _quantile(ordered, last, 0.75)
+            lower = _quantile(ordered, last, 0.25)
+            spreads.append((upper - lower).where(enough, 0.0))
+        ratios = torch.stack(spreads, dim=-1) / scale.clamp(min=1e-12)
+        features.append(ratios.clamp(min=1e-3).log())
 
-    x = context.float()
-    length = x.size(-1)
-    finite = x.isfinite()
-    first = finite.int().argmax(-1).where(finite.any(-1), length)
-    num_steps = (length - first).double()
-    spreads = []
-    for fraction in (1.0, 0.5, 0.25, 0.125):
-        window = (num_steps * fraction).floor().long()
-        width = min(length, math.ceil(fraction * length))
-        values, observed = x[:, -width:], finite[:, -width:]
-        from_end = torch.arange(width - 1, -1, -1, device=x.device)
-        in_window = (from_end < window[:, None]) & observed
-        count = in_window.sum(-1)
-        mean = values.where(in_window, 0.0).sum(-1) / count.clamp(min=1)
-        var = (values - mean[:, None]).where(in_window, 0.0).square().sum(-1)
-        var = var / count.clamp(min=1)
-        enough = count >= 2
-        ordered = values.where(in_window, torch.inf).sort(dim=-1).values
-        last = (count - 1).clamp(min=0)
-        if fraction < 1.0:
-            spreads.append(var.sqrt().where(enough, 0.0))
-        iqr = _quantile(ordered, last, 0.75) - _quantile(ordered, last, 0.25)
-        spreads.append(iqr.where(enough, 0.0))
-    ratios = torch.stack(spreads, dim=-1) / scale.clamp(min=1e-12)
-    features.append(ratios.clamp(min=1e-3).log())
-    return torch.cat(features, dim=-1)
+        out = torch.cat(features, dim=-1).view(*shape, -1)  # [..., 11]
+        return super().forward(out)
 
 
 def _quantile(
-    ordered: Tensor,  # [N, T]
-    last: Tensor,  # [N]
+    ordered: Tensor,  # [B, R]
+    last: Tensor,  # [B]
     p: float,
-) -> Tensor:  # [N]
+) -> Tensor:  # [B]
     # Linear interpolation between the sorted values up to index ``last``:
     pos = p * last.float()
     lo = pos.floor().long()
