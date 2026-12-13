@@ -10,7 +10,6 @@ from sdm.testing import withCUDA
 
 @withCUDA
 def test_round_integers(device: torch.device) -> None:
-    # Two members of one example with targets: integers, fractional, missing.
     target = torch.tensor(
         [[1.0, 0.5, torch.nan], [2.0, 1.0, torch.nan]],
         device=device,
