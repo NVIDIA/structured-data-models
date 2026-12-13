@@ -201,7 +201,8 @@ class Float8Tensor(QuantizedTensor):
             and self.qdata.dim() == 4
             and self.qdata.size(-1) == 64
             and self.qdata.size(0) < 65536
-            and 1 << 20 <= self.qdata.numel() <= (1 << 31) - 2048
+            # Torch is faster on small caches once launch overhead is included.
+            and 1 << 23 <= self.qdata.numel() <= (1 << 31) - 2048
             and self.scale.shape
             == (self.qdata.size(0), 1, self.qdata.size(-2), 1)
             and self.scale.device == self.qdata.device

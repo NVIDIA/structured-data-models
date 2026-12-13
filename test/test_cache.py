@@ -146,7 +146,7 @@ def test_kv_cache_entry_scales() -> None:
 def test_float8_tensor_dequantizes_strided_per_head_cache(
     device: torch.device, dtype: torch.dtype
 ) -> None:
-    rows = 4097
+    rows = 32769
     shape = (1, rows, 4, 64)
     codes = torch.arange(rows * 4 * 64, device=device).to(torch.uint8)
     codes = codes.reshape(shape).repeat_interleave(2, dim=-1)[..., ::2]
@@ -169,7 +169,9 @@ def test_float8_tensor_dequantizes_strided_per_head_cache(
 def test_float8_tensor_dequantizes_with_sparse_scale(
     device: torch.device,
 ) -> None:
-    qdata = torch.ones((1, 4096, 4, 64), device=device).to(torch.float8_e4m3fn)
+    qdata = torch.ones((1, 32768, 4, 64), device=device).to(
+        torch.float8_e4m3fn
+    )
     scale = (
         torch.tensor([0.5, 0.0, -1.0, 1.0], device=device)
         .view(1, 1, 4, 1)
