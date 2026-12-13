@@ -1,0 +1,77 @@
+{
+ "main_sha": "b67217e3c675fbe1b5d1b73ea60fb8ff3f02c59b",
+ "protocol": "TabArena outer (one fit per split, no bagging), default config, 51 datasets, 816 splits",
+ "hardware": "RTX PRO 6000 (AWS g7e), 1 GPU per job",
+ "backend": "--attention-backend fp8_query_scale (query scale reused from fit time), eager and --compile",
+ "elo_anchor": "RealMLP_GPU (own model); imputation from RealMLP_GPU; no hosted results",
+ "arms": {
+  "KumoTabular-Large (FP8 query-scale)": {
+   "datasets_done": 51,
+   "splits_done": 816
+  },
+  "KumoTabular-Large (FP8 query-scale, compiled)": {
+   "datasets_done": 51,
+   "splits_done": 816
+  },
+  "KumoTabular-Medium (FP8 query-scale)": {
+   "datasets_done": 51,
+   "splits_done": 816
+  },
+  "KumoTabular-Medium (FP8 query-scale, compiled)": {
+   "datasets_done": 51,
+   "splits_done": 816
+  },
+  "KumoTabular-Small (FP8 query-scale)": {
+   "datasets_done": 51,
+   "splits_done": 816
+  },
+  "KumoTabular-Small (FP8 query-scale, compiled)": {
+   "datasets_done": 51,
+   "splits_done": 816
+  },
+  "TabFM (FP8 query-scale)": {
+   "datasets_done": 51,
+   "splits_done": 816
+  },
+  "TabFM (FP8 query-scale, compiled)": {
+   "datasets_done": 51,
+   "splits_done": 816
+  },
+  "TabICLv2 (FP8 query-scale)": {
+   "datasets_done": 51,
+   "splits_done": 816
+  },
+  "TabICLv2 (FP8 query-scale, compiled)": {
+   "datasets_done": 51,
+   "splits_done": 816
+  }
+ },
+ "compile": "--compile warms up untimed on synthetic data; compile time is not in train/predict time",
+ "host_memory_reruns": {
+  "SDMC-TabFM-fp8qs on g7e.12xlarge": [
+   "APSFailure",
+   "Diabetes130US",
+   "GiveMeSomeCredit",
+   "SDSS17",
+   "customer_satisfaction_in_airline"
+  ],
+  "SDM-TabFM-fp8qs on g7e.12xlarge": [
+   "APSFailure",
+   "Diabetes130US",
+   "GiveMeSomeCredit",
+   "SDSS17",
+   "customer_satisfaction_in_airline"
+  ]
+ },
+ "unreliable_splits": 0,
+ "instances": {
+  "g7e.8xlarge/spot": 8,
+  "g7e.8xlarge/on-demand": 16,
+  "g7e.12xlarge/spot": 3,
+  "g7e.24xlarge/spot": 1,
+  "g7e.12xlarge/on-demand": 3
+ },
+ "estimated_spend_usd": 189,
+ "generated": "2026-12-13T03:58",
+ "scored_with": "all 73 own methods (35 SDM arms + reference models)"
+}
