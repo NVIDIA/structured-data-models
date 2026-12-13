@@ -35,6 +35,17 @@ def test_cudnn_backend_torch_fallback() -> None:
     assert torch.equal(actual_grad, expected_grad)
 
 
+def test_cudnn_backend_logsumexp_uses_torch() -> None:
+    query = torch.randn(2, 4, 2, 8)
+    key = torch.randn(2, 7, 2, 8)
+    value = torch.randn(2, 7, 2, 5)
+    reference = SDPA(num_query_heads=2)
+    candidate = SDPA(num_query_heads=2, attention_backend="cudnn")
+    expected = reference(query, key, value, return_lse=True)
+    actual = candidate(query, key, value, return_lse=True)
+    torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+
+
 @onlyCUDA
 @pytest.mark.parametrize("fallback", ["missing-frontend", "custom-scale"])
 def test_cudnn_backend_cuda_fallback(

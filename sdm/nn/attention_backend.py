@@ -236,12 +236,14 @@ class CuDNNAttentionBackend(TorchAttentionBackend):
         dropout_p: float,
         scale: float | None,
         query_scale: Tensor | None,
-    ) -> Tensor:
+        return_lse: bool,
+    ) -> Tensor | tuple[Tensor, Tensor]:
         key, value = cast(Tensor, key), cast(Tensor, value)
         if (
             seqused_key_value is not None
             and attn_mask is None
             and not is_causal
+            and not return_lse
             and dropout_p == 0.0
             and scale is None
             and not torch.is_grad_enabled()
@@ -262,6 +264,7 @@ class CuDNNAttentionBackend(TorchAttentionBackend):
             dropout_p=dropout_p,
             scale=scale,
             query_scale=query_scale,
+            return_lse=return_lse,
         )
 
 
