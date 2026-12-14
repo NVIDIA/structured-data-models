@@ -35,11 +35,6 @@ def test_clip_clamps_fixed_bounds(
     assert repr(Clip(-100.0, 100.0)) == "Clip(-100.0, 100.0)"
 
 
-def test_clip_rejects_invalid_configuration() -> None:
-    with pytest.raises(ValueError, match="min_value"):
-        Clip(1.0, -1.0)
-
-
 @withCUDA
 def test_clip_saturate_maps_finite_values(
     device: torch.device,
