@@ -20,7 +20,6 @@ from sdm import (
     TableTensor,
 )
 from sdm.processing import EnsembleInvertibleMixin, EnsembleProcessor
-from sdm.processing.output.keep import _keep_first
 from sdm.processing.recipe import _iter_modules
 
 
@@ -97,7 +96,6 @@ class RecipeExecution:
         generator: torch.Generator | None = None,
     ) -> tuple[MemberContext | MemberQuery, ...]:
         """Fit and transform context data."""
-        # Run only the first estimator if all others are replaced by it:
         self._num_members_original = num_members
         if (
             y is not None
@@ -110,9 +108,13 @@ class RecipeExecution:
                 isinstance(module, sp.KeepFirstEstimatorAtZeroMinimum)
                 for module in _iter_modules(self.recipe.output)
             )
-            and _keep_first(_to_ensemble_table(y, 1)).all()
         ):
-            num_members = 1
+            # Run only the first estimator if all others are replaced by it:
+            numerical = y.numerical if isinstance(y, TableTensor) else y
+            zeros = (numerical == 0).any(dim=-2)  # [..., Y]
+            negatives = (numerical < 0).any(dim=-2)  # [..., Y]
+            if (zeros & ~negatives).all():
+                num_members = 1
         self._num_estimators = num_members
 
         # Transform target first to be able to resolve task type. Inverse
