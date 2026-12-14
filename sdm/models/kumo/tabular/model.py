@@ -314,7 +314,7 @@ class KumoTabular(ICLModel):
         cache = self._cache
         if (
             cache is None
-            or self._compilation_config is not None
+            or self._compiled
             or torch.cuda.get_device_capability(device)
             not in {(10, 3), (10, 7)}
         ):

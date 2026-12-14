@@ -539,6 +539,16 @@ def test_compile_predict_offloaded_fp8_cache(
             torch.testing.assert_close(
                 model.predict(query).numerical, expected, atol=1e-4, rtol=1e-4
             )
+        query = x[64:75]
+        with monkeypatch.context() as uncompiled:
+            uncompiled.setattr(model, "_compiled", False)
+            expected = model.predict(query, query_batch_size=8).numerical
+        torch.testing.assert_close(
+            model.predict(query, query_batch_size=8).numerical,
+            expected,
+            atol=1e-4,
+            rtol=1e-4,
+        )
     assert counter.frame_count > 0
 
 

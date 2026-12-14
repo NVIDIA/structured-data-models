@@ -472,6 +472,7 @@ def test_fp8_attention_backend_packed_cache(
         is_causal=False,
         dropout_p=0.0,
         scale=None,
+        return_lse=False,
     )
     op = import_module("sdm._kernels.fp8_attention")
     original = op._triton_fp8_attention
