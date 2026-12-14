@@ -2,16 +2,16 @@
 # SPDX-License-Identifier: Apache-2.0
 
 from collections.abc import Mapping
-from typing import Any, ClassVar, Literal
+from typing import Any, ClassVar, Literal, cast
 
 import pytest
 import torch
 from torch import Tensor
+from torch._dynamo.testing import CompileCounter
 
 import sdm.processing as sp
 from sdm import (
     CategoricalTensor,
-    ColumnarTensor,
     EnsembleTable,
     RelatedTables,
     Stype,
@@ -522,8 +522,6 @@ def test_compile_predict_offloaded_fp8_cache(
     cache_format: type[Float8PerHead],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from torch._dynamo.testing import CompileCounter
-
     counter = CompileCounter()
     backend = TorchAttentionBackend()
     backend.kv_cache_format = cache_format()
@@ -531,7 +529,9 @@ def test_compile_predict_offloaded_fp8_cache(
     model.compile(backend=counter, fullgraph=True)
     x = torch.randn(88, 4, device="cuda")
     for rows in (40, 48, 61):
-        model.fit(x[:rows], torch.randn(rows, 1, device="cuda"), num_estimators=2)
+        model.fit(
+            x[:rows], torch.randn(rows, 1, device="cuda"), num_estimators=2
+        )
         for query in (x[64:72], x[72:75]):
             with monkeypatch.context() as uncompiled:
                 uncompiled.setattr(model, "_compiled", False)
