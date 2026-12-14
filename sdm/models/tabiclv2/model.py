@@ -135,7 +135,7 @@ class TabICLv2(ICLModel):
     supports_multi_target: ClassVar[bool] = False
     supports_context_only_columns: ClassVar[bool] = False
     supports_related_tables: ClassVar[bool] = False
-    supports_offload: ClassVar[bool] = True
+    _supports_offload: ClassVar[bool] = True
     attention_groups: ClassVar[tuple[str, ...]] = ("icl", "row_embedding")
 
     paper: ClassVar[str] = "https://arxiv.org/abs/2602.11139"

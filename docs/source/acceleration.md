@@ -47,6 +47,7 @@ Because peak device memory scales with `estimator_batch_size`, reduce it if you 
 
 ## CPU Offloading
 
+CPU offloading is available for {py:class}`~sdm.models.KumoTabular`, {py:class}`~sdm.models.TabFM`, and {py:class}`~sdm.models.TabICLv2`.
 For large tables, use `model.fit(x_context, y_context, offload="cpu")` to keep intermediate activations in pinned host memory while the model runs on CUDA.
 
 If allocating large pinned buffers slows down fitting, you can let PyTorch use multiple CPU threads to register host memory.

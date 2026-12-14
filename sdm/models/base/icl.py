@@ -59,8 +59,7 @@ class ICLModel(Model):
     #: Whether this model supports additional related context.
     supports_related_tables: ClassVar[bool]
 
-    #: Whether this model supports offloading intermediate activations.
-    supports_offload: ClassVar[bool] = False
+    _supports_offload: ClassVar[bool] = False
 
     attention_groups: ClassVar[tuple[str, ...]] = ()
 
@@ -148,12 +147,13 @@ class ICLModel(Model):
                 stores them in pinned host memory and streams them through
                 the device in chunks. This lowers peak device memory at the
                 cost of host-device transfers, which overlap with compute.
-                Offloading requires :attr:`supports_offload`, inputs on a
-                CUDA device, disabled gradients, ``estimator_batch_size=1``,
-                and no more target classes than the model predicts natively.
+                Offloading requires CUDA inputs, disabled gradients,
+                ``estimator_batch_size=1``, and no more target classes than
+                the model predicts natively.
                 Offloading also requires ``cuda-bindings``, which PyTorch's
                 CUDA wheels install on Linux with Python 3.14 or older.
-                See :ref:`cpu-offloading` for pinned memory settings.
+                See :ref:`cpu-offloading` for supported models and pinned
+                memory settings.
             kwargs: Additional keyword arguments passed to the model.
 
         Returns:
@@ -321,12 +321,12 @@ class ICLModel(Model):
                 streams them through the device in chunks. This lowers peak
                 device memory at the cost of host-device transfers, which
                 overlap with compute. :meth:`predict` does not offload.
-                Offloading requires :attr:`supports_offload`, inputs on a
-                CUDA device, ``estimator_batch_size=1``, and no more target
-                classes than the model predicts natively.
+                Offloading requires CUDA inputs, ``estimator_batch_size=1``,
+                and no more target classes than the model predicts natively.
                 Offloading also requires ``cuda-bindings``, which PyTorch's
                 CUDA wheels install on Linux with Python 3.14 or older.
-                See :ref:`cpu-offloading` for pinned memory settings.
+                See :ref:`cpu-offloading` for supported models and pinned
+                memory settings.
             kwargs: Additional keyword arguments passed to the model.
         """
         self._validate_offload(offload, x.device)
@@ -671,8 +671,8 @@ class ICLModel(Model):
                 calls alike.
             offload: Where to store the largest intermediate activations, as
                 in :meth:`forward` and :meth:`fit`. Always ``None`` for
-                models without :attr:`supports_offload` and when replaying a
-                cache, *i.e.*, in :meth:`predict`.
+                models that do not support offloading and when replaying
+                a cache in :meth:`predict`.
             kwargs: Additional keyword arguments passed by the caller.
 
         Returns:
@@ -692,7 +692,7 @@ class ICLModel(Model):
     ) -> None:
         if offload is None:
             return
-        if not self.supports_offload:
+        if not self._supports_offload:
             raise ValueError(
                 f"{self.__class__.__name__!r} does not support 'offload'"
             )
