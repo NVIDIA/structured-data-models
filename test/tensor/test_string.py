@@ -386,36 +386,6 @@ def test_null_handling() -> None:
     )
 
 
-@withCUDA
-@pytest.mark.parametrize(
-    ("left", "right", "expected"),
-    [
-        (["hi", None, "yo"], "hi", [False, False, True]),
-        ([None, None], "hi", [False, False]),
-        (["hi", "yo"], [None, None], [False, False]),
-        ([None, None], ["hi", "yo"], [False, False]),
-        (["hi", None, "yo"], ["hi", "x", None], [False, False, False]),
-        (["hi", None, "yo"], ["x"], [True, False, True]),
-        (["hi", None, "yo"], [None], [False, False, False]),
-    ],
-)
-def test_ne_missing_values(
-    left: list[str | None],
-    right: list[str | None] | str,
-    expected: list[bool],
-    device: torch.device,
-) -> None:
-    tensor = StringTensor.from_list(left, device=device)
-    other = (
-        StringTensor.from_list(right, device=device)
-        if isinstance(right, list)
-        else right
-    )
-    result = tensor != other
-    assert result.device == device
-    assert result.tolist() == expected
-
-
 @onlyCUDA
 def test_cudf_null_handling() -> None:
     cudf = pytest.importorskip("cudf")

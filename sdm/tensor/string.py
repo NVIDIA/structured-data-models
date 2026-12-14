@@ -494,11 +494,13 @@ def _ne(inp: StringTensor, other: Tensor | str) -> Tensor:
             if out.hasnans:
                 out = out.fillna(False)
             mask = torch.from_dlpack(out.to_cupy()).view(size)
-            # cuDF may already replace null comparisons with True.
-            if inp.valid is not None:
-                mask &= inp.valid
-            if isinstance(other, StringTensor) and other.valid is not None:
-                mask &= other.valid
+            if (valid := inp.valid) is not None:
+                mask &= valid
+            if (
+                isinstance(other, StringTensor)
+                and (valid := other.valid) is not None
+            ):
+                mask &= valid
 
     return mask.view(size)
 
