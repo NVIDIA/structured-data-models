@@ -151,10 +151,9 @@ class ICLModel(Model):
                 Offloading requires :attr:`supports_offload`, inputs on a
                 CUDA device, disabled gradients, ``estimator_batch_size=1``,
                 and no more target classes than the model predicts natively.
-                :func:`~sdm.models.set_pinned_register_threads` speeds up
-                pinning large activations. Offloading also requires the
-                ``cuda-bindings`` package, which PyTorch's CUDA wheels
-                install on Linux with Python 3.14 or older.
+                Offloading also requires ``cuda-bindings``, which PyTorch's
+                CUDA wheels install on Linux with Python 3.14 or older.
+                See :ref:`cpu-offloading` for pinned memory settings.
             kwargs: Additional keyword arguments passed to the model.
 
         Returns:
@@ -325,10 +324,9 @@ class ICLModel(Model):
                 Offloading requires :attr:`supports_offload`, inputs on a
                 CUDA device, ``estimator_batch_size=1``, and no more target
                 classes than the model predicts natively.
-                :func:`~sdm.models.set_pinned_register_threads` speeds up
-                pinning large activations. Offloading also requires the
-                ``cuda-bindings`` package, which PyTorch's CUDA wheels
-                install on Linux with Python 3.14 or older.
+                Offloading also requires ``cuda-bindings``, which PyTorch's
+                CUDA wheels install on Linux with Python 3.14 or older.
+                See :ref:`cpu-offloading` for pinned memory settings.
             kwargs: Additional keyword arguments passed to the model.
         """
         self._validate_offload(offload, x.device)

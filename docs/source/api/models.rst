@@ -50,15 +50,6 @@ Model API
    ~sdm.models.Callback
    ~sdm.models.ECOC
 
-Runtime Configuration
----------------------
-
-.. autosummary::
-   :toctree: generated
-   :nosignatures:
-
-   ~sdm.models.set_pinned_register_threads
-
 Models
 ------
 

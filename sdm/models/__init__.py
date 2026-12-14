@@ -16,7 +16,6 @@ from sdm.models.base import (
     Model,
     ICLModel,
     ECOC,
-    set_pinned_register_threads,
 )
 from sdm.models.tabiclv2 import TabICLv2
 from sdm.models.tabfm import TabFM
@@ -36,7 +35,6 @@ __all__ = [
     "Model",
     "ICLModel",
     "ECOC",
-    "set_pinned_register_threads",
     "TabICLv2",
     "TabFM",
     "KumoTabular",
