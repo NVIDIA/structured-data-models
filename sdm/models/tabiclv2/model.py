@@ -256,8 +256,12 @@ class TabICLv2(ICLModel):
 
         if classes is None:
             out = self._call_model(
-                Task.regression, x, y, cache=cache,
-                seqused_train=seqused_train, seqused_cols=seqused_cols,
+                Task.regression,
+                x,
+                y,
+                cache=cache,
+                seqused_train=seqused_train,
+                seqused_cols=seqused_cols,
             )
             return TableTensor(
                 columns={
@@ -272,13 +276,22 @@ class TabICLv2(ICLModel):
         # calls the eager `forward`, which compiling in place leaves as is.
         if len(classes) > 10:
             out = self.models[Task.classification].forward(
-                x, y, cache=cache, num_classes=len(classes),
-                seqused_train=seqused_train, seqused_cols=seqused_cols,
+                x,
+                y,
+                cache=cache,
+                num_classes=len(classes),
+                seqused_train=seqused_train,
+                seqused_cols=seqused_cols,
             )
         else:
             out = self._call_model(
-                Task.classification, x, y, cache=cache, num_classes=10,
-                seqused_train=seqused_train, seqused_cols=seqused_cols,
+                Task.classification,
+                x,
+                y,
+                cache=cache,
+                num_classes=10,
+                seqused_train=seqused_train,
+                seqused_cols=seqused_cols,
             )
         return TableTensor(
             columns={Stype.numerical: [str(i) for i in classes.tolist()]},

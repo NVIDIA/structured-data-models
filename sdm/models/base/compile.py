@@ -53,7 +53,11 @@ def _call_compiled_model(
         key: value.expand(*batch, -1)
         for key, value in kwargs.items()
         if isinstance(value, Tensor)
+        and key not in {"seqused_train", "seqused_cols"}
     }
+    seqused_train = kwargs.get("seqused_train")
+    if isinstance(seqused_train, Tensor):
+        seqused_train = seqused_train.expand(batch)
     if len(batch) > 1:
         # ECOC adds a dimension of subtasks before the estimators. Merge them,
         # so that the model compiled for `[E, R, D]` serves it as well.
@@ -66,6 +70,8 @@ def _call_compiled_model(
 
         x, y = flatten(x), flatten(y)
         columns = {key: flatten(value) for key, value in columns.items()}
+        if isinstance(seqused_train, Tensor):
+            seqused_train = flatten(seqused_train)
         if cache is not None:
             cache = cache._apply_tensor(flatten)
     # Compiled code guards strides and dispatch keys: ECOC expands the query
@@ -82,6 +88,10 @@ def _call_compiled_model(
     # Tensors per column are `[E, C]`:
     for value in columns.values():
         _mark_dynamic(value, {-3: -2, -1: -1}, _DYNAMIC_DIMS)
+    if isinstance(seqused_train, Tensor):
+        seqused_train = seqused_train.clone()
+        _mark_dynamic(seqused_train, {-3: -1}, _DYNAMIC_DIMS)
+        kwargs["seqused_train"] = seqused_train
     # Cache entries mark the dimensions they were recorded with:
     if cache is not None:
         cache._mark_dynamic(_DYNAMIC_DIMS)

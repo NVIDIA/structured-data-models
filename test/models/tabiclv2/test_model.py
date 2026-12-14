@@ -7,6 +7,7 @@ from typing import cast
 
 import pytest
 import torch
+from torch._dynamo.testing import CompileCounter
 
 import sdm.processing as sp
 from sdm import Recipe, TableTensor
@@ -842,50 +843,30 @@ def test_seqused_fit_cpu_predict_cuda() -> None:
 
 
 @withCUDA
+@pytest.mark.usefixtures("compilation")
 def test_seqused_train_compile(device: torch.device) -> None:
-    torch._dynamo.reset()
-    torch.manual_seed(0)
     model = TabICLv2(pretrained=False, device=device)
     _randomize_residual_exits(model)
-
-    R_context, R_query, C = 11, 6, 5
-    x_context = torch.randn(R_context + 5, C + 3, device=device)
-    x_query = torch.randn(R_query, C + 3, device=device)
-    y_context = torch.randint(0, 10, (R_context + 5, 1), device=device)
-    seqused_train = torch.tensor(
-        R_context,
-        dtype=torch.int32,
-        device=device,
-    )
-    seqused_cols = torch.tensor(C, dtype=torch.int32, device=device)
-
-    expected = model(
+    x_context = torch.randn(2, 16, 8, device=device)
+    x_query = torch.randn(2, 6, 8, device=device)
+    y_context = torch.arange(16, device=device).remainder(3)
+    y_context = y_context.expand(2, 16).unsqueeze(-1)
+    model.fit(
         x_context,
         y_context,
-        x_query,
         recipe=Recipe(),
-        seqused_train=seqused_train,
-        seqused_cols=seqused_cols,
+        num_estimators=1,
+        seqused_train=torch.tensor([11, 13], dtype=torch.int32, device=device),
+        seqused_cols=torch.tensor(5, dtype=torch.int32, device=device),
     )
+    expected = model.predict(x_query)
+    counter = CompileCounter()
+    model.compile(fullgraph=True, backend=counter)
 
-    # The padded route must compile without graph breaks. Counts are passed
-    # as tensors, so the graph treats them as data rather than specializing.
-    model.models["classification"].compile(fullgraph=True, backend="eager")
-    out = model(
-        x_context,
-        y_context,
-        x_query,
-        recipe=Recipe(),
-        seqused_train=seqused_train,
-        seqused_cols=seqused_cols,
-    )
-
-    # Same tolerance as `test_compile`: with TF32 matmuls enabled (NGC
-    # containers set `TORCH_ALLOW_TF32_CUBLAS_OVERRIDE=1`) the compiled and
-    # eager in-place paths round differently by up to ~4e-4 (measured 2.9e-4
-    # on torch 2.13, 4.2e-4 on torch 2.14).
+    actual = model.predict(x_query)
+    assert counter.frame_count > 0
     torch.testing.assert_close(
-        out.numerical, expected.numerical, atol=5e-4, rtol=5e-3
+        actual.numerical, expected.numerical, atol=5e-4, rtol=5e-3
     )
 
 
