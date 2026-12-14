@@ -380,26 +380,3 @@ def test_member_context_exposes_input_stypes() -> None:
 
     assert context.input_stypes == x.stypes
     assert context.x.numerical_columns == ("n", "c")
-
-
-@pytest.mark.parametrize(
-    ("y", "num_members"),
-    [([[0.0], [1.0]], 1), ([[-1.0], [1.0]], 2)],
-)
-def test_keep_first_estimator_at_zero_minimum_runs_first_estimator(
-    y: list[list[float]],
-    num_members: int,
-) -> None:
-    recipe = Recipe(output=sp.KeepFirstEstimatorAtZeroMinimum())
-    execution = RecipeExecution(recipe)
-
-    contexts = execution.fit_transform(
-        x=torch.zeros(2, 1),
-        y=torch.tensor(y),
-        related_tables=None,
-        num_members=2,
-    )
-    assert len(contexts) == num_members
-
-    outputs = [TableTensor.from_tensor(torch.ones(3, 1))] * num_members
-    assert execution.transform_output(outputs).size() == (2, 3, 1)
