@@ -13,6 +13,7 @@ import triton.language as tl
 from torch import Tensor
 from triton.language.extra.cuda import libdevice
 
+from sdm._kernels.triton.cross_attention import _cross_attention_block
 
 _launchers: dict[tuple[Any, ...], Any] = {}
 
@@ -24,23 +25,28 @@ def _launch(
     device: torch.device,
     **options: Any,
 ) -> None:
+    current = torch.cuda.current_device()
+    target = device.index if device.index is not None else current
+    if current != target:
+        with torch.cuda.device(target):
+            _launch(
+                kernel, args, grid, torch.device("cuda", target), **options
+            )
+        return
     signature = tuple(
-        (arg.dtype, arg.device, arg.data_ptr() % 16)
-        if isinstance(arg, Tensor)
-        else arg
+        (arg.dtype, arg.data_ptr() % 16) if isinstance(arg, Tensor) else arg
         for arg in args
     )
-    key = (kernel, grid, signature, tuple(options.items()))
-    with torch.cuda.device(device):
-        launcher = _launchers.get(key)
-        if launcher is not None:
-            launcher(*args)
-            return
-        compiled = kernel[grid](*args, **options)
-        if compiled is not None:
-            if len(_launchers) >= 128:
-                _launchers.pop(next(iter(_launchers)))
-            _launchers[key] = compiled[(*grid, *(1,) * (3 - len(grid)))]
+    key = (kernel, target, grid, signature, tuple(options.items()))
+    launcher = _launchers.get(key)
+    if launcher is not None:
+        launcher(*args)
+        return
+    compiled = kernel[grid](*args, **options)
+    if compiled is not None:
+        if len(_launchers) >= 128:
+            _launchers.pop(next(iter(_launchers)))
+        _launchers[key] = compiled[(*grid, *(1,) * (3 - len(grid)))]
 
 
 @triton.jit
@@ -368,6 +374,11 @@ def _qass(
     B2,
     SCALE,
     Y,
+    SW1,
+    SB1,
+    SW2,
+    SB2,
+    LOGKEY,
     rows,
     HEADS: tl.constexpr,
     D: tl.constexpr,
@@ -380,6 +391,8 @@ def _qass(
     BR: tl.constexpr,
 ):
     row = tl.program_id(0) * BR + tl.arange(0, BR)
+    if SW1 is not None:
+        row = row * HEADS + tl.program_id(1)
     col = tl.arange(0, D)
     hidden = tl.arange(0, HIDDEN)
     offset = _row_offset(row, N1, N2, S0, S1, S2)[:, None]  # ty: ignore[invalid-argument-type]
@@ -393,9 +406,35 @@ def _qass(
     gate = (tl.dot(a, w2) + b2[None, :]).to(x.dtype).to(tl.float32)
     gate = libdevice.tanh(gate).to(x.dtype).to(tl.float32)
     gate = (1 + gate).to(x.dtype).to(tl.float32)
-    scale = tl.load(SCALE + (row % HEADS)[:, None] * D + col[None, :]).to(
-        tl.float32
-    )
+    if SW1 is None:
+        scale = tl.load(SCALE + (row % HEADS)[:, None] * D + col[None, :]).to(
+            tl.float32
+        )
+    else:
+        sw1 = tl.load(SW1 + hidden).to(tl.float16).to(tl.float32)
+        sb1 = tl.load(SB1 + hidden).to(tl.float16).to(tl.float32)
+        base = (
+            (LOGKEY.to(tl.float16).to(tl.float32) * sw1 + sb1)
+            .to(tl.float16)
+            .to(tl.float32)
+        )
+        base = (
+            (0.5 * base * (1 + libdevice.erf(base * 0.7071067811865476)))
+            .to(tl.float16)
+            .to(tl.float32)
+        )
+        index = tl.program_id(1) * D + col
+        sw2 = (
+            tl.load(SW2 + index[None, :] * HIDDEN + hidden[:, None])
+            .to(tl.float16)
+            .to(tl.float32)
+        )
+        sb2 = tl.load(SB2 + index).to(tl.float16).to(tl.float32)
+        scale = (
+            (tl.sum(base[:, None] * sw2, 0) + sb2)  # ty: ignore[invalid-argument-type]
+            .to(tl.float16)
+            .to(tl.float32)[None, :]
+        )
     value = (x.to(tl.float32) * scale).to(x.dtype).to(tl.float32) * gate
     tl.store(Y + row[:, None] * D + col[None, :], value, row[:, None] < rows)
 
@@ -446,7 +485,9 @@ def qass(
     b1: Tensor,
     w2: Tensor,
     b2: Tensor,
-    scale: Tensor,
+    scale: Tensor | None,
+    scale_weights: tuple[Tensor, Tensor, Tensor, Tensor] | None = None,
+    log_key_len: float = 0.0,
 ) -> Tensor:
     channels = query.size(-1)
     out = torch.empty(query.shape, device=query.device, dtype=query.dtype)
@@ -461,6 +502,8 @@ def qass(
             b2,
             scale,
             out,
+            *(scale_weights if scale_weights is not None else (None,) * 4),
+            log_key_len,
             rows,
             query.size(-2),
             channels,
@@ -468,9 +511,537 @@ def qass(
             *layout(query),
             32,
         ),
-        ((rows + 31) // 32,),
+        ((rows + 31) // 32,)
+        if scale_weights is None
+        else (triton.cdiv(rows // query.size(-2), 32), query.size(-2)),  # ty: ignore[invalid-argument-type]
         query.device,
         num_warps=4,
+        enable_fp_fusion=False,
+    )
+    return out
+
+
+@triton.jit
+def _short_attention(
+    Q,
+    K,
+    V,
+    Y,
+    QS: tl.constexpr,
+    KS: tl.constexpr,
+    H: tl.constexpr,
+    D: tl.constexpr,
+    Q0: tl.constexpr,
+    Q1: tl.constexpr,
+    Q2: tl.constexpr,
+    K0: tl.constexpr,
+    K1: tl.constexpr,
+    K2: tl.constexpr,
+    V0: tl.constexpr,
+    V1: tl.constexpr,
+    V2: tl.constexpr,
+    SCALE: tl.constexpr,
+    BM: tl.constexpr,
+    BN: tl.constexpr,
+):
+    tiles = tl.cdiv(QS, BM)  # ty: ignore[invalid-argument-type]
+    row = ((tl.program_id(0) % tiles) * BM + tl.arange(0, BM)).to(tl.int64)
+    bh = tl.program_id(0) // tiles
+    batch, head = (bh // H).to(tl.int64), bh % H
+    key = tl.arange(0, BN)
+    channel = tl.arange(0, D)
+    q = tl.load(
+        Q + batch * Q0 + head * Q2 + row[:, None] * Q1 + channel[None, :],
+        row[:, None] < QS,
+        0,
+    )
+    k = tl.load(
+        K + batch * K0 + head * K2 + key[None, :] * K1 + channel[:, None],
+        key[None, :] < KS,
+        0,
+    )
+    score = tl.dot(q, k) * (SCALE * 1.4426950408889634)
+    score = tl.where(key[None, :] < KS, score, -float("inf"))
+    maximum = tl.max(score, 1)  # ty: ignore[invalid-argument-type]
+    p = tl.exp2(score - maximum[:, None])
+    denom = tl.sum(p, 1)  # ty: ignore[invalid-argument-type]
+    v = tl.load(
+        V + batch * V0 + head * V2 + key[:, None] * V1 + channel[None, :],
+        key[:, None] < KS,
+        0,
+    )
+    result = tl.dot(p.to(tl.float16), v) / denom[:, None]
+    tl.store(
+        Y + ((batch * QS + row[:, None]) * H + head) * D + channel[None, :],
+        result,
+        row[:, None] < QS,
+    )
+
+
+def short_attention(
+    q: Tensor,
+    k: Tensor,
+    v: Tensor,
+    bm: int = 32,
+    warps: int = 4,
+    scale: float | None = None,
+) -> Tensor:
+    batch, qs, heads, d = q.shape
+    ks = k.size(1)
+    out = torch.empty_like(q, memory_format=torch.contiguous_format)
+    _launch(
+        _short_attention,
+        (
+            q,
+            k,
+            v,
+            out,
+            qs,
+            ks,
+            heads,
+            d,
+            *q.stride()[:3],
+            *k.stride()[:3],
+            *v.stride()[:3],
+            (d**-0.5 if scale is None else scale),
+            bm,
+            triton.next_power_of_2(ks),  # ty: ignore[invalid-argument-type]
+        ),
+        (triton.cdiv(qs, bm) * batch * heads,),  # ty: ignore[invalid-argument-type]
+        q.device,
+        num_warps=warps,
+        num_stages=1,
+    )
+    return out
+
+
+@triton.jit
+def _scalar_mlp(X, W1, B1, W2, B2, Y, N: tl.constexpr, BLOCK: tl.constexpr):
+    hidden = tl.arange(0, 64)
+    col = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    value = tl.load(X).to(tl.float16).to(tl.float32)
+    a = tl.load(W1 + hidden).to(tl.float16).to(tl.float32)
+    b = tl.load(B1 + hidden).to(tl.float16).to(tl.float32)
+    h = (value * a + b).to(tl.float16).to(tl.float32)
+    h = (
+        (0.5 * h * (1 + libdevice.erf(h * 0.7071067811865476)))
+        .to(tl.float16)
+        .to(tl.float32)
+    )
+    w = (
+        tl.load(W2 + col[:, None] * 64 + hidden[None, :], col[:, None] < N, 0)
+        .to(tl.float16)
+        .to(tl.float32)
+    )
+    result = tl.sum(w * h[None, :], 1)  # ty: ignore[invalid-argument-type]
+    result += tl.load(B2 + col, col < N, 0).to(tl.float16).to(tl.float32)
+    tl.store(Y + col, result, col < N)
+
+
+def scalar_mlp(
+    x: Tensor, w1: Tensor, b1: Tensor, w2: Tensor, b2: Tensor
+) -> Tensor:
+    n = w2.size(0)
+    out = torch.empty((*x.shape[:-1], n), device=x.device, dtype=torch.float16)
+    _launch(
+        _scalar_mlp,
+        (x, w1, b1, w2, b2, out, n, 32),
+        (triton.cdiv(n, 32),),  # ty: ignore[invalid-argument-type]
+        x.device,
+        num_warps=4,
+        enable_fp_fusion=False,
+    )
+    return out
+
+
+@triton.jit
+def _project_add_norm(
+    A,
+    X,
+    W,
+    B,
+    NW,
+    NB,
+    R,
+    Y,
+    M,
+    N: tl.constexpr,
+    N1: tl.constexpr,
+    N2: tl.constexpr,
+    S0: tl.constexpr,
+    S1: tl.constexpr,
+    S2: tl.constexpr,
+    R1: tl.constexpr,
+    R2: tl.constexpr,
+    T0: tl.constexpr,
+    T1: tl.constexpr,
+    T2: tl.constexpr,
+    EPS: tl.constexpr,
+    BM: tl.constexpr,
+    BK: tl.constexpr,
+):
+    row = tl.program_id(0) * BM + tl.arange(0, BM)
+    col = tl.arange(0, N)
+    kk = tl.arange(0, BK)
+    acc = tl.full((BM, N), 0, tl.float32)
+    for i in range(tl.cdiv(N, BK)):  # ty: ignore[invalid-argument-type]
+        k = i * BK + kk
+        a = tl.load(A + row[:, None] * N + k[None, :], row[:, None] < M, 0)
+        w = tl.load(W + col[None, :] * N + k[:, None]).to(tl.float16)
+        acc = tl.dot(a, w, acc)
+    if B is not None:
+        acc += tl.load(B + col).to(tl.float16).to(tl.float32)[None, :]
+    attn = acc.to(tl.float16).to(tl.float32)
+    xoffset = _row_offset(row, N1, N2, S0, S1, S2)  # ty: ignore[invalid-argument-type]
+    x = tl.load(X + xoffset[:, None] + col[None, :], row[:, None] < M, 0).to(
+        tl.float32
+    )
+    value = (x + attn).to(R.dtype.element_ty).to(tl.float32)
+    roffset = _row_offset(row, R1, R2, T0, T1, T2)  # ty: ignore[invalid-argument-type]
+    tl.store(R + roffset[:, None] + col[None, :], value, row[:, None] < M)
+    delta = value - tl.sum(value, 1)[:, None] / N  # ty: ignore[invalid-argument-type]
+    norm = delta * tl.rsqrt(tl.sum(delta * delta, 1) / N + EPS)[:, None]  # ty: ignore[invalid-argument-type]
+    norm *= tl.load(NW + col).to(tl.float32)[None, :]
+    if NB is not None:
+        norm += tl.load(NB + col).to(tl.float32)[None, :]
+    tl.store(Y + row[:, None] * N + col[None, :], norm, row[:, None] < M)
+
+
+def project_add_norm(
+    a: Tensor,
+    x: Tensor,
+    w: Tensor,
+    b: Tensor | None,
+    nw: Tensor,
+    nb: Tensor | None,
+    eps: float,
+    out: Tensor | None = None,
+    bm: int | None = None,
+    bk: int | None = None,
+) -> tuple[Tensor, Tensor]:
+    x = x.expand_as(a)
+    n = a.size(-1)
+    m = a.numel() // n
+    residual = (
+        torch.empty(a.shape, device=x.device, dtype=x.dtype)
+        if out is None
+        else out
+    )
+    normalized = torch.empty(a.shape, device=x.device, dtype=torch.float16)
+    if bm is None:
+        bm = 16 if n == 512 or m <= 256 else 64 if m <= 65536 else 32
+    if bk is None:
+        bk = 32 if n == 512 or 256 < m <= 65536 else 64
+    _launch(
+        _project_add_norm,
+        (
+            a,
+            x,
+            w,
+            b,
+            nw,
+            nb,
+            residual,
+            normalized,
+            m,
+            n,
+            *layout(x),
+            *layout(residual),
+            eps,
+            bm,
+            bk,
+        ),
+        (triton.cdiv(m, bm),),  # ty: ignore[invalid-argument-type]
+        x.device,
+        num_warps=4,
+        num_stages=1,
+        enable_fp_fusion=False,
+    )
+    return residual, normalized
+
+
+@triton.jit
+def _linear_add(
+    X,
+    W,
+    B,
+    R,
+    Y,
+    M,
+    N: tl.constexpr,
+    K: tl.constexpr,
+    N1: tl.constexpr,
+    N2: tl.constexpr,
+    S0: tl.constexpr,
+    S1: tl.constexpr,
+    S2: tl.constexpr,
+    R1: tl.constexpr,
+    R2: tl.constexpr,
+    T0: tl.constexpr,
+    T1: tl.constexpr,
+    T2: tl.constexpr,
+    BM: tl.constexpr,
+    BN: tl.constexpr,
+    BK: tl.constexpr,
+):
+    row = tl.program_id(0) * BM + tl.arange(0, BM)
+    col = tl.program_id(1) * BN + tl.arange(0, BN)
+    kk = tl.arange(0, BK)
+    acc = tl.full((BM, BN), 0, tl.float32)
+    for i in range(tl.cdiv(K, BK)):  # ty: ignore[invalid-argument-type]
+        k = i * BK + kk
+        x = tl.load(
+            X + row[:, None] * K + k[None, :],
+            (row[:, None] < M) & (k[None, :] < K),
+            0,
+        )
+        w = tl.load(
+            W + col[None, :] * K + k[:, None],
+            (col[None, :] < N) & (k[:, None] < K),
+            0,
+        ).to(tl.float16)
+        acc = tl.dot(x, w, acc)
+    if B is not None:
+        acc += (
+            tl.load(B + col, col < N, 0).to(tl.float16).to(tl.float32)[None, :]
+        )
+    value = acc.to(tl.float16).to(tl.float32)
+    offset = _row_offset(row, N1, N2, S0, S1, S2)  # ty: ignore[invalid-argument-type]
+    value += tl.load(
+        R + offset[:, None] + col[None, :],
+        (row[:, None] < M) & (col[None, :] < N),
+        0,
+    ).to(tl.float32)
+    yoffset = _row_offset(row, R1, R2, T0, T1, T2)  # ty: ignore[invalid-argument-type]
+    tl.store(
+        Y + yoffset[:, None] + col[None, :],
+        value,
+        (row[:, None] < M) & (col[None, :] < N),
+    )
+
+
+def linear_add(
+    x: Tensor,
+    w: Tensor,
+    b: Tensor | None,
+    residual: Tensor,
+    out: Tensor | None = None,
+    bm: int | None = None,
+    bn: int | None = None,
+    bk: int | None = None,
+) -> Tensor:
+    n, k = w.shape
+    m = x.numel() // k
+    if n == 512 and m <= 512:
+        if bm is None:
+            bm = 16 if m <= 32 else 32
+        if bk is None:
+            bk = 128 if m <= 32 else 64 if m <= 128 else 32
+        if bn is None:
+            bn = 64
+    if bm is None:
+        bm = 16 if n == 512 or m <= 256 else 64 if m <= 65536 else 32
+    if bk is None:
+        bk = 32 if n == 512 or 256 < m <= 65536 else 64
+    if bn is None:
+        bn = 128
+    if out is None:
+        out = torch.empty(
+            residual.shape, device=x.device, dtype=residual.dtype
+        )
+    _launch(
+        _linear_add,
+        (
+            x,
+            w,
+            b,
+            residual,
+            out,
+            m,
+            n,
+            k,
+            *layout(residual),
+            *layout(out),
+            bm,
+            bn,
+            bk,
+        ),
+        (triton.cdiv(m, bm), triton.cdiv(n, bn)),  # ty: ignore[invalid-argument-type]
+        x.device,
+        num_warps=4,
+        num_stages=2,
+        enable_fp_fusion=False,
+    )
+    return out
+
+
+@triton.jit
+def _norm_qkv_rope(
+    X,
+    NW,
+    NB,
+    W,
+    B,
+    T,
+    Y,
+    M,
+    S: tl.constexpr,
+    TS: tl.constexpr,
+    N1: tl.constexpr,
+    N2: tl.constexpr,
+    S0: tl.constexpr,
+    S1: tl.constexpr,
+    S2: tl.constexpr,
+    EPS: tl.constexpr,
+    BM: tl.constexpr,
+):
+    row = tl.program_id(0) * BM + tl.arange(0, BM)
+    block = tl.program_id(1)
+    col = tl.arange(0, 128)
+    k = tl.arange(0, 128)
+    offset = _row_offset(row, N1, N2, S0, S1, S2)  # ty: ignore[invalid-argument-type]
+    x = tl.load(X + offset[:, None] + k[None, :], row[:, None] < M, 0).to(
+        tl.float32
+    )
+    delta = x - tl.sum(x, 1)[:, None] / 128  # ty: ignore[invalid-argument-type]
+    norm = delta * tl.rsqrt(tl.sum(delta * delta, 1) / 128 + EPS)[:, None]  # ty: ignore[invalid-argument-type]
+    norm *= tl.load(NW + k).to(tl.float32)[None, :]
+    if NB is not None:
+        norm += tl.load(NB + k).to(tl.float32)[None, :]
+    w = tl.load(W + (block * 128 + col[None, :]) * 128 + k[:, None]).to(
+        tl.float16
+    )
+    acc = tl.dot(norm.to(tl.float16), w)
+    if B is not None:
+        acc += (
+            tl.load(B + block * 128 + col)
+            .to(tl.float16)
+            .to(tl.float32)[None, :]
+        )
+    value = acc.to(tl.float16)
+    if block < 2:
+        partner = (col // 16) * 16 + (col % 16 + 8) % 16
+        other = tl.gather(
+            value, tl.broadcast_to(partner[None, :], (BM, 128)), 1
+        )
+        position = row % S
+        cos = (
+            tl.load(T + position[:, None] * 8 + (col[None, :] % 8))
+            .to(tl.float16)
+            .to(tl.float32)
+        )
+        sin = (
+            tl.load(T + TS * 8 + position[:, None] * 8 + (col[None, :] % 8))
+            .to(tl.float16)
+            .to(tl.float32)
+        )
+        a = (value.to(tl.float32) * cos).to(tl.float16).to(tl.float32)
+        b = (other.to(tl.float32) * sin).to(tl.float16).to(tl.float32)
+        value = tl.where(col[None, :] % 16 < 8, a - b, a + b).to(tl.float16)
+    tl.store(
+        Y + row[:, None] * 384 + block * 128 + col[None, :],
+        value,
+        row[:, None] < M,
+    )
+
+
+def norm_qkv_rope(
+    x: Tensor,
+    nw: Tensor,
+    nb: Tensor | None,
+    w: Tensor,
+    b: Tensor | None,
+    table: Tensor,
+    eps: float,
+    bm: int = 64,
+) -> Tensor:
+    m = x.numel() // 128
+    s = x.size(-2)
+    out = torch.empty(
+        (*x.shape[:-1], 384), device=x.device, dtype=torch.float16
+    )
+    _launch(
+        _norm_qkv_rope,
+        (
+            x,
+            nw,
+            nb,
+            w,
+            b,
+            table,
+            out,
+            m,
+            s,
+            table.size(1),
+            *layout(x),
+            eps,
+            bm,
+        ),
+        (triton.cdiv(m, bm), 3),  # ty: ignore[invalid-argument-type]
+        x.device,
+        num_warps=4,
+        num_stages=1,
+        enable_fp_fusion=False,
+    )
+    return out
+
+
+def cross_attention_block(
+    query: Tensor,
+    key: Tensor,
+    value: Tensor,
+    norm_weight: Tensor,
+    norm_bias: Tensor | None,
+    qkv_weight: Tensor,
+    qkv_bias: Tensor | None,
+    projection_weight: Tensor,
+    projection_bias: Tensor | None,
+    mlp_norm_weight: Tensor,
+    mlp_norm_bias: Tensor | None,
+    first_weight: Tensor,
+    first_bias: Tensor | None,
+    last_weight: Tensor,
+    last_bias: Tensor | None,
+    eps: float,
+    mlp_eps: float,
+    out: Tensor | None = None,
+) -> Tensor:
+    rows = query.size(-2)
+    batches = query.numel() // (rows * 128)
+    key = key.reshape(-1, 128, 128)
+    value = value.reshape(-1, 128, 128)
+    if out is None:
+        out = torch.empty_like(query)
+    _launch(
+        kernel=_cross_attention_block,
+        args=(
+            query,
+            key,
+            value,
+            norm_weight,
+            norm_bias,
+            qkv_weight,
+            qkv_bias,
+            projection_weight,
+            projection_bias,
+            mlp_norm_weight,
+            mlp_norm_bias,
+            first_weight,
+            first_bias,
+            last_weight,
+            last_bias,
+            out,
+            rows,
+            key.stride(0),
+            key.stride(1),
+            eps,
+            mlp_eps,
+            64,
+        ),
+        grid=(batches * triton.cdiv(rows, 64),),  # ty: ignore[invalid-argument-type]
+        device=query.device,
+        num_warps=8,
+        num_stages=1,
         enable_fp_fusion=False,
     )
     return out

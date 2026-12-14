@@ -118,6 +118,23 @@ class AlignCategories(EnsembleProcessor):
         counts = codes.new_zeros((batch_size, total))
         counts.scatter_add_(1, indices, mask.to(codes.dtype).flatten(1))
 
+        sorted_columns: tuple[tuple[Tensor, Tensor], ...] = ()
+        if (
+            self.sort_by == "value"
+            and len(categories) > 1
+            and categories[0].dtype not in _UNSIGNED_DTYPES
+            and all(
+                not isinstance(category, StringTensor)
+                and category.dtype == categories[0].dtype
+                and category.device == categories[0].device
+                and category.shape == categories[0].shape
+                for category in categories
+            )
+        ):
+            values, permutations = torch.stack(categories).sort(dim=-1)
+            sorted_columns = tuple(
+                zip(values.unbind(0), permutations.unbind(0))
+            )
         orders = []
         ordered_categories = []
         for i, category in enumerate(categories):
@@ -129,15 +146,17 @@ class AlignCategories(EnsembleProcessor):
                 )
                 ordered_categories.append(category)
             elif self.sort_by == "value":
-                if category.is_cuda and category.dtype in _UNSIGNED_DTYPES:
+                if sorted_columns:
+                    ordered, perm = sorted_columns[i]
+                elif category.is_cuda and category.dtype in _UNSIGNED_DTYPES:
                     key = category.to(torch.int64)
                     if category.dtype == torch.uint64:
                         key = key.bitwise_xor(torch.iinfo(torch.int64).min)
                     perm = key.argsort()
-                    ordered_categories.append(category.index_select(0, perm))
+                    ordered = category.index_select(0, perm)
                 else:
                     ordered, perm = category.sort()
-                    ordered_categories.append(ordered)
+                ordered_categories.append(ordered)
                 order = perm.expand(batch_size, -1)
             else:
                 assert self.sort_by == "code"
@@ -156,6 +175,12 @@ class AlignCategories(EnsembleProcessor):
         column_prefix = prefix.index_select(1, offsets)
         # Ragged vocabulary sizes cross the API boundary together, once.
         kept = column_prefix.diff(dim=1).flatten().tolist()
+        if self.sort_by == "code" and all(
+            size == lengths[i % len(lengths)] for i, size in enumerate(kept)
+        ):
+            return (categories,) * batch_size, (
+                torch.where(mask, codes, -1) if align_codes else None
+            )
         selected = order[observed].split(kept)
         categories_by_batch = []
         for batch_index in range(batch_size):
@@ -176,7 +201,6 @@ class AlignCategories(EnsembleProcessor):
         fitted_categories = tuple(categories_by_batch)
         if not align_codes:
             return fitted_categories, None
-
         starts = column_prefix[:, :-1].repeat_interleave(
             torch.tensor(lengths, device=codes.device),
             dim=1,
@@ -192,22 +216,30 @@ class AlignCategories(EnsembleProcessor):
         self,
         table: TableTensor,
     ) -> tuple[tuple[tuple[Tensor, ...], ...], tuple[TableTensor, ...]]:
-        single_table = table.categorical.code.dim() == 2
         fitted_categories, aligned_codes = self._fit_columns(
             table,
             align_codes=True,
         )
         assert aligned_codes is not None
-        aligned_tables = tuple(
-            (table if single_table else table[batch_index]).replace_blocks(
+        return fitted_categories, self._replace_codes(
+            table, aligned_codes, fitted_categories
+        )
+
+    @staticmethod
+    def _replace_codes(
+        table: TableTensor,
+        codes: Tensor,
+        categories: Sequence[Sequence[Tensor]],
+    ) -> tuple[TableTensor, ...]:
+        single_table = table.categorical.code.dim() == 2
+        return tuple(
+            (table if single_table else table[index]).replace_blocks(
                 categorical=CategoricalTensor(
-                    aligned_codes[batch_index],
-                    categories=batch_categories,
+                    codes[index], categories=tuple(values)
                 ),
             )
-            for batch_index, batch_categories in enumerate(fitted_categories)
+            for index, values in enumerate(categories)
         )
-        return fitted_categories, aligned_tables
 
     def _fit(
         self,
@@ -356,7 +388,7 @@ class AlignCategories(EnsembleProcessor):
         codes: Tensor,
     ) -> Tensor:
         if fitted_categories.numel() == 0:
-            return codes.new_full((input_categories.numel(),), -1)
+            return codes.new_full(input_categories.shape, -1)
 
         comparable_categories = input_categories
         sorted_categories = fitted_categories
@@ -374,9 +406,9 @@ class AlignCategories(EnsembleProcessor):
             sorted_categories,
             comparable_categories,
         )
-        position = position.clamp(max=sorted_categories.numel() - 1)
-        match = sorted_categories[position] == comparable_categories
-        result = position if perm is None else perm[position]
+        position = position.clamp(max=sorted_categories.size(-1) - 1)
+        match = sorted_categories.gather(-1, position) == comparable_categories
+        result = position if perm is None else perm.gather(-1, position)
         return torch.where(match, result.to(codes.dtype), -1)
 
     def _align_to_categories(
@@ -385,16 +417,37 @@ class AlignCategories(EnsembleProcessor):
         fitted_categories: Sequence[Sequence[Tensor]],
     ) -> tuple[TableTensor, ...]:
         codes = table.categorical.code
-        single_table = codes.dim() == 2
-        if single_table:
+        if codes.dim() == 2:
             codes = codes.unsqueeze(0)
+        categories = tuple(_iter_categories(table.categorical))
+        lengths = [category.numel() for category in categories]
+        total = sum(lengths)
+        if total > 0:
+            limits = torch.tensor(lengths, device=codes.device)
+            if (codes >= limits).any():
+                raise ValueError(
+                    "Categorical code exceeds its column vocabulary"
+                )
+        if all(
+            all(actual is fitted for actual, fitted in zip(categories, values))
+            for values in fitted_categories
+        ):
+            aligned_codes = (
+                codes.clamp_min(-1)
+                if total > 0
+                else torch.full_like(codes, -1)
+            )
+            return self._replace_codes(table, aligned_codes, fitted_categories)
         aligned_codes = torch.full_like(codes, -1)
         # Keyed by the fitted categories themselves, as `id()` would bind
         # compiled code to the tensors of a single fit.
         lookups_by_column: list[dict[Tensor, Tensor]] = [
             {} for _ in range(codes.size(-1))
         ]
-        string_requests: list[tuple[int, StringTensor, Tensor]] = []
+        requests: dict[
+            tuple[torch.dtype, torch.dtype, int, int] | None,
+            list[tuple[int, Tensor, Tensor]],
+        ] = {}
         for column_index, input_categories in enumerate(
             _iter_categories(table.categorical)
         ):
@@ -423,51 +476,47 @@ class AlignCategories(EnsembleProcessor):
                         "Cannot align string categories with non-string "
                         "categories"
                     )
-                if isinstance(input_categories, StringTensor):
-                    pending_categories.add(column_categories)
-                    string_requests.append(
-                        (column_index, input_categories, column_categories)
-                    )
-                    continue
-                lookup_by_categories[column_categories] = (
-                    self._category_lookup(
-                        input_categories,
-                        column_categories,
-                        codes,
+                pending_categories.add(column_categories)
+                key = (
+                    None
+                    if isinstance(input_categories, StringTensor)
+                    else (
+                        input_categories.dtype,
+                        column_categories.dtype,
+                        input_categories.numel(),
+                        column_categories.numel(),
                     )
                 )
+                requests.setdefault(key, []).append(
+                    (column_index, input_categories, column_categories)
+                )
 
-        string_lookups = self._string_category_lookups(
-            input_categories=tuple(
-                input_categories for _, input_categories, _ in string_requests
-            ),
-            fitted_categories=tuple(
-                fitted_categories
-                for _, _, fitted_categories in string_requests
-            ),
-            codes=codes,
-        )
-        for (column_index, _, column_categories), lookup in zip(
-            string_requests,
-            string_lookups,
-            strict=True,
-        ):
-            lookups_by_column[column_index][column_categories] = lookup
+        for key, group in requests.items():
+            inputs = tuple(actual for _, actual, _ in group)
+            fitted = tuple(values for _, _, values in group)
+            if key is None:
+                lookups = self._string_category_lookups(
+                    input_categories=cast(tuple[StringTensor, ...], inputs),
+                    fitted_categories=fitted,
+                    codes=codes,
+                )
+            elif len(group) == 1:
+                lookups = (self._category_lookup(inputs[0], fitted[0], codes),)
+            else:
+                lookups = self._category_lookup(
+                    torch.stack(inputs), torch.stack(fitted), codes
+                ).unbind(0)
+            for (column_index, _, values), lookup in zip(
+                group, lookups, strict=True
+            ):
+                lookups_by_column[column_index][values] = lookup
 
-        categories = tuple(_iter_categories(table.categorical))
-        lengths = [category.numel() for category in categories]
-        total = sum(lengths)
         if total > 0:
             offsets = []
             offset = 0
             for length in lengths:
                 offsets.append(offset)
                 offset += length
-            limits = torch.tensor(lengths, device=codes.device)
-            if (codes >= limits).any():
-                raise ValueError(
-                    "Categorical code exceeds its column vocabulary"
-                )
             lookup = torch.stack(
                 [
                     torch.cat(
@@ -489,15 +538,7 @@ class AlignCategories(EnsembleProcessor):
                 -1,
             )
 
-        return tuple(
-            (table if single_table else table[batch_index]).replace_blocks(
-                categorical=CategoricalTensor(
-                    aligned_codes[batch_index],
-                    categories=tuple(batch_categories),
-                ),
-            )
-            for batch_index, batch_categories in enumerate(fitted_categories)
-        )
+        return self._replace_codes(table, aligned_codes, fitted_categories)
 
     def __repr__(self, *, indent: int = 0) -> str:
         arguments = []

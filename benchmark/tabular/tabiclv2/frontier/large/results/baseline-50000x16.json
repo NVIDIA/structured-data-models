@@ -1,0 +1,605 @@
+{
+  "environment": {
+    "torch": "2.14.0+cu130",
+    "cuda": "13.0",
+    "gpu": "NVIDIA GB10",
+    "python": "3.14.7",
+    "sdm_revision": "15eae62790179f780b29f52be229c024d33c2b54",
+    "args": {
+      "shapes": [
+        "50000x16"
+      ],
+      "rows": [
+        512,
+        2048
+      ],
+      "columns": [
+        16,
+        64
+      ],
+      "kinds": [
+        "numerical",
+        "categorical",
+        "mixed"
+      ],
+      "categories": [
+        16
+      ],
+      "classes": 2,
+      "task": "classification",
+      "repeats": 5,
+      "threads": 4,
+      "upstream": false,
+      "kernels": [],
+      "upstream_public": false,
+      "processors": false,
+      "variant": "baseline",
+      "column_chunk": 16,
+      "row_chunk": 256,
+      "profile": null,
+      "output": "/tmp/tabicl-large-baseline-50000x16.json"
+    },
+    "precision": "FP32 weights and preprocessing; FP16 CUDA autocast",
+    "sdm_diff": "diff --git a/sdm/_kernels/eager_transformer.py b/sdm/_kernels/eager_transformer.py\nindex 55026d15f..6f86ef11d 100644\n--- a/sdm/_kernels/eager_transformer.py\n+++ b/sdm/_kernels/eager_transformer.py\n@@ -96,14 +96,16 @@ def linear_gelu(x: Tensor, weight: Tensor, bias: Tensor | None) -> Tensor:\n     return F.gelu(F.linear(x, weight, bias))\n \n \n-def rotary(\n-    x: Tensor, inv_freq: Tensor, table: Tensor | None\n-) -> tuple[Tensor, Tensor]:\n-    \"\"\"Apply split-half RoPE, reusing prefixes of the supplied angle table.\"\"\"\n+def rotary_tables(inv_freq: Tensor, length: int) -> Tensor:\n+    \"\"\"Build cached split-half rotation tables.\"\"\"\n     assert _native is not None\n-    if table is None or table.size(1) < x.size(-3):\n-        table = _native.rotary_tables(inv_freq, x.size(-3))\n-    return _native.rotary(x, table), table\n+    return _native.rotary_tables(inv_freq, length)\n+\n+\n+def rotary(x: Tensor, table: Tensor) -> Tensor:\n+    \"\"\"Rotate query or key heads with cached angles.\"\"\"\n+    assert _native is not None\n+    return _native.rotary(x, table)\n \n \n def qass(\n@@ -112,8 +114,171 @@ def qass(\n     b1: Tensor,\n     w2: Tensor,\n     b2: Tensor,\n-    scale: Tensor,\n+    scale: Tensor | None,\n+    scale_weights: tuple[Tensor, Tensor, Tensor, Tensor] | None = None,\n+    log_key_len: float = 0.0,\n ) -> Tensor:\n     \"\"\"Fuse the gate MLP and query scaling with FP16 intermediate rounding.\"\"\"\n     assert _native is not None\n-    return _native.qass(query, w1, b1, w2, b2, scale)\n+    return _native.qass(\n+        query, w1, b1, w2, b2, scale, scale_weights, log_key_len\n+    )\n+\n+\n+def short_attention(\n+    query: Tensor, key: Tensor, value: Tensor, scale: float | None = None\n+) -> Tensor | None:\n+    \"\"\"Use one softmax tile for short FP16 sequences and narrow heads.\"\"\"\n+    if (\n+        not supported(query)\n+        or query.dim() != 4\n+        or (scale is not None and scale <= 0)\n+        or query.dtype != torch.float16\n+        or key.dtype != query.dtype\n+        or value.dtype != query.dtype\n+        or query.size(-1) != 16\n+        or query.size(1) < 1\n+        or not 1 <= key.size(1) <= 512\n+        or (key.size(1) > 128 and query.size(1) > 8)\n+        or (query.size(0) < 64 and query.size(1) <= 512)\n+        or (query.size(0) <= 128 and key.size(1) <= 32)\n+        or key.shape != value.shape\n+        or query.size(0) != key.size(0)\n+        or query.shape[-2:] != key.shape[-2:]\n+        or key.device != query.device\n+        or value.device != query.device\n+        or key.stride(-1) != 1\n+        or value.stride(-1) != 1\n+    ):\n+        return None\n+    assert _native is not None\n+    tile = 32 if key.size(1) <= 32 else 64 if key.size(1) <= 128 else 16\n+    return _native.short_attention(query, key, value, bm=tile, scale=scale)\n+\n+\n+def scalar_mlp(\n+    x: Tensor, w1: Tensor, b1: Tensor | None, w2: Tensor, b2: Tensor | None\n+) -> Tensor | None:\n+    \"\"\"Fuse the two projections and exact GELU for a scalar input.\"\"\"\n+    if (\n+        x.numel() != 1\n+        or not supported(x)\n+        or not torch.is_autocast_enabled(\"cuda\")\n+        or torch.get_autocast_dtype(\"cuda\") != torch.float16\n+        or w1.shape != (64, 1)\n+        or w2.dim() != 2\n+        or w2.size(1) != 64\n+        or b1 is None\n+        or b2 is None\n+        or b1.shape != (64,)\n+        or b2.shape != w2.shape[:1]\n+        or any(\n+            t.device != x.device\n+            or t.dtype not in {torch.float16, torch.float32}\n+            or not t.is_contiguous()\n+            for t in (w1, b1, w2, b2)\n+        )\n+    ):\n+        return None\n+    assert _native is not None\n+    return _native.scalar_mlp(x, w1, b1, w2, b2)\n+\n+\n+def _parameters(x: Tensor, *values: Tensor | None) -> bool:\n+    return all(\n+        t is None\n+        or (\n+            t.device == x.device\n+            and t.dtype in {torch.float16, torch.float32}\n+            and t.is_contiguous()\n+        )\n+        for t in values\n+    )\n+\n+\n+def norm_qkv_rope(\n+    x: Tensor,\n+    nw: Tensor,\n+    nb: Tensor | None,\n+    w: Tensor,\n+    b: Tensor | None,\n+    table: Tensor,\n+    eps: float,\n+) -> Tensor | None:\n+    \"\"\"Normalize and project packed 128-channel QKV, then rotate Q and K.\"\"\"\n+    if (\n+        not supported(x)\n+        or x.size(-1) != 128\n+        or w.shape != (384, 128)\n+        or nw.shape != (128,)\n+        or (nb is not None and nb.shape != (128,))\n+        or (b is not None and b.shape != (384,))\n+        or table.shape[0] != 2\n+        or table.size(1) < x.size(-2)\n+        or table.size(-1) != 8\n+        or not _parameters(x, nw, nb, w, b, table)\n+    ):\n+        return None\n+    assert _native is not None\n+    return _native.norm_qkv_rope(x, nw, nb, w, b, table, eps)\n+\n+\n+def project_add_norm(\n+    attention: Tensor,\n+    query: Tensor,\n+    w: Tensor,\n+    b: Tensor | None,\n+    nw: Tensor,\n+    nb: Tensor | None,\n+    eps: float,\n+    out: Tensor | None = None,\n+) -> tuple[Tensor, Tensor] | None:\n+    \"\"\"Project attention, add the residual, and normalize for the MLP.\"\"\"\n+    n = attention.size(-1)\n+    if (\n+        not supported(query)\n+        or attention.dtype != torch.float16\n+        or not attention.is_contiguous()\n+        or attention.device != query.device\n+        or n not in {128, 512}\n+        or (n == 512 and attention.numel() // n > 512)\n+        or w.shape != (n, n)\n+        or nw.shape != (n,)\n+        or (b is not None and b.shape != (n,))\n+        or (nb is not None and nb.shape != (n,))\n+        or (\n+            out is not None\n+            and (out.shape != attention.shape or not supported(out))\n+        )\n+        or not _parameters(query, w, b, nw, nb)\n+    ):\n+        return None\n+    assert _native is not None\n+    return _native.project_add_norm(attention, query, w, b, nw, nb, eps, out)\n+\n+\n+def linear_add(\n+    x: Tensor,\n+    w: Tensor,\n+    b: Tensor | None,\n+    residual: Tensor,\n+    out: Tensor | None = None,\n+) -> Tensor:\n+    \"\"\"Add the residual in the projection epilogue with FP16 rounding.\"\"\"\n+    n, k = w.shape\n+    if (\n+        supported(residual)\n+        and x.dtype == torch.float16\n+        and x.device == residual.device\n+        and x.is_contiguous()\n+        and n in {128, 512}\n+        and (n == 128 or x.numel() // k <= 512)\n+        and x.size(-1) == k\n+        and residual.shape == (*x.shape[:-1], n)\n+        and (b is None or b.shape == (n,))\n+        and (out is None or (out.shape == residual.shape and supported(out)))\n+        and _parameters(x, w, b)\n+    ):\n+        assert _native is not None\n+        return _native.linear_add(x, w, b, residual, out)\n+    return torch.add(F.linear(x, w, b), residual, out=out)\ndiff --git a/sdm/_kernels/triton/eager_transformer.py b/sdm/_kernels/triton/eager_transformer.py\nindex b64b4abbf..81d859954 100644\n--- a/sdm/_kernels/triton/eager_transformer.py\n+++ b/sdm/_kernels/triton/eager_transformer.py\n@@ -13,7 +13,6 @@ import triton.language as tl\n from torch import Tensor\n from triton.language.extra.cuda import libdevice\n \n-\n _launchers: dict[tuple[Any, ...], Any] = {}\n \n \n@@ -24,23 +23,28 @@ def _launch(\n     device: torch.device,\n     **options: Any,\n ) -> None:\n+    current = torch.cuda.current_device()\n+    target = device.index if device.index is not None else current\n+    if current != target:\n+        with torch.cuda.device(target):\n+            _launch(\n+                kernel, args, grid, torch.device(\"cuda\", target), **options\n+            )\n+        return\n     signature = tuple(\n-        (arg.dtype, arg.device, arg.data_ptr() % 16)\n-        if isinstance(arg, Tensor)\n-        else arg\n+        (arg.dtype, arg.data_ptr() % 16) if isinstance(arg, Tensor) else arg\n         for arg in args\n     )\n-    key = (kernel, grid, signature, tuple(options.items()))\n-    with torch.cuda.device(device):\n-        launcher = _launchers.get(key)\n-        if launcher is not None:\n-            launcher(*args)\n-            return\n-        compiled = kernel[grid](*args, **options)\n-        if compiled is not None:\n-            if len(_launchers) >= 128:\n-                _launchers.pop(next(iter(_launchers)))\n-            _launchers[key] = compiled[(*grid, *(1,) * (3 - len(grid)))]\n+    key = (kernel, target, grid, signature, tuple(options.items()))\n+    launcher = _launchers.get(key)\n+    if launcher is not None:\n+        launcher(*args)\n+        return\n+    compiled = kernel[grid](*args, **options)\n+    if compiled is not None:\n+        if len(_launchers) >= 128:\n+            _launchers.pop(next(iter(_launchers)))\n+        _launchers[key] = compiled[(*grid, *(1,) * (3 - len(grid)))]\n \n \n @triton.jit\n@@ -368,6 +372,11 @@ def _qass(\n     B2,\n     SCALE,\n     Y,\n+    SW1,\n+    SB1,\n+    SW2,\n+    SB2,\n+    LOGKEY,\n     rows,\n     HEADS: tl.constexpr,\n     D: tl.constexpr,\n@@ -380,6 +389,8 @@ def _qass(\n     BR: tl.constexpr,\n ):\n     row = tl.program_id(0) * BR + tl.arange(0, BR)\n+    if SW1 is not None:\n+        row = row * HEADS + tl.program_id(1)\n     col = tl.arange(0, D)\n     hidden = tl.arange(0, HIDDEN)\n     offset = _row_offset(row, N1, N2, S0, S1, S2)[:, None]  # ty: ignore[invalid-argument-type]\n@@ -393,9 +404,35 @@ def _qass(\n     gate = (tl.dot(a, w2) + b2[None, :]).to(x.dtype).to(tl.float32)\n     gate = libdevice.tanh(gate).to(x.dtype).to(tl.float32)\n     gate = (1 + gate).to(x.dtype).to(tl.float32)\n-    scale = tl.load(SCALE + (row % HEADS)[:, None] * D + col[None, :]).to(\n-        tl.float32\n-    )\n+    if SW1 is None:\n+        scale = tl.load(SCALE + (row % HEADS)[:, None] * D + col[None, :]).to(\n+            tl.float32\n+        )\n+    else:\n+        sw1 = tl.load(SW1 + hidden).to(tl.float16).to(tl.float32)\n+        sb1 = tl.load(SB1 + hidden).to(tl.float16).to(tl.float32)\n+        base = (\n+            (LOGKEY.to(tl.float16).to(tl.float32) * sw1 + sb1)\n+            .to(tl.float16)\n+            .to(tl.float32)\n+        )\n+        base = (\n+            (0.5 * base * (1 + libdevice.erf(base * 0.7071067811865476)))\n+            .to(tl.float16)\n+            .to(tl.float32)\n+        )\n+        index = tl.program_id(1) * D + col\n+        sw2 = (\n+            tl.load(SW2 + index[None, :] * HIDDEN + hidden[:, None])\n+            .to(tl.float16)\n+            .to(tl.float32)\n+        )\n+        sb2 = tl.load(SB2 + index).to(tl.float16).to(tl.float32)\n+        scale = (\n+            (tl.sum(base[:, None] * sw2, 0) + sb2)  # ty: ignore[invalid-argument-type]\n+            .to(tl.float16)\n+            .to(tl.float32)[None, :]\n+        )\n     value = (x.to(tl.float32) * scale).to(x.dtype).to(tl.float32) * gate\n     tl.store(Y + row[:, None] * D + col[None, :], value, row[:, None] < rows)\n \n@@ -446,7 +483,9 @@ def qass(\n     b1: Tensor,\n     w2: Tensor,\n     b2: Tensor,\n-    scale: Tensor,\n+    scale: Tensor | None,\n+    scale_weights: tuple[Tensor, Tensor, Tensor, Tensor] | None = None,\n+    log_key_len: float = 0.0,\n ) -> Tensor:\n     channels = query.size(-1)\n     out = torch.empty(query.shape, device=query.device, dtype=query.dtype)\n@@ -461,6 +500,8 @@ def qass(\n             b2,\n             scale,\n             out,\n+            *(scale_weights if scale_weights is not None else (None,) * 4),\n+            log_key_len,\n             rows,\n             query.size(-2),\n             channels,\n@@ -468,9 +509,476 @@ def qass(\n             *layout(query),\n             32,\n         ),\n-        ((rows + 31) // 32,),\n+        ((rows + 31) // 32,)\n+        if scale_weights is None\n+        else (triton.cdiv(rows // query.size(-2), 32), query.size(-2)),  # ty: ignore[invalid-argument-type]\n         query.device,\n         num_warps=4,\n         enable_fp_fusion=False,\n     )\n     return out\n+\n+\n+@triton.jit\n+def _short_attention(\n+    Q,\n+    K,\n+    V,\n+    Y,\n+    QS: tl.constexpr,\n+    KS: tl.constexpr,\n+    H: tl.constexpr,\n+    D: tl.constexpr,\n+    Q0: tl.constexpr,\n+    Q1: tl.constexpr,\n+    Q2: tl.constexpr,\n+    K0: tl.constexpr,\n+    K1: tl.constexpr,\n+    K2: tl.constexpr,\n+    V0: tl.constexpr,\n+    V1: tl.constexpr,\n+    V2: tl.constexpr,\n+    SCALE: tl.constexpr,\n+    BM: tl.constexpr,\n+    BN: tl.constexpr,\n+):\n+    tiles = tl.cdiv(QS, BM)  # ty: ignore[invalid-argument-type]\n+    row = ((tl.program_id(0) % tiles) * BM + tl.arange(0, BM)).to(tl.int64)\n+    bh = tl.program_id(0) // tiles\n+    batch, head = (bh // H).to(tl.int64), bh % H\n+    key = tl.arange(0, BN)\n+    channel = tl.arange(0, D)\n+    q = tl.load(\n+        Q + batch * Q0 + head * Q2 + row[:, None] * Q1 + channel[None, :],\n+        row[:, None] < QS,\n+        0,\n+    )\n+    k = tl.load(\n+        K + batch * K0 + head * K2 + key[None, :] * K1 + channel[:, None],\n+        key[None, :] < KS,\n+        0,\n+    )\n+    score = tl.dot(q, k) * (SCALE * 1.4426950408889634)\n+    score = tl.where(key[None, :] < KS, score, -float(\"inf\"))\n+    maximum = tl.max(score, 1)  # ty: ignore[invalid-argument-type]\n+    p = tl.exp2(score - maximum[:, None])\n+    denom = tl.sum(p, 1)  # ty: ignore[invalid-argument-type]\n+    v = tl.load(\n+        V + batch * V0 + head * V2 + key[:, None] * V1 + channel[None, :],\n+        key[:, None] < KS,\n+        0,\n+    )\n+    result = tl.dot(p.to(tl.float16), v) / denom[:, None]\n+    tl.store(\n+        Y + ((batch * QS + row[:, None]) * H + head) * D + channel[None, :],\n+        result,\n+        row[:, None] < QS,\n+    )\n+\n+\n+def short_attention(\n+    q: Tensor,\n+    k: Tensor,\n+    v: Tensor,\n+    bm: int = 32,\n+    warps: int = 4,\n+    scale: float | None = None,\n+) -> Tensor:\n+    batch, qs, heads, d = q.shape\n+    ks = k.size(1)\n+    out = torch.empty_like(q, memory_format=torch.contiguous_format)\n+    _launch(\n+        _short_attention,\n+        (\n+            q,\n+            k,\n+            v,\n+            out,\n+            qs,\n+            ks,\n+            heads,\n+            d,\n+            *q.stride()[:3],\n+            *k.stride()[:3],\n+            *v.stride()[:3],\n+            (d**-0.5 if scale is None else scale),\n+            bm,\n+            triton.next_power_of_2(ks),  # ty: ignore[invalid-argument-type]\n+        ),\n+        (triton.cdiv(qs, bm) * batch * heads,),  # ty: ignore[invalid-argument-type]\n+        q.device,\n+        num_warps=warps,\n+        num_stages=1,\n+    )\n+    return out\n+\n+\n+@triton.jit\n+def _scalar_mlp(X, W1, B1, W2, B2, Y, N: tl.constexpr, BLOCK: tl.constexpr):\n+    hidden = tl.arange(0, 64)\n+    col = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)\n+    value = tl.load(X).to(tl.float16).to(tl.float32)\n+    a = tl.load(W1 + hidden).to(tl.float16).to(tl.float32)\n+    b = tl.load(B1 + hidden).to(tl.float16).to(tl.float32)\n+    h = (value * a + b).to(tl.float16).to(tl.float32)\n+    h = (\n+        (0.5 * h * (1 + libdevice.erf(h * 0.7071067811865476)))\n+        .to(tl.float16)\n+        .to(tl.float32)\n+    )\n+    w = (\n+        tl.load(W2 + col[:, None] * 64 + hidden[None, :], col[:, None] < N, 0)\n+        .to(tl.float16)\n+        .to(tl.float32)\n+    )\n+    result = tl.sum(w * h[None, :], 1)  # ty: ignore[invalid-argument-type]\n+    result += tl.load(B2 + col, col < N, 0).to(tl.float16).to(tl.float32)\n+    tl.store(Y + col, result, col < N)\n+\n+\n+def scalar_mlp(\n+    x: Tensor, w1: Tensor, b1: Tensor, w2: Tensor, b2: Tensor\n+) -> Tensor:\n+    n = w2.size(0)\n+    out = torch.empty((*x.shape[:-1], n), device=x.device, dtype=torch.float16)\n+    _launch(\n+        _scalar_mlp,\n+        (x, w1, b1, w2, b2, out, n, 32),\n+        (triton.cdiv(n, 32),),  # ty: ignore[invalid-argument-type]\n+        x.device,\n+        num_warps=4,\n+        enable_fp_fusion=False,\n+    )\n+    return out\n+\n+\n+@triton.jit\n+def _project_add_norm(\n+    A,\n+    X,\n+    W,\n+    B,\n+    NW,\n+    NB,\n+    R,\n+    Y,\n+    M,\n+    N: tl.constexpr,\n+    N1: tl.constexpr,\n+    N2: tl.constexpr,\n+    S0: tl.constexpr,\n+    S1: tl.constexpr,\n+    S2: tl.constexpr,\n+    R1: tl.constexpr,\n+    R2: tl.constexpr,\n+    T0: tl.constexpr,\n+    T1: tl.constexpr,\n+    T2: tl.constexpr,\n+    EPS: tl.constexpr,\n+    BM: tl.constexpr,\n+    BK: tl.constexpr,\n+):\n+    row = tl.program_id(0) * BM + tl.arange(0, BM)\n+    col = tl.arange(0, N)\n+    kk = tl.arange(0, BK)\n+    acc = tl.full((BM, N), 0, tl.float32)\n+    for i in range(tl.cdiv(N, BK)):  # ty: ignore[invalid-argument-type]\n+        k = i * BK + kk\n+        a = tl.load(A + row[:, None] * N + k[None, :], row[:, None] < M, 0)\n+        w = tl.load(W + col[None, :] * N + k[:, None]).to(tl.float16)\n+        acc = tl.dot(a, w, acc)\n+    if B is not None:\n+        acc += tl.load(B + col).to(tl.float16).to(tl.float32)[None, :]\n+    attn = acc.to(tl.float16).to(tl.float32)\n+    xoffset = _row_offset(row, N1, N2, S0, S1, S2)  # ty: ignore[invalid-argument-type]\n+    x = tl.load(X + xoffset[:, None] + col[None, :], row[:, None] < M, 0).to(\n+        tl.float32\n+    )\n+    value = (x + attn).to(R.dtype.element_ty).to(tl.float32)\n+    roffset = _row_offset(row, R1, R2, T0, T1, T2)  # ty: ignore[invalid-argument-type]\n+    tl.store(R + roffset[:, None] + col[None, :], value, row[:, None] < M)\n+    delta = value - tl.sum(value, 1)[:, None] / N  # ty: ignore[invalid-argument-type]\n+    norm = delta * tl.rsqrt(tl.sum(delta * delta, 1) / N + EPS)[:, None]  # ty: ignore[invalid-argument-type]\n+    norm *= tl.load(NW + col).to(tl.float32)[None, :]\n+    if NB is not None:\n+        norm += tl.load(NB + col).to(tl.float32)[None, :]\n+    tl.store(Y + row[:, None] * N + col[None, :], norm, row[:, None] < M)\n+\n+\n+def project_add_norm(\n+    a: Tensor,\n+    x: Tensor,\n+    w: Tensor,\n+    b: Tensor | None,\n+    nw: Tensor,\n+    nb: Tensor | None,\n+    eps: float,\n+    out: Tensor | None = None,\n+    bm: int | None = None,\n+    bk: int | None = None,\n+) -> tuple[Tensor, Tensor]:\n+    x = x.expand_as(a)\n+    n = a.size(-1)\n+    m = a.numel() // n\n+    residual = (\n+        torch.empty(a.shape, device=x.device, dtype=x.dtype)\n+        if out is None\n+        else out\n+    )\n+    normalized = torch.empty(a.shape, device=x.device, dtype=torch.float16)\n+    if bm is None:\n+        bm = 16 if n == 512 or m <= 256 else 64 if m <= 65536 else 32\n+    if bk is None:\n+        bk = 32 if n == 512 or 256 < m <= 65536 else 64\n+    _launch(\n+        _project_add_norm,\n+        (\n+            a,\n+            x,\n+            w,\n+            b,\n+            nw,\n+            nb,\n+            residual,\n+            normalized,\n+            m,\n+            n,\n+            *layout(x),\n+            *layout(residual),\n+            eps,\n+            bm,\n+            bk,\n+        ),\n+        (triton.cdiv(m, bm),),  # ty: ignore[invalid-argument-type]\n+        x.device,\n+        num_warps=4,\n+        num_stages=1,\n+        enable_fp_fusion=False,\n+    )\n+    return residual, normalized\n+\n+\n+@triton.jit\n+def _linear_add(\n+    X,\n+    W,\n+    B,\n+    R,\n+    Y,\n+    M,\n+    N: tl.constexpr,\n+    K: tl.constexpr,\n+    N1: tl.constexpr,\n+    N2: tl.constexpr,\n+    S0: tl.constexpr,\n+    S1: tl.constexpr,\n+    S2: tl.constexpr,\n+    R1: tl.constexpr,\n+    R2: tl.constexpr,\n+    T0: tl.constexpr,\n+    T1: tl.constexpr,\n+    T2: tl.constexpr,\n+    BM: tl.constexpr,\n+    BN: tl.constexpr,\n+    BK: tl.constexpr,\n+):\n+    row = tl.program_id(0) * BM + tl.arange(0, BM)\n+    col = tl.program_id(1) * BN + tl.arange(0, BN)\n+    kk = tl.arange(0, BK)\n+    acc = tl.full((BM, BN), 0, tl.float32)\n+    for i in range(tl.cdiv(K, BK)):  # ty: ignore[invalid-argument-type]\n+        k = i * BK + kk\n+        x = tl.load(\n+            X + row[:, None] * K + k[None, :],\n+            (row[:, None] < M) & (k[None, :] < K),\n+            0,\n+        )\n+        w = tl.load(\n+            W + col[None, :] * K + k[:, None],\n+            (col[None, :] < N) & (k[:, None] < K),\n+            0,\n+        ).to(tl.float16)\n+        acc = tl.dot(x, w, acc)\n+    if B is not None:\n+        acc += (\n+            tl.load(B + col, col < N, 0).to(tl.float16).to(tl.float32)[None, :]\n+        )\n+    value = acc.to(tl.float16).to(tl.float32)\n+    offset = _row_offset(row, N1, N2, S0, S1, S2)  # ty: ignore[invalid-argument-type]\n+    value += tl.load(\n+        R + offset[:, None] + col[None, :],\n+        (row[:, None] < M) & (col[None, :] < N),\n+        0,\n+    ).to(tl.float32)\n+    yoffset = _row_offset(row, R1, R2, T0, T1, T2)  # ty: ignore[invalid-argument-type]\n+    tl.store(\n+        Y + yoffset[:, None] + col[None, :],\n+        value,\n+        (row[:, None] < M) & (col[None, :] < N),\n+    )\n+\n+\n+def linear_add(\n+    x: Tensor,\n+    w: Tensor,\n+    b: Tensor | None,\n+    residual: Tensor,\n+    out: Tensor | None = None,\n+    bm: int | None = None,\n+    bn: int | None = None,\n+    bk: int | None = None,\n+) -> Tensor:\n+    n, k = w.shape\n+    m = x.numel() // k\n+    if n == 512 and m <= 512:\n+        if bm is None:\n+            bm = 16 if m <= 32 else 32\n+        if bk is None:\n+            bk = 128 if m <= 32 else 64 if m <= 128 else 32\n+        if bn is None:\n+            bn = 64\n+    if bm is None:\n+        bm = 16 if n == 512 or m <= 256 else 64 if m <= 65536 else 32\n+    if bk is None:\n+        bk = 32 if n == 512 or 256 < m <= 65536 else 64\n+    if bn is None:\n+        bn = 128\n+    if out is None:\n+        out = torch.empty(\n+            residual.shape, device=x.device, dtype=residual.dtype\n+        )\n+    _launch(\n+        _linear_add,\n+        (\n+            x,\n+            w,\n+            b,\n+            residual,\n+            out,\n+            m,\n+            n,\n+            k,\n+            *layout(residual),\n+            *layout(out),\n+            bm,\n+            bn,\n+            bk,\n+        ),\n+        (triton.cdiv(m, bm), triton.cdiv(n, bn)),  # ty: ignore[invalid-argument-type]\n+        x.device,\n+        num_warps=4,\n+        num_stages=2,\n+        enable_fp_fusion=False,\n+    )\n+    return out\n+\n+\n+@triton.jit\n+def _norm_qkv_rope(\n+    X,\n+    NW,\n+    NB,\n+    W,\n+    B,\n+    T,\n+    Y,\n+    M,\n+    S: tl.constexpr,\n+    TS: tl.constexpr,\n+    N1: tl.constexpr,\n+    N2: tl.constexpr,\n+    S0: tl.constexpr,\n+    S1: tl.constexpr,\n+    S2: tl.constexpr,\n+    EPS: tl.constexpr,\n+    BM: tl.constexpr,\n+):\n+    row = tl.program_id(0) * BM + tl.arange(0, BM)\n+    block = tl.program_id(1)\n+    col = tl.arange(0, 128)\n+    k = tl.arange(0, 128)\n+    offset = _row_offset(row, N1, N2, S0, S1, S2)  # ty: ignore[invalid-argument-type]\n+    x = tl.load(X + offset[:, None] + k[None, :], row[:, None] < M, 0).to(\n+        tl.float32\n+    )\n+    delta = x - tl.sum(x, 1)[:, None] / 128  # ty: ignore[invalid-argument-type]\n+    norm = delta * tl.rsqrt(tl.sum(delta * delta, 1) / 128 + EPS)[:, None]  # ty: ignore[invalid-argument-type]\n+    norm *= tl.load(NW + k).to(tl.float32)[None, :]\n+    if NB is not None:\n+        norm += tl.load(NB + k).to(tl.float32)[None, :]\n+    w = tl.load(W + (block * 128 + col[None, :]) * 128 + k[:, None]).to(\n+        tl.float16\n+    )\n+    acc = tl.dot(norm.to(tl.float16), w)\n+    if B is not None:\n+        acc += (\n+            tl.load(B + block * 128 + col)\n+            .to(tl.float16)\n+            .to(tl.float32)[None, :]\n+        )\n+    value = acc.to(tl.float16)\n+    if block < 2:\n+        partner = (col // 16) * 16 + (col % 16 + 8) % 16\n+        other = tl.gather(\n+            value, tl.broadcast_to(partner[None, :], (BM, 128)), 1\n+        )\n+        position = row % S\n+        cos = (\n+            tl.load(T + position[:, None] * 8 + (col[None, :] % 8))\n+            .to(tl.float16)\n+            .to(tl.float32)\n+        )\n+        sin = (\n+            tl.load(T + TS * 8 + position[:, None] * 8 + (col[None, :] % 8))\n+            .to(tl.float16)\n+            .to(tl.float32)\n+        )\n+        a = (value.to(tl.float32) * cos).to(tl.float16).to(tl.float32)\n+        b = (other.to(tl.float32) * sin).to(tl.float16).to(tl.float32)\n+        value = tl.where(col[None, :] % 16 < 8, a - b, a + b).to(tl.float16)\n+    tl.store(\n+        Y + row[:, None] * 384 + block * 128 + col[None, :],\n+        value,\n+        row[:, None] < M,\n+    )\n+\n+\n+def norm_qkv_rope(\n+    x: Tensor,\n+    nw: Tensor,\n+    nb: Tensor | None,\n+    w: Tensor,\n+    b: Tensor | None,\n+    table: Tensor,\n+    eps: float,\n+    bm: int = 64,\n+) -> Tensor:\n+    m = x.numel() // 128\n+    s = x.size(-2)\n+    out = torch.empty(\n+        (*x.shape[:-1], 384), device=x.device, dtype=torch.float16\n+    )\n+    _launch(\n+        _norm_qkv_rope,\n+        (\n+            x,\n+            nw,\n+            nb,\n+            w,\n+            b,\n+            table,\n+            out,\n+            m,\n+            s,\n+            table.size(1),\n+            *layout(x),\n+            eps,\n+            bm,\n+        ),\n+        (triton.cdiv(m, bm), 3),  # ty: ignore[invalid-argument-type]\n+        x.device,\n+        num_warps=4,\n+        num_stages=1,\n+        enable_fp_fusion=False,\n+    )\n+    return out\ndiff --git a/sdm/models/tabiclv2/block.py b/sdm/models/tabiclv2/block.py\nindex 12615ba89..ef4505ef3 100644\n--- a/sdm/models/tabiclv2/block.py\n+++ b/sdm/models/tabiclv2/block.py\n@@ -9,12 +9,16 @@\n from typing import Any, cast\n \n import torch\n+import torch.nn.functional as F\n+from torch import Tensor\n from torch.nn import GELU, LayerNorm, Linear, Sequential\n from torch.nn.modules import module as module_hooks\n \n+from sdm._kernels import eager_transformer\n from sdm._kernels.eager_transformer import layer_norm_cast, linear_gelu\n-from sdm.nn import QASSMax, RotaryEmbedding, TransformerBlock\n-from sdm.nn.attention_backend import AttentionBackend\n+from sdm.cache import KVCacheEntry\n+from sdm.nn import Attention, QASSMax, RotaryEmbedding, TransformerBlock\n+from sdm.nn.attention_backend import AttentionBackend, TorchAttentionBackend\n \n \n class _LayerNorm(LayerNorm):\n@@ -47,6 +51,51 @@ class _MLP(Sequential):\n             return last(linear_gelu(norm(input), first.weight, first.bias))\n         return super().forward(input)\n \n+    def _forward_attention(\n+        self,\n+        attention: Tensor,\n+        query: Tensor,\n+        projection: Linear,\n+        out: Tensor | None,\n+    ) -> Tensor | None:\n+        if len(self) != 4:\n+            return None\n+        norm, first, activation, last = self\n+        if (\n+            type(norm) is not _LayerNorm\n+            or type(first) is not Linear\n+            or type(last) is not Linear\n+            or type(projection) is not Linear\n+            or type(activation) is not GELU\n+            or activation.approximate != \"none\"\n+            or first.weight.shape != (2 * query.size(-1), query.size(-1))\n+            or last.weight.shape != (query.size(-1), 2 * query.size(-1))\n+            or any(\n+                \"forward\" in layer.__dict__\n+                or layer._forward_hooks\n+                or layer._forward_pre_hooks\n+                for layer in (self, *self, projection)\n+            )\n+        ):\n+            return None\n+        result = eager_transformer.project_add_norm(\n+            attention,\n+            query,\n+            projection.weight,\n+            projection.bias,\n+            norm.weight,\n+            norm.bias,\n+            norm.eps,\n+            out,\n+        )\n+        if result is None:\n+            return None\n+        residual, normalized = result\n+        hidden = linear_gelu(normalized, first.weight, first.bias)\n+        return eager_transformer.linear_add(\n+            hidden, last.weight, last.bias, residual, out\n+        )\n+\n \n class TabICLv2TransformerBlock(TransformerBlock):\n     def __init__(\n@@ -91,6 +140,161 @@ class TabICLv2TransformerBlock(TransformerBlock):\n             **factory_kwargs,\n         )\n \n+    def _forward(\n+        self,\n+        query: Tensor,\n+        key_value: Tensor | KVCacheEntry | None = None,\n+        *args: Any,\n+        **kwargs: Any,\n+    ) -> Tensor | tuple[Tensor, KVCacheEntry]:\n+        attn = self.attn\n+        if (\n+            args\n+            or torch.is_grad_enabled()\n+            or torch.compiler.is_compiling()\n+            or not query.is_cuda\n+            or not torch.is_autocast_enabled(\"cuda\")\n+            or torch.get_autocast_dtype(\"cuda\") != torch.float16\n+            or query.dtype not in {torch.float16, torch.float32}\n+            or query.numel() == 0\n+            or (query.size(-1) == 512 and query.size(-2) > 512)\n+            or (key_value is not None and not isinstance(key_value, Tensor))\n+            or type(attn) is not Attention\n+            or type(attn.sdpa.backend) is not TorchAttentionBackend\n+            or attn.gate is not None\n+            or attn.num_query_heads != attn.num_key_value_heads\n+            or type(attn.qkv_lin) is not Linear\n+            or type(self.query_norm) is not _LayerNorm\n+            or self.query_norm is not self.key_value_norm\n+            or self.post_attn_norm is not None\n+            or self.mlp is None\n+            or kwargs.get(\"return_key_value\", False)\n+            or kwargs.get(\"is_causal\", False)\n+            or any(\n+                kwargs.get(name) is not None\n+                for name in (\n+                    \"seqused_key_value\",\n+                    \"attn_mask\",\n+                    \"query_pos\",\n+                    \"key_pos\",\n+                    \"kv_cache_format\",\n+                )\n+            )\n+            or module_hooks._global_forward_hooks\n+            or module_hooks._global_forward_pre_hooks\n+            or any(\n+                \"forward\" in layer.__dict__\n+                or layer._forward_hooks\n+                or layer._forward_pre_hooks\n+                for layer in (attn, attn.qkv_lin, self.query_norm)\n+            )\n+        ):\n+            return super()._forward(query, key_value, *args, **kwargs)\n+\n+        assert key_value is None or isinstance(key_value, Tensor)\n+        channels = attn.q_dim\n+        norm = self.query_norm\n+        prefix = (\n+            key_value is not None\n+            and query.shape[:-2] == key_value.shape[:-2]\n+            and query.size(-1) == key_value.size(-1)\n+            and query.stride() == key_value.stride()\n+            and query.device == key_value.device\n+            and query.dtype == key_value.dtype\n+            and query.data_ptr() == key_value.data_ptr()\n+        )\n+        weight, bias = attn.qkv_lin.weight, attn.qkv_lin.bias\n+        rope = attn.query_transform\n+        projected = None\n+        if (\n+            channels == 128\n+            and attn.num_query_heads == 8\n+            and (key_value is None or prefix)\n+            and type(rope) is RotaryEmbedding\n+            and attn.key_transform is rope\n+            and rope.layout == \"split_half\"\n+            and rope.channels == rope.rotary_channels == 16\n+            and rope.inv_freq.shape == (8,)\n+            and rope.inv_freq.device == query.device\n+            and rope.inv_freq.dtype in {torch.float16, torch.float32}\n+            and not rope._forward_hooks\n+            and not rope._forward_pre_hooks\n+            and \"forward\" not in rope.__dict__\n+        ):\n+            source = (\n+                key_value\n+                if prefix and key_value.size(-2) > query.size(-2)\n+                else query\n+            )\n+            projected = eager_transformer.norm_qkv_rope(\n+                source,\n+                norm.weight,\n+                norm.bias,\n+                weight,\n+                bias,\n+                rope._get_tables(source.size(-2)),\n+                norm.eps,\n+            )\n+            if projected is not None:\n+                q, k, v = projected.chunk(3, dim=-1)\n+                q = q[..., : query.size(-2), :]\n+                if key_value is not None:\n+                    k, v = (\n+                        k[..., : key_value.size(-2), :],\n+                        v[..., : key_value.size(-2), :],\n+                    )\n+        if projected is None:\n+            if key_value is None or (\n+                prefix and query.size(-2) >= key_value.size(-2)\n+            ):\n+                q, k, v = F.linear(norm(query), weight, bias).chunk(3, dim=-1)\n+                if key_value is not None:\n+                    k, v = (\n+                        k[..., : key_value.size(-2), :],\n+                        v[..., : key_value.size(-2), :],\n+                    )\n+            else:\n+                if prefix:\n+                    key_norm = norm(key_value)\n+                    query_norm = key_norm[..., : query.size(-2), :]\n+                else:\n+                    key_norm = norm(key_value)\n+                    query_norm = norm(query)\n+                q = F.linear(\n+                    query_norm,\n+                    weight[:channels],\n+                    None if bias is None else bias[:channels],\n+                )\n+                k, v = F.linear(\n+                    key_norm,\n+                    weight[channels:],\n+                    None if bias is None else bias[channels:],\n+                ).chunk(2, dim=-1)\n+                del key_norm, query_norm\n+        heads = attn.num_query_heads\n+        q, k, v = (\n+            t.unflatten(-1, (heads, channels // heads)) for t in (q, k, v)\n+        )\n+        if projected is None:\n+            if attn.query_transform is not None:\n+                q = attn.query_transform(q)\n+            if attn.key_transform is not None:\n+                k = attn.key_transform(k)\n+        if attn.query_scaling is not None:\n+            q = attn.query_scaling(q, key_len=k.size(-3))\n+        attended = attn.sdpa(q, k, v).flatten(-2, -1)\n+        del q, k, v, projected\n+        out = kwargs.get(\"out\")\n+        if type(self.mlp) is _MLP:\n+            result = self.mlp._forward_attention(\n+                attended, query, attn.out_lin, out\n+            )\n+            if result is not None:\n+                return result\n+        attended = attn.out_lin(attended)\n+        residual = torch.add(attended, query, out=out)\n+        return torch.add(residual, self.mlp(residual), out=out)\n+\n     def peak_bytes_per_example(\n         self,\n         element_size: int,\ndiff --git a/sdm/nn/attention.py b/sdm/nn/attention.py\nindex 883460714..22628cbd0 100644\n--- a/sdm/nn/attention.py\n+++ b/sdm/nn/attention.py\n@@ -20,7 +20,7 @@ from sdm.cache import (\n     _fp8_scale,\n )\n from sdm.nn import QueryScaling\n-from sdm.nn.attention_backend import AttentionBackend\n+from sdm.nn.attention_backend import AttentionBackend, TorchAttentionBackend\n \n \n class SDPA(torch.nn.Module):\n@@ -126,12 +126,38 @@ class SDPA(torch.nn.Module):\n         ):\n             raise ValueError(\"`seqused_key_value` must have dtype torch.int32\")\n \n+        if (\n+            type(self.backend) is TorchAttentionBackend\n+            and isinstance(key, Tensor)\n+            and isinstance(value, Tensor)\n+            and query.dim() >= 4\n+            and query.shape[:-3] == key.shape[:-3] == value.shape[:-3]\n+            and key.size(-3) > 1\n+            and attn_mask is None\n+            and seqused_key_value is None\n+            and query_scale is None\n+        ):\n+            out = self.backend.forward(\n+                query=query.flatten(0, -4),\n+                key=key.flatten(0, -4),\n+                value=value.flatten(0, -4),\n+                attn_mask=None,\n+                seqused_key_value=None,\n+                is_causal=is_causal,\n+                dropout_p=self.dropout if self.training else 0.0,\n+                scale=self.scale,\n+                query_scale=None,\n+            )\n+            return out.view(*query.shape[:-3], *out.shape[-3:])\n+\n         batch_shapes = [query.size()[:-3], key.size()[:-3], value.size()[:-3]]\n         if seqused_key_value is not None:\n             batch_shapes.append(seqused_key_value.size())\n         if attn_mask is not None:\n             batch_shapes.append(attn_mask.size()[:-3])\n-        batch_shape = torch.broadcast_shapes(*batch_shapes)\n+        batch_shape = batch_shapes[0]\n+        if any(shape != batch_shape for shape in batch_shapes[1:]):\n+            batch_shape = torch.broadcast_shapes(*batch_shapes)\n \n         # Broadcast and flatten batch dimensions => [B, S, H, C].\n         query_size = query.size()[-3:]\n@@ -729,9 +755,13 @@ class TransformerBlock(torch.nn.Module):\n                 \"already cached\"\n             )\n \n-        if torch.is_grad_enabled() or (\n-            not isinstance(batch_size_limit, int)\n-            and torch.compiler.is_dynamo_compiling()\n+        if (\n+            batch_size_limit is None\n+            or torch.is_grad_enabled()\n+            or (\n+                not isinstance(batch_size_limit, int)\n+                and torch.compiler.is_dynamo_compiling()\n+            )\n         ):\n             return self._forward(\n                 query=query,\n@@ -989,6 +1019,8 @@ def _new_like(tensor: Tensor, batch_size: int) -> Tensor:\n def _flatten(tensor: Tensor | QuantizedTensor, batch_shape: torch.Size) -> Any:\n     if isinstance(tensor, QuantizedTensor):\n         return tensor._apply_tensor(lambda t: _flatten(t, batch_shape))\n+    if tensor.dim() == 4 and tensor.size()[:-3] == batch_shape:\n+        return tensor\n     size = tensor.size()[-3:]\n     return tensor.expand(batch_shape + size).reshape(-1, *size)\n \ndiff --git a/sdm/nn/attention_backend.py b/sdm/nn/attention_backend.py\nindex dd00146ed..fcb80cf7f 100644\n--- a/sdm/nn/attention_backend.py\n+++ b/sdm/nn/attention_backend.py\n@@ -8,6 +8,7 @@ from typing import ClassVar, TypeVar, cast\n import torch\n from torch import Tensor\n \n+from sdm._kernels import eager_transformer\n from sdm._kernels.flash_attention import flash_attention\n from sdm._kernels.fp8_attention import _triton_fp8_attention, fp8_attention\n from sdm._kernels.sage_attention import (\n@@ -148,6 +149,15 @@ class TorchAttentionBackend(AttentionBackend):\n         query_scale: Tensor | None,\n     ) -> Tensor:  # [B, Q, Hq, Cv]\n         key, value = cast(Tensor, key), cast(Tensor, value)\n+        if (\n+            seqused_key_value is None\n+            and attn_mask is None\n+            and not is_causal\n+            and dropout_p == 0.0\n+        ):\n+            out = eager_transformer.short_attention(query, key, value, scale)\n+            if out is not None:\n+                return out\n         if seqused_key_value is not None:\n             key_index = torch.arange(key.size(-3), device=key.device)\n             attn_mask = key_index < seqused_key_value[:, None]  # [B, KV]\ndiff --git a/sdm/nn/rope.py b/sdm/nn/rope.py\nindex 2c809aca7..4b7ebd94c 100644\n--- a/sdm/nn/rope.py\n+++ b/sdm/nn/rope.py\n@@ -67,6 +67,23 @@ class RotaryEmbedding(torch.nn.Module):\n         self.register_buffer(\"_cached_tables\", None, persistent=False)\n         self._table_stamp: tuple[Any, ...] | None = None\n \n+    def _get_tables(self, length: int) -> Tensor:\n+        tracked = not self.inv_freq.is_inference()\n+        stamp = (\n+            self.inv_freq.data_ptr(),\n+            self.inv_freq._version if tracked else None,\n+            self.inv_freq.dtype,\n+            self.inv_freq.device,\n+        )\n+        if not tracked or stamp != self._table_stamp:\n+            self._cached_tables = None\n+            self._table_stamp = stamp\n+        table = self._cached_tables\n+        if table is None or table.size(1) < length:\n+            table = eager_transformer.rotary_tables(self.inv_freq, length)\n+            self._cached_tables = table\n+        return table\n+\n     def forward(\n         self,\n         x: Tensor,  # [..., S, H, C]\n@@ -98,22 +115,7 @@ class RotaryEmbedding(torch.nn.Module):\n             and self.inv_freq.is_contiguous()\n             and eager_transformer.supported(x)\n         ):\n-            tracked = not self.inv_freq.is_inference()\n-            stamp = (\n-                self.inv_freq.data_ptr(),\n-                self.inv_freq._version if tracked else None,\n-                self.inv_freq.dtype,\n-                self.inv_freq.device,\n-            )\n-            if not tracked or stamp != self._table_stamp:\n-                self._cached_tables = None\n-                self._table_stamp = stamp\n-            out, table = eager_transformer.rotary(\n-                x, self.inv_freq, self._cached_tables\n-            )\n-            if table is not self._cached_tables:\n-                self._cached_tables = table\n-            return out\n+            return eager_transformer.rotary(x, self._get_tables(x.size(-3)))\n         if pos is None:\n             pos = torch.arange(\n                 x.size(-3),\ndiff --git a/sdm/nn/scaling.py b/sdm/nn/scaling.py\nindex 6870a6e81..2032194a8 100644\n--- a/sdm/nn/scaling.py\n+++ b/sdm/nn/scaling.py\n@@ -54,6 +54,54 @@ class QueryScaling(torch.nn.Module, abc.ABC):\n         \"\"\"\n \n \n+class _ScalarMLP(Sequential):\n+    def _weights(\n+        self, x: Tensor\n+    ) -> tuple[Tensor, Tensor, Tensor, Tensor] | None:\n+        if (\n+            len(self) != 3\n+            or module_hooks._global_forward_hooks\n+            or module_hooks._global_forward_pre_hooks\n+        ):\n+            return None\n+        first, activation, last = self\n+        if (\n+            type(first) is Linear\n+            and type(activation) is GELU\n+            and activation.approximate == \"none\"\n+            and type(last) is Linear\n+            and first.weight.shape == (64, 1)\n+            and first.bias is not None\n+            and first.bias.shape == (64,)\n+            and last.weight.shape == (last.out_features, 64)\n+            and last.bias is not None\n+            and last.bias.shape == (last.out_features,)\n+            and not any(\n+                \"forward\" in layer.__dict__\n+                or layer._forward_hooks\n+                or layer._forward_pre_hooks\n+                for layer in (self, *self)\n+            )\n+        ):\n+            weights = first.weight, first.bias, last.weight, last.bias\n+            if all(\n+                t.device == x.device\n+                and t.dtype in {torch.float16, torch.float32}\n+                and t.is_contiguous()\n+                for t in weights\n+            ):\n+                return weights\n+        return None\n+\n+    def forward(self, input: Tensor) -> Tensor:  # noqa: A002\n+        weights = self._weights(input)\n+        if weights is not None:\n+            output = eager_transformer.scalar_mlp(input, *weights)\n+            if output is not None:\n+                return output\n+        return super().forward(input)\n+\n+\n class QASSMax(QueryScaling):\n     r\"\"\"Query-Aware Scalable SoftMax (QASSMax).\n \n@@ -101,7 +149,7 @@ class QASSMax(QueryScaling):\n         super().__init__()\n         factory_kwargs: dict[str, Any] = {\"device\": device, \"dtype\": dtype}\n \n-        self.scale = Sequential(\n+        self.scale = _ScalarMLP(\n             Linear(1, hidden_channels, **factory_kwargs),\n             GELU(),\n             Linear(hidden_channels, num_heads * channels, **factory_kwargs),\n@@ -123,6 +171,11 @@ class QASSMax(QueryScaling):\n     ) -> Tensor:  # [..., S, H, C]\n         r\"\"\":meta private:\"\"\"  # noqa: D415\n         gate = self.gate\n+        first, activation, last = (\n+            tuple(gate)\n+            if type(gate) is Sequential and len(gate) == 3\n+            else (None, None, None)\n+        )\n         fused = (\n             isinstance(key_len, int)\n             and not module_hooks._global_forward_hooks\n@@ -131,22 +184,27 @@ class QASSMax(QueryScaling):\n             and query.size(-1) in {16, 64}\n             and type(gate) is Sequential\n             and len(gate) == 3\n-            and type(gate[0]) is Linear\n-            and type(gate[1]) is GELU\n-            and gate[1].approximate == \"none\"\n-            and type(gate[2]) is Linear\n-            and gate[0].out_features == 64\n-            and gate[0].bias is not None\n-            and gate[2].bias is not None\n-            and gate[0].weight.shape == (64, query.size(-1))\n-            and gate[2].weight.shape == (query.size(-1), 64)\n-            and gate[0].bias.shape == (64,)\n-            and gate[2].bias.shape == (query.size(-1),)\n+            and type(first) is Linear\n+            and type(activation) is GELU\n+            and activation.approximate == \"none\"\n+            and type(last) is Linear\n+            and first.out_features == 64\n+            and first.bias is not None\n+            and last.bias is not None\n+            and first.weight.shape == (64, query.size(-1))\n+            and last.weight.shape == (query.size(-1), 64)\n+            and first.bias.shape == (64,)\n+            and last.bias.shape == (query.size(-1),)\n             and all(\n                 parameter.device == query.device\n                 and parameter.dtype in {torch.float16, torch.float32}\n                 and parameter.is_contiguous()\n-                for parameter in gate.parameters()\n+                for parameter in (\n+                    first.weight,\n+                    first.bias,\n+                    last.weight,\n+                    last.bias,\n+                )\n             )\n             and not any(\n                 \"forward\" in layer.__dict__\n@@ -158,16 +216,36 @@ class QASSMax(QueryScaling):\n         )\n         if fused:\n             assert isinstance(key_len, int)\n+            if (\n+                type(self.scale) is _ScalarMLP\n+                and query.numel() // query.size(-1) <= 65536\n+                and torch.is_autocast_enabled(\"cuda\")\n+                and torch.get_autocast_dtype(\"cuda\") == torch.float16\n+            ):\n+                weights = self.scale._weights(query)\n+                if weights is not None and weights[2].size(0) == query.size(\n+                    -2\n+                ) * query.size(-1):\n+                    return eager_transformer.qass(\n+                        query,\n+                        first.weight,\n+                        first.bias,\n+                        last.weight,\n+                        last.bias,\n+                        None,\n+                        weights,\n+                        math.log(max(key_len, 1)),\n+                    )\n             log_key_len = query.new_full(\n                 (1,) * (query.dim() - 2), math.log(max(key_len, 1))\n             )\n             scale = self.scale(log_key_len.unsqueeze(-1))\n             return eager_transformer.qass(\n                 query,\n-                gate[0].weight,\n-                gate[0].bias,\n-                gate[2].weight,\n-                gate[2].bias,\n+                first.weight,\n+                first.bias,\n+                last.weight,\n+                last.bias,\n                 scale,\n             )\n         if isinstance(key_len, Tensor):\ndiff --git a/sdm/processing/categorical/align.py b/sdm/processing/categorical/align.py\nindex ffc06683a..7133c7af2 100644\n--- a/sdm/processing/categorical/align.py\n+++ b/sdm/processing/categorical/align.py\n@@ -118,6 +118,23 @@ class AlignCategories(EnsembleProcessor):\n         counts = codes.new_zeros((batch_size, total))\n         counts.scatter_add_(1, indices, mask.to(codes.dtype).flatten(1))\n \n+        sorted_columns: tuple[tuple[Tensor, Tensor], ...] = ()\n+        if (\n+            self.sort_by == \"value\"\n+            and len(categories) > 1\n+            and categories[0].dtype not in _UNSIGNED_DTYPES\n+            and all(\n+                not isinstance(category, StringTensor)\n+                and category.dtype == categories[0].dtype\n+                and category.device == categories[0].device\n+                and category.shape == categories[0].shape\n+                for category in categories\n+            )\n+        ):\n+            values, permutations = torch.stack(categories).sort(dim=-1)\n+            sorted_columns = tuple(\n+                zip(values.unbind(0), permutations.unbind(0))\n+            )\n         orders = []\n         ordered_categories = []\n         for i, category in enumerate(categories):\n@@ -129,15 +146,17 @@ class AlignCategories(EnsembleProcessor):\n                 )\n                 ordered_categories.append(category)\n             elif self.sort_by == \"value\":\n-                if category.is_cuda and category.dtype in _UNSIGNED_DTYPES:\n+                if sorted_columns:\n+                    ordered, perm = sorted_columns[i]\n+                elif category.is_cuda and category.dtype in _UNSIGNED_DTYPES:\n                     key = category.to(torch.int64)\n                     if category.dtype == torch.uint64:\n                         key = key.bitwise_xor(torch.iinfo(torch.int64).min)\n                     perm = key.argsort()\n-                    ordered_categories.append(category.index_select(0, perm))\n+                    ordered = category.index_select(0, perm)\n                 else:\n                     ordered, perm = category.sort()\n-                    ordered_categories.append(ordered)\n+                ordered_categories.append(ordered)\n                 order = perm.expand(batch_size, -1)\n             else:\n                 assert self.sort_by == \"code\"\n@@ -156,6 +175,12 @@ class AlignCategories(EnsembleProcessor):\n         column_prefix = prefix.index_select(1, offsets)\n         # Ragged vocabulary sizes cross the API boundary together, once.\n         kept = column_prefix.diff(dim=1).flatten().tolist()\n+        if self.sort_by == \"code\" and all(\n+            size == lengths[i % len(lengths)] for i, size in enumerate(kept)\n+        ):\n+            return (categories,) * batch_size, (\n+                torch.where(mask, codes, -1) if align_codes else None\n+            )\n         selected = order[observed].split(kept)\n         categories_by_batch = []\n         for batch_index in range(batch_size):\n@@ -176,7 +201,6 @@ class AlignCategories(EnsembleProcessor):\n         fitted_categories = tuple(categories_by_batch)\n         if not align_codes:\n             return fitted_categories, None\n-\n         starts = column_prefix[:, :-1].repeat_interleave(\n             torch.tensor(lengths, device=codes.device),\n             dim=1,\n@@ -192,22 +216,30 @@ class AlignCategories(EnsembleProcessor):\n         self,\n         table: TableTensor,\n     ) -> tuple[tuple[tuple[Tensor, ...], ...], tuple[TableTensor, ...]]:\n-        single_table = table.categorical.code.dim() == 2\n         fitted_categories, aligned_codes = self._fit_columns(\n             table,\n             align_codes=True,\n         )\n         assert aligned_codes is not None\n-        aligned_tables = tuple(\n-            (table if single_table else table[batch_index]).replace_blocks(\n+        return fitted_categories, self._replace_codes(\n+            table, aligned_codes, fitted_categories\n+        )\n+\n+    @staticmethod\n+    def _replace_codes(\n+        table: TableTensor,\n+        codes: Tensor,\n+        categories: Sequence[Sequence[Tensor]],\n+    ) -> tuple[TableTensor, ...]:\n+        single_table = table.categorical.code.dim() == 2\n+        return tuple(\n+            (table if single_table else table[index]).replace_blocks(\n                 categorical=CategoricalTensor(\n-                    aligned_codes[batch_index],\n-                    categories=batch_categories,\n+                    codes[index], categories=tuple(values)\n                 ),\n             )\n-            for batch_index, batch_categories in enumerate(fitted_categories)\n+            for index, values in enumerate(categories)\n         )\n-        return fitted_categories, aligned_tables\n \n     def _fit(\n         self,\n@@ -356,7 +388,7 @@ class AlignCategories(EnsembleProcessor):\n         codes: Tensor,\n     ) -> Tensor:\n         if fitted_categories.numel() == 0:\n-            return codes.new_full((input_categories.numel(),), -1)\n+            return codes.new_full(input_categories.shape, -1)\n \n         comparable_categories = input_categories\n         sorted_categories = fitted_categories\n@@ -374,9 +406,9 @@ class AlignCategories(EnsembleProcessor):\n             sorted_categories,\n             comparable_categories,\n         )\n-        position = position.clamp(max=sorted_categories.numel() - 1)\n-        match = sorted_categories[position] == comparable_categories\n-        result = position if perm is None else perm[position]\n+        position = position.clamp(max=sorted_categories.size(-1) - 1)\n+        match = sorted_categories.gather(-1, position) == comparable_categories\n+        result = position if perm is None else perm.gather(-1, position)\n         return torch.where(match, result.to(codes.dtype), -1)\n \n     def _align_to_categories(\n@@ -385,16 +417,37 @@ class AlignCategories(EnsembleProcessor):\n         fitted_categories: Sequence[Sequence[Tensor]],\n     ) -> tuple[TableTensor, ...]:\n         codes = table.categorical.code\n-        single_table = codes.dim() == 2\n-        if single_table:\n+        if codes.dim() == 2:\n             codes = codes.unsqueeze(0)\n+        categories = tuple(_iter_categories(table.categorical))\n+        lengths = [category.numel() for category in categories]\n+        total = sum(lengths)\n+        if total > 0:\n+            limits = torch.tensor(lengths, device=codes.device)\n+            if (codes >= limits).any():\n+                raise ValueError(\n+                    \"Categorical code exceeds its column vocabulary\"\n+                )\n+        if all(\n+            all(actual is fitted for actual, fitted in zip(categories, values))\n+            for values in fitted_categories\n+        ):\n+            aligned_codes = (\n+                codes.clamp_min(-1)\n+                if total > 0\n+                else torch.full_like(codes, -1)\n+            )\n+            return self._replace_codes(table, aligned_codes, fitted_categories)\n         aligned_codes = torch.full_like(codes, -1)\n         # Keyed by the fitted categories themselves, as `id()` would bind\n         # compiled code to the tensors of a single fit.\n         lookups_by_column: list[dict[Tensor, Tensor]] = [\n             {} for _ in range(codes.size(-1))\n         ]\n-        string_requests: list[tuple[int, StringTensor, Tensor]] = []\n+        requests: dict[\n+            tuple[torch.dtype, torch.dtype, int, int] | None,\n+            list[tuple[int, Tensor, Tensor]],\n+        ] = {}\n         for column_index, input_categories in enumerate(\n             _iter_categories(table.categorical)\n         ):\n@@ -423,51 +476,47 @@ class AlignCategories(EnsembleProcessor):\n                         \"Cannot align string categories with non-string \"\n                         \"categories\"\n                     )\n-                if isinstance(input_categories, StringTensor):\n-                    pending_categories.add(column_categories)\n-                    string_requests.append(\n-                        (column_index, input_categories, column_categories)\n-                    )\n-                    continue\n-                lookup_by_categories[column_categories] = (\n-                    self._category_lookup(\n-                        input_categories,\n-                        column_categories,\n-                        codes,\n+                pending_categories.add(column_categories)\n+                key = (\n+                    None\n+                    if isinstance(input_categories, StringTensor)\n+                    else (\n+                        input_categories.dtype,\n+                        column_categories.dtype,\n+                        input_categories.numel(),\n+                        column_categories.numel(),\n                     )\n                 )\n+                requests.setdefault(key, []).append(\n+                    (column_index, input_categories, column_categories)\n+                )\n \n-        string_lookups = self._string_category_lookups(\n-            input_categories=tuple(\n-                input_categories for _, input_categories, _ in string_requests\n-            ),\n-            fitted_categories=tuple(\n-                fitted_categories\n-                for _, _, fitted_categories in string_requests\n-            ),\n-            codes=codes,\n-        )\n-        for (column_index, _, column_categories), lookup in zip(\n-            string_requests,\n-            string_lookups,\n-            strict=True,\n-        ):\n-            lookups_by_column[column_index][column_categories] = lookup\n+        for key, group in requests.items():\n+            inputs = tuple(actual for _, actual, _ in group)\n+            fitted = tuple(values for _, _, values in group)\n+            if key is None:\n+                lookups = self._string_category_lookups(\n+                    input_categories=cast(tuple[StringTensor, ...], inputs),\n+                    fitted_categories=fitted,\n+                    codes=codes,\n+                )\n+            elif len(group) == 1:\n+                lookups = (self._category_lookup(inputs[0], fitted[0], codes),)\n+            else:\n+                lookups = self._category_lookup(\n+                    torch.stack(inputs), torch.stack(fitted), codes\n+                ).unbind(0)\n+            for (column_index, _, values), lookup in zip(\n+                group, lookups, strict=True\n+            ):\n+                lookups_by_column[column_index][values] = lookup\n \n-        categories = tuple(_iter_categories(table.categorical))\n-        lengths = [category.numel() for category in categories]\n-        total = sum(lengths)\n         if total > 0:\n             offsets = []\n             offset = 0\n             for length in lengths:\n                 offsets.append(offset)\n                 offset += length\n-            limits = torch.tensor(lengths, device=codes.device)\n-            if (codes >= limits).any():\n-                raise ValueError(\n-                    \"Categorical code exceeds its column vocabulary\"\n-                )\n             lookup = torch.stack(\n                 [\n                     torch.cat(\n@@ -489,15 +538,7 @@ class AlignCategories(EnsembleProcessor):\n                 -1,\n             )\n \n-        return tuple(\n-            (table if single_table else table[batch_index]).replace_blocks(\n-                categorical=CategoricalTensor(\n-                    aligned_codes[batch_index],\n-                    categories=tuple(batch_categories),\n-                ),\n-            )\n-            for batch_index, batch_categories in enumerate(fitted_categories)\n-        )\n+        return self._replace_codes(table, aligned_codes, fitted_categories)\n \n     def __repr__(self, *, indent: int = 0) -> str:\n         arguments = []\n"
+  },
+  "cases": [
+    {
+      "rows": 50000,
+      "context_rows": 37500,
+      "columns": 16,
+      "kind": "numerical",
+      "categories": 0,
+      "classes": 2,
+      "task": "classification",
+      "sdm_public": {
+        "median_ms": 707.0256180595607,
+        "min_ms": 704.6047170879319,
+        "samples_ms": [
+          738.9359000371769,
+          705.3246500436217,
+          704.6047170879319,
+          707.4233440216631,
+          707.0256180595607
+        ],
+        "base_allocated_mib": 146.74853515625,
+        "peak_allocated_mib": 914.77392578125,
+        "incremental_peak_mib": 768.025390625,
+        "peak_reserved_mib": 1076.0
+      },
+      "sdm_raw": {
+        "median_ms": 700.4765620222315,
+        "min_ms": 696.702322922647,
+        "samples_ms": [
+          731.6139349713922,
+          697.5537589751184,
+          696.702322922647,
+          700.6178720621392,
+          700.4765620222315
+        ],
+        "base_allocated_mib": 146.74853515625,
+        "peak_allocated_mib": 908.51220703125,
+        "incremental_peak_mib": 761.763671875,
+        "peak_reserved_mib": 1054.0
+      },
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 3.8714559078216553,
+          "host_ms": 3.850509994663298,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 1.0563199520111084,
+          "host_ms": 1.041035051457584,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0.inducing_block": {
+          "stream_ms": 5.491136074066162,
+          "host_ms": 0.7595319766551256,
+          "calls": 2
+        },
+        "models.classification.row_embedding.col_layers.0.output_block": {
+          "stream_ms": 16.539775848388672,
+          "host_ms": 0.49019104335457087,
+          "calls": 2
+        },
+        "models.classification.row_embedding.col_layers.0": {
+          "stream_ms": 22.03600025177002,
+          "host_ms": 1.3752729864791036,
+          "calls": 2
+        },
+        "models.classification.row_embedding.col_layers.1.inducing_block": {
+          "stream_ms": 5.700992107391357,
+          "host_ms": 0.5329258274286985,
+          "calls": 2
+        },
+        "models.classification.row_embedding.col_layers.1.output_block": {
+          "stream_ms": 16.789952278137207,
+          "host_ms": 0.39252592250704765,
+          "calls": 2
+        },
+        "models.classification.row_embedding.col_layers.1": {
+          "stream_ms": 22.496607780456543,
+          "host_ms": 1.0279149282723665,
+          "calls": 2
+        },
+        "models.classification.row_embedding.col_layers.2.inducing_block": {
+          "stream_ms": 5.329119920730591,
+          "host_ms": 0.5190370138734579,
+          "calls": 2
+        },
+        "models.classification.row_embedding.col_layers.2.output_block": {
+          "stream_ms": 16.878016471862793,
+          "host_ms": 0.3787019522860646,
+          "calls": 2
+        },
+        "models.classification.row_embedding.col_layers.2": {
+          "stream_ms": 22.212031364440918,
+          "host_ms": 0.9943470358848572,
+          "calls": 2
+        },
+        "models.classification.row_embedding.row_layers.0": {
+          "stream_ms": 17.106047958135605,
+          "host_ms": 21.139548043720424,
+          "calls": 98
+        },
+        "models.classification.row_embedding.row_layers.1": {
+          "stream_ms": 16.17657594382763,
+          "host_ms": 26.390374405309558,
+          "calls": 98
+        },
+        "models.classification.row_embedding.row_layers.2": {
+          "stream_ms": 10.968287952244282,
+          "host_ms": 23.72735971584916,
+          "calls": 98
+        },
+        "models.classification.row_embedding": {
+          "stream_ms": 119.76188659667969,
+          "host_ms": 100.01967602875084,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.0": {
+          "stream_ms": 49.09977722167969,
+          "host_ms": 0.42038201354444027,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.1": {
+          "stream_ms": 50.754783630371094,
+          "host_ms": 0.3954219864681363,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.2": {
+          "stream_ms": 51.65580749511719,
+          "host_ms": 0.40113390423357487,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.3": {
+          "stream_ms": 51.31683349609375,
+          "host_ms": 0.38471794687211514,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.4": {
+          "stream_ms": 51.68537521362305,
+          "host_ms": 0.3944779746234417,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.5": {
+          "stream_ms": 51.200191497802734,
+          "host_ms": 0.40908600203692913,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.6": {
+          "stream_ms": 52.24156951904297,
+          "host_ms": 0.4434060538187623,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.7": {
+          "stream_ms": 51.25328063964844,
+          "host_ms": 0.4313740646466613,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.8": {
+          "stream_ms": 51.468544006347656,
+          "host_ms": 0.45097293332219124,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.9": {
+          "stream_ms": 51.9343376159668,
+          "host_ms": 0.4546860000118613,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.10": {
+          "stream_ms": 51.491905212402344,
+          "host_ms": 0.43298990931361914,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.11": {
+          "stream_ms": 13.15552043914795,
+          "host_ms": 0.4399500321596861,
+          "calls": 1
+        },
+        "models.classification.icl_block": {
+          "stream_ms": 579.6126708984375,
+          "host_ms": 5.616405047476292,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.30851200222969055,
+          "host_ms": 0.2992950612679124,
+          "calls": 1
+        }
+      }
+    },
+    {
+      "rows": 50000,
+      "context_rows": 37500,
+      "columns": 16,
+      "kind": "categorical",
+      "categories": 16,
+      "classes": 2,
+      "task": "classification",
+      "sdm_public": {
+        "median_ms": 711.0307849943638,
+        "min_ms": 707.9271510010585,
+        "samples_ms": [
+          744.9826099909842,
+          707.9271510010585,
+          711.0307849943638,
+          710.9624959994107,
+          712.8688880475238
+        ],
+        "base_allocated_mib": 146.75048828125,
+        "peak_allocated_mib": 915.5419921875,
+        "incremental_peak_mib": 768.79150390625,
+        "peak_reserved_mib": 1076.0
+      },
+      "sdm_raw": {
+        "median_ms": 703.1712380703539,
+        "min_ms": 700.3299869829789,
+        "samples_ms": [
+          734.4274430070072,
+          700.3299869829789,
+          705.7500740047544,
+          703.1712380703539,
+          701.4677569968626
+        ],
+        "base_allocated_mib": 146.75048828125,
+        "peak_allocated_mib": 908.51416015625,
+        "incremental_peak_mib": 761.763671875,
+        "peak_reserved_mib": 1076.0
+      },
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 4.642816066741943,
+          "host_ms": 4.625161993317306,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 1.3775360584259033,
+          "host_ms": 1.364666037261486,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0.inducing_block": {
+          "stream_ms": 5.320000171661377,
+          "host_ms": 0.6812448846176267,
+          "calls": 2
+        },
+        "models.classification.row_embedding.col_layers.0.output_block": {
+          "stream_ms": 16.376511573791504,
+          "host_ms": 0.4425580846145749,
+          "calls": 2
+        },
+        "models.classification.row_embedding.col_layers.0": {
+          "stream_ms": 21.701407432556152,
+          "host_ms": 1.277994946576655,
+          "calls": 2
+        },
+        "models.classification.row_embedding.col_layers.1.inducing_block": {
+          "stream_ms": 5.3033599853515625,
+          "host_ms": 0.521406065672636,
+          "calls": 2
+        },
+        "models.classification.row_embedding.col_layers.1.output_block": {
+          "stream_ms": 16.46614360809326,
+          "host_ms": 0.3979019820690155,
+          "calls": 2
+        },
+        "models.classification.row_embedding.col_layers.1": {
+          "stream_ms": 21.77465534210205,
+          "host_ms": 1.003387849777937,
+          "calls": 2
+        },
+        "models.classification.row_embedding.col_layers.2.inducing_block": {
+          "stream_ms": 5.733312129974365,
+          "host_ms": 0.5200130399316549,
+          "calls": 2
+        },
+        "models.classification.row_embedding.col_layers.2.output_block": {
+          "stream_ms": 16.820768356323242,
+          "host_ms": 0.36705401726067066,
+          "calls": 2
+        },
+        "models.classification.row_embedding.col_layers.2": {
+          "stream_ms": 22.559263229370117,
+          "host_ms": 0.9738188236951828,
+          "calls": 2
+        },
+        "models.classification.row_embedding.row_layers.0": {
+          "stream_ms": 17.682943984866142,
+          "host_ms": 21.358367521315813,
+          "calls": 98
+        },
+        "models.classification.row_embedding.row_layers.1": {
+          "stream_ms": 16.51881605386734,
+          "host_ms": 26.444550952874124,
+          "calls": 98
+        },
+        "models.classification.row_embedding.row_layers.2": {
+          "stream_ms": 10.980224095284939,
+          "host_ms": 23.350175702944398,
+          "calls": 98
+        },
+        "models.classification.row_embedding": {
+          "stream_ms": 119.6879653930664,
+          "host_ms": 99.9585089739412,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.0": {
+          "stream_ms": 49.658878326416016,
+          "host_ms": 0.4254380473867059,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.1": {
+          "stream_ms": 50.447425842285156,
+          "host_ms": 0.40673406329005957,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.2": {
+          "stream_ms": 52.26998519897461,
+          "host_ms": 0.4096780903637409,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.3": {
+          "stream_ms": 52.30009460449219,
+          "host_ms": 0.4003660287708044,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.4": {
+          "stream_ms": 52.00076675415039,
+          "host_ms": 0.41110196616500616,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.5": {
+          "stream_ms": 52.30412673950195,
+          "host_ms": 0.4249420017004013,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.6": {
+          "stream_ms": 51.71094512939453,
+          "host_ms": 0.4653100622817874,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.7": {
+          "stream_ms": 52.45577621459961,
+          "host_ms": 0.45926193706691265,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.8": {
+          "stream_ms": 52.31817626953125,
+          "host_ms": 0.4710849607363343,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.9": {
+          "stream_ms": 52.183265686035156,
+          "host_ms": 0.4620619583874941,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.10": {
+          "stream_ms": 51.361759185791016,
+          "host_ms": 0.4561580717563629,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.11": {
+          "stream_ms": 13.595647811889648,
+          "host_ms": 0.4577740328386426,
+          "calls": 1
+        },
+        "models.classification.icl_block": {
+          "stream_ms": 584.9784545898438,
+          "host_ms": 5.859604920260608,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.31536000967025757,
+          "host_ms": 0.3057109424844384,
+          "calls": 1
+        }
+      }
+    },
+    {
+      "rows": 50000,
+      "context_rows": 37500,
+      "columns": 16,
+      "kind": "mixed",
+      "categories": 16,
+      "classes": 2,
+      "task": "classification",
+      "sdm_public": {
+        "median_ms": 709.9491270491853,
+        "min_ms": 706.8888689391315,
+        "samples_ms": [
+          742.150032077916,
+          711.5079830400646,
+          709.9491270491853,
+          706.8888689391315,
+          708.7634850759059
+        ],
+        "base_allocated_mib": 147.068359375,
+        "peak_allocated_mib": 915.09619140625,
+        "incremental_peak_mib": 768.02783203125,
+        "peak_reserved_mib": 1076.0
+      },
+      "sdm_raw": {
+        "median_ms": 703.4965810598806,
+        "min_ms": 699.9773980351165,
+        "samples_ms": [
+          732.0044470252469,
+          703.4965810598806,
+          699.9773980351165,
+          703.6101969424635,
+          702.4239939637482
+        ],
+        "base_allocated_mib": 147.068359375,
+        "peak_allocated_mib": 908.83203125,
+        "incremental_peak_mib": 761.763671875,
+        "peak_reserved_mib": 1054.0
+      },
+      "sdm_stages": {
+        "recipe.fit_transform": {
+          "stream_ms": 4.569568157196045,
+          "host_ms": 4.548010998405516,
+          "calls": 1
+        },
+        "recipe.transform": {
+          "stream_ms": 1.7610880136489868,
+          "host_ms": 1.7747910460457206,
+          "calls": 1
+        },
+        "models.classification.row_embedding.col_layers.0.inducing_block": {
+          "stream_ms": 5.3915839195251465,
+          "host_ms": 0.7454840233549476,
+          "calls": 2
+        },
+        "models.classification.row_embedding.col_layers.0.output_block": {
+          "stream_ms": 16.479711532592773,
+          "host_ms": 0.4459021147340536,
+          "calls": 2
+        },
+        "models.classification.row_embedding.col_layers.0": {
+          "stream_ms": 21.87657642364502,
+          "host_ms": 1.3007300440222025,
+          "calls": 2
+        },
+        "models.classification.row_embedding.col_layers.1.inducing_block": {
+          "stream_ms": 5.3184638023376465,
+          "host_ms": 0.5390531150624156,
+          "calls": 2
+        },
+        "models.classification.row_embedding.col_layers.1.output_block": {
+          "stream_ms": 17.068544387817383,
+          "host_ms": 0.41851087007671595,
+          "calls": 2
+        },
+        "models.classification.row_embedding.col_layers.1": {
+          "stream_ms": 22.3919038772583,
+          "host_ms": 1.0500430362299085,
+          "calls": 2
+        },
+        "models.classification.row_embedding.col_layers.2.inducing_block": {
+          "stream_ms": 5.504960060119629,
+          "host_ms": 0.5322060314938426,
+          "calls": 2
+        },
+        "models.classification.row_embedding.col_layers.2.output_block": {
+          "stream_ms": 16.372224807739258,
+          "host_ms": 0.3781740088015795,
+          "calls": 2
+        },
+        "models.classification.row_embedding.col_layers.2": {
+          "stream_ms": 21.8821439743042,
+          "host_ms": 0.9999159956350923,
+          "calls": 2
+        },
+        "models.classification.row_embedding.row_layers.0": {
+          "stream_ms": 16.501632124185562,
+          "host_ms": 20.960681256838143,
+          "calls": 98
+        },
+        "models.classification.row_embedding.row_layers.1": {
+          "stream_ms": 15.580575920641422,
+          "host_ms": 27.013022219762206,
+          "calls": 98
+        },
+        "models.classification.row_embedding.row_layers.2": {
+          "stream_ms": 10.919360011816025,
+          "host_ms": 23.432171903550625,
+          "calls": 98
+        },
+        "models.classification.row_embedding": {
+          "stream_ms": 117.61305236816406,
+          "host_ms": 98.61755394376814,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.0": {
+          "stream_ms": 49.436767578125,
+          "host_ms": 0.4257099935784936,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.1": {
+          "stream_ms": 51.31884765625,
+          "host_ms": 0.3840300487354398,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.2": {
+          "stream_ms": 52.09120178222656,
+          "host_ms": 0.6377730751410127,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.3": {
+          "stream_ms": 52.42060852050781,
+          "host_ms": 0.39500591810792685,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.4": {
+          "stream_ms": 51.82444763183594,
+          "host_ms": 0.4994850605726242,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.5": {
+          "stream_ms": 52.328575134277344,
+          "host_ms": 0.40414207614958286,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.6": {
+          "stream_ms": 52.34912109375,
+          "host_ms": 0.4264140734449029,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.7": {
+          "stream_ms": 52.09910583496094,
+          "host_ms": 0.41524600237607956,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.8": {
+          "stream_ms": 51.55238342285156,
+          "host_ms": 0.4349580267444253,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.9": {
+          "stream_ms": 51.92099380493164,
+          "host_ms": 0.43783802539110184,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.10": {
+          "stream_ms": 51.89971160888672,
+          "host_ms": 0.4410059191286564,
+          "calls": 1
+        },
+        "models.classification.icl_block.layers.11": {
+          "stream_ms": 13.588543891906738,
+          "host_ms": 0.4335819976404309,
+          "calls": 1
+        },
+        "models.classification.icl_block": {
+          "stream_ms": 585.1954345703125,
+          "host_ms": 5.862132995389402,
+          "calls": 1
+        },
+        "recipe.transform_output": {
+          "stream_ms": 0.32412800192832947,
+          "host_ms": 0.31489506363868713,
+          "calls": 1
+        }
+      }
+    }
+  ]
+}

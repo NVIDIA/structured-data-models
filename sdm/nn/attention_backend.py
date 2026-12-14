@@ -8,6 +8,7 @@ from typing import ClassVar, TypeVar, cast
 import torch
 from torch import Tensor
 
+from sdm._kernels import eager_transformer
 from sdm._kernels.flash_attention import flash_attention
 from sdm._kernels.fp8_attention import _triton_fp8_attention, fp8_attention
 from sdm._kernels.sage_attention import (
@@ -148,6 +149,15 @@ class TorchAttentionBackend(AttentionBackend):
         query_scale: Tensor | None,
     ) -> Tensor:  # [B, Q, Hq, Cv]
         key, value = cast(Tensor, key), cast(Tensor, value)
+        if (
+            seqused_key_value is None
+            and attn_mask is None
+            and not is_causal
+            and dropout_p == 0.0
+        ):
+            out = eager_transformer.short_attention(query, key, value, scale)
+            if out is not None:
+                return out
         if seqused_key_value is not None:
             key_index = torch.arange(key.size(-3), device=key.device)
             attn_mask = key_index < seqused_key_value[:, None]  # [B, KV]

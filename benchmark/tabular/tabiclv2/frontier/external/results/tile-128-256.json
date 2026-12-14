@@ -1,0 +1,295 @@
+{
+  "environment": {
+    "backend": "fa4-fixed",
+    "torch": "2.14.0+cu130",
+    "cuda": "13.0",
+    "cudnn": 92400,
+    "gpu": "NVIDIA GB10",
+    "capability": [
+      12,
+      1
+    ],
+    "python": "3.14.7",
+    "packages": {
+      "flash-attn-4": "4.0.0b43",
+      "flashinfer-python": "0.7.7",
+      "nvidia-cutlass-dsl": "4.9.0",
+      "apache-tvm-ffi": "0.1.16"
+    },
+    "args": {
+      "backend": "fa4-fixed",
+      "output": "/tmp/tabicl-external-tile-128-256.json",
+      "repeats": 5,
+      "tile": [
+        128,
+        256
+      ],
+      "rows": [
+        1024,
+        8192,
+        50000,
+        100000
+      ]
+    },
+    "precision": "FP16 inputs/output; FP32 accumulation; dense attention"
+  },
+  "benchmark_source": "# SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.\n# SPDX-License-Identifier: Apache-2.0\n\n\"\"\"Benchmark external attention, including first calls at unseen lengths.\"\"\"\n\nimport argparse\nimport dataclasses\nimport importlib\nimport importlib.metadata\nimport json\nimport platform\nimport statistics\nimport time\nfrom pathlib import Path\nfrom typing import Any\n\nimport torch\nimport torch.nn.functional as F\nfrom torch import Tensor\nfrom torch.nn.attention import SDPBackend, sdpa_kernel\n\n\ndef main() -> None:\n    parser = argparse.ArgumentParser(description=__doc__)\n    parser.add_argument(\n        \"--backend\",\n        choices=[\"torch\", \"fa4\", \"fa4-fixed\", \"flashinfer\"],\n        required=True,\n    )\n    parser.add_argument(\"--output\", type=Path, required=True)\n    parser.add_argument(\"--repeats\", type=int, default=7)\n    parser.add_argument(\"--tile\", type=int, nargs=2)\n    parser.add_argument(\n        \"--rows\",\n        type=int,\n        nargs=\"+\",\n        default=[\n            1024,\n            8192,\n            8209,\n            10007,\n            16387,\n            50000,\n            50017,\n            100000,\n            100019,\n            8192,\n        ],\n    )\n    args = parser.parse_args()\n    torch.set_num_threads(4)\n    torch.backends.cuda.matmul.allow_fp16_reduced_precision_reduction = False\n    torch.backends.cuda.matmul.allow_fp16_accumulation = False\n    report: dict[str, Any] = {\n        \"environment\": {\n            \"backend\": args.backend,\n            \"torch\": torch.__version__,\n            \"cuda\": torch.version.cuda,\n            \"cudnn\": torch.backends.cudnn.version(),\n            \"gpu\": torch.cuda.get_device_name(),\n            \"capability\": torch.cuda.get_device_capability(),\n            \"python\": platform.python_version(),\n            \"packages\": {\n                name: importlib.metadata.version(name)\n                for name in (\n                    \"flash-attn-4\",\n                    \"flashinfer-python\",\n                    \"nvidia-cutlass-dsl\",\n                    \"apache-tvm-ffi\",\n                )\n            },\n            \"args\": vars(args) | {\"output\": str(args.output)},\n            \"precision\": (\n                \"FP16 inputs/output; FP32 accumulation; dense attention\"\n            ),\n        },\n        \"benchmark_source\": Path(__file__).read_text(),\n        \"cases\": [],\n    }\n    compiles: list[dict[str, Any]] = []\n    config: Any = None\n    selected_config: Any = None\n\n    def misses() -> int:\n        return 0\n\n    if args.backend.startswith(\"fa4\"):\n        interface = importlib.import_module(\"flash_attn.cute.interface\")\n        cute = importlib.import_module(\"cutlass.cute\")\n        original_compile = cute.compile\n        original_config = interface._get_fwd_config\n\n        def compile_kernel(*pos: Any, **kw: Any) -> Any:\n            start = time.perf_counter()\n            result = original_compile(*pos, **kw)\n            compiles.append({\"host_ms\": 1000 * (time.perf_counter() - start)})\n            return result\n\n        def select_config(**kw: Any) -> Any:\n            nonlocal selected_config\n            result = original_config(**kw)\n            if args.tile is not None and kw[\"config\"] is None:\n                kw[\"config\"] = dataclasses.replace(\n                    result[0], tile_m=args.tile[0], tile_n=args.tile[1]\n                )\n                result = original_config(**kw)\n            selected_config = result[0]\n            return result\n\n        cute.compile = compile_kernel\n        interface._get_fwd_config = select_config\n\n        def attention(q: Tensor, k: Tensor, v: Tensor) -> Tensor:\n            result = interface.flash_attn_func(\n                q, k, v, causal=False, config=config\n            )\n            return result[0] if isinstance(result, tuple) else result\n\n    elif args.backend == \"flashinfer\":\n        prefill = importlib.import_module(\"flashinfer.prefill\")\n\n        def misses() -> int:\n            return prefill.get_single_prefill_module.cache_info().misses\n\n        def attention(q: Tensor, k: Tensor, v: Tensor) -> Tensor:\n            return prefill.single_prefill_with_kv_cache(\n                q[0],\n                k[0],\n                v[0],\n                causal=False,\n                backend=\"fa2\",\n                use_fp16_qk_reduction=False,\n            ).unsqueeze(0)\n\n    else:\n\n        def attention(q: Tensor, k: Tensor, v: Tensor) -> Tensor:\n            return F.scaled_dot_product_attention(\n                q.transpose(1, 2),\n                k.transpose(1, 2),\n                v.transpose(1, 2),\n            ).transpose(1, 2)\n\n    args.output.parent.mkdir(parents=True, exist_ok=True)\n\n    def save() -> None:\n        args.output.write_text(\n            json.dumps(report, indent=2, default=str) + \"\\n\"\n        )\n\n    with torch.inference_mode(), sdpa_kernel(SDPBackend.FLASH_ATTENTION):\n        for rows in args.rows:\n            keys = rows * 3 // 4\n            q = torch.randn(1, rows, 8, 64, device=\"cuda\", dtype=torch.float16)\n            k = torch.randn(1, keys, 8, 64, device=\"cuda\", dtype=torch.float16)\n            v = torch.randn_like(k)\n            start_event = torch.cuda.Event(enable_timing=True)\n            end_event = torch.cuda.Event(enable_timing=True)\n            start_event.record()\n            end_event.record()\n            torch.cuda.synchronize()\n            row: dict[str, Any] = {\n                \"rows\": rows,\n                \"keys\": keys,\n                \"heads\": 8,\n                \"head_dim\": 64,\n            }\n            before = len(compiles)\n            before_misses = misses()\n            try:\n                start = time.perf_counter()\n                actual = attention(q, k, v)\n                launch = time.perf_counter()\n                torch.cuda.synchronize()\n                row.update(\n                    first_call_host_ms=1000 * (launch - start),\n                    first_call_wall_ms=1000 * (time.perf_counter() - start),\n                    cute_compiles=compiles[before:],\n                    flashinfer_module_cache_misses=misses() - before_misses,\n                )\n                if selected_config is not None:\n                    row[\"config\"] = dataclasses.asdict(selected_config)\n                    if args.backend == \"fa4-fixed\" and config is None:\n                        config = selected_config\n                reference = F.scaled_dot_product_attention(\n                    q.transpose(1, 2),\n                    k.transpose(1, 2),\n                    v.transpose(1, 2),\n                ).transpose(1, 2)\n                delta = actual.float() - reference.float()\n                row[\"max_abs_vs_torch\"] = delta.abs().max().item()\n                row[\"rms_vs_torch\"] = delta.square().mean().sqrt().item()\n                torch.testing.assert_close(\n                    actual, reference, rtol=4e-3, atol=4e-3\n                )\n                del actual, reference, delta\n                for _ in range(2):\n                    attention(q, k, v)\n                torch.cuda.synchronize()\n                gpu, wall, host = [], [], []\n                for _ in range(args.repeats):\n                    torch.cuda.synchronize()\n                    start_event.record()\n                    start = time.perf_counter()\n                    result = attention(q, k, v)\n                    launched = time.perf_counter()\n                    end_event.record()\n                    torch.cuda.synchronize()\n                    wall.append(1000 * (time.perf_counter() - start))\n                    host.append(1000 * (launched - start))\n                    gpu.append(start_event.elapsed_time(end_event))\n                    del result\n                row.update(\n                    median_ms=statistics.median(wall),\n                    samples_ms=wall,\n                    gpu_median_ms=statistics.median(gpu),\n                    gpu_samples_ms=gpu,\n                    host_median_ms=statistics.median(host),\n                    host_samples_ms=host,\n                )\n            except (RuntimeError, ValueError, AssertionError) as error:\n                row[\"error\"] = repr(error)\n            report[\"cases\"].append(row)\n            save()\n            print(json.dumps(row, default=str), flush=True)\n            del q, k, v\n    save()\n\n\nif __name__ == \"__main__\":\n    main()\n",
+  "cases": [
+    {
+      "rows": 1024,
+      "keys": 768,
+      "heads": 8,
+      "head_dim": 64,
+      "first_call_host_ms": 3017.4816210055724,
+      "first_call_wall_ms": 3017.5525170052424,
+      "cute_compiles": [
+        {
+          "host_ms": 3006.8815250415355
+        }
+      ],
+      "flashinfer_module_cache_misses": 0,
+      "config": {
+        "device_capacity": 12,
+        "tile_m": 128,
+        "tile_n": 256,
+        "mma_pv_is_rs": false,
+        "intra_wg_overlap": false,
+        "q_stage": 1,
+        "pack_gqa": false,
+        "use_clc_scheduler": false,
+        "is_static_persistent": false,
+        "use_tma_o": false,
+        "use_s_ping_pong": false,
+        "num_splits": 1,
+        "use_2cta_instrs": false,
+        "registers": null,
+        "ex2_emu_freq": 0,
+        "ex2_emu_start_frg": 0,
+        "overlap_sO_sQ": false,
+        "kv_stage": 0,
+        "sm_stats_cross_stage": false,
+        "use_swapab": false,
+        "use_dynamic_varlen": false,
+        "lpt_global": false,
+        "split_p_k64": false,
+        "sm_stats_mbarrier": false,
+        "sm_stats_early": false
+      },
+      "max_abs_vs_torch": 0.000244140625,
+      "rms_vs_torch": 1.1301127415208612e-05,
+      "median_ms": 0.21260802168399096,
+      "samples_ms": [
+        0.22481591440737247,
+        0.21918502170592546,
+        0.21241698414087296,
+        0.21260802168399096,
+        0.2102889120578766
+      ],
+      "gpu_median_ms": 0.2091200053691864,
+      "gpu_samples_ms": [
+        0.2242240011692047,
+        0.21564799547195435,
+        0.2091200053691864,
+        0.20902399718761444,
+        0.20681600272655487
+      ],
+      "host_median_ms": 0.03939191810786724,
+      "host_samples_ms": [
+        0.05150400102138519,
+        0.04548800643533468,
+        0.03939191810786724,
+        0.03635196480900049,
+        0.035951961763203144
+      ]
+    },
+    {
+      "rows": 8192,
+      "keys": 6144,
+      "heads": 8,
+      "head_dim": 64,
+      "first_call_host_ms": 1.167955924756825,
+      "first_call_wall_ms": 12.948534917086363,
+      "cute_compiles": [],
+      "flashinfer_module_cache_misses": 0,
+      "config": {
+        "device_capacity": 12,
+        "tile_m": 128,
+        "tile_n": 256,
+        "mma_pv_is_rs": false,
+        "intra_wg_overlap": false,
+        "q_stage": 1,
+        "pack_gqa": false,
+        "use_clc_scheduler": false,
+        "is_static_persistent": false,
+        "use_tma_o": false,
+        "use_s_ping_pong": false,
+        "num_splits": 1,
+        "use_2cta_instrs": false,
+        "registers": null,
+        "ex2_emu_freq": 0,
+        "ex2_emu_start_frg": 0,
+        "overlap_sO_sQ": false,
+        "kv_stage": 0,
+        "sm_stats_cross_stage": false,
+        "use_swapab": false,
+        "use_dynamic_varlen": false,
+        "lpt_global": false,
+        "split_p_k64": false,
+        "sm_stats_mbarrier": false,
+        "sm_stats_early": false
+      },
+      "max_abs_vs_torch": 6.103515625e-05,
+      "rms_vs_torch": 3.070819502681843e-06,
+      "median_ms": 11.994851985946298,
+      "samples_ms": [
+        11.994851985946298,
+        12.3164999531582,
+        11.753219063393772,
+        11.748690973035991,
+        12.736982083879411
+      ],
+      "gpu_median_ms": 11.960639953613281,
+      "gpu_samples_ms": [
+        11.960639953613281,
+        12.312959671020508,
+        11.749695777893066,
+        11.744959831237793,
+        12.734304428100586
+      ],
+      "host_median_ms": 0.03697606734931469,
+      "host_samples_ms": [
+        0.04964799154549837,
+        0.04078401252627373,
+        0.03697606734931469,
+        0.035295961424708366,
+        0.03648002166301012
+      ]
+    },
+    {
+      "rows": 50000,
+      "keys": 37500,
+      "heads": 8,
+      "head_dim": 64,
+      "first_call_host_ms": 2.175637986510992,
+      "first_call_wall_ms": 448.8151379628107,
+      "cute_compiles": [],
+      "flashinfer_module_cache_misses": 0,
+      "config": {
+        "device_capacity": 12,
+        "tile_m": 128,
+        "tile_n": 256,
+        "mma_pv_is_rs": false,
+        "intra_wg_overlap": false,
+        "q_stage": 1,
+        "pack_gqa": false,
+        "use_clc_scheduler": false,
+        "is_static_persistent": false,
+        "use_tma_o": false,
+        "use_s_ping_pong": false,
+        "num_splits": 1,
+        "use_2cta_instrs": false,
+        "registers": null,
+        "ex2_emu_freq": 0,
+        "ex2_emu_start_frg": 0,
+        "overlap_sO_sQ": false,
+        "kv_stage": 0,
+        "sm_stats_cross_stage": false,
+        "use_swapab": false,
+        "use_dynamic_varlen": false,
+        "lpt_global": false,
+        "split_p_k64": false,
+        "sm_stats_mbarrier": false,
+        "sm_stats_early": false
+      },
+      "max_abs_vs_torch": 3.0517578125e-05,
+      "rms_vs_torch": 8.769832788857457e-07,
+      "median_ms": 442.4688189756125,
+      "samples_ms": [
+        442.09853396750987,
+        441.9708380009979,
+        442.4688189756125,
+        442.5235390663147,
+        444.70770296175033
+      ],
+      "gpu_median_ms": 442.4641418457031,
+      "gpu_samples_ms": [
+        442.0964050292969,
+        441.96575927734375,
+        442.4641418457031,
+        442.5203552246094,
+        444.70318603515625
+      ],
+      "host_median_ms": 0.042575993575155735,
+      "host_samples_ms": [
+        0.059472047723829746,
+        0.04177598748356104,
+        0.03849598579108715,
+        0.043552019633352757,
+        0.042575993575155735
+      ]
+    },
+    {
+      "rows": 100000,
+      "keys": 75000,
+      "heads": 8,
+      "head_dim": 64,
+      "first_call_host_ms": 3.8488430436700583,
+      "first_call_wall_ms": 1765.8423719694838,
+      "cute_compiles": [],
+      "flashinfer_module_cache_misses": 0,
+      "config": {
+        "device_capacity": 12,
+        "tile_m": 128,
+        "tile_n": 256,
+        "mma_pv_is_rs": false,
+        "intra_wg_overlap": false,
+        "q_stage": 1,
+        "pack_gqa": false,
+        "use_clc_scheduler": false,
+        "is_static_persistent": false,
+        "use_tma_o": false,
+        "use_s_ping_pong": false,
+        "num_splits": 1,
+        "use_2cta_instrs": false,
+        "registers": null,
+        "ex2_emu_freq": 0,
+        "ex2_emu_start_frg": 0,
+        "overlap_sO_sQ": false,
+        "kv_stage": 0,
+        "sm_stats_cross_stage": false,
+        "use_swapab": false,
+        "use_dynamic_varlen": false,
+        "lpt_global": false,
+        "split_p_k64": false,
+        "sm_stats_mbarrier": false,
+        "sm_stats_early": false
+      },
+      "max_abs_vs_torch": 1.52587890625e-05,
+      "rms_vs_torch": 5.636986202262051e-07,
+      "median_ms": 1761.3635120214894,
+      "samples_ms": [
+        1760.6268199160695,
+        1761.3635120214894,
+        1761.8321710033342,
+        1761.0902349697426,
+        1762.0808460051194
+      ],
+      "gpu_median_ms": 1761.3538818359375,
+      "gpu_samples_ms": [
+        1760.621337890625,
+        1761.3538818359375,
+        1761.822021484375,
+        1761.0802001953125,
+        1762.0716552734375
+      ],
+      "host_median_ms": 0.06019196007400751,
+      "host_samples_ms": [
+        0.10020798072218895,
+        0.05556794349104166,
+        0.07419206667691469,
+        0.055536977015435696,
+        0.06019196007400751
+      ]
+    }
+  ]
+}

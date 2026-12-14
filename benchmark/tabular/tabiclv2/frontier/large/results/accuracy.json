@@ -1,0 +1,296 @@
+{
+  "scope": "10k-row bootstrap stress test, independently resampled after a source train/test split; regression outputs compare medians, rms_vs_fp32 compares full output grids. Not an independent large-dataset quality benchmark.",
+  "cases": [
+    {
+      "dataset": "breast_cancer",
+      "features": "numerical",
+      "task": "classification",
+      "context_rows": 7500,
+      "query_rows": 2500,
+      "baseline": {
+        "rms_vs_fp32": 0.0009583836072124541,
+        "accuracy": 0.9644,
+        "log_loss": 0.07505941390991211,
+        "context_rows": 7500,
+        "query_rows": 2500
+      },
+      "candidate": {
+        "rms_vs_fp32": 0.0009302016696892679,
+        "accuracy": 0.9644,
+        "log_loss": 0.0749879777431488,
+        "context_rows": 7500,
+        "query_rows": 2500
+      },
+      "max_abs_output_difference": 0.006499588489532471,
+      "rms_output_difference": 0.0011122663184938294,
+      "changed_predicted_classes": 0
+    },
+    {
+      "dataset": "breast_cancer",
+      "features": "categorical",
+      "task": "classification",
+      "context_rows": 7500,
+      "query_rows": 2500,
+      "baseline": {
+        "rms_vs_fp32": 0.0008918664534576237,
+        "accuracy": 0.974,
+        "log_loss": 0.07713967561721802,
+        "context_rows": 7500,
+        "query_rows": 2500
+      },
+      "candidate": {
+        "rms_vs_fp32": 0.0008550369529984891,
+        "accuracy": 0.974,
+        "log_loss": 0.07714284956455231,
+        "context_rows": 7500,
+        "query_rows": 2500
+      },
+      "max_abs_output_difference": 0.006431311368942261,
+      "rms_output_difference": 0.0009088476301272956,
+      "changed_predicted_classes": 0
+    },
+    {
+      "dataset": "breast_cancer",
+      "features": "mixed",
+      "task": "classification",
+      "context_rows": 7500,
+      "query_rows": 2500,
+      "baseline": {
+        "rms_vs_fp32": 0.0009621322969906032,
+        "accuracy": 0.9804,
+        "log_loss": 0.07429607212543488,
+        "context_rows": 7500,
+        "query_rows": 2500
+      },
+      "candidate": {
+        "rms_vs_fp32": 0.0008855939377099276,
+        "accuracy": 0.9804,
+        "log_loss": 0.07443488389253616,
+        "context_rows": 7500,
+        "query_rows": 2500
+      },
+      "max_abs_output_difference": 0.004330247640609741,
+      "rms_output_difference": 0.0007010055368439623,
+      "changed_predicted_classes": 0
+    },
+    {
+      "dataset": "wine",
+      "features": "numerical",
+      "task": "classification",
+      "context_rows": 7500,
+      "query_rows": 2500,
+      "baseline": {
+        "rms_vs_fp32": 0.0003684668045025319,
+        "accuracy": 1.0,
+        "log_loss": 0.03514653071761131,
+        "context_rows": 7500,
+        "query_rows": 2500
+      },
+      "candidate": {
+        "rms_vs_fp32": 0.0004970611771568656,
+        "accuracy": 1.0,
+        "log_loss": 0.03518800809979439,
+        "context_rows": 7500,
+        "query_rows": 2500
+      },
+      "max_abs_output_difference": 0.002541065216064453,
+      "rms_output_difference": 0.00034862922246013754,
+      "changed_predicted_classes": 0
+    },
+    {
+      "dataset": "wine",
+      "features": "categorical",
+      "task": "classification",
+      "context_rows": 7500,
+      "query_rows": 2500,
+      "baseline": {
+        "rms_vs_fp32": 0.0002726853417698294,
+        "accuracy": 1.0,
+        "log_loss": 0.04510662332177162,
+        "context_rows": 7500,
+        "query_rows": 2500
+      },
+      "candidate": {
+        "rms_vs_fp32": 0.0003237077035009861,
+        "accuracy": 1.0,
+        "log_loss": 0.04522715508937836,
+        "context_rows": 7500,
+        "query_rows": 2500
+      },
+      "max_abs_output_difference": 0.0019242316484451294,
+      "rms_output_difference": 0.0004132998243676912,
+      "changed_predicted_classes": 0
+    },
+    {
+      "dataset": "wine",
+      "features": "mixed",
+      "task": "classification",
+      "context_rows": 7500,
+      "query_rows": 2500,
+      "baseline": {
+        "rms_vs_fp32": 0.000701087003108114,
+        "accuracy": 0.9748,
+        "log_loss": 0.06366422027349472,
+        "context_rows": 7500,
+        "query_rows": 2500
+      },
+      "candidate": {
+        "rms_vs_fp32": 0.0006121949409134686,
+        "accuracy": 0.9748,
+        "log_loss": 0.06366496533155441,
+        "context_rows": 7500,
+        "query_rows": 2500
+      },
+      "max_abs_output_difference": 0.001756131649017334,
+      "rms_output_difference": 0.0003511647151289539,
+      "changed_predicted_classes": 0
+    },
+    {
+      "dataset": "digits",
+      "features": "numerical",
+      "task": "classification",
+      "context_rows": 7500,
+      "query_rows": 2500,
+      "baseline": {
+        "rms_vs_fp32": 0.00033903808798640966,
+        "accuracy": 0.9864,
+        "log_loss": 0.04283546283841133,
+        "context_rows": 7500,
+        "query_rows": 2500
+      },
+      "candidate": {
+        "rms_vs_fp32": 0.0003844469028990716,
+        "accuracy": 0.9864,
+        "log_loss": 0.04272441938519478,
+        "context_rows": 7500,
+        "query_rows": 2500
+      },
+      "max_abs_output_difference": 0.006504952907562256,
+      "rms_output_difference": 0.0002521407309315903,
+      "changed_predicted_classes": 0
+    },
+    {
+      "dataset": "digits",
+      "features": "categorical",
+      "task": "classification",
+      "context_rows": 7500,
+      "query_rows": 2500,
+      "baseline": {
+        "rms_vs_fp32": 0.00041580654215067625,
+        "accuracy": 0.982,
+        "log_loss": 0.049765683710575104,
+        "context_rows": 7500,
+        "query_rows": 2500
+      },
+      "candidate": {
+        "rms_vs_fp32": 0.00044945921399630606,
+        "accuracy": 0.982,
+        "log_loss": 0.049742355942726135,
+        "context_rows": 7500,
+        "query_rows": 2500
+      },
+      "max_abs_output_difference": 0.007236272096633911,
+      "rms_output_difference": 0.00030328379808176496,
+      "changed_predicted_classes": 0
+    },
+    {
+      "dataset": "digits",
+      "features": "mixed",
+      "task": "classification",
+      "context_rows": 7500,
+      "query_rows": 2500,
+      "baseline": {
+        "rms_vs_fp32": 0.0003834156086668372,
+        "accuracy": 0.9848,
+        "log_loss": 0.04819435626268387,
+        "context_rows": 7500,
+        "query_rows": 2500
+      },
+      "candidate": {
+        "rms_vs_fp32": 0.0002747273538261652,
+        "accuracy": 0.9848,
+        "log_loss": 0.048173896968364716,
+        "context_rows": 7500,
+        "query_rows": 2500
+      },
+      "max_abs_output_difference": 0.007406860589981079,
+      "rms_output_difference": 0.0002434233774030089,
+      "changed_predicted_classes": 0
+    },
+    {
+      "dataset": "diabetes",
+      "features": "numerical",
+      "task": "regression",
+      "context_rows": 7500,
+      "query_rows": 2500,
+      "baseline": {
+        "rms_vs_fp32": 0.20016825199127197,
+        "rmse": 56.46486295064867,
+        "mae": 43.19456046142578,
+        "context_rows": 7500,
+        "query_rows": 2500,
+        "output_format": "median"
+      },
+      "candidate": {
+        "rms_vs_fp32": 0.20349352061748505,
+        "rmse": 56.508512443565266,
+        "mae": 43.22025520935058,
+        "context_rows": 7500,
+        "query_rows": 2500,
+        "output_format": "median"
+      },
+      "max_abs_output_difference": 1.1724853515625,
+      "rms_output_difference": 0.2466540389446364
+    },
+    {
+      "dataset": "diabetes",
+      "features": "categorical",
+      "task": "regression",
+      "context_rows": 7500,
+      "query_rows": 2500,
+      "baseline": {
+        "rms_vs_fp32": 0.23518122732639313,
+        "rmse": 58.59032607785447,
+        "mae": 46.74972013244629,
+        "context_rows": 7500,
+        "query_rows": 2500,
+        "output_format": "median"
+      },
+      "candidate": {
+        "rms_vs_fp32": 0.23487292230129242,
+        "rmse": 58.585741678189514,
+        "mae": 46.76135496520996,
+        "context_rows": 7500,
+        "query_rows": 2500,
+        "output_format": "median"
+      },
+      "max_abs_output_difference": 0.7186279296875,
+      "rms_output_difference": 0.20542581406227214
+    },
+    {
+      "dataset": "diabetes",
+      "features": "mixed",
+      "task": "regression",
+      "context_rows": 7500,
+      "query_rows": 2500,
+      "baseline": {
+        "rms_vs_fp32": 0.3039076626300812,
+        "rmse": 59.551484908248305,
+        "mae": 45.12350526733398,
+        "context_rows": 7500,
+        "query_rows": 2500,
+        "output_format": "median"
+      },
+      "candidate": {
+        "rms_vs_fp32": 0.3056803345680237,
+        "rmse": 59.55676207778588,
+        "mae": 45.12434750366211,
+        "context_rows": 7500,
+        "query_rows": 2500,
+        "output_format": "median"
+      },
+      "max_abs_output_difference": 0.869903564453125,
+      "rms_output_difference": 0.21834296486117377
+    }
+  ]
+}

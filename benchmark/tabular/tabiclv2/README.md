@@ -1,5 +1,9 @@
 # TabICLv2 eager runtime and memory
 
+For the latest measurements, see the [large-table eager follow-up](frontier/large/README.md).
+
+For additional improvements relative to `15eae6279`, see the [December 14 eager optimization results](frontier/README.md). The measurements below document the earlier optimization pass.
+
 Normal `TabICLv2` execution now uses optional fused inference kernels and whole-stack chunking, alongside batched categorical alignment and shared self-attention normalization. On the measured GB10, the 2,048 × 64 numerical model falls from approximately 75 to 29 ms and its incremental peak allocation from 375 to 79 MiB. The categorical public call falls from 95.5 to 39.7 ms. These are measured improvements over original SDM, not a claim of a universal fastest implementation.
 
 ![Default model latency and incremental allocation](runtime.svg)

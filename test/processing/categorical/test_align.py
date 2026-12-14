@@ -603,3 +603,43 @@ def test_align_categories_with_unequal_mixed_vocabularies(
         strict=True,
     ):
         assert actual.tolist() == expected
+
+
+@withCUDA
+@pytest.mark.parametrize("sort_by", ["code", "value", "frequency"])
+@pytest.mark.parametrize("min_frequency", [1, 2])
+def test_align_categories_shared_vocabulary_canonicalizes_missing(
+    device: torch.device,
+    sort_by: Literal["code", "value", "frequency"],
+    min_frequency: int,
+) -> None:
+    categories = torch.tensor([10, 20, 30], device=device)
+    context = TableTensor(
+        categorical=CategoricalTensor(
+            torch.tensor([[0], [1], [2], [0], [1], [2]], device=device),
+            categories=(categories,),
+        )
+    )
+    query = TableTensor(
+        categorical=CategoricalTensor(
+            torch.tensor([[2], [-2], [0]], device=device),
+            categories=(categories,),
+        )
+    )
+    processor = AlignCategories(sort_by, min_frequency=min_frequency).fit(
+        context
+    )
+    actual = processor.transform(query)
+    torch.testing.assert_close(
+        actual.categorical.code, torch.tensor([[2], [-1], [0]], device=device)
+    )
+    independent = TableTensor(
+        categorical=CategoricalTensor(
+            torch.tensor([[0], [1]], device=device),
+            categories=(torch.tensor([30, 10, 40], device=device),),
+        )
+    )
+    torch.testing.assert_close(
+        processor.transform(independent).categorical.code,
+        torch.tensor([[2], [0]], device=device),
+    )

@@ -67,6 +67,23 @@ class RotaryEmbedding(torch.nn.Module):
         self.register_buffer("_cached_tables", None, persistent=False)
         self._table_stamp: tuple[Any, ...] | None = None
 
+    def _get_tables(self, length: int) -> Tensor:
+        tracked = not self.inv_freq.is_inference()
+        stamp = (
+            self.inv_freq.data_ptr(),
+            self.inv_freq._version if tracked else None,
+            self.inv_freq.dtype,
+            self.inv_freq.device,
+        )
+        if not tracked or stamp != self._table_stamp:
+            self._cached_tables = None
+            self._table_stamp = stamp
+        table = self._cached_tables
+        if table is None or table.size(1) < length:
+            table = eager_transformer.rotary_tables(self.inv_freq, length)
+            self._cached_tables = table
+        return table
+
     def forward(
         self,
         x: Tensor,  # [..., S, H, C]
@@ -98,22 +115,7 @@ class RotaryEmbedding(torch.nn.Module):
             and self.inv_freq.is_contiguous()
             and eager_transformer.supported(x)
         ):
-            tracked = not self.inv_freq.is_inference()
-            stamp = (
-                self.inv_freq.data_ptr(),
-                self.inv_freq._version if tracked else None,
-                self.inv_freq.dtype,
-                self.inv_freq.device,
-            )
-            if not tracked or stamp != self._table_stamp:
-                self._cached_tables = None
-                self._table_stamp = stamp
-            out, table = eager_transformer.rotary(
-                x, self.inv_freq, self._cached_tables
-            )
-            if table is not self._cached_tables:
-                self._cached_tables = table
-            return out
+            return eager_transformer.rotary(x, self._get_tables(x.size(-3)))
         if pos is None:
             pos = torch.arange(
                 x.size(-3),

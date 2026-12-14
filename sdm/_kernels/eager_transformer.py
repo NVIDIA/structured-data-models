@@ -96,14 +96,16 @@ def linear_gelu(x: Tensor, weight: Tensor, bias: Tensor | None) -> Tensor:
     return F.gelu(F.linear(x, weight, bias))
 
 
-def rotary(
-    x: Tensor, inv_freq: Tensor, table: Tensor | None
-) -> tuple[Tensor, Tensor]:
-    """Apply split-half RoPE, reusing prefixes of the supplied angle table."""
+def rotary_tables(inv_freq: Tensor, length: int) -> Tensor:
+    """Build cached split-half rotation tables."""
     assert _native is not None
-    if table is None or table.size(1) < x.size(-3):
-        table = _native.rotary_tables(inv_freq, x.size(-3))
-    return _native.rotary(x, table), table
+    return _native.rotary_tables(inv_freq, length)
+
+
+def rotary(x: Tensor, table: Tensor) -> Tensor:
+    """Rotate query or key heads with cached angles."""
+    assert _native is not None
+    return _native.rotary(x, table)
 
 
 def qass(
@@ -112,8 +114,272 @@ def qass(
     b1: Tensor,
     w2: Tensor,
     b2: Tensor,
-    scale: Tensor,
+    scale: Tensor | None,
+    scale_weights: tuple[Tensor, Tensor, Tensor, Tensor] | None = None,
+    log_key_len: float = 0.0,
 ) -> Tensor:
     """Fuse the gate MLP and query scaling with FP16 intermediate rounding."""
     assert _native is not None
-    return _native.qass(query, w1, b1, w2, b2, scale)
+    return _native.qass(
+        query, w1, b1, w2, b2, scale, scale_weights, log_key_len
+    )
+
+
+def short_attention(
+    query: Tensor, key: Tensor, value: Tensor, scale: float | None = None
+) -> Tensor | None:
+    """Use one softmax tile for short FP16 sequences and narrow heads."""
+    if (
+        not supported(query)
+        or query.dim() != 4
+        or (scale is not None and scale <= 0)
+        or query.dtype != torch.float16
+        or key.dtype != query.dtype
+        or value.dtype != query.dtype
+        or query.size(-1) != 16
+        or query.size(1) < 1
+        or not 1 <= key.size(1) <= 512
+        or (key.size(1) > 128 and query.size(1) > 8)
+        or (query.size(0) < 64 and query.size(1) <= 512)
+        or (query.size(0) <= 128 and key.size(1) <= 32)
+        or key.shape != value.shape
+        or query.size(0) != key.size(0)
+        or query.shape[-2:] != key.shape[-2:]
+        or key.device != query.device
+        or value.device != query.device
+        or key.stride(-1) != 1
+        or value.stride(-1) != 1
+    ):
+        return None
+    assert _native is not None
+    tile = 32 if key.size(1) <= 32 else 64 if key.size(1) <= 128 else 16
+    return _native.short_attention(query, key, value, bm=tile, scale=scale)
+
+
+def scalar_mlp(
+    x: Tensor, w1: Tensor, b1: Tensor | None, w2: Tensor, b2: Tensor | None
+) -> Tensor | None:
+    """Fuse the two projections and exact GELU for a scalar input."""
+    if (
+        x.numel() != 1
+        or not supported(x)
+        or not torch.is_autocast_enabled("cuda")
+        or torch.get_autocast_dtype("cuda") != torch.float16
+        or w1.shape != (64, 1)
+        or w2.dim() != 2
+        or w2.size(1) != 64
+        or b1 is None
+        or b2 is None
+        or b1.shape != (64,)
+        or b2.shape != w2.shape[:1]
+        or any(
+            t.device != x.device
+            or t.dtype not in {torch.float16, torch.float32}
+            or not t.is_contiguous()
+            for t in (w1, b1, w2, b2)
+        )
+    ):
+        return None
+    assert _native is not None
+    return _native.scalar_mlp(x, w1, b1, w2, b2)
+
+
+def _parameters(x: Tensor, *values: Tensor | None) -> bool:
+    return all(
+        t is None
+        or (
+            t.device == x.device
+            and t.dtype in {torch.float16, torch.float32}
+            and t.is_contiguous()
+        )
+        for t in values
+    )
+
+
+def norm_qkv_rope(
+    x: Tensor,
+    nw: Tensor,
+    nb: Tensor | None,
+    w: Tensor,
+    b: Tensor | None,
+    table: Tensor,
+    eps: float,
+) -> Tensor | None:
+    """Normalize and project packed 128-channel QKV, then rotate Q and K."""
+    if (
+        not supported(x)
+        or x.size(-1) != 128
+        or w.shape != (384, 128)
+        or nw.shape != (128,)
+        or (nb is not None and nb.shape != (128,))
+        or (b is not None and b.shape != (384,))
+        or table.shape[0] != 2
+        or table.size(1) < x.size(-2)
+        or table.size(-1) != 8
+        or not _parameters(x, nw, nb, w, b, table)
+    ):
+        return None
+    assert _native is not None
+    return _native.norm_qkv_rope(x, nw, nb, w, b, table, eps)
+
+
+def project_add_norm(
+    attention: Tensor,
+    query: Tensor,
+    w: Tensor,
+    b: Tensor | None,
+    nw: Tensor,
+    nb: Tensor | None,
+    eps: float,
+    out: Tensor | None = None,
+) -> tuple[Tensor, Tensor] | None:
+    """Project attention, add the residual, and normalize for the MLP."""
+    n = attention.size(-1)
+    if (
+        not supported(query)
+        or attention.dtype != torch.float16
+        or not attention.is_contiguous()
+        or attention.device != query.device
+        or n not in {128, 512}
+        or (n == 512 and attention.numel() // n > 512)
+        or w.shape != (n, n)
+        or nw.shape != (n,)
+        or (b is not None and b.shape != (n,))
+        or (nb is not None and nb.shape != (n,))
+        or (
+            out is not None
+            and (out.shape != attention.shape or not supported(out))
+        )
+        or not _parameters(query, w, b, nw, nb)
+    ):
+        return None
+    assert _native is not None
+    return _native.project_add_norm(attention, query, w, b, nw, nb, eps, out)
+
+
+def linear_add(
+    x: Tensor,
+    w: Tensor,
+    b: Tensor | None,
+    residual: Tensor,
+    out: Tensor | None = None,
+) -> Tensor:
+    """Add the residual in the projection epilogue with FP16 rounding."""
+    n, k = w.shape
+    if (
+        supported(residual)
+        and x.dtype == torch.float16
+        and x.device == residual.device
+        and x.is_contiguous()
+        and n in {128, 512}
+        and (n == 128 or x.numel() // k <= 512)
+        and x.size(-1) == k
+        and residual.shape == (*x.shape[:-1], n)
+        and (b is None or b.shape == (n,))
+        and (out is None or (out.shape == residual.shape and supported(out)))
+        and _parameters(x, w, b)
+    ):
+        assert _native is not None
+        return _native.linear_add(x, w, b, residual, out)
+    return torch.add(F.linear(x, w, b), residual, out=out)
+
+
+def cross_attention_block(
+    query: Tensor,
+    key: Tensor,
+    value: Tensor,
+    norm_weight: Tensor,
+    norm_bias: Tensor | None,
+    qkv_weight: Tensor,
+    qkv_bias: Tensor | None,
+    projection_weight: Tensor,
+    projection_bias: Tensor | None,
+    mlp_norm_weight: Tensor,
+    mlp_norm_bias: Tensor | None,
+    first_weight: Tensor,
+    first_bias: Tensor | None,
+    last_weight: Tensor,
+    last_bias: Tensor | None,
+    eps: float,
+    mlp_eps: float,
+    out: Tensor | None = None,
+) -> Tensor | None:
+    """Fuse the 128-channel block for long queries and 128 cached keys."""
+    if (
+        not supported(query)
+        or query.dtype != torch.float16
+        or query.size(-1) != 128
+        or query.size(-2) < 8192
+        or not query.is_contiguous()
+        or key.shape != (*query.shape[:-2], 128, 128)
+        or value.shape != key.shape
+        or key.stride() != value.stride()
+        or key.stride(-1) != 1
+        or key.dtype != query.dtype
+        or value.dtype != query.dtype
+        or key.device != query.device
+        or value.device != query.device
+        or norm_weight.shape != (128,)
+        or mlp_norm_weight.shape != (128,)
+        or qkv_weight.shape != (384, 128)
+        or projection_weight.shape != (128, 128)
+        or first_weight.shape != (256, 128)
+        or last_weight.shape != (128, 256)
+        or any(
+            bias is not None and bias.shape != (size,)
+            for bias, size in (
+                (norm_bias, 128),
+                (qkv_bias, 384),
+                (projection_bias, 128),
+                (mlp_norm_bias, 128),
+                (first_bias, 256),
+                (last_bias, 128),
+            )
+        )
+        or not _parameters(
+            query,
+            norm_weight,
+            norm_bias,
+            qkv_weight,
+            qkv_bias,
+            projection_weight,
+            projection_bias,
+            mlp_norm_weight,
+            mlp_norm_bias,
+            first_weight,
+            first_bias,
+            last_weight,
+            last_bias,
+        )
+        or (
+            out is not None
+            and (
+                out.shape != query.shape
+                or out.dtype != query.dtype
+                or out.device != query.device
+                or not out.is_contiguous()
+            )
+        )
+    ):
+        return None
+    assert _native is not None
+    return _native.cross_attention_block(
+        query=query,
+        key=key,
+        value=value,
+        norm_weight=norm_weight,
+        norm_bias=norm_bias,
+        qkv_weight=qkv_weight,
+        qkv_bias=qkv_bias,
+        projection_weight=projection_weight,
+        projection_bias=projection_bias,
+        mlp_norm_weight=mlp_norm_weight,
+        mlp_norm_bias=mlp_norm_bias,
+        first_weight=first_weight,
+        first_bias=first_bias,
+        last_weight=last_weight,
+        last_bias=last_bias,
+        eps=eps,
+        mlp_eps=mlp_eps,
+        out=out,
+    )

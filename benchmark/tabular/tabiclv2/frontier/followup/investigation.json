@@ -1,0 +1,854 @@
+{
+  "starting_candidate": "../results/candidate.json",
+  "note": "Prototype comparisons precede the follow-up tile change. CUDA graph replay is used only for the projection microkernel tuning, never for model measurements.",
+  "shared_prefix": {
+    "source": "import functools,inspect,json,textwrap\nfrom pathlib import Path\nfrom unittest.mock import patch\nimport torch\nfrom benchmark.tabular.tabiclv2.runtime import make_data,measure\nfrom sdm.models import TabICLv2\nimport sdm.models.tabiclv2.block as blocks\n\nsource=textwrap.dedent(inspect.getsource(blocks.TabICLv2TransformerBlock._forward))\nsource=source.replace('        or (query.size(-1) == 512 and query.size(-2) > 512)\\n','')\nold='''        if key_value is None or (\n            prefix and query.size(-2) >= key_value.size(-2)\n        ):\n'''\n# inspect.getsource dedents the method by four spaces.\nold=old.replace('        ','    ',1) if old not in source else old\n# Replace only the packed projection branch with a shared normalized prefix.\nstart=source.index('        if key_value is None or (',source.index('    if projected is None:'))\nend=source.index('        else:\\n            if prefix:',start)\nsource=source[:start]+'''        if key_value is None:\n            q, k, v = F.linear(norm(query), weight, bias).chunk(3, dim=-1)\n        elif prefix and query.size(-2) >= key_value.size(-2):\n            normalized = norm(query)\n            q = F.linear(normalized, weight[:channels], None if bias is None else bias[:channels])\n            k, v = F.linear(normalized[..., :key_value.size(-2), :], weight[channels:], None if bias is None else bias[channels:]).chunk(2,dim=-1)\n            del normalized\n'''+source[end:]\nnamespace=dict(blocks.__dict__)\nnamespace['__class__']=blocks.TabICLv2TransformerBlock\n# A free function needs an explicit super target after extracting a method.\nsource=source.replace('super()._forward(', 'super(TabICLv2TransformerBlock, self)._forward(')\nexec(compile(source,'<shared-prefix-experiment>','exec'),namespace)\nexperimental=namespace['_forward']\nPath('/tmp/tabicl-eager2-prefix-source.py').write_text(source)\n\ntorch.set_num_threads(4)\ncore=TabICLv2(task='classification',device='cuda').models['classification']\nresults=[]\nwith torch.inference_mode(),torch.autocast('cuda',dtype=torch.float16):\n for n,c in [(2048,64),(8192,64),(50000,64),(100000,64)]:\n  _,x,y=make_data(n,c,'numerical',0,2)\n  fn=functools.partial(core,x,y[:,:n*3//4],num_classes=10)\n  expected=fn().clone();before=measure(fn,5)\n  with patch.object(blocks.TabICLv2TransformerBlock,'_forward',experimental):\n   actual=fn();after=measure(fn,5)\n  row=dict(rows=n,columns=c,before=before,after=after,max_abs=(actual-expected).abs().max().item())\n  results.append(row);print(json.dumps(row),flush=True)\n  Path('/tmp/tabicl-eager2-prefix-results.json').write_text(json.dumps(results,indent=2)+'\\n')\n",
+    "prototype_method": "def _forward(\n    self,\n    query: Tensor,\n    key_value: Tensor | KVCacheEntry | None = None,\n    *args: Any,\n    **kwargs: Any,\n) -> Tensor | tuple[Tensor, KVCacheEntry]:\n    attn = self.attn\n    if (\n        args\n        or torch.is_grad_enabled()\n        or torch.compiler.is_compiling()\n        or not query.is_cuda\n        or not torch.is_autocast_enabled(\"cuda\")\n        or torch.get_autocast_dtype(\"cuda\") != torch.float16\n        or query.dtype not in {torch.float16, torch.float32}\n        or query.numel() == 0\n        or (key_value is not None and not isinstance(key_value, Tensor))\n        or type(attn) is not Attention\n        or type(attn.sdpa.backend) is not TorchAttentionBackend\n        or attn.gate is not None\n        or attn.num_query_heads != attn.num_key_value_heads\n        or type(attn.qkv_lin) is not Linear\n        or type(self.query_norm) is not _LayerNorm\n        or self.query_norm is not self.key_value_norm\n        or self.post_attn_norm is not None\n        or self.mlp is None\n        or kwargs.get(\"return_key_value\", False)\n        or kwargs.get(\"is_causal\", False)\n        or any(\n            kwargs.get(name) is not None\n            for name in (\n                \"seqused_key_value\",\n                \"attn_mask\",\n                \"query_pos\",\n                \"key_pos\",\n                \"kv_cache_format\",\n            )\n        )\n        or module_hooks._global_forward_hooks\n        or module_hooks._global_forward_pre_hooks\n        or any(\n            \"forward\" in layer.__dict__\n            or layer._forward_hooks\n            or layer._forward_pre_hooks\n            for layer in (attn, attn.qkv_lin, self.query_norm)\n        )\n    ):\n        return super(TabICLv2TransformerBlock, self)._forward(query, key_value, *args, **kwargs)\n\n    assert key_value is None or isinstance(key_value, Tensor)\n    channels = attn.q_dim\n    norm = self.query_norm\n    prefix = (\n        key_value is not None\n        and query.shape[:-2] == key_value.shape[:-2]\n        and query.size(-1) == key_value.size(-1)\n        and query.stride() == key_value.stride()\n        and query.device == key_value.device\n        and query.dtype == key_value.dtype\n        and query.data_ptr() == key_value.data_ptr()\n    )\n    weight, bias = attn.qkv_lin.weight, attn.qkv_lin.bias\n    rope = attn.query_transform\n    projected = None\n    if (\n        channels == 128\n        and attn.num_query_heads == 8\n        and (key_value is None or prefix)\n        and type(rope) is RotaryEmbedding\n        and attn.key_transform is rope\n        and rope.layout == \"split_half\"\n        and rope.channels == rope.rotary_channels == 16\n        and rope.inv_freq.shape == (8,)\n        and rope.inv_freq.device == query.device\n        and rope.inv_freq.dtype in {torch.float16, torch.float32}\n        and not rope._forward_hooks\n        and not rope._forward_pre_hooks\n        and \"forward\" not in rope.__dict__\n    ):\n        source = (\n            key_value\n            if prefix and key_value.size(-2) > query.size(-2)\n            else query\n        )\n        projected = eager_transformer.norm_qkv_rope(\n            source,\n            norm.weight,\n            norm.bias,\n            weight,\n            bias,\n            rope._get_tables(source.size(-2)),\n            norm.eps,\n        )\n        if projected is not None:\n            q, k, v = projected.chunk(3, dim=-1)\n            q = q[..., : query.size(-2), :]\n            if key_value is not None:\n                k, v = (\n                    k[..., : key_value.size(-2), :],\n                    v[..., : key_value.size(-2), :],\n                )\n    if projected is None:\n        if key_value is None:\n            q, k, v = F.linear(norm(query), weight, bias).chunk(3, dim=-1)\n        elif prefix and query.size(-2) >= key_value.size(-2):\n            normalized = norm(query)\n            q = F.linear(normalized, weight[:channels], None if bias is None else bias[:channels])\n            k, v = F.linear(normalized[..., :key_value.size(-2), :], weight[channels:], None if bias is None else bias[channels:]).chunk(2,dim=-1)\n            del normalized\n        else:\n            if prefix:\n                key_norm = norm(key_value)\n                query_norm = key_norm[..., : query.size(-2), :]\n            else:\n                key_norm = norm(key_value)\n                query_norm = norm(query)\n            q = F.linear(\n                query_norm,\n                weight[:channels],\n                None if bias is None else bias[:channels],\n            )\n            k, v = F.linear(\n                key_norm,\n                weight[channels:],\n                None if bias is None else bias[channels:],\n            ).chunk(2, dim=-1)\n            del key_norm, query_norm\n    heads = attn.num_query_heads\n    q, k, v = (\n        t.unflatten(-1, (heads, channels // heads)) for t in (q, k, v)\n    )\n    if projected is None:\n        if attn.query_transform is not None:\n            q = attn.query_transform(q)\n        if attn.key_transform is not None:\n            k = attn.key_transform(k)\n    if attn.query_scaling is not None:\n        q = attn.query_scaling(q, key_len=k.size(-3))\n    attended = attn.sdpa(q, k, v).flatten(-2, -1)\n    del q, k, v, projected\n    out = kwargs.get(\"out\")\n    if type(self.mlp) is _MLP:\n        result = self.mlp._forward_attention(\n            attended, query, attn.out_lin, out\n        )\n        if result is not None:\n            return result\n    attended = attn.out_lin(attended)\n    residual = torch.add(attended, query, out=out)\n    return torch.add(residual, self.mlp(residual), out=out)\n",
+    "cases": [
+      {
+        "rows": 2048,
+        "columns": 64,
+        "before": {
+          "median_ms": 22.06974697764963,
+          "min_ms": 21.82398596778512,
+          "samples_ms": [
+            26.64296596776694,
+            21.867376985028386,
+            21.82398596778512,
+            22.314834059216082,
+            22.06974697764963
+          ],
+          "base_allocated_mib": 141.1474609375,
+          "peak_allocated_mib": 218.3994140625,
+          "incremental_peak_mib": 77.251953125,
+          "peak_reserved_mib": 228.0
+        },
+        "after": {
+          "median_ms": 21.533522056415677,
+          "min_ms": 20.648273057304323,
+          "samples_ms": [
+            26.164900977164507,
+            21.573344944044948,
+            21.533522056415677,
+            21.520385053008795,
+            20.648273057304323
+          ],
+          "base_allocated_mib": 141.1572265625,
+          "peak_allocated_mib": 218.4091796875,
+          "incremental_peak_mib": 77.251953125,
+          "peak_reserved_mib": 228.0
+        },
+        "max_abs": 0.0
+      },
+      {
+        "rows": 8192,
+        "columns": 64,
+        "before": {
+          "median_ms": 99.23804900608957,
+          "min_ms": 98.43012795317918,
+          "samples_ms": [
+            110.16423301771283,
+            98.43012795317918,
+            98.71675295289606,
+            100.54000106174499,
+            99.23804900608957
+          ],
+          "base_allocated_mib": 144.2333984375,
+          "peak_allocated_mib": 371.7353515625,
+          "incremental_peak_mib": 227.501953125,
+          "peak_reserved_mib": 386.0
+        },
+        "after": {
+          "median_ms": 98.17974304314703,
+          "min_ms": 97.8002070914954,
+          "samples_ms": [
+            110.2536580292508,
+            97.95065503567457,
+            97.8002070914954,
+            98.17974304314703,
+            98.51271996740252
+          ],
+          "base_allocated_mib": 144.2626953125,
+          "peak_allocated_mib": 371.7646484375,
+          "incremental_peak_mib": 227.501953125,
+          "peak_reserved_mib": 386.0
+        },
+        "max_abs": 0.0
+      },
+      {
+        "rows": 50000,
+        "columns": 64,
+        "before": {
+          "median_ms": 1007.2207059711218,
+          "min_ms": 1005.3293160162866,
+          "samples_ms": [
+            1057.6842330629006,
+            1007.7644769335166,
+            1005.5639599449933,
+            1005.3293160162866,
+            1007.2207059711218
+          ],
+          "base_allocated_mib": 165.19580078125,
+          "peak_allocated_mib": 1540.36376953125,
+          "incremental_peak_mib": 1375.16796875,
+          "peak_reserved_mib": 1700.0
+        },
+        "after": {
+          "median_ms": 1007.7624709811062,
+          "min_ms": 1003.9113379316404,
+          "samples_ms": [
+            1054.6738320263103,
+            1008.0131209688261,
+            1003.9113379316404,
+            1007.6705210376531,
+            1007.7624709811062
+          ],
+          "base_allocated_mib": 165.3955078125,
+          "peak_allocated_mib": 1540.5634765625,
+          "incremental_peak_mib": 1375.16796875,
+          "peak_reserved_mib": 1700.0
+        },
+        "max_abs": 0.0
+      },
+      {
+        "rows": 100000,
+        "columns": 64,
+        "before": {
+          "median_ms": 2970.2941559953615,
+          "min_ms": 2959.834350971505,
+          "samples_ms": [
+            3055.3236809791997,
+            2959.834350971505,
+            2966.6270789457485,
+            2970.2941559953615,
+            2973.5720499884337
+          ],
+          "base_allocated_mib": 190.42919921875,
+          "peak_allocated_mib": 2939.64599609375,
+          "incremental_peak_mib": 2749.216796875,
+          "peak_reserved_mib": 3250.0
+        },
+        "after": {
+          "median_ms": 2975.034249946475,
+          "min_ms": 2971.3406080845743,
+          "samples_ms": [
+            3071.4197399793193,
+            2971.3406080845743,
+            2975.243143038824,
+            2975.034249946475,
+            2974.190703011118
+          ],
+          "base_allocated_mib": 190.66748046875,
+          "peak_allocated_mib": 2939.88427734375,
+          "incremental_peak_mib": 2749.216796875,
+          "peak_reserved_mib": 3250.0
+        },
+        "max_abs": 0.0
+      }
+    ]
+  },
+  "projection_tiles": {
+    "source": "import json\nfrom pathlib import Path\nimport torch\nfrom triton.testing import do_bench_cudagraph\nfrom triton.runtime.errors import OutOfResources\nfrom sdm._kernels.triton import eager_transformer as native\n\ntorch.set_num_threads(4)\nrows=[]\nwith torch.inference_mode():\n for m in [32,128,512]:\n  x=torch.randn(1,m,512,device='cuda',dtype=torch.float32)\n  attention=torch.randn_like(x,dtype=torch.float16)\n  w=torch.randn(512,512,device='cuda')/512**.5;b=torch.randn(512,device='cuda')\n  nw=torch.randn_like(b);nb=torch.randn_like(b)\n  ref=native.project_add_norm(attention,x,w,b,nw,nb,1e-5)\n  for bm in [16,32]:\n   for bk in [16,32,64]:\n    fn=lambda: native.project_add_norm(attention,x,w,b,nw,nb,1e-5,bm=bm,bk=bk)\n    try:actual=fn()\n    except OutOfResources:continue\n    error=max((a-e).abs().max().item() for a,e in zip(actual,ref))\n    value=do_bench_cudagraph(fn,rep=50)\n    row=dict(op='project',m=m,bm=bm,bk=bk,ms=value,max_abs=error);rows.append(row);print(json.dumps(row),flush=True)\n  hidden=torch.randn(1,m,1024,device='cuda',dtype=torch.float16)\n  w2=torch.randn(512,1024,device='cuda')/1024**.5\n  ref2=native.linear_add(hidden,w2,b,x)\n  for bm in [16,32]:\n   for bn in [64,128]:\n    for bk in [32,64,128]:\n     fn=lambda:native.linear_add(hidden,w2,b,x,bm=bm,bn=bn,bk=bk)\n     try:actual=fn()\n     except OutOfResources:continue\n     error=(actual-ref2).abs().max().item()\n     value=do_bench_cudagraph(fn,rep=50)\n     row=dict(op='linear',m=m,bm=bm,bn=bn,bk=bk,ms=value,max_abs=error);rows.append(row);print(json.dumps(row),flush=True)\n  Path('/tmp/tabicl-eager2-projection-tune.json').write_text(json.dumps(rows,indent=2)+'\\n')\n",
+    "cases": [
+      {
+        "op": "project",
+        "m": 32,
+        "bm": 16,
+        "bk": 16,
+        "ms": 0.03343272521117023,
+        "max_abs": 0.0
+      },
+      {
+        "op": "project",
+        "m": 32,
+        "bm": 16,
+        "bk": 32,
+        "ms": 0.027709669066518738,
+        "max_abs": 0.0
+      },
+      {
+        "op": "project",
+        "m": 32,
+        "bm": 32,
+        "bk": 16,
+        "ms": 0.04364492513967115,
+        "max_abs": 0.0
+      },
+      {
+        "op": "project",
+        "m": 32,
+        "bm": 32,
+        "bk": 32,
+        "ms": 0.03659560983971861,
+        "max_abs": 0.0
+      },
+      {
+        "op": "linear",
+        "m": 32,
+        "bm": 16,
+        "bn": 64,
+        "bk": 32,
+        "ms": 0.01170644393334022,
+        "max_abs": 0.0
+      },
+      {
+        "op": "linear",
+        "m": 32,
+        "bm": 16,
+        "bn": 64,
+        "bk": 64,
+        "ms": 0.009686766706602404,
+        "max_abs": 0.0
+      },
+      {
+        "op": "linear",
+        "m": 32,
+        "bm": 16,
+        "bn": 64,
+        "bk": 128,
+        "ms": 0.008700865608150676,
+        "max_abs": 0.0
+      },
+      {
+        "op": "linear",
+        "m": 32,
+        "bm": 16,
+        "bn": 128,
+        "bk": 32,
+        "ms": 0.016699836768777374,
+        "max_abs": 0.0
+      },
+      {
+        "op": "linear",
+        "m": 32,
+        "bm": 16,
+        "bn": 128,
+        "bk": 64,
+        "ms": 0.014621784834188791,
+        "max_abs": 0.0
+      },
+      {
+        "op": "linear",
+        "m": 32,
+        "bm": 16,
+        "bn": 128,
+        "bk": 128,
+        "ms": 0.013168753945802802,
+        "max_abs": 0.0
+      },
+      {
+        "op": "linear",
+        "m": 32,
+        "bm": 32,
+        "bn": 64,
+        "bk": 32,
+        "ms": 0.013795353912591835,
+        "max_abs": 0.0
+      },
+      {
+        "op": "linear",
+        "m": 32,
+        "bm": 32,
+        "bn": 64,
+        "bk": 64,
+        "ms": 0.01100759245385477,
+        "max_abs": 0.0
+      },
+      {
+        "op": "linear",
+        "m": 32,
+        "bm": 32,
+        "bn": 64,
+        "bk": 128,
+        "ms": 0.010444349794736766,
+        "max_abs": 0.0
+      },
+      {
+        "op": "linear",
+        "m": 32,
+        "bm": 32,
+        "bn": 128,
+        "bk": 32,
+        "ms": 0.02058921597925355,
+        "max_abs": 0.0
+      },
+      {
+        "op": "linear",
+        "m": 32,
+        "bm": 32,
+        "bn": 128,
+        "bk": 64,
+        "ms": 0.01934795806582926,
+        "max_abs": 0.0
+      },
+      {
+        "op": "linear",
+        "m": 32,
+        "bm": 32,
+        "bn": 128,
+        "bk": 128,
+        "ms": 0.017667248849506857,
+        "max_abs": 0.0
+      },
+      {
+        "op": "project",
+        "m": 128,
+        "bm": 16,
+        "bk": 16,
+        "ms": 0.03344715865982493,
+        "max_abs": 0.0
+      },
+      {
+        "op": "project",
+        "m": 128,
+        "bm": 16,
+        "bk": 32,
+        "ms": 0.02779218606674633,
+        "max_abs": 0.0
+      },
+      {
+        "op": "project",
+        "m": 128,
+        "bm": 32,
+        "bk": 16,
+        "ms": 0.0458102544148763,
+        "max_abs": 0.0
+      },
+      {
+        "op": "project",
+        "m": 128,
+        "bm": 32,
+        "bk": 32,
+        "ms": 0.03921549679044896,
+        "max_abs": 0.0
+      },
+      {
+        "op": "linear",
+        "m": 128,
+        "bm": 16,
+        "bn": 64,
+        "bk": 32,
+        "ms": 0.01336210298410825,
+        "max_abs": 0.0
+      },
+      {
+        "op": "linear",
+        "m": 128,
+        "bm": 16,
+        "bn": 64,
+        "bk": 64,
+        "ms": 0.013793196273393019,
+        "max_abs": 0.0
+      },
+      {
+        "op": "linear",
+        "m": 128,
+        "bm": 16,
+        "bn": 64,
+        "bk": 128,
+        "ms": 0.014945160938881723,
+        "max_abs": 0.0
+      },
+      {
+        "op": "linear",
+        "m": 128,
+        "bm": 16,
+        "bn": 128,
+        "bk": 32,
+        "ms": 0.017776148678096824,
+        "max_abs": 0.0
+      },
+      {
+        "op": "linear",
+        "m": 128,
+        "bm": 16,
+        "bn": 128,
+        "bk": 64,
+        "ms": 0.016339552430309986,
+        "max_abs": 0.0
+      },
+      {
+        "op": "linear",
+        "m": 128,
+        "bm": 16,
+        "bn": 128,
+        "bk": 128,
+        "ms": 0.01817965416635649,
+        "max_abs": 0.0
+      },
+      {
+        "op": "linear",
+        "m": 128,
+        "bm": 32,
+        "bn": 64,
+        "bk": 32,
+        "ms": 0.014061111523232995,
+        "max_abs": 0.0
+      },
+      {
+        "op": "linear",
+        "m": 128,
+        "bm": 32,
+        "bn": 64,
+        "bk": 64,
+        "ms": 0.011751925136169157,
+        "max_abs": 0.0
+      },
+      {
+        "op": "linear",
+        "m": 128,
+        "bm": 32,
+        "bn": 64,
+        "bk": 128,
+        "ms": 0.011915279067723097,
+        "max_abs": 0.0
+      },
+      {
+        "op": "linear",
+        "m": 128,
+        "bm": 32,
+        "bn": 128,
+        "bk": 32,
+        "ms": 0.020817891720948608,
+        "max_abs": 0.0
+      },
+      {
+        "op": "linear",
+        "m": 128,
+        "bm": 32,
+        "bn": 128,
+        "bk": 64,
+        "ms": 0.01985336361802774,
+        "max_abs": 0.0
+      },
+      {
+        "op": "linear",
+        "m": 128,
+        "bm": 32,
+        "bn": 128,
+        "bk": 128,
+        "ms": 0.0192494428966601,
+        "max_abs": 0.0
+      },
+      {
+        "op": "project",
+        "m": 512,
+        "bm": 16,
+        "bk": 16,
+        "ms": 0.03541994698439972,
+        "max_abs": 0.0
+      },
+      {
+        "op": "project",
+        "m": 512,
+        "bm": 16,
+        "bk": 32,
+        "ms": 0.034384896286111945,
+        "max_abs": 0.0
+      },
+      {
+        "op": "project",
+        "m": 512,
+        "bm": 32,
+        "bk": 16,
+        "ms": 0.04608519214323197,
+        "max_abs": 0.0
+      },
+      {
+        "op": "project",
+        "m": 512,
+        "bm": 32,
+        "bk": 32,
+        "ms": 0.04049447044051114,
+        "max_abs": 0.0
+      },
+      {
+        "op": "linear",
+        "m": 512,
+        "bm": 16,
+        "bn": 64,
+        "bk": 32,
+        "ms": 0.036555558378181044,
+        "max_abs": 0.0
+      },
+      {
+        "op": "linear",
+        "m": 512,
+        "bm": 16,
+        "bn": 64,
+        "bk": 64,
+        "ms": 0.04517161200443903,
+        "max_abs": 0.0
+      },
+      {
+        "op": "linear",
+        "m": 512,
+        "bm": 16,
+        "bn": 64,
+        "bk": 128,
+        "ms": 0.05244497411391314,
+        "max_abs": 0.0
+      },
+      {
+        "op": "linear",
+        "m": 512,
+        "bm": 16,
+        "bn": 128,
+        "bk": 32,
+        "ms": 0.03811121960706417,
+        "max_abs": 0.0
+      },
+      {
+        "op": "linear",
+        "m": 512,
+        "bm": 16,
+        "bn": 128,
+        "bk": 64,
+        "ms": 0.05353943378610725,
+        "max_abs": 0.0
+      },
+      {
+        "op": "linear",
+        "m": 512,
+        "bm": 16,
+        "bn": 128,
+        "bk": 128,
+        "ms": 0.0586991101386194,
+        "max_abs": 0.0
+      },
+      {
+        "op": "linear",
+        "m": 512,
+        "bm": 32,
+        "bn": 64,
+        "bk": 32,
+        "ms": 0.02304237500756188,
+        "max_abs": 0.0
+      },
+      {
+        "op": "linear",
+        "m": 512,
+        "bm": 32,
+        "bn": 64,
+        "bk": 64,
+        "ms": 0.024262258181486966,
+        "max_abs": 0.0
+      },
+      {
+        "op": "linear",
+        "m": 512,
+        "bm": 32,
+        "bn": 64,
+        "bk": 128,
+        "ms": 0.034318663768279245,
+        "max_abs": 0.0
+      },
+      {
+        "op": "linear",
+        "m": 512,
+        "bm": 32,
+        "bn": 128,
+        "bk": 32,
+        "ms": 0.026422915608148745,
+        "max_abs": 0.0
+      },
+      {
+        "op": "linear",
+        "m": 512,
+        "bm": 32,
+        "bn": 128,
+        "bk": 64,
+        "ms": 0.029519793295091197,
+        "max_abs": 0.0
+      },
+      {
+        "op": "linear",
+        "m": 512,
+        "bm": 32,
+        "bn": 128,
+        "bk": 128,
+        "ms": 0.04339355527494135,
+        "max_abs": 0.0
+      }
+    ]
+  },
+  "model_tiles": {
+    "source": "import functools,json\nfrom pathlib import Path\nfrom unittest.mock import patch\nimport torch\nfrom benchmark.tabular.tabiclv2.runtime import make_data,measure\nfrom sdm.models import TabICLv2\nfrom sdm._kernels.triton import eager_transformer as native\n\noriginal=native.linear_add\n\ndef tiled(x,w,b,residual,out=None,**kwargs):\n if w.size(0)==512:\n  m=x.numel()//x.size(-1)\n  if m<=512:\n   return original(x,w,b,residual,out,bm=16 if m<=32 else 32,bn=64,bk=128 if m<=32 else 64)\n return original(x,w,b,residual,out,**kwargs)\n\ntorch.set_num_threads(4)\ncore=TabICLv2(task='classification',device='cuda').models['classification']\nresults=[]\nwith torch.inference_mode(),torch.autocast('cuda',dtype=torch.float16):\n for n,c in [(128,16),(512,16),(2048,64)]:\n  _,x,y=make_data(n,c,'numerical',0,2)\n  fn=functools.partial(core,x,y[:,:n*3//4],num_classes=10)\n  expected=fn().clone();before=measure(fn,9)\n  with patch.object(native,'linear_add',tiled):\n   actual=fn();after=measure(fn,9)\n  row=dict(rows=n,columns=c,before=before,after=after,max_abs=(actual-expected).abs().max().item())\n  results.append(row);print(json.dumps(row),flush=True)\nPath('/tmp/tabicl-eager2-tile-model.json').write_text(json.dumps(results,indent=2)+'\\n')\n",
+    "cases": [
+      {
+        "rows": 128,
+        "columns": 16,
+        "before": {
+          "median_ms": 3.696543979458511,
+          "min_ms": 3.616511938162148,
+          "samples_ms": [
+            5.816976074129343,
+            3.855534945614636,
+            3.7381919100880623,
+            3.696543979458511,
+            3.6751680308952928,
+            3.6638389574363828,
+            3.616511938162148,
+            3.9287200197577477,
+            3.631839994341135
+          ],
+          "base_allocated_mib": 140.13671875,
+          "peak_allocated_mib": 144.8095703125,
+          "incremental_peak_mib": 4.6728515625,
+          "peak_reserved_mib": 158.0
+        },
+        "after": {
+          "median_ms": 3.7080961046740413,
+          "min_ms": 3.66299191955477,
+          "samples_ms": [
+            5.94062393065542,
+            3.91505507286638,
+            3.7219360237941146,
+            3.7080961046740413,
+            3.679151996038854,
+            3.6949750501662493,
+            3.6875520600005984,
+            3.66299191955477,
+            3.827024018391967
+          ],
+          "base_allocated_mib": 140.1376953125,
+          "peak_allocated_mib": 144.810546875,
+          "incremental_peak_mib": 4.6728515625,
+          "peak_reserved_mib": 158.0
+        },
+        "max_abs": 0.0
+      },
+      {
+        "rows": 512,
+        "columns": 16,
+        "before": {
+          "median_ms": 3.9575679693371058,
+          "min_ms": 3.8873429875820875,
+          "samples_ms": [
+            7.3426710441708565,
+            4.2292800499126315,
+            3.9575679693371058,
+            3.9249269757419825,
+            3.895247937180102,
+            3.888080012984574,
+            3.8873429875820875,
+            4.358191974461079,
+            4.017759929411113
+          ],
+          "base_allocated_mib": 140.18896484375,
+          "peak_allocated_mib": 153.87841796875,
+          "incremental_peak_mib": 13.689453125,
+          "peak_reserved_mib": 178.0
+        },
+        "after": {
+          "median_ms": 3.7351830396801233,
+          "min_ms": 3.7122080102562904,
+          "samples_ms": [
+            7.36953504383564,
+            4.219808033667505,
+            3.7903200136497617,
+            3.7342399591580033,
+            3.7180790677666664,
+            3.7122080102562904,
+            3.721375949680805,
+            3.7351830396801233,
+            4.2647679802030325
+          ],
+          "base_allocated_mib": 140.1904296875,
+          "peak_allocated_mib": 153.8798828125,
+          "incremental_peak_mib": 13.689453125,
+          "peak_reserved_mib": 178.0
+        },
+        "max_abs": 0.0
+      },
+      {
+        "rows": 2048,
+        "columns": 64,
+        "before": {
+          "median_ms": 21.867422969080508,
+          "min_ms": 20.946845994330943,
+          "samples_ms": [
+            26.928237988613546,
+            22.107086959294975,
+            22.023902041837573,
+            21.37487893924117,
+            21.373981959186494,
+            21.57041395548731,
+            21.896351012401283,
+            20.946845994330943,
+            21.867422969080508
+          ],
+          "base_allocated_mib": 141.14990234375,
+          "peak_allocated_mib": 218.40185546875,
+          "incremental_peak_mib": 77.251953125,
+          "peak_reserved_mib": 228.0
+        },
+        "after": {
+          "median_ms": 21.885119029320776,
+          "min_ms": 20.907487021759152,
+          "samples_ms": [
+            26.820285944268107,
+            22.377869929187,
+            22.049917955882847,
+            21.853999001905322,
+            20.95835004001856,
+            21.885119029320776,
+            20.970862009562552,
+            20.907487021759152,
+            21.9211500370875
+          ],
+          "base_allocated_mib": 141.1572265625,
+          "peak_allocated_mib": 218.4091796875,
+          "incremental_peak_mib": 77.251953125,
+          "peak_reserved_mib": 228.0
+        },
+        "max_abs": 0.0
+      }
+    ]
+  },
+  "blas": {
+    "source": "import functools,json\nfrom pathlib import Path\nfrom unittest.mock import patch\nimport torch\nimport torch.nn.functional as F\nfrom benchmark.tabular.tabiclv2.runtime import make_data,measure\nfrom sdm.models import TabICLv2\nimport sdm.models.tabiclv2.block as blocks\n\noriginal=blocks.linear_gelu\n\ndef blas(x,w,b):\n if x.size(-1)==512 and x.numel()//512>512:\n  return F.gelu(F.linear(x,w,b))\n return original(x,w,b)\n\ntorch.set_num_threads(4)\ncore=TabICLv2(task='classification',device='cuda').models['classification']\nresults=[]\nwith torch.inference_mode(),torch.autocast('cuda',dtype=torch.float16):\n for n,c in [(2048,64),(8192,64),(50000,64),(100000,64)]:\n  _,x,y=make_data(n,c,'numerical',0,2)\n  fn=functools.partial(core,x,y[:,:n*3//4],num_classes=10)\n  expected=fn().clone();before=measure(fn,5)\n  with patch.object(blocks,'linear_gelu',blas):\n   actual=fn();after=measure(fn,5)\n  row=dict(rows=n,columns=c,before=before,after=after,max_abs=(actual-expected).abs().max().item())\n  results.append(row);print(json.dumps(row),flush=True)\n  Path('/tmp/tabicl-eager2-blas-results.json').write_text(json.dumps(results,indent=2)+'\\n')\n",
+    "cases": [
+      {
+        "rows": 2048,
+        "columns": 64,
+        "before": {
+          "median_ms": 21.842813934199512,
+          "min_ms": 20.814270013943315,
+          "samples_ms": [
+            25.732685928232968,
+            22.122445981949568,
+            21.842813934199512,
+            21.541646914556623,
+            20.814270013943315
+          ],
+          "base_allocated_mib": 141.1474609375,
+          "peak_allocated_mib": 218.3994140625,
+          "incremental_peak_mib": 77.251953125,
+          "peak_reserved_mib": 228.0
+        },
+        "after": {
+          "median_ms": 22.293534013442695,
+          "min_ms": 21.616237936541438,
+          "samples_ms": [
+            27.034125989302993,
+            22.293534013442695,
+            22.17476605437696,
+            21.616237936541438,
+            22.364206961356103
+          ],
+          "base_allocated_mib": 141.1572265625,
+          "peak_allocated_mib": 218.4091796875,
+          "incremental_peak_mib": 77.251953125,
+          "peak_reserved_mib": 228.0
+        },
+        "max_abs": 0.009765625
+      },
+      {
+        "rows": 8192,
+        "columns": 64,
+        "before": {
+          "median_ms": 100.10863200295717,
+          "min_ms": 98.55762403458357,
+          "samples_ms": [
+            109.88618398550898,
+            100.84170300979167,
+            100.10863200295717,
+            100.03989597316831,
+            98.55762403458357
+          ],
+          "base_allocated_mib": 144.2333984375,
+          "peak_allocated_mib": 371.7353515625,
+          "incremental_peak_mib": 227.501953125,
+          "peak_reserved_mib": 386.0
+        },
+        "after": {
+          "median_ms": 100.91523989103734,
+          "min_ms": 99.59968796465546,
+          "samples_ms": [
+            110.0355590460822,
+            100.42042401619256,
+            100.91523989103734,
+            99.59968796465546,
+            101.1718949303031
+          ],
+          "base_allocated_mib": 144.2626953125,
+          "peak_allocated_mib": 371.7646484375,
+          "incremental_peak_mib": 227.501953125,
+          "peak_reserved_mib": 386.0
+        },
+        "max_abs": 0.009765625
+      },
+      {
+        "rows": 50000,
+        "columns": 64,
+        "before": {
+          "median_ms": 1012.3822280438617,
+          "min_ms": 1009.8134709987789,
+          "samples_ms": [
+            1063.3188969222829,
+            1012.3822280438617,
+            1015.3671860462055,
+            1011.322031961754,
+            1009.8134709987789
+          ],
+          "base_allocated_mib": 165.19580078125,
+          "peak_allocated_mib": 1540.36376953125,
+          "incremental_peak_mib": 1375.16796875,
+          "peak_reserved_mib": 1700.0
+        },
+        "after": {
+          "median_ms": 1011.1788979265839,
+          "min_ms": 1008.4450119175017,
+          "samples_ms": [
+            1061.350384959951,
+            1008.8452540803701,
+            1008.4450119175017,
+            1011.1788979265839,
+            1013.2628950523213
+          ],
+          "base_allocated_mib": 165.3955078125,
+          "peak_allocated_mib": 1540.5634765625,
+          "incremental_peak_mib": 1375.16796875,
+          "peak_reserved_mib": 1700.0
+        },
+        "max_abs": 0.01171875
+      },
+      {
+        "rows": 100000,
+        "columns": 64,
+        "before": {
+          "median_ms": 2980.3644160274416,
+          "min_ms": 2977.1790720988065,
+          "samples_ms": [
+            3069.0898729953915,
+            2977.629036991857,
+            2983.9208129560575,
+            2977.1790720988065,
+            2980.3644160274416
+          ],
+          "base_allocated_mib": 190.42919921875,
+          "peak_allocated_mib": 2939.64599609375,
+          "incremental_peak_mib": 2749.216796875,
+          "peak_reserved_mib": 3250.0
+        },
+        "after": {
+          "median_ms": 2982.835895032622,
+          "min_ms": 2978.0258169630542,
+          "samples_ms": [
+            3078.0417799251154,
+            2982.835895032622,
+            2978.0258169630542,
+            2979.892698000185,
+            2990.5855630058795
+          ],
+          "base_allocated_mib": 190.66748046875,
+          "peak_allocated_mib": 2939.88427734375,
+          "incremental_peak_mib": 2749.216796875,
+          "peak_reserved_mib": 3250.0
+        },
+        "max_abs": 0.009765625
+      }
+    ]
+  }
+}

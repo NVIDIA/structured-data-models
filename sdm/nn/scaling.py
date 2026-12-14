@@ -54,6 +54,54 @@ class QueryScaling(torch.nn.Module, abc.ABC):
         """
 
 
+class _ScalarMLP(Sequential):
+    def _weights(
+        self, x: Tensor
+    ) -> tuple[Tensor, Tensor, Tensor, Tensor] | None:
+        if (
+            len(self) != 3
+            or module_hooks._global_forward_hooks
+            or module_hooks._global_forward_pre_hooks
+        ):
+            return None
+        first, activation, last = self
+        if (
+            type(first) is Linear
+            and type(activation) is GELU
+            and activation.approximate == "none"
+            and type(last) is Linear
+            and first.weight.shape == (64, 1)
+            and first.bias is not None
+            and first.bias.shape == (64,)
+            and last.weight.shape == (last.out_features, 64)
+            and last.bias is not None
+            and last.bias.shape == (last.out_features,)
+            and not any(
+                "forward" in layer.__dict__
+                or layer._forward_hooks
+                or layer._forward_pre_hooks
+                for layer in (self, *self)
+            )
+        ):
+            weights = first.weight, first.bias, last.weight, last.bias
+            if all(
+                t.device == x.device
+                and t.dtype in {torch.float16, torch.float32}
+                and t.is_contiguous()
+                for t in weights
+            ):
+                return weights
+        return None
+
+    def forward(self, input: Tensor) -> Tensor:  # noqa: A002
+        weights = self._weights(input)
+        if weights is not None:
+            output = eager_transformer.scalar_mlp(input, *weights)
+            if output is not None:
+                return output
+        return super().forward(input)
+
+
 class QASSMax(QueryScaling):
     r"""Query-Aware Scalable SoftMax (QASSMax).
 
@@ -101,7 +149,7 @@ class QASSMax(QueryScaling):
         super().__init__()
         factory_kwargs: dict[str, Any] = {"device": device, "dtype": dtype}
 
-        self.scale = Sequential(
+        self.scale = _ScalarMLP(
             Linear(1, hidden_channels, **factory_kwargs),
             GELU(),
             Linear(hidden_channels, num_heads * channels, **factory_kwargs),
@@ -123,6 +171,11 @@ class QASSMax(QueryScaling):
     ) -> Tensor:  # [..., S, H, C]
         r""":meta private:"""  # noqa: D415
         gate = self.gate
+        first, activation, last = (
+            tuple(gate)
+            if type(gate) is Sequential and len(gate) == 3
+            else (None, None, None)
+        )
         fused = (
             isinstance(key_len, int)
             and not module_hooks._global_forward_hooks
@@ -131,22 +184,27 @@ class QASSMax(QueryScaling):
             and query.size(-1) in {16, 64}
             and type(gate) is Sequential
             and len(gate) == 3
-            and type(gate[0]) is Linear
-            and type(gate[1]) is GELU
-            and gate[1].approximate == "none"
-            and type(gate[2]) is Linear
-            and gate[0].out_features == 64
-            and gate[0].bias is not None
-            and gate[2].bias is not None
-            and gate[0].weight.shape == (64, query.size(-1))
-            and gate[2].weight.shape == (query.size(-1), 64)
-            and gate[0].bias.shape == (64,)
-            and gate[2].bias.shape == (query.size(-1),)
+            and type(first) is Linear
+            and type(activation) is GELU
+            and activation.approximate == "none"
+            and type(last) is Linear
+            and first.out_features == 64
+            and first.bias is not None
+            and last.bias is not None
+            and first.weight.shape == (64, query.size(-1))
+            and last.weight.shape == (query.size(-1), 64)
+            and first.bias.shape == (64,)
+            and last.bias.shape == (query.size(-1),)
             and all(
                 parameter.device == query.device
                 and parameter.dtype in {torch.float16, torch.float32}
                 and parameter.is_contiguous()
-                for parameter in gate.parameters()
+                for parameter in (
+                    first.weight,
+                    first.bias,
+                    last.weight,
+                    last.bias,
+                )
             )
             and not any(
                 "forward" in layer.__dict__
@@ -158,16 +216,36 @@ class QASSMax(QueryScaling):
         )
         if fused:
             assert isinstance(key_len, int)
+            if (
+                type(self.scale) is _ScalarMLP
+                and query.numel() // query.size(-1) <= 65536
+                and torch.is_autocast_enabled("cuda")
+                and torch.get_autocast_dtype("cuda") == torch.float16
+            ):
+                weights = self.scale._weights(query)
+                if weights is not None and weights[2].size(0) == query.size(
+                    -2
+                ) * query.size(-1):
+                    return eager_transformer.qass(
+                        query,
+                        first.weight,
+                        first.bias,
+                        last.weight,
+                        last.bias,
+                        None,
+                        weights,
+                        math.log(max(key_len, 1)),
+                    )
             log_key_len = query.new_full(
                 (1,) * (query.dim() - 2), math.log(max(key_len, 1))
             )
             scale = self.scale(log_key_len.unsqueeze(-1))
             return eager_transformer.qass(
                 query,
-                gate[0].weight,
-                gate[0].bias,
-                gate[2].weight,
-                gate[2].bias,
+                first.weight,
+                first.bias,
+                last.weight,
+                last.bias,
                 scale,
             )
         if isinstance(key_len, Tensor):

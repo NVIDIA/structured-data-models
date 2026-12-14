@@ -20,7 +20,7 @@ from sdm.cache import (
     _fp8_scale,
 )
 from sdm.nn import QueryScaling
-from sdm.nn.attention_backend import AttentionBackend
+from sdm.nn.attention_backend import AttentionBackend, TorchAttentionBackend
 
 
 class SDPA(torch.nn.Module):
@@ -126,12 +126,38 @@ class SDPA(torch.nn.Module):
         ):
             raise ValueError("`seqused_key_value` must have dtype torch.int32")
 
+        if (
+            type(self.backend) is TorchAttentionBackend
+            and isinstance(key, Tensor)
+            and isinstance(value, Tensor)
+            and query.dim() >= 4
+            and query.shape[:-3] == key.shape[:-3] == value.shape[:-3]
+            and key.size(-3) > 1
+            and attn_mask is None
+            and seqused_key_value is None
+            and query_scale is None
+        ):
+            out = self.backend.forward(
+                query=query.flatten(0, -4),
+                key=key.flatten(0, -4),
+                value=value.flatten(0, -4),
+                attn_mask=None,
+                seqused_key_value=None,
+                is_causal=is_causal,
+                dropout_p=self.dropout if self.training else 0.0,
+                scale=self.scale,
+                query_scale=None,
+            )
+            return out.view(*query.shape[:-3], *out.shape[-3:])
+
         batch_shapes = [query.size()[:-3], key.size()[:-3], value.size()[:-3]]
         if seqused_key_value is not None:
             batch_shapes.append(seqused_key_value.size())
         if attn_mask is not None:
             batch_shapes.append(attn_mask.size()[:-3])
-        batch_shape = torch.broadcast_shapes(*batch_shapes)
+        batch_shape = batch_shapes[0]
+        if any(shape != batch_shape for shape in batch_shapes[1:]):
+            batch_shape = torch.broadcast_shapes(*batch_shapes)
 
         # Broadcast and flatten batch dimensions => [B, S, H, C].
         query_size = query.size()[-3:]
@@ -729,9 +755,13 @@ class TransformerBlock(torch.nn.Module):
                 "already cached"
             )
 
-        if torch.is_grad_enabled() or (
-            not isinstance(batch_size_limit, int)
-            and torch.compiler.is_dynamo_compiling()
+        if (
+            batch_size_limit is None
+            or torch.is_grad_enabled()
+            or (
+                not isinstance(batch_size_limit, int)
+                and torch.compiler.is_dynamo_compiling()
+            )
         ):
             return self._forward(
                 query=query,
@@ -989,6 +1019,8 @@ def _new_like(tensor: Tensor, batch_size: int) -> Tensor:
 def _flatten(tensor: Tensor | QuantizedTensor, batch_shape: torch.Size) -> Any:
     if isinstance(tensor, QuantizedTensor):
         return tensor._apply_tensor(lambda t: _flatten(t, batch_shape))
+    if tensor.dim() == 4 and tensor.size()[:-3] == batch_shape:
+        return tensor
     size = tensor.size()[-3:]
     return tensor.expand(batch_shape + size).reshape(-1, *size)
 

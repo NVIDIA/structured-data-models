@@ -1,0 +1,221 @@
+{
+  "environment": {
+    "torch": "2.14.0+cu130",
+    "torch_revision": "08187d9e0fba026dc8217405802ab5381dc88d90",
+    "cuda": "13.0",
+    "gpu": "NVIDIA GB10",
+    "precision": "FP16 inputs/output; FP32 accumulation"
+  },
+  "cases": [
+    {
+      "operation": "matmul",
+      "shape": [
+        4096,
+        4096,
+        4096
+      ],
+      "stats": {
+        "median_ms": 1.617289031855762,
+        "min_ms": 1.4986490132287145,
+        "samples_ms": [
+          3.025825950317085,
+          1.5208730474114418,
+          1.4986490132287145,
+          2.018118044361472,
+          1.617289031855762
+        ],
+        "base_allocated_mib": 96.0,
+        "peak_allocated_mib": 128.0,
+        "incremental_peak_mib": 32.0,
+        "peak_reserved_mib": 128.0
+      },
+      "tflops": 84.98107064653456
+    },
+    {
+      "operation": "matmul",
+      "shape": [
+        8192,
+        8192,
+        8192
+      ],
+      "stats": {
+        "median_ms": 11.922903941012919,
+        "min_ms": 11.072061024606228,
+        "samples_ms": [
+          16.476516029797494,
+          11.922903941012919,
+          11.072061024606228,
+          11.923688929527998,
+          11.54138590209186
+        ],
+        "base_allocated_mib": 288.0,
+        "peak_allocated_mib": 416.0,
+        "incremental_peak_mib": 128.0,
+        "peak_reserved_mib": 416.0
+      },
+      "tflops": 92.21844218620704
+    },
+    {
+      "operation": "matmul",
+      "shape": [
+        16384,
+        1024,
+        512
+      ],
+      "stats": {
+        "median_ms": 0.29318302404135466,
+        "min_ms": 0.2922379644587636,
+        "samples_ms": [
+          0.3730549942702055,
+          0.29270199593156576,
+          0.29318302404135466,
+          0.2922379644587636,
+          0.2953269286081195
+        ],
+        "base_allocated_mib": 49.0,
+        "peak_allocated_mib": 81.0,
+        "incremental_peak_mib": 32.0,
+        "peak_reserved_mib": 162.0
+      },
+      "tflops": 58.597762405154505
+    },
+    {
+      "operation": "flash_attention",
+      "shape": [
+        1,
+        8192,
+        6144,
+        8,
+        64
+      ],
+      "stats": {
+        "median_ms": 1.131866010837257,
+        "min_ms": 1.130042946897447,
+        "samples_ms": [
+          1.218553981743753,
+          1.1382190277799964,
+          1.131866010837257,
+          1.1301389895379543,
+          1.130042946897447
+        ],
+        "base_allocated_mib": 69.0,
+        "peak_allocated_mib": 77.2509765625,
+        "incremental_peak_mib": 8.2509765625,
+        "peak_reserved_mib": 162.0
+      },
+      "tflops": 91.0701568180768,
+      "launches": [
+        {
+          "name": "void pytorch_flash::flash_fwd_kernel<Flash_fwd_kernel_traits<64, 128, 128, 4, false, false, cutlass::half_t, Flash_kernel_traits<64, 128, 128, 4, cutlass::half_t> >, false, false, false, false, true, true, false, false>(pytorch_flash::Flash_fwd_params)",
+          "duration_us": 1133.308,
+          "resources": {
+            "registers per thread": 255,
+            "shared memory": 49152,
+            "grid": [
+              64,
+              1,
+              8
+            ],
+            "block": [
+              128,
+              1,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "operation": "flash_attention",
+      "shape": [
+        1,
+        50000,
+        37500,
+        8,
+        64
+      ],
+      "stats": {
+        "median_ms": 41.08892905060202,
+        "min_ms": 39.94535095989704,
+        "samples_ms": [
+          41.8134699575603,
+          39.94535095989704,
+          39.96751003433019,
+          41.08892905060202,
+          42.03654092270881
+        ],
+        "base_allocated_mib": 171.0703125,
+        "peak_allocated_mib": 221.42529296875,
+        "incremental_peak_mib": 50.35498046875,
+        "peak_reserved_mib": 250.0
+      },
+      "tflops": 93.45583077307627,
+      "launches": [
+        {
+          "name": "void pytorch_flash::flash_fwd_kernel<Flash_fwd_kernel_traits<64, 128, 128, 4, false, false, cutlass::half_t, Flash_kernel_traits<64, 128, 128, 4, cutlass::half_t> >, false, false, false, false, false, true, false, false>(pytorch_flash::Flash_fwd_params)",
+          "duration_us": 41747.94,
+          "resources": {
+            "registers per thread": 255,
+            "shared memory": 49152,
+            "grid": [
+              391,
+              1,
+              8
+            ],
+            "block": [
+              128,
+              1,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "operation": "flash_attention",
+      "shape": [
+        1,
+        100000,
+        75000,
+        8,
+        64
+      ],
+      "stats": {
+        "median_ms": 166.95938492193818,
+        "min_ms": 162.74295595940202,
+        "samples_ms": [
+          162.74295595940202,
+          167.14456700719893,
+          166.87557706609368,
+          166.95938492193818,
+          167.52653394360095
+        ],
+        "base_allocated_mib": 295.0,
+        "peak_allocated_mib": 395.708984375,
+        "incremental_peak_mib": 100.708984375,
+        "peak_reserved_mib": 408.0
+      },
+      "tflops": 91.99842229403015,
+      "launches": [
+        {
+          "name": "void pytorch_flash::flash_fwd_kernel<Flash_fwd_kernel_traits<64, 128, 128, 4, false, false, cutlass::half_t, Flash_kernel_traits<64, 128, 128, 4, cutlass::half_t> >, false, false, false, false, false, true, false, false>(pytorch_flash::Flash_fwd_params)",
+          "duration_us": 167524.214,
+          "resources": {
+            "registers per thread": 255,
+            "shared memory": 49152,
+            "grid": [
+              782,
+              1,
+              8
+            ],
+            "block": [
+              128,
+              1,
+              1
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

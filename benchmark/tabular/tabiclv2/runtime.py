@@ -368,6 +368,21 @@ def main() -> None:
             "sdm_diff": subprocess.check_output(
                 ["git", "diff", "--", "sdm"], text=True
             ),
+            "sdm_untracked": {
+                path: Path(path).read_text()
+                for path in subprocess.check_output(
+                    [
+                        "git",
+                        "ls-files",
+                        "--others",
+                        "--exclude-standard",
+                        "--",
+                        "sdm",
+                    ],
+                    text=True,
+                ).splitlines()
+                if Path(path).suffix == ".py"
+            },
         },
         "cases": [],
     }
