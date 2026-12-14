@@ -19,7 +19,7 @@ def default_recipe() -> sp.Recipe:  # noqa: D103
         ),
         output=sp.Sequential(
             sp.SortQuantiles(num_quantiles=len(QUANTILES)),
-            sp.KeepFirstAtZeroMinimum(),
+            sp.KeepFirstEstimatorAtZeroMinimum(),
             sp.AverageEstimators(),
             sp.ClipNonnegative(),
             sp.RoundIntegers(),
