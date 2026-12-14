@@ -625,8 +625,12 @@ def run_cell(spec: dict[str, Any], workdir: str) -> dict[str, Any]:
             )
             model.models["regression"].icl_block.head.compile(**compile_kwargs)
         else:
-            model.models["classification"].compile(**compile_kwargs)
-            model.models["regression"].compile(**compile_kwargs)
+            # The benchmark times compiled direct backbone calls, including
+            # one-shot inference and the cache-recording path.
+            for sub_model in model.models.values():
+                sub_model.forward = torch.compile(
+                    sub_model.forward, **compile_kwargs
+                )
 
     x, y = make_table(workload, task, seed=0, device=device)
     x, y = cast_inputs(x, y, precision)
