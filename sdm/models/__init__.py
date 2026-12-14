@@ -21,6 +21,7 @@ from sdm.models.tabiclv2 import TabICLv2
 from sdm.models.tabfm import TabFM
 from sdm.models.kumo import (
     KumoTabular,
+    ContextParallelKumoTabular,
     KumoLabsTLP,
     KumoRelational,
     KumoForecast,
@@ -38,6 +39,7 @@ __all__ = [
     "TabICLv2",
     "TabFM",
     "KumoTabular",
+    "ContextParallelKumoTabular",
     "KumoLabsTLP",
     "KumoRelational",
     "KumoForecast",
