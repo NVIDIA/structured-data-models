@@ -671,7 +671,9 @@ def test_predict_query_batches_preserve_custom_attention_order() -> None:
         def __init__(self) -> None:
             self.calls: list[int] = []
 
-        def forward(self, query: Tensor, *args: Any, **kwargs: Any) -> Tensor:
+        def forward(
+            self, query: Tensor, *args: Any, **kwargs: Any
+        ) -> Tensor | tuple[Tensor, Tensor]:
             self.calls.append(query.size(-3))
             return super().forward(query, *args, **kwargs)
 
@@ -721,7 +723,9 @@ def test_predict_query_batches_preserve_forward_override_order(
         backend = TorchAttentionBackend()
         backend_forward = backend.forward
 
-        def record_backend(query: Tensor, *args: Any, **kwargs: Any) -> Tensor:
+        def record_backend(
+            query: Tensor, *args: Any, **kwargs: Any
+        ) -> Tensor | tuple[Tensor, Tensor]:
             calls.append(query.size(-3))
             return backend_forward(query, *args, **kwargs)
 
