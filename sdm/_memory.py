@@ -48,10 +48,6 @@ def set_pinned_max_round_threshold(
 def chunk_memory_limit(device: torch.device) -> int:
     r"""Estimated temporary-memory budget for one inference chunk.
 
-    If set, ``SDM_CHUNK_MEMORY_BYTES`` supplies the budget in bytes on any
-    device and takes precedence over ``SDM_CHUNK_MEMORY_FRACTION``.
-    Otherwise:
-
     - CUDA: Uses the ``SDM_CHUNK_MEMORY_FRACTION`` (default ``0.05``) share of
       the device memory available to this process.
     - CPU and other devices: Use a budget of 256 MiB.
@@ -62,8 +58,6 @@ def chunk_memory_limit(device: torch.device) -> int:
     Args:
         device: Device on which the operation runs.
     """
-    if (limit := os.getenv("SDM_CHUNK_MEMORY_BYTES")) is not None:
-        return int(limit)
     if device.type != "cuda":
         return 256 * 2**20
     return int(

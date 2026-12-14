@@ -16,7 +16,10 @@ def test_cell_embedding(
     dtype: torch.dtype,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("SDM_CHUNK_MEMORY_BYTES", "1")
+    monkeypatch.setattr(
+        "sdm.models.tabfm.cell_embedding.chunk_memory_limit",
+        lambda device: 1,
+    )
     module = CellEmbedding(
         channels=8,
         group_size=3,

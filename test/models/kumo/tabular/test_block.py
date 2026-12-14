@@ -30,8 +30,7 @@ def test_transformer_block(device: torch.device) -> None:
     torch.testing.assert_close(output, query, rtol=0, atol=0)
 
 
-def test_cpu_auto_batch_limit(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("SDM_CHUNK_MEMORY_BYTES", raising=False)
+def test_cpu_auto_batch_limit() -> None:
     block = KumoTabularTransformerBlock(
         channels=256, num_heads=4, query_scaling=None
     )

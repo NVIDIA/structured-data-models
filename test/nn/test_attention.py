@@ -727,9 +727,7 @@ def test_transformer_block_batch_size_limit(
 def test_transformer_block_batch_above_kernel_limit(
     device: torch.device,
     batch_size_limit: Literal["auto"] | None,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.delenv("SDM_CHUNK_MEMORY_BYTES", raising=False)
     module = TransformerBlock(
         channels=16,
         num_query_heads=2,
