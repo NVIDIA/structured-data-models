@@ -108,18 +108,6 @@ class Chronos3(ICLModel):
         y_context = y_context[..., -self.model.context_length :, :]
         if cross_learning:  # Keep estimator groups separate:
             kwargs["estimator_batch_size"] = 1
-        # Keeps only one estimator for targets with observed minimum zero:
-        values = (
-            y_context.numerical
-            if isinstance(y_context, TableTensor)
-            else y_context
-        )
-        if (
-            kwargs.get("recipe") is None
-            and kwargs.get("num_estimators") not in (None, 1)
-            and (values.nan_to_num(nan=torch.inf).amin(dim=-2) == 0).all()
-        ):
-            kwargs["num_estimators"] = 1
         return super().forward(
             x_context,
             y_context,
@@ -141,14 +129,6 @@ class Chronos3(ICLModel):
         y = y[..., -self.model.context_length :, :]
         if cross_learning:  # Keep estimator groups separate:
             kwargs["estimator_batch_size"] = 1
-        # Keeps only one estimator for targets with observed minimum zero:
-        values = y.numerical if isinstance(y, TableTensor) else y
-        if (
-            kwargs.get("recipe") is None
-            and kwargs.get("num_estimators") not in (None, 1)
-            and (values.nan_to_num(nan=torch.inf).amin(dim=-2) == 0).all()
-        ):
-            kwargs["num_estimators"] = 1
         super().fit(
             x,
             y,
