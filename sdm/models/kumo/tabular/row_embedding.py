@@ -9,8 +9,8 @@ import torch
 from torch import Tensor
 from torch.nn import Embedding, Linear, ModuleList, Parameter
 
-from sdm._token_buffer import TokenBuffer
 from sdm.cache import Cache, KVCacheEntry
+from sdm.models._token_buffer import TokenBuffer
 from sdm.models.kumo.tabular.block import KumoTabularTransformerBlock
 from sdm.models.kumo.tabular.cell_embedding import CellEmbedding
 from sdm.nn import (

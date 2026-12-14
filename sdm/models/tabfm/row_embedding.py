@@ -30,8 +30,8 @@ from torch.nn import (
     Sequential,
 )
 
-from sdm._token_buffer import TokenBuffer, run_column_layers
 from sdm.cache import Cache, KVCacheEntry
+from sdm.models._token_buffer import TokenBuffer, run_column_layers
 from sdm.models.tabfm.block import TabFMTransformerBlock
 from sdm.models.tabfm.cell_embedding import CellEmbedding
 from sdm.nn import InducedTransformerBlock, RMSNorm, RotaryEmbedding
