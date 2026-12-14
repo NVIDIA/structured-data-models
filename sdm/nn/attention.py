@@ -899,15 +899,14 @@ class TransformerBlock(torch.nn.Module):
 
             if flat_out is None and out is not None:
                 # Dynamo cannot capture the lazy-view flags below.
-                if (
-                    type(out) is Tensor
-                    and not torch.compiler.is_compiling()
-                    and type(chunk) is Tensor
-                    and not chunk.is_conj()
-                    and not chunk.is_neg()
+                can_copy = (
+                    not torch.compiler.is_compiling()
+                    and _plain_tensor(out)
+                    and _plain_tensor(chunk)
                     and out.device == chunk.device
-                    and not out.is_conj()
-                    and not out.is_neg()
+                )
+                if (
+                    can_copy
                     and out.size()[:-2] == batch_shape
                     and out.stride(-1) == 1
                     and out.stride(-2) == out.size(-1)
@@ -921,14 +920,7 @@ class TransformerBlock(torch.nn.Module):
                         chunk
                     )
                 elif (
-                    type(out) is Tensor
-                    and not torch.compiler.is_compiling()
-                    and type(chunk) is Tensor
-                    and not chunk.is_conj()
-                    and not chunk.is_neg()
-                    and out.device == chunk.device
-                    and not out.is_conj()
-                    and not out.is_neg()
+                    can_copy
                     and out.dim() == 4
                     and out.size()[:2] == batch_shape
                     and start // batch_shape[1] == (end - 1) // batch_shape[1]
@@ -1064,6 +1056,12 @@ class TransformerBlock(torch.nn.Module):
         return max(limit, 1)
 
 
+def _plain_tensor(tensor: Tensor) -> bool:
+    return (
+        type(tensor) is Tensor and not tensor.is_conj() and not tensor.is_neg()
+    )
+
+
 def _new_like(tensor: Tensor, batch_size: int) -> Tensor:
     if tensor.is_contiguous():
         return tensor.new_empty(batch_size, *tensor.size()[1:])
@@ -1161,11 +1159,9 @@ def _chunk(
         return tensor[start:end]
 
     if (
-        type(tensor) is Tensor
-        and not torch.is_grad_enabled()
+        not torch.is_grad_enabled()
         and not torch.compiler.is_compiling()
-        and not tensor.is_conj()
-        and not tensor.is_neg()
+        and _plain_tensor(tensor)
         and start < end
         and tensor.numel() > 0
         and (
