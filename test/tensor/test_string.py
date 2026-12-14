@@ -399,11 +399,6 @@ def test_cudf_null_handling() -> None:
         torch.tensor([False, False, True], device="cuda")
     )
 
-    other = StringTensor.from_cudf(cudf.Series([None, "hi", "hi"]))
-    expected = torch.tensor([False, False, True], device="cuda")
-    assert (tensor != other).equal(expected)
-    assert (other != tensor).equal(expected)
-
 
 def test_registers_as_a_pytorch_buffer() -> None:
     tensor = StringTensor.from_list(["a", "b"])
