@@ -9,7 +9,8 @@ from typing import Any, Literal, overload
 import torch
 import torch.nn.functional as F
 from torch import Tensor
-from torch.nn import Linear
+from torch.nn import LayerNorm, Linear
+from torch.nn.modules import module as module_hooks
 
 from sdm._memory import chunk_memory_limit
 from sdm.cache import (
@@ -939,15 +940,45 @@ class TransformerBlock(torch.nn.Module):
         if key_value is None and key_pos is None:
             key_pos = query_pos
 
-        if self.key_value_norm is None:
-            pass
-        elif key_value is None and self.key_value_norm is not self.query_norm:
-            key_value = self.key_value_norm(query)
-        elif isinstance(key_value, Tensor):
-            key_value = self.key_value_norm(key_value)
+        norm = self.query_norm
+        same_prefix = (
+            not torch.compiler.is_compiling()
+            and not torch.is_grad_enabled()
+            and isinstance(key_value, Tensor)
+            and type(norm) is LayerNorm
+            and norm is self.key_value_norm
+            and norm.normalized_shape == (query.size(-1),)
+            and not norm._forward_hooks
+            and not norm._forward_pre_hooks
+            and "forward" not in norm.__dict__
+            and not module_hooks._global_forward_hooks
+            and not module_hooks._global_forward_pre_hooks
+            and query.device == key_value.device
+            and query.dtype == key_value.dtype
+            and query.shape[:-2] == key_value.shape[:-2]
+            and query.size(-1) == key_value.size(-1)
+            and query.stride() == key_value.stride()
+            and query.data_ptr() == key_value.data_ptr()
+        )
+        if same_prefix:
+            assert isinstance(key_value, Tensor)
+            assert isinstance(norm, LayerNorm)
+            query_length, key_length = query.size(-2), key_value.size(-2)
+            source = query if query_length >= key_length else key_value
+            normalized_query = norm(source)
+            key_value = normalized_query[..., :key_length, :]
+            normalized_query = normalized_query[..., :query_length, :]
+        else:
+            if self.key_value_norm is None:
+                pass
+            elif key_value is None and self.key_value_norm is not norm:
+                key_value = self.key_value_norm(query)
+            elif isinstance(key_value, Tensor):
+                key_value = self.key_value_norm(key_value)
+            normalized_query = query if norm is None else norm(query)
 
         result = self.attn(
-            query=query if self.query_norm is None else self.query_norm(query),
+            query=normalized_query,
             key_value=key_value,
             seqused_key_value=seqused_key_value,
             attn_mask=attn_mask,
@@ -956,7 +987,7 @@ class TransformerBlock(torch.nn.Module):
             is_causal=is_causal,
             return_key_value=return_key_value,
         )
-        del key_value
+        del key_value, normalized_query
 
         if return_key_value:
             attn_out, kv = result
