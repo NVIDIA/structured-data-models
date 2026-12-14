@@ -253,7 +253,8 @@ class ICLModel(Model):
                 **kwargs,
             )
         finally:
-            _release_offload_memory(offload)
+            if offload == "cpu":
+                torch._C._host_emptyCache()
 
         # Regression: invert target before stacking estimator outputs.
         if contexts[0].y.numerical.size(-1) > 0:
@@ -434,7 +435,8 @@ class ICLModel(Model):
 
                 cache[i] = batch_cache
         finally:
-            _release_offload_memory(offload)
+            if offload == "cpu":
+                torch._C._host_emptyCache()
 
         self._cache = cache.freeze()
 
@@ -940,12 +942,6 @@ class ICLModel(Model):
                     "Expected related context and query tables to share the "
                     "same schema"
                 )
-
-
-def _release_offload_memory(offload: Literal["cpu"] | None) -> None:
-    # The pinned allocator otherwise keeps offloaded buffers cached for reuse.
-    if offload == "cpu":
-        torch._C._host_emptyCache()
 
 
 def _stack(tables: Sequence[TableTensor]) -> TableTensor:
