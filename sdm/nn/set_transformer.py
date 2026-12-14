@@ -5,6 +5,7 @@ r"""Set-transformer modules for structured tensor models."""
 
 from __future__ import annotations
 
+import math
 from typing import Any, Literal, overload
 
 import torch
@@ -13,6 +14,8 @@ from torch.nn import Parameter
 
 from sdm.cache import KVCacheEntry
 from sdm.nn import TransformerBlock
+from sdm.nn.attention import _AttentionState
+from sdm.nn.attention_backend import _output_dtype
 
 
 class InducedTransformerBlock(torch.nn.Module):
@@ -161,3 +164,63 @@ class InducedTransformerBlock(torch.nn.Module):
             batch_size_limit=batch_size_limit,
             out=out,
         )  # [..., Q, C]
+
+    def _partial(
+        self,
+        key_value: Tensor,  # [..., KV, C]
+        *,
+        key_len: int,
+        batch_size_limit: int | Literal["auto"] | None = None,
+    ) -> _AttentionState:  # [..., M, Hq, C // Hq]
+        batch_shape = key_value.size()[:-2]
+        batch_size = math.prod(batch_shape)
+        if batch_size_limit == "auto":
+            batch_size_limit = self.inducing_block.auto_batch_size_limit(
+                device=key_value.device,
+                element_size=_output_dtype(key_value).itemsize,
+                query_length=self.inducing_points.size(-2),
+                key_value_length=key_value.size(-2),
+            )
+        if batch_size_limit is None or batch_size <= batch_size_limit:
+            return self.inducing_block._partial(
+                query=self.inducing_points,  # [M, C]
+                key_value=key_value,  # [..., KV, C]
+                key_len=key_len,
+            )
+
+        key_value = key_value.flatten(0, -3)  # [B, KV, C]
+        state: _AttentionState | None = None
+        for start in range(0, batch_size, batch_size_limit):
+            end = start + batch_size_limit
+            chunk = self.inducing_block._partial(
+                query=self.inducing_points,  # [M, C]
+                key_value=key_value[start:end],  # [b, KV, C]
+                key_len=key_len,
+            )  # [b, M, Hq, C // Hq]
+            if state is None:
+                state = _AttentionState._make(
+                    t.new_empty(batch_size, *t.size()[1:]) for t in chunk
+                )
+            state.out[start:end] = chunk.out
+            state.lse[start:end] = chunk.lse
+        assert state is not None
+        return _AttentionState._make(
+            t.unflatten(0, batch_shape) for t in state
+        )
+
+    def _finish(
+        self,
+        state: _AttentionState,  # [..., M, Hq, C // Hq]
+        *,
+        return_key_value: Literal[True, "temporary"],
+    ) -> KVCacheEntry:  # [..., M, Hkv, C // Hq]
+        induced = self.inducing_block._finish(
+            query=self.inducing_points,  # [M, C]
+            state=state,  # [..., M, Hq, C // Hq]
+        )  # [..., M, C]
+        _, entry = self.output_block(
+            query=induced[..., :0, :],  # [..., 0, C]
+            key_value=induced,  # [..., M, C]
+            return_key_value=return_key_value,
+        )
+        return entry

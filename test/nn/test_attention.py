@@ -25,6 +25,7 @@ from sdm.nn import (
     SoftplusScale,
     TransformerBlock,
 )
+from sdm.nn.attention import _AttentionState
 from sdm.nn.attention_backend import (
     AttentionBackend,
     FP8QueryScaleAttentionBackend,
@@ -372,6 +373,19 @@ def test_sdpa_lse_large_batch() -> None:
         expected=reference_lse(query.float(), key.float(), scale=8**-0.5),
         rtol=2e-3,
         atol=2e-3,
+    )
+
+
+def test_attention_state_merge_extremes() -> None:
+    large = _AttentionState(
+        out=torch.ones(1, 1, 1), lse=torch.full((1, 1), 1000.0)
+    )
+    torch.testing.assert_close(
+        actual=large.merge(_AttentionState(out=-large.out, lse=large.lse)),
+        expected=_AttentionState(
+            out=torch.zeros(1, 1, 1),
+            lse=torch.full((1, 1), 2.0).log() + 1000.0,
+        ),
     )
 
 
@@ -972,6 +986,23 @@ def test_transformer_block_chunked_noncontiguous_out(
 
     assert actual is buffer
     torch.testing.assert_close(actual, expected.to(dtype))
+
+
+def test_transformer_block_chunked_in_place() -> None:
+    module = TransformerBlock(
+        channels=8,
+        num_query_heads=2,
+        mlp=torch.nn.Identity(),
+    ).eval()
+    tokens = torch.randn(1, 5, 8)
+    query = tokens[:, 2:].transpose(0, 1)  # [3, 1, 8]
+
+    expected = module(query=query.clone())
+    with torch.no_grad():
+        actual = module(query=query, batch_size_limit=1, out=query)
+
+    assert actual is query
+    torch.testing.assert_close(actual, expected)
 
 
 def test_transformer_block_kv_cache() -> None:
