@@ -43,6 +43,27 @@ Estimators fitted together are predicted together.
 Estimators whose preprocessed tables differ in shape, dtype, or target class set—or calls with `related_tables`—automatically run in separate calls.
 Because peak device memory scales with `estimator_batch_size`, reduce it if you hit out-of-memory errors on large tables.
 
+(cpu-offloading)=
+
+## CPU Offloading
+
+CPU offloading is available for {py:class}`~sdm.models.KumoTabular`, {py:class}`~sdm.models.TabFM`, and {py:class}`~sdm.models.TabICLv2`.
+For large tables, use `model.fit(x_context, y_context, offload="cpu")` to keep intermediate activations in pinned host memory while the model runs on CUDA.
+
+If allocating large pinned buffers slows down fitting, you can let PyTorch use multiple CPU threads to register host memory.
+Place this optional setting at the top of your script, before importing `torch` or `sdm`.
+
+```python
+import os
+
+os.environ["PYTORCH_ALLOC_CONF"] = (
+    "pinned_use_cuda_host_register:True,pinned_num_register_threads:8"
+)
+```
+
+This setting applies to the entire process. If you already set `PYTORCH_ALLOC_CONF`, add these options to your existing configuration.
+See [PyTorch CUDA memory management](https://docs.pytorch.org/docs/stable/notes/cuda.html#memory-management) for details.
+
 ## Attention Backends
 
 Pass `attention_backend` when creating a model to choose the kernel that computes attention and the storage format for cached keys and values:

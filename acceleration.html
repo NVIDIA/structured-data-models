@@ -315,6 +315,7 @@ data-aria-dark="Switch to auto color mode">
     <div class="sy-scrollbar sy-rside-inner px-6 xl:top-16 xl:sticky xl:pl-0 pt-6 pb-4"><div class="localtoc"><h3>On this page</h3><ul>
 <li><a class="reference internal" href="#mixed-precision">Mixed Precision</a></li>
 <li><a class="reference internal" href="#estimator-batching">Estimator Batching</a></li>
+<li><a class="reference internal" href="#cpu-offloading">CPU Offloading</a></li>
 <li><a class="reference internal" href="#attention-backends">Attention Backends</a><ul>
 <li><a class="reference internal" href="#built-in-backends">Built-In Backends</a></li>
 <li><a class="reference internal" href="#layer-groups">Layer Groups</a></li>
@@ -396,6 +397,22 @@ Pass <code class="docutils literal notranslate"><span class="pre">estimator_batc
 <p>Estimators fitted together are predicted together.
 Estimators whose preprocessed tables differ in shape, dtype, or target class set—or calls with <code class="docutils literal notranslate"><span class="pre">related_tables</span></code>—automatically run in separate calls.
 Because peak device memory scales with <code class="docutils literal notranslate"><span class="pre">estimator_batch_size</span></code>, reduce it if you hit out-of-memory errors on large tables.</p>
+</section>
+<section id="cpu-offloading">
+<span id="id1"></span><h2>CPU Offloading<a class="headerlink" href="#cpu-offloading" title="Link to this heading">#</a></h2>
+<p>CPU offloading is available for <a class="reference internal" href="api/generated/sdm.models.KumoTabular.html#sdm.models.KumoTabular" title="sdm.models.KumoTabular"><code class="xref py py-class docutils literal notranslate"><span class="pre">KumoTabular</span></code></a>, <a class="reference internal" href="api/generated/sdm.models.TabFM.html#sdm.models.TabFM" title="sdm.models.TabFM"><code class="xref py py-class docutils literal notranslate"><span class="pre">TabFM</span></code></a>, and <a class="reference internal" href="api/generated/sdm.models.TabICLv2.html#sdm.models.TabICLv2" title="sdm.models.TabICLv2"><code class="xref py py-class docutils literal notranslate"><span class="pre">TabICLv2</span></code></a>.
+For large tables, use <code class="docutils literal notranslate"><span class="pre">model.fit(x_context,</span> <span class="pre">y_context,</span> <span class="pre">offload=&quot;cpu&quot;)</span></code> to keep intermediate activations in pinned host memory while the model runs on CUDA.</p>
+<p>If allocating large pinned buffers slows down fitting, you can let PyTorch use multiple CPU threads to register host memory.
+Place this optional setting at the top of your script, before importing <code class="docutils literal notranslate"><span class="pre">torch</span></code> or <code class="docutils literal notranslate"><span class="pre">sdm</span></code>.</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
+</span><span data-line="2">
+</span><span data-line="3"><span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="p">[</span><span class="s2">"PYTORCH_ALLOC_CONF"</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span>
+</span><span data-line="4">    <span class="s2">"pinned_use_cuda_host_register:True,pinned_num_register_threads:8"</span>
+</span><span data-line="5"><span class="p">)</span>
+</span></pre></div>
+</div>
+<p>This setting applies to the entire process. If you already set <code class="docutils literal notranslate"><span class="pre">PYTORCH_ALLOC_CONF</span></code>, add these options to your existing configuration.
+See <a class="reference external" href="https://docs.pytorch.org/docs/stable/notes/cuda.html#memory-management">PyTorch CUDA memory management</a> for details.</p>
 </section>
 <section id="attention-backends">
 <h2>Attention Backends<a class="headerlink" href="#attention-backends" title="Link to this heading">#</a></h2>
@@ -581,7 +598,7 @@ Compiled code is tuned for the sizes it was compiled with, so warm up with a que
   </main>
 </div>
 
-      <script src="_static/documentation_options.js?v=1cbfec82"></script>
+      <script src="_static/documentation_options.js?v=0963ccdd"></script>
       <script src="_static/doctools.js?v=fd6eb6e6"></script>
       <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
       <script src="_static/clipboard.min.js?v=a7894cd8"></script>
