@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html lang="en" data-accent-color="green" data-content_root="./">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Accelerating Inference - Structured Data Models</title><link rel="shortcut icon" href="_static/nvidia.svg"/><link rel="index" title="Index" href="genindex.html" /><link rel="search" title="Search" href="search.html" /><link rel="next" title="NIM Inference" href="nim.html" /><link rel="prev" title="Explainability" href="explain.html" /><script>
+    function setColorMode(t){let e=document.documentElement;e.setAttribute("data-color-mode",t);let a=window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches,s=t;"auto"===t&&(s=a?"dark":"light"),"light"===s?(e.classList.remove("dark"),e.classList.add("light")):(e.classList.remove("light"),e.classList.add("dark"))}
+    setColorMode(localStorage._theme||"auto");
+  </script><link rel="stylesheet" type="text/css" href="_static/pygments.css?v=e1a1ceaf" />
+    <link rel="stylesheet" type="text/css" href="_static/shibuya.css?v=2ceb65ce" />
+    <link rel="stylesheet" type="text/css" href="_static/copybutton.css?v=76b2166b" />
+    <link media="print" rel="stylesheet" type="text/css" href="_static/print.css?v=20ff2c19" />
+    <link rel="stylesheet" type="text/css" href="_static/custom.css?v=29e2959f" />
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --sy-f-text: "Inter", var(--sy-f-sys), var(--sy-f-cjk), sans-serif;
+  --sy-f-heading: "Inter", var(--sy-f-sys), var(--sy-f-cjk), sans-serif;
+}
+</style>
+    
+  <meta property="og:type" content="website"/><meta property="og:title" content="Accelerating Inference"/>
+    <meta name="twitter:card" content="summary"/>
+  </head>
+<body><div class="sy-head">
+  <div class="sy-head-blur"></div>
+  <div class="sy-head-inner sy-container mx-auto">
+    <a class="sy-head-brand" href="index.html">
+      <img class="light-logo" src="_static/nvidia.svg" alt="Structured Data Models" height="28" loading="lazy" />
+      <img class="dark-logo" src="_static/nvidia.svg" alt="Structured Data Models" height="28" loading="lazy" />
+      <strong>Structured Data Models</strong>
+    </a>
+    <div class="sy-head-nav" id="head-nav">
+      <nav class="sy-head-links"></nav>
+      <div class="sy-head-extra flex items-center print:hidden"><form class="searchbox flex items-center" action="search.html" method="get">
+  <input type="text" name="q" placeholder="Search" />
+  <kbd>/</kbd>
+</form><div class="sy-head-socials">
+  <a href="https://github.com/NVIDIA/structured-data-models" aria-label="GitHub">
+    <iconify-icon icon="simple-icons:github"></iconify-icon>
+  </a></div></div>
+    </div>
+    <div class="sy-head-actions flex items-center shrink-0 print:hidden"><button class="js-theme theme-switch flex items-center"
+data-aria-auto="Switch to light color mode"
+data-aria-light="Switch to dark color mode"
+data-aria-dark="Switch to auto color mode">
+<i class="i-lucide theme-icon"></i>
+</button><button class="md:hidden flex items-center js-menu" aria-label="Menu" type="button" aria-controls="head-nav" aria-expanded="false">
+        <div class="hamburger">
+          <span class="hamburger_1"></span>
+          <span class="hamburger_2"></span>
+          <span class="hamburger_3"></span>
+        </div>
+      </button>
+    </div>
+  </div>
+</div>
+<div class="sy-page sy-container flex mx-auto">
+  <aside id="lside" class="sy-lside md:w-72 md:shrink-0 print:hidden">
+    <div class="sy-lside-inner md:sticky">
+      <div class="sy-scrollbar p-6">
+        <div class="globaltoc" data-expand-depth="0"><p class="caption" role="heading" aria-level="3"><span class="caption-text">Getting Started</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="install.html">Installation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="overview.html">Overview</a></li>
+</ul>
+<p class="caption" role="heading" aria-level="3"><span class="caption-text">Guides</span></p>
+<ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="tensor.html">Table Semantics</a></li>
+<li class="toctree-l1"><a class="reference internal" href="icl.html">In-Context Learning</a></li>
+<li class="toctree-l1"><a class="reference internal" href="forecasting.html">Time Series Forecasting</a></li>
+<li class="toctree-l1"><a class="reference internal" href="processing.html">Data Processing</a></li>
+<li class="toctree-l1"><a class="reference internal" href="nanotabicl.html">NanoTabICL</a></li>
+<li class="toctree-l1"><a class="reference internal" href="finetuning.html">Fine-Tuning</a></li>
+<li class="toctree-l1"><a class="reference internal" href="explain.html">Explainability</a></li>
+<li class="toctree-l1 current"><a class="current reference internal" href="#">Accelerating Inference</a></li>
+<li class="toctree-l1"><a class="reference internal" href="nim.html">NIM Inference</a></li>
+</ul>
+<p class="caption" role="heading" aria-level="3"><span class="caption-text">API</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="api/sdm.html">sdm</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.Stype.html">Stype</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.infer_stypes.html">infer_stypes</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.Task.html">Task</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="api/tensor.html">sdm.tensor</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.tensor.VarLenTensor.html">VarLenTensor</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.tensor.StringTensor.html">StringTensor</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.tensor.NullableTensor.html">NullableTensor</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.tensor.CategoricalTensor.html">CategoricalTensor</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.tensor.ColumnarTensor.html">ColumnarTensor</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.tensor.TableTensor.html">TableTensor</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="api/relational.html">sdm.relational</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.relational.Relationship.html">Relationship</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.relational.RelationalData.html">RelationalData</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.relational.TaskLink.html">TaskLink</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.relational.RelatedTables.html">RelatedTables</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.relational.RelationalSampler.html">RelationalSampler</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="api/processing.html">sdm.processing</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.processing.base.Processor.html">Processor</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.processing.base.InvertibleMixin.html">InvertibleMixin</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.processing.ensemble.EnsembleProcessor.html">EnsembleProcessor</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.processing.ensemble.EnsembleInvertibleMixin.html">EnsembleInvertibleMixin</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.processing.target.TargetAwareEnsembleProcessor.html">TargetAwareEnsembleProcessor</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.processing.series.SeriesEnsembleProcessor.html">SeriesEnsembleProcessor</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.processing.recipe.Recipe.html">Recipe</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.processing.common.Identity.html">Identity</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.processing.common.Callable.html">Callable</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.processing.common.Sequential.html">Sequential</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.processing.common.DropStypes.html">DropStypes</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.processing.common.StypeDispatch.html">StypeDispatch</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.processing.common.TaskDispatch.html">TaskDispatch</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.processing.common.TableDispatch.html">TableDispatch</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.processing.common.EnsembleProcessorAdapter.html">EnsembleProcessorAdapter</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.processing.common.Choice.html">Choice</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.processing.common.ToNumerical.html">ToNumerical</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.processing.common.ShuffleColumns.html">ShuffleColumns</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.processing.common.SelectColumns.html">SelectColumns</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.processing.numerical.Cast.html">Cast</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.processing.numerical.Clip.html">Clip</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.processing.numerical.ClipQuantiles.html">ClipQuantiles</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.processing.numerical.ClipSigma.html">ClipSigma</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.processing.numerical.ImputeMean.html">ImputeMean</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.processing.numerical.ImputeConstant.html">ImputeConstant</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.processing.numerical.PowerTransform.html">PowerTransform</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.processing.numerical.QuantileTransform.html">QuantileTransform</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.processing.numerical.RankGaussian.html">RankGaussian</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.processing.numerical.Standardize.html">Standardize</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.processing.numerical.RobustScale.html">RobustScale</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.processing.numerical.MinMaxScale.html">MinMaxScale</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.processing.numerical.FlipSign.html">FlipSign</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.processing.numerical.Asinh.html">Asinh</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.processing.numerical.DropConstantColumns.html">DropConstantColumns</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.processing.numerical.PCA.html">PCA</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.processing.numerical.RandomProjection.html">RandomProjection</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.processing.numerical.Detrend.html">Detrend</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.processing.numerical.Interpolate.html">Interpolate</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.processing.categorical.AlignCategories.html">AlignCategories</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.processing.categorical.ShuffleCategories.html">ShuffleCategories</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.processing.categorical.ImputeMode.html">ImputeMode</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.processing.categorical.ToOneHot.html">ToOneHot</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.processing.categorical.AddCategoryCounts.html">AddCategoryCounts</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.processing.categorical.DropHighCardinalityColumns.html">DropHighCardinalityColumns</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.processing.text.TFIDF.html">TFIDF</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.processing.text.SentenceTransformer.html">SentenceTransformer</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.processing.text.TILE.html">TILE</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.processing.datetime.AddCalendarFields.html">AddCalendarFields</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.processing.output.AverageEstimators.html">AverageEstimators</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.processing.output.Softmax.html">Softmax</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.processing.output.SortQuantiles.html">SortQuantiles</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.processing.output.ClipNonnegative.html">ClipNonnegative</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="api/nn.html">sdm.nn</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.nn.RotaryEmbedding.html">RotaryEmbedding</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.nn.SinusoidalEmbedding.html">SinusoidalEmbedding</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.nn.ResidualMLP.html">ResidualMLP</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.nn.SwiGLU.html">SwiGLU</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.nn.SoftplusScale.html">SoftplusScale</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.nn.RMSNorm.html">RMSNorm</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.nn.RevIN.html">RevIN</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.nn.QueryScaling.html">QueryScaling</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.nn.QASSMax.html">QASSMax</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.nn.LogScale.html">LogScale</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.nn.GatedLogScale.html">GatedLogScale</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.nn.SDPA.html">SDPA</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.nn.Attention.html">Attention</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.nn.TransformerBlock.html">TransformerBlock</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.nn.InducedTransformerBlock.html">InducedTransformerBlock</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="api/prior.html">sdm.prior</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.tabular.SCMPrior.html">SCMPrior</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.HP.html">HP</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.Constant.html">Constant</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.Uniform.html">Uniform</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.UniformInt.html">UniformInt</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.LogUniform.html">LogUniform</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.LogUniformInt.html">LogUniformInt</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.Choice.html">Choice</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.CorrelatedContext.html">CorrelatedContext</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.Correlated.html">Correlated</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.tabular.Schema.html">Schema</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.tabular.SchemaSampler.html">SchemaSampler</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.DAG.html">DAG</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.DAGSampler.html">DAGSampler</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.RandomCauchyDAGSampler.html">RandomCauchyDAGSampler</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.MixtureDAGSampler.html">MixtureDAGSampler</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.RootSampler.html">RootSampler</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.NormalRootSampler.html">NormalRootSampler</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.UniformRootSampler.html">UniformRootSampler</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.BallRootSampler.html">BallRootSampler</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.CorrelatedRootSampler.html">CorrelatedRootSampler</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.MixtureRootSampler.html">MixtureRootSampler</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.Activation.html">Activation</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.CallableActivation.html">CallableActivation</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.StandardizedActivation.html">StandardizedActivation</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.ReLUPowActivation.html">ReLUPowActivation</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.SignPowActivation.html">SignPowActivation</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.InversePowActivation.html">InversePowActivation</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.IntegerPowActivation.html">IntegerPowActivation</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.MixtureActivation.html">MixtureActivation</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.identity.html">identity</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.heaviside.html">heaviside</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.gaussian.html">gaussian</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.unit_indicator.html">unit_indicator</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.softmax.html">softmax</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.one_hot_argmax.html">one_hot_argmax</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.argsort.html">argsort</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.log_abs.html">log_abs</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.rank.html">rank</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.modulo.html">modulo</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.RandomFunction.html">RandomFunction</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.RandomLinear.html">RandomLinear</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.RandomQuadratic.html">RandomQuadratic</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.RandomNN.html">RandomNN</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.RandomDiscretization.html">RandomDiscretization</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.RandomTree.html">RandomTree</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.RandomEMAssignment.html">RandomEMAssignment</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.RandomGP.html">RandomGP</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.RandomProduct.html">RandomProduct</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.MixtureFunction.html">MixtureFunction</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.ParentMerger.html">ParentMerger</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.ConcatParentMerger.html">ConcatParentMerger</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.ReduceParentMerger.html">ReduceParentMerger</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.MixtureParentMerger.html">MixtureParentMerger</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.MatrixSampler.html">MatrixSampler</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.GaussianMatrixSampler.html">GaussianMatrixSampler</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.PowerLawMatrixSampler.html">PowerLawMatrixSampler</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.SingularValuesMatrixSampler.html">SingularValuesMatrixSampler</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.KernelMatrixSampler.html">KernelMatrixSampler</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.ActivationMatrixSampler.html">ActivationMatrixSampler</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.MixtureMatrixSampler.html">MixtureMatrixSampler</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.NumericalConverter.html">NumericalConverter</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.CategoricalConverter.html">CategoricalConverter</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.IdentityConverter.html">IdentityConverter</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.NearestNeighborConverter.html">NearestNeighborConverter</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.KumaraswamyNumericalConverter.html">KumaraswamyNumericalConverter</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.DistributionalMixtureConverter.html">DistributionalMixtureConverter</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.SoftmaxCategoricalConverter.html">SoftmaxCategoricalConverter</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.MixtureConverter.html">MixtureConverter</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.should_drop.html">should_drop</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.tabular.transform.PriorTransform.html">PriorTransform</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.tabular.transform.Identity.html">Identity</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.tabular.transform.Choice.html">Choice</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.tabular.transform.RejectNonfinite.html">RejectNonfinite</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.tabular.transform.Coarsen.html">Coarsen</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.tabular.transform.CorrelateColumns.html">CorrelateColumns</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.tabular.transform.MaskBlock.html">MaskBlock</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.tabular.transform.MaskByTarget.html">MaskByTarget</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.tabular.transform.MaskCategorical.html">MaskCategorical</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.tabular.transform.MaskCensoring.html">MaskCensoring</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.tabular.transform.MaskLatent.html">MaskLatent</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.tabular.transform.MaskNearEmpty.html">MaskNearEmpty</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.tabular.transform.MaskRandom.html">MaskRandom</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.tabular.transform.MaskRows.html">MaskRows</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.tabular.transform.MaskStructured.html">MaskStructured</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.tabular.transform.RecodeHighCardinality.html">RecodeHighCardinality</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.tabular.transform.Relabel.html">Relabel</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.tabular.transform.ScaleFeatures.html">ScaleFeatures</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.tabular.transform.ScaleTarget.html">ScaleTarget</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.tabular.transform.ShuffleClasses.html">ShuffleClasses</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.tabular.transform.ShuffleColumns.html">ShuffleColumns</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.prior.tabular.transform.WarpTargetTails.html">WarpTargetTails</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="api/models.html">sdm.models</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.models.Model.html">Model</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.models.ICLModel.html">ICLModel</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.models.Callback.html">Callback</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.models.ECOC.html">ECOC</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.models.TabICLv2.html">TabICLv2</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.models.TabFM.html">TabFM</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.models.KumoTabular.html">KumoTabular</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.models.KumoLabsTLP.html">KumoLabsTLP</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.models.KumoRelational.html">KumoRelational</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.models.KumoForecast.html">KumoForecast</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.models.KumoAnomaly.html">KumoAnomaly</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.models.Chronos2.html">Chronos2</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.models.TimesFM3.html">TimesFM3</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="api/explain.html">sdm.explain</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.explain.SaliencyExplainer.html">SaliencyExplainer</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.explain.ShapleyExplainer.html">ShapleyExplainer</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.explain.RecontextualizedShapleyExplainer.html">RecontextualizedShapleyExplainer</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.explain.ICEExplainer.html">ICEExplainer</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.explain.PartialDependenceExplainer.html">PartialDependenceExplainer</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.explain.PermutationExplainer.html">PermutationExplainer</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.explain.LOCOExplainer.html">LOCOExplainer</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="api/evaluation.html">sdm.evaluation</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.evaluation.to_class_indices.html">to_class_indices</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.evaluation.to_binary_class.html">to_binary_class</a></li>
+</ul>
+</li>
+</ul>
+
+        </div>
+      </div>
+    </div>
+  </aside>
+  <div class="lside-overlay js-menu" role="button" aria-label="Close left sidebar" aria-controls="lside" aria-expanded="false"></div>
+  <aside id="rside" class="sy-rside pb-3 w-64 shrink-0 order-last">
+    <button class="rside-close js-menu xl:hidden" aria-label="Close Table of Contents" type="button" aria-controls="rside" aria-expanded="false">
+      <i class="i-lucide close"></i>
+    </button>
+    <div class="sy-scrollbar sy-rside-inner px-6 xl:top-16 xl:sticky xl:pl-0 pt-6 pb-4"><div class="localtoc"><h3>On this page</h3><ul>
+<li><a class="reference internal" href="#mixed-precision">Mixed Precision</a></li>
+<li><a class="reference internal" href="#estimator-batching">Estimator Batching</a></li>
+<li><a class="reference internal" href="#attention-backends">Attention Backends</a><ul>
+<li><a class="reference internal" href="#built-in-backends">Built-In Backends</a></li>
+<li><a class="reference internal" href="#layer-groups">Layer Groups</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#compiled-predictions">Compiled Predictions</a><ul>
+<li><a class="reference internal" href="#compile-once-fit-on-any-table">Compile Once, Fit on Any Table</a></li>
+<li><a class="reference internal" href="#what-runs-compiled">What Runs Compiled</a></li>
+<li><a class="reference internal" href="#warm-up">Warm-Up</a></li>
+<li><a class="reference internal" href="#configuration">Configuration</a></li>
+</ul>
+</li>
+</ul>
+</div><div id="ethical-ad-placement" data-ea-publisher="readthedocs"></div></div>
+  </aside>
+  <div class="rside-overlay js-menu" role="button" aria-label="Close Table of Contents" aria-controls="rside" aria-expanded="false"></div>
+  <main class="sy-main w-full max-sm:max-w-full print:pt-6">
+<div class="sy-breadcrumbs" role="navigation">
+  <div class="sy-breadcrumbs-inner flex items-center">
+    <div class="md:hidden mr-3">
+      <button class="js-menu" aria-label="Menu" type="button" aria-controls="lside" aria-expanded="false">
+        <i class="i-lucide menu"></i>
+      </button>
+    </div>
+    <ol class="flex-1" itemscope itemtype="https://schema.org/BreadcrumbList"><li itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">
+        <a itemprop="item" href="index.html"><span itemprop="name">Structured Data Models</span></a>
+        <span>/</span>
+        <meta itemprop="position" content="1" />
+      </li><li itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">
+        <strong itemprop="name">Accelerating Inference</strong>
+        <meta itemprop="position" content="2" />
+      </li></ol>
+    <div class="xl:hidden ml-1">
+      <button class="js-menu" aria-label="Show table of contents" type="button" aria-controls="rside"
+        aria-expanded="false">
+        <i class="i-lucide outdent"></i>
+      </button>
+    </div>
+  </div>
+</div><div class="flex flex-col break-words justify-between">
+      <div class="relative min-w-0 max-w-6xl px-6 pb-6 pt-8 xl:px-12">
+  <article class="yue" role="main">
+          <section id="accelerating-inference">
+<h1>Accelerating Inference<a class="headerlink" href="#accelerating-inference" title="Link to this heading">#</a></h1>
+<p>By default, an <a class="reference internal" href="api/generated/sdm.models.ICLModel.html#sdm.models.ICLModel" title="sdm.models.ICLModel"><code class="xref py py-class docutils literal notranslate"><span class="pre">ICLModel</span></code></a> runs in FP32, executes ensemble estimators one at a time, uses PyTorch’s standard scaled dot-product attention, and runs eagerly so that it works across CPUs and GPUs.
+On NVIDIA GPUs, you can accelerate <a class="reference internal" href="icl.html"><span class="doc std std-doc">in-context learning</span></a> inference without changing the prediction workflow by combining mixed precision, estimator batching, specialized attention backends, and <a class="reference external" href="https://docs.pytorch.org/docs/stable/generated/torch.compile.html#torch.compile" title="(in PyTorch v2.15)"><code class="xref py py-func docutils literal notranslate"><span class="pre">torch.compile()</span></code></a>.</p>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<p>When predicting multiple query batches against the same context, call <a class="reference internal" href="api/generated/sdm.models.ICLModel.html#sdm.models.ICLModel.fit" title="sdm.models.ICLModel.fit"><code class="xref py py-meth docutils literal notranslate"><span class="pre">fit()</span></code></a> once and reuse it across <a class="reference internal" href="api/generated/sdm.models.ICLModel.html#sdm.models.ICLModel.predict" title="sdm.models.ICLModel.predict"><code class="xref py py-meth docutils literal notranslate"><span class="pre">predict()</span></code></a> calls to avoid recomputing the context side of the model (see <a class="reference internal" href="icl.html#icl-interface"><span class="std std-ref">The ICL Interface</span></a>).</p>
+</div>
+<section id="mixed-precision">
+<h2>Mixed Precision<a class="headerlink" href="#mixed-precision" title="Link to this heading">#</a></h2>
+<p>An <a class="reference internal" href="api/generated/sdm.models.ICLModel.html#sdm.models.ICLModel" title="sdm.models.ICLModel"><code class="xref py py-class docutils literal notranslate"><span class="pre">ICLModel</span></code></a> does <strong>not</strong> enable mixed precision by default, and instead respects the caller’s active PyTorch autocast context (<a class="reference external" href="https://docs.pytorch.org/docs/stable/amp"><code class="docutils literal notranslate"><span class="pre">torch.amp.autocast()</span></code></a>):</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="kn">import</span><span class="w"> </span><span class="nn">torch</span>
+</span><span data-line="2"><span class="kn">import</span><span class="w"> </span><span class="nn">sdm</span>
+</span><span data-line="3">
+</span><span data-line="4"><span class="n">model</span> <span class="o">=</span> <span class="n">sdm</span><span class="o">.</span><span class="n">models</span><span class="o">.</span><span class="n">KumoTabular</span><span class="p">(</span><span class="n">device</span><span class="o">=</span><span class="s2">"cuda"</span><span class="p">)</span>
+</span><span data-line="5"><span class="k">with</span> <span class="n">torch</span><span class="o">.</span><span class="n">amp</span><span class="o">.</span><span class="n">autocast</span><span class="p">(</span><span class="s2">"cuda"</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">torch</span><span class="o">.</span><span class="n">float16</span><span class="p">):</span>
+</span><span data-line="6">    <span class="n">model</span><span class="o">.</span><span class="n">fit</span><span class="p">(</span><span class="n">x_context</span><span class="p">,</span> <span class="n">y_context</span><span class="p">)</span>
+</span><span data-line="7">    <span class="n">out</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">predict</span><span class="p">(</span><span class="n">x_query</span><span class="p">)</span>
+</span></pre></div>
+</div>
+<p>Preprocessing and postprocessing routines remain outside the model’s autocast policy and run with the dtypes of the inputs.
+On CUDA GPUs, running in <code class="docutils literal notranslate"><span class="pre">torch.float16</span></code> or <code class="docutils literal notranslate"><span class="pre">torch.bfloat16</span></code> reduces latency and memory use, and is required for some attention backends (such as <code class="docutils literal notranslate"><span class="pre">&quot;fa3&quot;</span></code>).</p>
+</section>
+<section id="estimator-batching">
+<h2>Estimator Batching<a class="headerlink" href="#estimator-batching" title="Link to this heading">#</a></h2>
+<p>When ensembling with <code class="docutils literal notranslate"><span class="pre">num_estimators</span></code> (see <a class="reference internal" href="icl.html#icl-ensembling"><span class="std std-ref">Ensembling</span></a>), estimators run one at a time by default (<code class="docutils literal notranslate"><span class="pre">estimator_batch_size=1</span></code>) to keep peak GPU memory low.
+Pass <code class="docutils literal notranslate"><span class="pre">estimator_batch_size</span></code> to <a class="reference internal" href="api/generated/sdm.models.ICLModel.html#sdm.models.ICLModel.forward" title="sdm.models.ICLModel.forward"><code class="xref py py-meth docutils literal notranslate"><span class="pre">forward()</span></code></a> or <a class="reference internal" href="api/generated/sdm.models.ICLModel.html#sdm.models.ICLModel.fit" title="sdm.models.ICLModel.fit"><code class="xref py py-meth docutils literal notranslate"><span class="pre">fit()</span></code></a> to run multiple consecutive estimators together in one model call, or <code class="docutils literal notranslate"><span class="pre">estimator_batch_size=None</span></code> to batch as many as possible:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="n">model</span><span class="o">.</span><span class="n">fit</span><span class="p">(</span>
+</span><span data-line="2">    <span class="n">x_context</span><span class="p">,</span>
+</span><span data-line="3">    <span class="n">y_context</span><span class="p">,</span>
+</span><span data-line="4">    <span class="n">num_estimators</span><span class="o">=</span><span class="mi">8</span><span class="p">,</span>
+</span><span data-line="5">    <span class="n">estimator_batch_size</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span>
+</span><span data-line="6"><span class="p">)</span>
+</span><span data-line="7"><span class="n">out</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">predict</span><span class="p">(</span><span class="n">x_query</span><span class="p">)</span>
+</span></pre></div>
+</div>
+<p>Estimators fitted together are predicted together.
+Estimators whose preprocessed tables differ in shape, dtype, or target class set—or calls with <code class="docutils literal notranslate"><span class="pre">related_tables</span></code>—automatically run in separate calls.
+Because peak device memory scales with <code class="docutils literal notranslate"><span class="pre">estimator_batch_size</span></code>, reduce it if you hit out-of-memory errors on large tables.</p>
+</section>
+<section id="attention-backends">
+<h2>Attention Backends<a class="headerlink" href="#attention-backends" title="Link to this heading">#</a></h2>
+<p>Pass <code class="docutils literal notranslate"><span class="pre">attention_backend</span></code> when creating a model to choose the kernel that computes attention and the storage format for cached keys and values:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="kn">import</span><span class="w"> </span><span class="nn">torch</span>
+</span><span data-line="2"><span class="kn">import</span><span class="w"> </span><span class="nn">sdm</span>
+</span><span data-line="3">
+</span><span data-line="4"><span class="n">model</span> <span class="o">=</span> <span class="n">sdm</span><span class="o">.</span><span class="n">models</span><span class="o">.</span><span class="n">KumoTabular</span><span class="p">(</span>
+</span><span data-line="5">    <span class="n">device</span><span class="o">=</span><span class="s2">"cuda"</span><span class="p">,</span>
+</span><span data-line="6">    <span class="n">attention_backend</span><span class="o">=</span><span class="p">{</span><span class="s2">"icl"</span><span class="p">:</span> <span class="s2">"fp8"</span><span class="p">},</span>
+</span><span data-line="7"><span class="p">)</span>
+</span><span data-line="8"><span class="k">with</span> <span class="n">torch</span><span class="o">.</span><span class="n">amp</span><span class="o">.</span><span class="n">autocast</span><span class="p">(</span><span class="s2">"cuda"</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">torch</span><span class="o">.</span><span class="n">float16</span><span class="p">):</span>
+</span><span data-line="9">    <span class="n">model</span><span class="o">.</span><span class="n">fit</span><span class="p">(</span><span class="n">x_context</span><span class="p">,</span> <span class="n">y_context</span><span class="p">)</span>
+</span><span data-line="10">    <span class="n">out</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">predict</span><span class="p">(</span><span class="n">x_query</span><span class="p">)</span>
+</span></pre></div>
+</div>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<p><code class="docutils literal notranslate"><span class="pre">attention_backend</span></code> is supported by <a class="reference internal" href="api/generated/sdm.models.KumoTabular.html#sdm.models.KumoTabular" title="sdm.models.KumoTabular"><code class="xref py py-class docutils literal notranslate"><span class="pre">KumoTabular</span></code></a>, <a class="reference internal" href="api/generated/sdm.models.TabICLv2.html#sdm.models.TabICLv2" title="sdm.models.TabICLv2"><code class="xref py py-class docutils literal notranslate"><span class="pre">TabICLv2</span></code></a>, and <a class="reference internal" href="api/generated/sdm.models.TabFM.html#sdm.models.TabFM" title="sdm.models.TabFM"><code class="xref py py-class docutils literal notranslate"><span class="pre">TabFM</span></code></a>.</p>
+</div>
+<section id="built-in-backends">
+<h3>Built-In Backends<a class="headerlink" href="#built-in-backends" title="Link to this heading">#</a></h3>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Backend</p></th>
+<th class="head"><p>Computation</p></th>
+<th class="head"><p>Requirements</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">&quot;torch&quot;</span></code></p></td>
+<td><p>PyTorch <a class="reference external" href="https://docs.pytorch.org/docs/stable/generated/torch.nn.functional.scaled_dot_product_attention.html#torch.nn.functional.scaled_dot_product_attention" title="(in PyTorch v2.15)"><code class="xref py py-func docutils literal notranslate"><span class="pre">scaled_dot_product_attention()</span></code></a> (<a class="reference internal" href="api/internal/attention_backend.html#sdm.nn.attention_backend.TorchAttentionBackend" title="sdm.nn.attention_backend.TorchAttentionBackend"><code class="xref py py-class docutils literal notranslate"><span class="pre">TorchAttentionBackend</span></code></a>, default)</p></td>
+<td><p>Any CPU or GPU; supports masks, causal attention, dropout, and gradients.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">&quot;fa3&quot;</span></code></p></td>
+<td><p>FlashAttention-3 (<a class="reference internal" href="api/internal/attention_backend.html#sdm.nn.attention_backend.FlashAttention3Backend" title="sdm.nn.attention_backend.FlashAttention3Backend"><code class="xref py py-class docutils literal notranslate"><span class="pre">FlashAttention3Backend</span></code></a>)</p></td>
+<td><p>Optional <code class="docutils literal notranslate"><span class="pre">flash-attn-3</span></code> wheel; Hopper GPUs (SM 9.0), FP16/BF16; no masks, causal attention, or dropout.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">&quot;fp8&quot;</span></code></p></td>
+<td><p>Triton FP8 (E4M3) <span class="math notranslate nohighlight">\(QK^\top\)</span> and <span class="math notranslate nohighlight">\(PV\)</span>, computing query scales per call (<a class="reference internal" href="api/internal/attention_backend.html#sdm.nn.attention_backend.FP8AttentionBackend" title="sdm.nn.attention_backend.FP8AttentionBackend"><code class="xref py py-class docutils literal notranslate"><span class="pre">FP8AttentionBackend</span></code></a>)</p></td>
+<td><p>SM 8.9, 9.0, 12.0, or 12.1; head dim in <code class="docutils literal notranslate"><span class="pre">{32,</span> <span class="pre">64,</span> <span class="pre">128,</span> <span class="pre">256}</span></code>; inference only; no masks or padding.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">&quot;fp8_query_scale&quot;</span></code></p></td>
+<td><p>Same Triton FP8 kernel, reusing fitted query scales from <code class="docutils literal notranslate"><span class="pre">fit</span></code> (batch-invariant; <a class="reference internal" href="api/internal/attention_backend.html#sdm.nn.attention_backend.FP8QueryScaleAttentionBackend" title="sdm.nn.attention_backend.FP8QueryScaleAttentionBackend"><code class="xref py py-class docutils literal notranslate"><span class="pre">FP8QueryScaleAttentionBackend</span></code></a>)</p></td>
+<td><p>Same as <code class="docutils literal notranslate"><span class="pre">&quot;fp8&quot;</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">&quot;sage&quot;</span></code></p></td>
+<td><p>Triton INT8 <span class="math notranslate nohighlight">\(QK^\top\)</span> and FP8 (E4M3) <span class="math notranslate nohighlight">\(PV\)</span> (<a class="reference internal" href="api/internal/attention_backend.html#sdm.nn.attention_backend.SageAttentionBackend" title="sdm.nn.attention_backend.SageAttentionBackend"><code class="xref py py-class docutils literal notranslate"><span class="pre">SageAttentionBackend</span></code></a>)</p></td>
+<td><p>Same as <code class="docutils literal notranslate"><span class="pre">&quot;fp8&quot;</span></code>.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>On Blackwell GPUs, <code class="docutils literal notranslate"><span class="pre">&quot;fp8&quot;</span></code> speeds up end-to-end <a class="reference internal" href="api/generated/sdm.models.KumoTabular.html#sdm.models.KumoTabular" title="sdm.models.KumoTabular"><code class="xref py py-class docutils literal notranslate"><span class="pre">KumoTabular</span></code></a> inference by up to 1.5–1.7× (and <code class="docutils literal notranslate"><span class="pre">&quot;sage&quot;</span></code> by up to 2×) on large contexts (100K+ rows) relative to 16-bit <code class="docutils literal notranslate"><span class="pre">&quot;torch&quot;</span></code> attention, with minimal accuracy loss, and automatically stores cached <code class="docutils literal notranslate"><span class="pre">&quot;icl&quot;</span></code> keys and values in 8-bit.
+On smaller tables (a few thousand context rows or fewer), <code class="docutils literal notranslate"><span class="pre">&quot;torch&quot;</span></code> (or <code class="docutils literal notranslate"><span class="pre">&quot;fa3&quot;</span></code> on Hopper) is faster due to quantization overhead.</p>
+<p>If a layer cannot run with its configured backend, it raises a <code class="docutils literal notranslate"><span class="pre">RuntimeError</span></code> rather than falling back silently.
+To list registered backends or implement a custom kernel, see <a class="reference internal" href="api/internal/attention_backend.html#sdm.nn.attention_backend.AttentionBackend" title="sdm.nn.attention_backend.AttentionBackend"><code class="xref py py-class docutils literal notranslate"><span class="pre">AttentionBackend</span></code></a>.</p>
+</section>
+<section id="layer-groups">
+<h3>Layer Groups<a class="headerlink" href="#layer-groups" title="Link to this heading">#</a></h3>
+<p><code class="docutils literal notranslate"><span class="pre">attention_backend</span></code> accepts either:</p>
+<ul class="simple">
+<li><p>A <strong>backend name or <a class="reference internal" href="api/internal/attention_backend.html#sdm.nn.attention_backend.AttentionBackend" title="sdm.nn.attention_backend.AttentionBackend"><code class="xref py py-class docutils literal notranslate"><span class="pre">AttentionBackend</span></code></a> instance</strong> applied to all attention layers (<em>e.g.</em>, <code class="docutils literal notranslate"><span class="pre">attention_backend=&quot;fa3&quot;</span></code>).</p></li>
+<li><p>A <strong>mapping</strong> from layer group to backend name or instance (<em>e.g.</em>, <code class="docutils literal notranslate"><span class="pre">attention_backend={&quot;icl&quot;:</span> <span class="pre">&quot;sage&quot;}</span></code>). Omitted groups default to <code class="docutils literal notranslate"><span class="pre">&quot;torch&quot;</span></code>, and unknown group names raise a <code class="docutils literal notranslate"><span class="pre">ValueError</span></code>.</p></li>
+</ul>
+<p>Tabular models define two groups (exposed on <code class="docutils literal notranslate"><span class="pre">model.attention_groups</span></code>):</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">&quot;icl&quot;</span></code> — in-context attention across rows.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">&quot;row_embedding&quot;</span></code> — attention layers inside the row encoder.</p></li>
+</ul>
+<p>8-bit backends (<code class="docutils literal notranslate"><span class="pre">&quot;fp8&quot;</span></code>, <code class="docutils literal notranslate"><span class="pre">&quot;fp8_query_scale&quot;</span></code>, <code class="docutils literal notranslate"><span class="pre">&quot;sage&quot;</span></code>) only support <code class="docutils literal notranslate"><span class="pre">&quot;icl&quot;</span></code>, so pass them via a mapping such as <code class="docutils literal notranslate"><span class="pre">{&quot;icl&quot;:</span> <span class="pre">&quot;fp8&quot;}</span></code>.</p>
+</section>
+</section>
+<section id="compiled-predictions">
+<h2>Compiled Predictions<a class="headerlink" href="#compiled-predictions" title="Link to this heading">#</a></h2>
+<p>An <a class="reference internal" href="api/generated/sdm.models.ICLModel.html#sdm.models.ICLModel" title="sdm.models.ICLModel"><code class="xref py py-class docutils literal notranslate"><span class="pre">ICLModel</span></code></a> can run its predictions compiled with <a class="reference external" href="https://docs.pytorch.org/docs/stable/generated/torch.compile.html#torch.compile" title="(in PyTorch v2.15)"><code class="xref py py-func docutils literal notranslate"><span class="pre">torch.compile()</span></code></a>.
+Compilation is opt-in: call <code class="docutils literal notranslate"><span class="pre">model.compile()</span></code> on the model before predicting (similar to <a class="reference external" href="https://docs.pytorch.org/docs/stable/generated/torch.nn.Module.html#torch.nn.Module.compile" title="(in PyTorch v2.15)"><code class="xref py py-meth docutils literal notranslate"><span class="pre">torch.nn.Module.compile()</span></code></a>).</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="kn">import</span><span class="w"> </span><span class="nn">sdm</span>
+</span><span data-line="2">
+</span><span data-line="3"><span class="n">model</span> <span class="o">=</span> <span class="n">sdm</span><span class="o">.</span><span class="n">models</span><span class="o">.</span><span class="n">KumoTabular</span><span class="p">(</span><span class="n">device</span><span class="o">=</span><span class="s2">"cuda"</span><span class="p">)</span>
+</span><span data-line="4"><span class="n">model</span><span class="o">.</span><span class="n">compile</span><span class="p">()</span>
+</span><span data-line="5"><span class="n">model</span><span class="o">.</span><span class="n">fit</span><span class="p">(</span><span class="n">x_context</span><span class="p">,</span> <span class="n">y_context</span><span class="p">)</span>
+</span><span data-line="6"><span class="n">model</span><span class="o">.</span><span class="n">predict</span><span class="p">(</span><span class="n">x_query</span><span class="p">)</span>  <span class="c1"># Compiles on the first call.</span>
+</span></pre></div>
+</div>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<p>Compiled predictions are experimental.
+They are supported by <a class="reference internal" href="api/generated/sdm.models.KumoTabular.html#sdm.models.KumoTabular" title="sdm.models.KumoTabular"><code class="xref py py-class docutils literal notranslate"><span class="pre">KumoTabular</span></code></a>, <a class="reference internal" href="api/generated/sdm.models.TabICLv2.html#sdm.models.TabICLv2" title="sdm.models.TabICLv2"><code class="xref py py-class docutils literal notranslate"><span class="pre">TabICLv2</span></code></a>, <a class="reference internal" href="api/generated/sdm.models.TabFM.html#sdm.models.TabFM" title="sdm.models.TabFM"><code class="xref py py-class docutils literal notranslate"><span class="pre">TabFM</span></code></a>, and <a class="reference internal" href="api/generated/sdm.models.KumoRelational.html#sdm.models.KumoRelational" title="sdm.models.KumoRelational"><code class="xref py py-class docutils literal notranslate"><span class="pre">KumoRelational</span></code></a>.</p>
+</div>
+<section id="compile-once-fit-on-any-table">
+<h3>Compile Once, Fit on Any Table<a class="headerlink" href="#compile-once-fit-on-any-table" title="Link to this heading">#</a></h3>
+<p>The compiled model does not belong to the table it was compiled with.
+Context rows, query rows, columns, and estimator batch sizes are marked dynamic automatically, and the model sees tensors only, not the names of the columns or of the classes.
+You can therefore fit the same model on another dataset and predict without compiling again (see <a class="reference external" href="https://github.com/NVIDIA/structured-data-models/blob/main/examples/tabular/compile_predict.py"><code class="docutils literal notranslate"><span class="pre">examples/tabular/compile_predict.py</span></code></a>):</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="n">model</span> <span class="o">=</span> <span class="n">sdm</span><span class="o">.</span><span class="n">models</span><span class="o">.</span><span class="n">KumoTabular</span><span class="p">(</span><span class="n">device</span><span class="o">=</span><span class="s2">"cuda"</span><span class="p">)</span>
+</span><span data-line="2"><span class="n">model</span><span class="o">.</span><span class="n">compile</span><span class="p">()</span>
+</span><span data-line="3">
+</span><span data-line="4"><span class="n">model</span><span class="o">.</span><span class="n">fit</span><span class="p">(</span><span class="n">x_a</span><span class="p">,</span> <span class="n">y_a</span><span class="p">)</span>  <span class="c1"># 300 rows, 30 columns, 2 classes</span>
+</span><span data-line="5"><span class="n">model</span><span class="o">.</span><span class="n">predict</span><span class="p">(</span><span class="n">x_a_query</span><span class="p">)</span>  <span class="c1"># Compiles.</span>
+</span><span data-line="6">
+</span><span data-line="7"><span class="n">model</span><span class="o">.</span><span class="n">fit</span><span class="p">(</span><span class="n">x_b</span><span class="p">,</span> <span class="n">y_b</span><span class="p">)</span>  <span class="c1"># 100 rows, 13 columns, 3 classes</span>
+</span><span data-line="8"><span class="n">model</span><span class="o">.</span><span class="n">predict</span><span class="p">(</span><span class="n">x_b_query</span><span class="p">)</span>  <span class="c1"># Reuses the compiled model.</span>
+</span></pre></div>
+</div>
+</section>
+<section id="what-runs-compiled">
+<h3>What Runs Compiled<a class="headerlink" href="#what-runs-compiled" title="Link to this heading">#</a></h3>
+<p>Only the neural network of a prediction that follows a fit runs compiled:</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Call</p></th>
+<th class="head"><p>Compiled</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><a class="reference internal" href="api/generated/sdm.models.ICLModel.html#sdm.models.ICLModel.fit" title="sdm.models.ICLModel.fit"><code class="xref py py-meth docutils literal notranslate"><span class="pre">fit()</span></code></a></p></td>
+<td><p>No</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="api/generated/sdm.models.ICLModel.html#sdm.models.ICLModel.predict" title="sdm.models.ICLModel.predict"><code class="xref py py-meth docutils literal notranslate"><span class="pre">predict()</span></code></a> after a fit</p></td>
+<td><p>Yes</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">model(x_context,</span> <span class="pre">y_context,</span> <span class="pre">x_query)</span></code></p></td>
+<td><p>No</p></td>
+</tr>
+<tr class="row-odd"><td><p>Training, and any prediction with gradients</p></td>
+<td><p>No</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Within a compiled prediction, preprocessing of the query still runs uncompiled, and queries with zero rows run uncompiled.
+For classification with more than 10 classes, <a class="reference internal" href="api/generated/sdm.models.KumoTabular.html#sdm.models.KumoTabular" title="sdm.models.KumoTabular"><code class="xref py py-class docutils literal notranslate"><span class="pre">KumoTabular</span></code></a> reuses the compiled model via <a class="reference internal" href="api/generated/sdm.models.ECOC.html#sdm.models.ECOC" title="sdm.models.ECOC"><code class="xref py py-class docutils literal notranslate"><span class="pre">ECOC</span></code></a>, whereas <a class="reference internal" href="api/generated/sdm.models.TabICLv2.html#sdm.models.TabICLv2" title="sdm.models.TabICLv2"><code class="xref py py-class docutils literal notranslate"><span class="pre">TabICLv2</span></code></a> and <a class="reference internal" href="api/generated/sdm.models.KumoRelational.html#sdm.models.KumoRelational" title="sdm.models.KumoRelational"><code class="xref py py-class docutils literal notranslate"><span class="pre">KumoRelational</span></code></a> run hierarchical classification uncompiled (<a class="reference internal" href="api/generated/sdm.models.TabFM.html#sdm.models.TabFM" title="sdm.models.TabFM"><code class="xref py py-class docutils literal notranslate"><span class="pre">TabFM</span></code></a> supports at most 10 classes).</p>
+</section>
+<section id="warm-up">
+<h3>Warm-Up<a class="headerlink" href="#warm-up" title="Link to this heading">#</a></h3>
+<p>The first prediction compiles the model, which takes from seconds to minutes.
+A later prediction only compiles again when it differs in more than the numbers of rows, columns, or estimator batch size:</p>
+<ul class="simple">
+<li><p><strong>Another task:</strong> classification and regression each have their own model.</p></li>
+<li><p><strong>Unstacked vs. batched estimators:</strong> <code class="docutils literal notranslate"><span class="pre">estimator_batch_size=1</span></code> passes unstacked 2D tables, whereas <code class="docutils literal notranslate"><span class="pre">estimator_batch_size</span> <span class="pre">&gt;</span> <span class="pre">1</span></code> stacks estimators into 3D batches, so the two compile separately (any batched sizes <code class="docutils literal notranslate"><span class="pre">&gt;=</span> <span class="pre">2</span></code> share one compiled model).</p></li>
+<li><p><strong>One column or none:</strong> PyTorch compiles separate code for sizes of zero and one even when a dimension is dynamic; see <a class="reference external" href="https://docs.pytorch.org/docs/stable/user_guide/torch_compiler/compile/dynamic_shapes_zero_one_specialization.html">The Zero-One Specialization Problem</a>. Tables of two or more columns share one compiled model, and single-row queries are padded internally so queries of any positive row count share one compiled model.</p></li>
+</ul>
+<p>To keep compilation out of the predictions that matter, run each such case once beforehand on any table.
+Compiled code is tuned for the sizes it was compiled with, so warm up with a query of a realistic number of rows.</p>
+<p>The <a class="reference external" href="https://github.com/NVIDIA/structured-data-models/tree/main/benchmark">benchmarks</a> warm up in this way when run with <code class="docutils literal notranslate"><span class="pre">--compile</span></code>.</p>
+</section>
+<section id="configuration">
+<h3>Configuration<a class="headerlink" href="#configuration" title="Link to this heading">#</a></h3>
+<p>Pass any <a class="reference external" href="https://docs.pytorch.org/docs/stable/generated/torch.compile.html#torch.compile" title="(in PyTorch v2.15)"><code class="xref py py-func docutils literal notranslate"><span class="pre">torch.compile()</span></code></a> keyword arguments (<em>e.g.</em>, <code class="docutils literal notranslate"><span class="pre">mode</span></code>, <code class="docutils literal notranslate"><span class="pre">backend</span></code>, or <code class="docutils literal notranslate"><span class="pre">options</span></code>) directly to <code class="docutils literal notranslate"><span class="pre">model.compile()</span></code>:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="n">model</span> <span class="o">=</span> <span class="n">sdm</span><span class="o">.</span><span class="n">models</span><span class="o">.</span><span class="n">KumoTabular</span><span class="p">(</span><span class="n">device</span><span class="o">=</span><span class="s2">"cuda"</span><span class="p">)</span>
+</span><span data-line="2"><span class="n">model</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="n">mode</span><span class="o">=</span><span class="s2">"max-autotune-no-cudagraphs"</span><span class="p">)</span>
+</span></pre></div>
+</div>
+<p>By default, SDM passes <code class="docutils literal notranslate"><span class="pre">dynamic=False</span></code> (so only the marked row, column, and estimator batch dimensions are dynamic), <code class="docutils literal notranslate"><span class="pre">isolate_recompiles=True</span></code>, and—when using the default Inductor backend without an explicit <code class="docutils literal notranslate"><span class="pre">mode</span></code>—<code class="docutils literal notranslate"><span class="pre">options={&quot;allow_buffer_reuse&quot;:</span> <span class="pre">False}</span></code>.</p>
+</section>
+</section>
+</section>
+
+        </article><button class="back-to-top" type="button">
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+    <path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8v12z"></path>
+  </svg>
+  <span>Back to top</span>
+</button><div class="navigation flex print:hidden"><div class="navigation-prev">
+    <a href="explain.html">
+      <i class="i-lucide chevron-left"></i>
+      <div class="page-info">
+        <span>Previous</span><div class="title">Explainability</div></div>
+    </a>
+  </div><div class="navigation-next">
+    <a href="nim.html">
+      <div class="page-info">
+        <span>Next</span>
+        <div class="title">NIM Inference</div>
+      </div>
+      <i class="i-lucide chevron-right"></i>
+    </a>
+  </div></div></div>
+    </div>
+  </main>
+</div>
+
+      <script src="_static/documentation_options.js?v=42099295"></script>
+      <script src="_static/doctools.js?v=fd6eb6e6"></script>
+      <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+      <script src="_static/clipboard.min.js?v=a7894cd8"></script>
+      <script src="_static/copybutton.js?v=ccdb6887"></script>
+      <script src="_static/shibuya.js?v=50760d75"></script>
+      <script defer="defer" src="https://cdn.jsdelivr.net/npm/mathjax@4/tex-mml-chtml.js"></script></body>
+</html>

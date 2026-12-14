@@ -146,6 +146,8 @@ data-aria-dark="Switch to auto color mode">
 </li>
       <li><a href="api/generated/sdm.nn.Attention.html#sdm.nn.Attention">Attention (class in sdm.nn)</a>
 </li>
+      <li><a href="api/internal/attention_backend.html#sdm.nn.attention_backend.AttentionBackend">AttentionBackend (class in sdm.nn.attention_backend)</a>
+</li>
       <li><a href="api/generated/sdm.processing.output.AverageEstimators.html#sdm.processing.output.AverageEstimators">AverageEstimators (class in sdm.processing.output)</a>
 </li>
   </ul></td>
@@ -346,6 +348,8 @@ data-aria-dark="Switch to auto color mode">
 </li>
       <li><a href="api/generated/sdm.processing.ensemble.EnsembleProcessor.html#sdm.processing.ensemble.EnsembleProcessor.fit_transform_ensemble">fit_transform_ensemble() (sdm.processing.ensemble.EnsembleProcessor method)</a>
 </li>
+      <li><a href="api/internal/attention_backend.html#sdm.nn.attention_backend.FlashAttention3Backend">FlashAttention3Backend (class in sdm.nn.attention_backend)</a>
+</li>
       <li><a href="api/generated/sdm.processing.numerical.FlipSign.html#sdm.processing.numerical.FlipSign">FlipSign (class in sdm.processing.numerical)</a>
 </li>
       <li><a href="api/generated/sdm.models.ECOC.html#sdm.models.ECOC.forward">forward() (sdm.models.ECOC method)</a>
@@ -356,6 +360,8 @@ data-aria-dark="Switch to auto color mode">
         <li><a href="api/generated/sdm.models.KumoAnomaly.html#sdm.models.KumoAnomaly.forward">(sdm.models.KumoAnomaly method)</a>
 </li>
         <li><a href="api/generated/sdm.nn.Attention.html#sdm.nn.Attention.forward">(sdm.nn.Attention method)</a>
+</li>
+        <li><a href="api/internal/attention_backend.html#sdm.nn.attention_backend.AttentionBackend.forward">(sdm.nn.attention_backend.AttentionBackend method)</a>
 </li>
         <li><a href="api/generated/sdm.nn.InducedTransformerBlock.html#sdm.nn.InducedTransformerBlock.forward">(sdm.nn.InducedTransformerBlock method)</a>
 </li>
@@ -398,6 +404,10 @@ data-aria-dark="Switch to auto color mode">
       </ul></li>
   </ul></td>
   <td style="width: 33%; vertical-align: top;"><ul>
+      <li><a href="api/internal/attention_backend.html#sdm.nn.attention_backend.FP8AttentionBackend">FP8AttentionBackend (class in sdm.nn.attention_backend)</a>
+</li>
+      <li><a href="api/internal/attention_backend.html#sdm.nn.attention_backend.FP8QueryScaleAttentionBackend">FP8QueryScaleAttentionBackend (class in sdm.nn.attention_backend)</a>
+</li>
       <li><a href="api/internal/cache.html#sdm.cache.Cache.freeze">freeze() (sdm.cache.Cache method)</a>
 </li>
       <li><a href="api/generated/sdm.tensor.CategoricalTensor.html#sdm.tensor.CategoricalTensor.from_arrow">from_arrow() (sdm.tensor.CategoricalTensor class method)</a>
@@ -445,7 +455,11 @@ data-aria-dark="Switch to auto color mode">
       <li><a href="api/generated/sdm.tensor.TableTensor.html#sdm.tensor.TableTensor.from_pandas">from_pandas() (sdm.tensor.TableTensor class method)</a>
 </li>
       <li><a href="api/internal/kv_cache_entry.html#sdm.cache.KVCacheFormat.from_registry">from_registry() (sdm.cache.KVCacheFormat static method)</a>
+
+      <ul>
+        <li><a href="api/internal/attention_backend.html#sdm.nn.attention_backend.AttentionBackend.from_registry">(sdm.nn.attention_backend.AttentionBackend static method)</a>
 </li>
+      </ul></li>
       <li><a href="api/generated/sdm.Task.html#sdm.Task.from_stype">from_stype() (sdm.Task class method)</a>
 </li>
       <li><a href="api/internal/ensemble_table.html#sdm.EnsembleTable.from_table">from_table() (sdm.EnsembleTable class method)</a>
@@ -588,13 +602,15 @@ data-aria-dark="Switch to auto color mode">
 </li>
       <li><a href="api/generated/sdm.models.KumoForecast.html#sdm.models.KumoForecast">KumoForecast (class in sdm.models)</a>
 </li>
-  </ul></td>
-  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/generated/sdm.models.KumoLabsTLP.html#sdm.models.KumoLabsTLP">KumoLabsTLP (class in sdm.models)</a>
 </li>
+  </ul></td>
+  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/generated/sdm.models.KumoRelational.html#sdm.models.KumoRelational">KumoRelational (class in sdm.models)</a>
 </li>
       <li><a href="api/generated/sdm.models.KumoTabular.html#sdm.models.KumoTabular">KumoTabular (class in sdm.models)</a>
+</li>
+      <li><a href="api/internal/attention_backend.html#sdm.nn.attention_backend.AttentionBackend.kv_cache_format">kv_cache_format (sdm.nn.attention_backend.AttentionBackend attribute)</a>
 </li>
       <li><a href="api/internal/kv_cache_entry.html#sdm.cache.KVCacheEntry">KVCacheEntry (class in sdm.cache)</a>
 </li>
@@ -607,13 +623,17 @@ data-aria-dark="Switch to auto color mode">
 <table style="width: 100%" class="indextable genindextable"><tr>
   <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/internal/kv_cache_entry.html#sdm.cache.KVCacheFormat.list_registry">list_registry() (sdm.cache.KVCacheFormat static method)</a>
+
+      <ul>
+        <li><a href="api/internal/attention_backend.html#sdm.nn.attention_backend.AttentionBackend.list_registry">(sdm.nn.attention_backend.AttentionBackend static method)</a>
 </li>
+      </ul></li>
       <li><a href="api/generated/sdm.explain.LOCOExplainer.html#sdm.explain.LOCOExplainer">LOCOExplainer (class in sdm.explain)</a>
-</li>
-      <li><a href="api/generated/sdm.prior.log_abs.html#sdm.prior.log_abs">log_abs() (in module sdm.prior)</a>
 </li>
   </ul></td>
   <td style="width: 33%; vertical-align: top;"><ul>
+      <li><a href="api/generated/sdm.prior.log_abs.html#sdm.prior.log_abs">log_abs() (in module sdm.prior)</a>
+</li>
       <li><a href="api/generated/sdm.nn.LogScale.html#sdm.nn.LogScale">LogScale (class in sdm.nn)</a>
 </li>
       <li><a href="api/generated/sdm.prior.LogUniform.html#sdm.prior.LogUniform">LogUniform (class in sdm.prior)</a>
@@ -829,7 +849,11 @@ data-aria-dark="Switch to auto color mode">
       <li><a href="api/generated/sdm.prior.ReduceParentMerger.html#sdm.prior.ReduceParentMerger">ReduceParentMerger (class in sdm.prior)</a>
 </li>
       <li><a href="api/internal/kv_cache_entry.html#sdm.cache.KVCacheFormat.register">register() (sdm.cache.KVCacheFormat static method)</a>
+
+      <ul>
+        <li><a href="api/internal/attention_backend.html#sdm.nn.attention_backend.AttentionBackend.register">(sdm.nn.attention_backend.AttentionBackend static method)</a>
 </li>
+      </ul></li>
       <li><a href="api/generated/sdm.Task.html#sdm.Task.regression">regression (sdm.Task attribute)</a>
 </li>
       <li><a href="api/generated/sdm.prior.tabular.transform.RejectNonfinite.html#sdm.prior.tabular.transform.RejectNonfinite">RejectNonfinite (class in sdm.prior.tabular.transform)</a>
@@ -894,6 +918,8 @@ data-aria-dark="Switch to auto color mode">
 <h2 id="S">S</h2>
 <table style="width: 100%" class="indextable genindextable"><tr>
   <td style="width: 33%; vertical-align: top;"><ul>
+      <li><a href="api/internal/attention_backend.html#sdm.nn.attention_backend.SageAttentionBackend">SageAttentionBackend (class in sdm.nn.attention_backend)</a>
+</li>
       <li><a href="api/generated/sdm.explain.SaliencyExplainer.html#sdm.explain.SaliencyExplainer">SaliencyExplainer (class in sdm.explain)</a>
 </li>
       <li><a href="api/generated/sdm.prior.DAGSampler.html#sdm.prior.DAGSampler.sample">sample() (sdm.prior.DAGSampler method)</a>
@@ -1024,6 +1050,8 @@ data-aria-dark="Switch to auto color mode">
 </li>
       <li><a href="api/generated/sdm.models.ICLModel.html#sdm.models.ICLModel.supported_tasks">supported_tasks (sdm.models.ICLModel attribute)</a>
 </li>
+      <li><a href="api/internal/attention_backend.html#sdm.nn.attention_backend.AttentionBackend.supports">supports() (sdm.nn.attention_backend.AttentionBackend method)</a>
+</li>
       <li><a href="api/generated/sdm.models.ICLModel.html#sdm.models.ICLModel.supports_context_only_columns">supports_context_only_columns (sdm.models.ICLModel attribute)</a>
 </li>
       <li><a href="api/generated/sdm.models.ICLModel.html#sdm.models.ICLModel.supports_multi_target">supports_multi_target (sdm.models.ICLModel attribute)</a>
@@ -1126,6 +1154,8 @@ data-aria-dark="Switch to auto color mode">
 </li>
       <li><a href="api/generated/sdm.prior.DAG.html#sdm.prior.DAG.topological_order">topological_order (sdm.prior.DAG property)</a>
 </li>
+      <li><a href="api/internal/attention_backend.html#sdm.nn.attention_backend.TorchAttentionBackend">TorchAttentionBackend (class in sdm.nn.attention_backend)</a>
+</li>
       <li><a href="api/generated/sdm.processing.base.Processor.html#sdm.processing.base.Processor.transform">transform() (sdm.processing.base.Processor method)</a>
 </li>
       <li><a href="api/generated/sdm.processing.ensemble.EnsembleProcessor.html#sdm.processing.ensemble.EnsembleProcessor.transform_ensemble">transform_ensemble() (sdm.processing.ensemble.EnsembleProcessor method)</a>
@@ -1147,6 +1177,8 @@ data-aria-dark="Switch to auto color mode">
       <li><a href="api/generated/sdm.prior.UniformRootSampler.html#sdm.prior.UniformRootSampler">UniformRootSampler (class in sdm.prior)</a>
 </li>
       <li><a href="api/generated/sdm.prior.unit_indicator.html#sdm.prior.unit_indicator">unit_indicator() (in module sdm.prior)</a>
+</li>
+      <li><a href="api/internal/attention_backend.html#sdm.nn.attention_backend.AttentionBackend.use_query_scale">use_query_scale (sdm.nn.attention_backend.AttentionBackend attribute)</a>
 </li>
   </ul></td>
 </tr></table>
@@ -1187,7 +1219,7 @@ data-aria-dark="Switch to auto color mode">
       
     </main>
   </div>
-      <script src="_static/documentation_options.js?v=8a15e0aa"></script>
+      <script src="_static/documentation_options.js?v=42099295"></script>
       <script src="_static/doctools.js?v=fd6eb6e6"></script>
       <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
       <script src="_static/clipboard.min.js?v=a7894cd8"></script>

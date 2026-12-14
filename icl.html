@@ -74,6 +74,7 @@ data-aria-dark="Switch to auto color mode">
 <li class="toctree-l1"><a class="reference internal" href="nanotabicl.html">NanoTabICL</a></li>
 <li class="toctree-l1"><a class="reference internal" href="finetuning.html">Fine-Tuning</a></li>
 <li class="toctree-l1"><a class="reference internal" href="explain.html">Explainability</a></li>
+<li class="toctree-l1"><a class="reference internal" href="acceleration.html">Accelerating Inference</a></li>
 <li class="toctree-l1"><a class="reference internal" href="nim.html">NIM Inference</a></li>
 </ul>
 <p class="caption" role="heading" aria-level="3"><span class="caption-text">API</span></p>
@@ -312,9 +313,9 @@ data-aria-dark="Switch to auto color mode">
       <i class="i-lucide close"></i>
     </button>
     <div class="sy-scrollbar sy-rside-inner px-6 xl:top-16 xl:sticky xl:pl-0 pt-6 pb-4"><div class="localtoc"><h3>On this page</h3><ul>
-<li><a class="reference internal" href="#the-icl-interface">The ICL Interface</a></li>
+<li><a class="reference internal" href="#icl-interface">The ICL Interface</a></li>
 <li><a class="reference internal" href="#model-concepts">Model Concepts</a></li>
-<li><a class="reference internal" href="#ensembling">Ensembling</a></li>
+<li><a class="reference internal" href="#icl-ensembling">Ensembling</a></li>
 <li><a class="reference internal" href="#autocasting">Autocasting</a></li>
 <li><a class="reference internal" href="#context-selection">Context Selection</a></li>
 <li><a class="reference internal" href="#embeddings">Embeddings</a></li>
@@ -367,8 +368,8 @@ The <code class="docutils literal notranslate"><span class="pre">structured-data
 <a class="reference internal image-reference" href="_images/pipeline_dark.svg"><img alt="_images/pipeline_dark.svg" src="_images/pipeline_dark.svg" style="width: 100%;" />
 </a>
 </figure>
-<section id="the-icl-interface">
-<h2>The ICL Interface<a class="headerlink" href="#the-icl-interface" title="Link to this heading">#</a></h2>
+<section id="icl-interface">
+<span id="the-icl-interface"></span><h2>The ICL Interface<a class="headerlink" href="#icl-interface" title="Link to this heading">#</a></h2>
 <p>An in-context learning task is described by <strong>context features</strong>, <strong>context targets</strong>, and <strong>query features</strong>, while model-specific details are handled by the model implementation and its preprocessing and postprocessing <a class="reference internal" href="api/generated/sdm.processing.recipe.Recipe.html#sdm.processing.recipe.Recipe" title="sdm.processing.recipe.Recipe"><code class="xref py py-class docutils literal notranslate"><span class="pre">Recipe</span></code></a>.
 As a result, single-table and multi-table models can share the same prediction workflow while consuming different forms of context.</p>
 <p>Specifically, an in-context learning task has three core inputs, as defined in the <a class="reference internal" href="api/generated/sdm.models.ICLModel.html#sdm.models.ICLModel" title="sdm.models.ICLModel"><code class="xref py py-class docutils literal notranslate"><span class="pre">ICLModel</span></code></a> base class:</p>
@@ -437,8 +438,8 @@ For example, <a class="reference internal" href="api/generated/sdm.models.TabICL
 <p>Since predictions are returned as a <a class="reference internal" href="api/generated/sdm.tensor.TableTensor.html#sdm.tensor.TableTensor" title="sdm.tensor.TableTensor"><code class="xref py py-class docutils literal notranslate"><span class="pre">TableTensor</span></code></a>, you can zero-copy them to <a class="reference external" href="https://pandas.pydata.org/docs"><code class="docutils literal notranslate"><span class="pre">pandas</span></code></a>, <a class="reference external" href="https://arrow.apache.org/docs"><code class="docutils literal notranslate"><span class="pre">arrow</span></code></a>, or <a class="reference external" href="https://docs.rapids.ai/api/cudf"><code class="docutils literal notranslate"><span class="pre">cudf</span></code></a> via <a class="reference internal" href="api/generated/sdm.tensor.TableTensor.html#sdm.tensor.TableTensor.to_pandas" title="sdm.tensor.TableTensor.to_pandas"><code class="xref py py-meth docutils literal notranslate"><span class="pre">to_pandas()</span></code></a>, <a class="reference internal" href="api/generated/sdm.tensor.TableTensor.html#sdm.tensor.TableTensor.to_arrow" title="sdm.tensor.TableTensor.to_arrow"><code class="xref py py-meth docutils literal notranslate"><span class="pre">to_arrow()</span></code></a>, and <a class="reference internal" href="api/generated/sdm.tensor.TableTensor.html#sdm.tensor.TableTensor.to_cudf" title="sdm.tensor.TableTensor.to_cudf"><code class="xref py py-meth docutils literal notranslate"><span class="pre">to_cudf()</span></code></a> for further downstream processing.</p>
 <p>In order to simplify metric calculation (<em>e.g.</em>, via <a class="reference external" href="https://lightning.ai/docs/torchmetrics"><code class="docutils literal notranslate"><span class="pre">torchmetrics</span></code></a>), we provide helper functions in the <a class="reference internal" href="api/evaluation.html"><span class="doc std std-doc"><code class="docutils literal notranslate"><span class="pre">sdm.evaluation</span></code></span></a> package to convert target columns to class indices and align prediction columns to them (see <a class="reference internal" href="api/generated/sdm.evaluation.to_class_indices.html#sdm.evaluation.to_class_indices" title="sdm.evaluation.to_class_indices"><code class="xref py py-func docutils literal notranslate"><span class="pre">to_class_indices()</span></code></a> and <a class="reference internal" href="api/generated/sdm.evaluation.to_binary_class.html#sdm.evaluation.to_binary_class" title="sdm.evaluation.to_binary_class"><code class="xref py py-func docutils literal notranslate"><span class="pre">to_binary_class()</span></code></a>).</p>
 </section>
-<section id="ensembling">
-<h2>Ensembling<a class="headerlink" href="#ensembling" title="Link to this heading">#</a></h2>
+<section id="icl-ensembling">
+<span id="ensembling"></span><h2>Ensembling<a class="headerlink" href="#icl-ensembling" title="Link to this heading">#</a></h2>
 <p>The interface of an <a class="reference internal" href="api/generated/sdm.models.ICLModel.html#sdm.models.ICLModel" title="sdm.models.ICLModel"><code class="xref py py-class docutils literal notranslate"><span class="pre">ICLModel</span></code></a> additionally supports estimator ensembling through the <code class="docutils literal notranslate"><span class="pre">num_estimators</span></code> argument in <a class="reference internal" href="api/generated/sdm.models.ICLModel.html#sdm.models.ICLModel.forward" title="sdm.models.ICLModel.forward"><code class="xref py py-meth docutils literal notranslate"><span class="pre">forward()</span></code></a> and <a class="reference internal" href="api/generated/sdm.models.ICLModel.html#sdm.models.ICLModel.fit" title="sdm.models.ICLModel.fit"><code class="xref py py-meth docutils literal notranslate"><span class="pre">fit()</span></code></a>.
 When a recipe contains stochastic processors, such as <a class="reference internal" href="api/generated/sdm.processing.common.ShuffleColumns.html#sdm.processing.common.ShuffleColumns" title="sdm.processing.common.ShuffleColumns"><code class="xref py py-class docutils literal notranslate"><span class="pre">ShuffleColumns</span></code></a>, preprocessing produces different transformed views of the same task, and model outputs on these views are stacked for postprocessing.</p>
 <p>Beyond stochastic processors, ensembling can also provide distinct in-context examples per estimator.
@@ -643,7 +644,7 @@ Given rows from <code class="docutils literal notranslate"><span class="pre">x_c
   </main>
 </div>
 
-      <script src="_static/documentation_options.js?v=8a15e0aa"></script>
+      <script src="_static/documentation_options.js?v=42099295"></script>
       <script src="_static/doctools.js?v=fd6eb6e6"></script>
       <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
       <script src="_static/clipboard.min.js?v=a7894cd8"></script>
