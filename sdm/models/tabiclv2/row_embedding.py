@@ -7,17 +7,24 @@
 # ruff: noqa: D101, D102
 
 import math
-from typing import Any, Literal, cast
+from collections.abc import Sequence
+from functools import partial
+from typing import Any, cast
 
 import torch
 from torch import Tensor
 from torch.nn import Embedding, LayerNorm, ModuleList, Parameter
 
 from sdm.cache import Cache, KVCacheEntry
-from sdm.models._token_buffer import TokenBuffer, run_column_layers
+from sdm.models._offload import (
+    _ColumnStep,
+    _HostWorkspace,
+    _RowStep,
+    run_passes,
+)
 from sdm.models.tabiclv2.block import TabICLv2TransformerBlock
 from sdm.nn import InducedTransformerBlock, RotaryEmbedding
-from sdm.nn.attention_backend import AttentionBackend
+from sdm.nn.attention_backend import AttentionBackend, _output_dtype
 from sdm.nn.linear import Linear
 
 
@@ -110,41 +117,21 @@ class RowEmbedding(torch.nn.Module):
         num_classes: int | None = None,
         cache: Cache | None = None,
         generator: torch.Generator | None = None,
-        offload: Literal["cpu"] | None = None,
+        workspace: _HostWorkspace | None = None,
     ) -> Tensor:  # [..., R, K * D]
-        if offload is not None and train_mask is not None:
+        if workspace is not None and train_mask is not None:
             raise ValueError("'offload' does not support 'train_mask'")
 
         *B, R, C = x.size()
         R_train = y.size(-1)
         G, D = self.lin.in_features, self.lin.out_features
         K = self.readout_token.size(-2)
+        train_mask: Any = slice(R_train) if train_mask is None else train_mask
 
         # Feature grouping: gather G columns into each token.
         shift = 2 ** torch.arange(G, device=x.device)
         index = torch.arange(C, device=x.device)
         index = (index.view(C, 1) + shift.view(1, G)) % C  # [C, G]
-
-        # Context rows each column layer attends to:
-        key_rows: list[Any] = []
-        if cache is None or not cache.is_replaying:
-            rows = slice(R_train) if train_mask is None else train_mask
-            for _ in self.col_layers:
-                if max_keys is None or R_train <= max_keys:
-                    key_rows.append(rows)
-                    continue
-                perm = torch.randperm(
-                    R_train,
-                    device=x.device,
-                    generator=generator,
-                )[:max_keys]
-                key_rows.append(
-                    perm
-                    if train_mask is None
-                    else train_mask.nonzero().squeeze(-1)[perm]
-                )
-        else:
-            key_rows = [None] * len(self.col_layers)
 
         num_digits = 1
         if (
@@ -157,126 +144,85 @@ class RowEmbedding(torch.nn.Module):
             if y.numel() > 0:
                 y = _mixed_radix_digits(y, bases)  # [F, ..., R_train]
 
-        y_emb: Tensor | None = None  # [..., R_train, D]
-        if y.numel() > 0:
-            if self.y_emb is not None:
-                y_emb = self.y_emb(y)
-            else:
-                assert self.y_lin is not None
-                y_emb = self.y_lin(y.unsqueeze(-1))
-
-        if torch.is_grad_enabled():
-            if offload is not None:
-                raise RuntimeError(
-                    "'offload' is only supported when gradients are disabled"
-                )
-            return self._forward_autograd(
-                x=x[..., index],
-                y_emb=y_emb,
-                train_mask=slice(R_train)
-                if train_mask is None
-                else train_mask,
+        if workspace is not None and x.numel() and y.numel():
+            key_rows = None
+            if max_keys is not None and R_train > max_keys:
+                if num_digits > 1:
+                    raise ValueError(
+                        "'offload' with 'max_keys' requires no more target "
+                        "classes than the model predicts natively"
+                    )
+                key_rows = [
+                    torch.randperm(
+                        R_train, device=x.device, generator=generator
+                    )[:max_keys]
+                    for _ in self.col_layers
+                ]
+            out = self._forward_offload(
+                x=x,
+                y=y,
+                group=index,
                 key_rows=key_rows,
                 num_digits=num_digits,
                 cache=cache,
+                workspace=workspace,
             )
+            return self.norm(out).view(*B, R, K * D)
 
-        buffer = TokenBuffer(
-            ((num_digits,) if num_digits > 1 else ()) + (*B, R, K + C, D),
-            dtype=torch.get_autocast_dtype(x.device.type)
-            if torch.is_autocast_enabled(x.device.type)
-            else x.dtype,
-            device=x.device,
-            offload=offload,
-        )
+        x = x[..., index]  # [..., R, C, G]
 
-        def embed(cells: Tensor, columns: slice) -> None:  # [..., N, R, D]
-            group = index[columns.start - K : columns.stop - K]  # [N, G]
-            group = x[..., group].transpose(-2, -3).contiguous()
+        buffer: Tensor | None = None
+        if torch.is_grad_enabled():
+            x = self.lin(x)  # [..., R, C, D]
             if num_digits > 1:
-                self.lin(group, out=cells[0])
-                cells[1:] = cells[:1]
-            else:
-                self.lin(group, out=cells)
-            if y_emb is None:
-                return
-            rows = slice(R_train) if train_mask is None else train_mask
-            cells[..., rows, :] += y_emb.unsqueeze(-3).to(cells.dtype)
-
-        with buffer:
-            run_column_layers(
-                buffer,
-                [
-                    (f"row_embedding.col_layer{i}", col_layer)
-                    for i, col_layer in enumerate(self.col_layers)
-                ],
-                tokens=slice(K, K + C),
-                key_rows=key_rows,
-                cache=cache,
-                embed=embed,
+                if y.numel() > 0:
+                    x = x.repeat(num_digits, *(1,) * x.dim())
+                else:
+                    x = x.expand(num_digits, *x.size())
+        else:
+            buffer = torch.empty(
+                ((num_digits,) if num_digits > 1 else ())
+                + (*x.size()[:-3], R, K + C, D),
+                device=x.device,
+                dtype=torch.get_autocast_dtype(x.device.type)
+                if torch.is_autocast_enabled(x.device.type)
+                else x.dtype,
             )
-            y_emb = None
-
-        if num_digits > 1:  # Average over mixed-radix digits.
-            buffer = TokenBuffer.from_tensor(buffer.tensor.mean(dim=0))
-
-        with buffer:
-            readout = buffer.readout(K)  # [..., R, K, D]
-
-            def update(
-                tokens: Tensor,  # [..., N, K + C, D]
-                rows: slice,
-            ) -> None:
-                tokens[..., :K, :] = self.readout_token.to(tokens.dtype)
-                for i, row_layer in enumerate(self.row_layers):
-                    last = i == len(self.row_layers) - 1
-                    row_layer(
-                        query=tokens[..., :K, :] if last else tokens,
-                        key_value=tokens,  # [..., N, K + C, D]
-                        batch_size_limit="auto",
-                        out=readout[..., rows, :, :] if last else tokens,
-                    )
-
-            buffer.rows(update, store=False)
-
-        return self.norm(readout).view(*B, R, K * D)  # [..., R, K * D]
-
-    def _forward_autograd(
-        self,
-        x: Tensor,  # [..., R, C, G]
-        y_emb: Tensor | None,  # [..., R_train, D]
-        *,
-        train_mask: Any,
-        key_rows: list[Any],
-        num_digits: int,
-        cache: Cache | None,
-    ) -> Tensor:  # [..., R, K * D]
-        *B, R, _, _ = x.size()
-        D = self.lin.out_features
-        K = self.readout_token.size(-2)
-
-        x = self.lin(x)  # [..., R, C, D]
-        if num_digits > 1:
-            if y_emb is not None:
-                x = x.repeat(num_digits, *(1,) * x.dim())
+            if num_digits > 1:
+                self.lin(x, out=buffer[0, ..., K:, :])
+                buffer[1:, ..., K:, :] = buffer[:1, ..., K:, :]
+                x = buffer[..., K:, :]
             else:
-                x = x.expand(num_digits, *x.size())
+                x = self.lin(x, out=buffer[..., K:, :])  # [..., R, C, D]
 
-        if y_emb is not None:
-            x[..., train_mask, :, :] += y_emb.unsqueeze(-2).to(x.dtype)
+        if y.numel() > 0:
+            y_emb = self._embed_labels(y)  # [..., R_train, 1, D]
+            x[..., train_mask, :, :] += y_emb.to(x.dtype)
 
         # Column-wise induced set attention (B * C as the batch axis).
         x = x.transpose(-2, -3)  # [..., C, R, D]
-        for i, (col_layer, rows) in enumerate(zip(self.col_layers, key_rows)):
+        for i, col_layer in enumerate(self.col_layers):
             key = f"row_embedding.col_layer{i}"
+            if cache is not None and cache.is_replaying:
+                key_value = cast(KVCacheEntry, cache[key])
+            else:
+                key_value = x[..., train_mask, :]
+                if max_keys is not None and key_value.size(-2) > max_keys:
+                    index = torch.randperm(
+                        key_value.size(-2),
+                        device=key_value.device,
+                        generator=generator,
+                    )[:max_keys]
+                    key_value = key_value[..., index, :]
+
             result = col_layer(
                 query=x,  # [..., C, R, D]
-                key_value=cast(KVCacheEntry, cache[key])
-                if cache is not None and cache.is_replaying
-                else x[..., rows, :],  # [..., C, R_train, D]
+                key_value=key_value,  # [..., C, R_train, D]
                 return_key_value=cache is not None and cache.is_recording,
                 batch_size_limit="auto",
+                out=None if torch.is_grad_enabled() else x,
             )  # [..., C, R, D]
+            del key_value
 
             if cache is not None and cache.is_recording:
                 x, entry = result
@@ -290,13 +236,21 @@ class RowEmbedding(torch.nn.Module):
         x = x.transpose(-2, -3)  # [..., R, C, D]
 
         if num_digits > 1:  # Average over mixed-radix digits.
-            x = x.mean(dim=0)  # [..., R, C, D]
+            if buffer is not None:
+                buffer = buffer.mean(dim=0)  #  [..., R, K + C, D]
+            else:
+                x = x.mean(dim=0)  # [..., R, C, D]
 
         # Prepend readout tokens before row-wise attention.
         readout_token = self.readout_token.to(x.dtype)
         readout_token = readout_token.view(*(1,) * len(B), 1, K, D)
         readout_token = readout_token.expand(*B, R, K, D)
-        x = torch.cat([readout_token, x], dim=-2)  # [..., R, K + C, D]
+
+        if buffer is not None:
+            buffer[..., :, :K, :] = readout_token
+            x = buffer
+        else:
+            x = torch.cat([readout_token, x], dim=-2)  # [..., R, K + C, D]
 
         # Row-wise attention (B * R as the batch axis).
         for i, row_layer in enumerate(self.row_layers):
@@ -304,9 +258,123 @@ class RowEmbedding(torch.nn.Module):
                 query=x[..., :K, :] if i == len(self.row_layers) - 1 else x,
                 key_value=x,  # [..., R, K + C, D]
                 batch_size_limit="auto",
+                out=None
+                if torch.is_grad_enabled()
+                else x[..., :K, :]
+                if i == len(self.row_layers) - 1
+                else x,
             )  # [..., R, K + C, D] or [..., R, K, D]
 
         return self.norm(x).view(*B, R, K * D)  # [..., R, K * D]
+
+    def _embed_labels(
+        self,
+        y: Tensor,  # [..., R_train]
+    ) -> Tensor:  # [..., R_train, 1, D]
+        if self.y_emb is not None:
+            return self.y_emb(y).unsqueeze(-2)
+        assert self.y_lin is not None
+        return self.y_lin(y.unsqueeze(-1)).unsqueeze(-2)
+
+    def _forward_offload(
+        self,
+        x: Tensor,  # [..., R, C]
+        y: Tensor,  # [..., R_train] or [F, ..., R_train]
+        group: Tensor,  # [C, G]
+        key_rows: list[Tensor] | None,
+        num_digits: int,
+        cache: Cache | None,
+        workspace: _HostWorkspace,
+    ) -> Tensor:  # [..., R, K, D]
+        *B, R, C = x.size()
+        R_train = y.size(-1)
+        F = num_digits
+        K = self.readout_token.size(-2)
+        D = self.lin.out_features
+        L = len(self.row_layers)
+        readout = x.new_empty((*B, R, K, D), dtype=_output_dtype(x))
+        if F == 1:
+            y = y.unsqueeze(0)  # [F, ..., R_train]
+
+        def embed(
+            index: tuple[int, ...],
+            rows: slice,
+            tokens: Tensor,
+            columns: slice = slice(None),
+        ) -> None:
+            if columns.start is None:
+                tokens = tokens.view(-1, F, K + C, D)[:, :, K:, :]
+                self.lin(x[index][rows][..., group], out=tokens[:, 0])
+                if F > 1:
+                    tokens[:, 1:] = tokens[:, :1]
+            else:
+                # Project in the chunk's column-major order [N, R, D].
+                cells = x[index][rows][..., group[columns]]
+                self.lin(
+                    cells.transpose(0, 1).contiguous(),
+                    out=tokens.transpose(0, 1),
+                )
+                tokens = tokens.unsqueeze(1)
+            if rows.start < R_train:
+                y_emb = self._embed_labels(y[(slice(None), *index, rows)])
+                tokens += y_emb.transpose(0, 1).to(tokens.dtype)
+
+        def readout_step(
+            index: tuple[int, ...],
+            rows: slice,
+            tokens: Tensor,
+        ) -> None:
+            tokens = tokens.view(-1, F, K + C, D)  # [N, F, K + C, D]
+            if F > 1:
+                tokens[:, 0, K:, :] = tokens[:, :, K:, :].mean(dim=1)
+            tokens[:, 0, :K, :] = self.readout_token.to(tokens.dtype)
+
+        def row_step(
+            i: int,
+            index: tuple[int, ...],
+            rows: slice,
+            tokens: Tensor,
+        ) -> None:
+            tokens = tokens.view(-1, F, K + C, D)[:, 0]  # [N, K + C, D]
+            last = i == L - 1
+            self.row_layers[i](
+                query=tokens[:, :K, :] if last else tokens,
+                key_value=tokens,
+                batch_size_limit="auto",
+                out=readout[index][rows] if last else tokens,
+            )
+
+        col_layers = cast(Sequence[InducedTransformerBlock], self.col_layers)
+        program: list[_RowStep | _ColumnStep] = [embed]
+        program += [(col_layer, slice(K, None)) for col_layer in col_layers]
+        program += [readout_step, *(partial(row_step, i) for i in range(L))]
+
+        entries = run_passes(
+            program=program,
+            embed_columns=embed if F == 1 else None,
+            key_rows=key_rows,
+            batch_shape=tuple(B),
+            rows=R,
+            context_rows=R_train,
+            row_shape=(K + C, D) if F == 1 else (F, K + C, D),
+            dtype=readout.dtype,
+            device=x.device,
+            workspace=workspace,
+            return_key_value=cache is not None and cache.is_recording,
+        )
+        if cache is not None and cache.is_recording:
+            for i, entry in enumerate(entries):
+                if F > 1:  # `[..., F, C, I, H, D]` -> `[F, ..., C, I, H, D]`
+                    entry = entry._apply_tensor(
+                        lambda t: t.movedim(len(B), 0).contiguous()
+                    )
+                # `[E, C, I, H, D]`
+                cache._record(
+                    f"row_embedding.col_layer{i}",
+                    entry,
+                    dims={-3: -5, -1: -4},
+                )
+        return readout
 
 
 def _mixed_radix_bases(num_classes: int, max_classes: int) -> list[int]:

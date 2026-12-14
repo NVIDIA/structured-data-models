@@ -86,7 +86,7 @@ class InducedTransformerBlock(torch.nn.Module):
         seqused_key_value: Tensor | None = None,
         attn_mask: Tensor | None = None,
         *,
-        return_key_value: Literal[True],
+        return_key_value: Literal[True, "temporary"],
         batch_size_limit: int | Literal["auto"] | None = None,
         out: Tensor | None = None,
     ) -> tuple[Tensor, KVCacheEntry]: ...
@@ -99,7 +99,7 @@ class InducedTransformerBlock(torch.nn.Module):
         seqused_key_value: Tensor | None = None,
         attn_mask: Tensor | None = None,
         *,
-        return_key_value: bool,
+        return_key_value: bool | Literal["temporary"],
         batch_size_limit: int | Literal["auto"] | None = None,
         out: Tensor | None = None,
     ) -> Tensor | tuple[Tensor, KVCacheEntry]: ...
@@ -111,7 +111,7 @@ class InducedTransformerBlock(torch.nn.Module):
         seqused_key_value: Tensor | None = None,  # [...]
         attn_mask: Tensor | None = None,  # [..., KV]
         *,
-        return_key_value: bool = False,
+        return_key_value: bool | Literal["temporary"] = False,
         batch_size_limit: int | Literal["auto"] | None = None,
         out: Tensor | None = None,
     ) -> Tensor | tuple[Tensor, KVCacheEntry]:  # [..., Q, C]
@@ -132,7 +132,8 @@ class InducedTransformerBlock(torch.nn.Module):
                 Entries set to ``True`` participate in attention.
             return_key_value: Whether to return the computed key and value
                 projections for the final attention site alongside the output.
-                The final attention backend selects the cache format.
+                The final attention backend selects the cache format. Use
+                ``"temporary"`` for unquantized projections in one pass.
             batch_size_limit: Maximum number of batch elements processed at
                 once.
             out: The output tensor.

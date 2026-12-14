@@ -490,6 +490,153 @@ def test_estimator_batching_many_classes(
     torch.testing.assert_close(actual.numerical, expected.numerical)
 
 
+def _offload_inputs(
+    num_classes: int,
+    device: torch.device,
+) -> tuple[TableTensor, TableTensor, TableTensor]:
+    x = torch.randn(31, 4, device=device)
+    x[[2, 27], [1, 3]] = torch.nan
+    x_context, x_query = TableTensor.from_tensor(x).split(24, dim=0)
+    if num_classes == 0:
+        y = torch.randn(24, 1, device=device)
+        return x_context, TableTensor.from_tensor(y), x_query
+    target = TableTensor(
+        columns={Stype.categorical: ("target",)},
+        categorical=CategoricalTensor(
+            code=torch.arange(24, device=device)
+            .remainder(num_classes)
+            .unsqueeze(-1),
+            categories=(torch.arange(num_classes, device=device),),
+        ),
+    )
+    return x_context, target, x_query
+
+
+def _fit_predict(
+    model: KumoTabular,
+    inputs: tuple[TableTensor, TableTensor, TableTensor],
+    offload: Literal["cpu"] | None,
+) -> TableTensor:
+    x_context, target, x_query = inputs
+    model.fit(
+        x=x_context,
+        y=target,
+        num_estimators=3,
+        estimator_batch_size=2,
+        generator=torch.Generator(x_query.device).manual_seed(0),
+        offload=offload,
+    )
+    return model.predict(x_query)
+
+
+def _forward(
+    model: KumoTabular,
+    inputs: tuple[TableTensor, TableTensor, TableTensor],
+    offload: Literal["cpu"] | None,
+) -> TableTensor:
+    x_context, target, x_query = inputs
+    return model(
+        x_context=x_context,
+        y_context=target,
+        x_query=x_query,
+        num_estimators=3,
+        estimator_batch_size=2,
+        generator=torch.Generator(x_query.device).manual_seed(0),
+        offload=offload,
+    )
+
+
+@onlyCUDA
+@pytest.mark.parametrize("num_classes", [0, 12])
+def test_offload(
+    num_classes: int,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("SDM_OFFLOAD_ROWS_PER_CHUNK", "2")
+    device = torch.device("cuda", torch.cuda.current_device())
+    task = "classification" if num_classes else "regression"
+    model = _build(task, "small").to(device)
+    inputs = _offload_inputs(num_classes, device=device)
+
+    for run in (_fit_predict, _forward):
+        expected = run(model, inputs, offload=None)
+        actual = run(model, inputs, offload="cpu")
+        assert actual.columns == expected.columns
+        torch.testing.assert_close(
+            actual=actual.numerical,
+            expected=expected.numerical,
+            atol=1e-4,
+            rtol=1e-4,
+        )
+
+
+@onlyCUDA
+def test_offload_empty_context() -> None:
+    model = _build("regression", "small").cuda()
+    x = torch.empty(0, 4, device="cuda")
+    y = torch.empty(0, 1, device="cuda")
+    query = torch.randn(5, 4, device="cuda")
+    recipe = sp.Recipe()
+
+    expected = model(x, y, query, recipe=recipe)
+    actual = model(x, y, query, recipe=recipe, offload="cpu")
+    torch.testing.assert_close(actual.numerical, expected.numerical)
+
+    model.fit(x, y, recipe=recipe, offload="cpu")
+    prediction = model.predict(query)
+    torch.testing.assert_close(prediction.numerical, expected.numerical)
+
+
+@onlyCUDA
+def test_offload_input_gradients() -> None:
+    model = _build("regression", "small").cuda()
+    x = torch.randn(8, 4, device="cuda")
+    y = torch.randn(8, 1, device="cuda")
+    query = torch.randn(5, 4, device="cuda", requires_grad=True)
+
+    with pytest.raises(RuntimeError, match="disabled gradients"):
+        model(x, y, query, recipe=sp.Recipe(), offload="cpu")
+
+
+@onlyCUDA
+def test_offload_autocast(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("SDM_OFFLOAD_ROWS_PER_CHUNK", raising=False)
+    monkeypatch.setenv("SDM_CHUNK_MEMORY_FRACTION", "1e-9")
+    device = torch.device("cuda", torch.cuda.current_device())
+    model = _build("classification", "small").to(device)
+    inputs = _offload_inputs(num_classes=12, device=device)
+
+    for run in (_fit_predict, _forward):
+        with torch.autocast("cuda", dtype=torch.float16):
+            expected = run(model, inputs, offload=None)
+            actual = run(model, inputs, offload="cpu")
+        torch.testing.assert_close(
+            actual=actual.numerical,
+            expected=expected.numerical,
+            atol=1e-2,
+            rtol=1e-2,
+        )
+
+
+@onlyCUDA
+def test_fit_offload_kv_cache_format(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SDM_OFFLOAD_ROWS_PER_CHUNK", "2")
+    device = torch.device("cuda", torch.cuda.current_device())
+    backend = TorchAttentionBackend()
+    backend.kv_cache_format = Float8PerHead()
+    model = _build(
+        "classification", "small", attention_backend={"row_embedding": backend}
+    ).to(device)
+    inputs = _offload_inputs(num_classes=3, device=device)
+
+    torch.testing.assert_close(
+        actual=_fit_predict(model, inputs, offload="cpu").numerical,
+        expected=_fit_predict(model, inputs, offload=None).numerical,
+        atol=2e-4,
+        rtol=2e-4,
+    )
+
+
 @onlyMPS
 @pytest.mark.parametrize("task", ["classification", "regression"])
 def test_default_recipe_on_mps(

@@ -17,7 +17,9 @@
 
 # ruff: noqa: D101, D102
 
-from typing import Any, Literal, cast
+from collections.abc import Sequence
+from functools import partial
+from typing import Any, cast
 
 import torch
 from torch import Tensor
@@ -31,11 +33,16 @@ from torch.nn import (
 )
 
 from sdm.cache import Cache, KVCacheEntry
-from sdm.models._token_buffer import TokenBuffer, run_column_layers
+from sdm.models._offload import (
+    _ColumnStep,
+    _HostWorkspace,
+    _RowStep,
+    run_passes,
+)
 from sdm.models.tabfm.block import TabFMTransformerBlock
 from sdm.models.tabfm.cell_embedding import CellEmbedding
 from sdm.nn import InducedTransformerBlock, RMSNorm, RotaryEmbedding
-from sdm.nn.attention_backend import AttentionBackend
+from sdm.nn.attention_backend import AttentionBackend, _output_dtype
 
 
 class RowEmbedding(torch.nn.Module):
@@ -147,139 +154,45 @@ class RowEmbedding(torch.nn.Module):
         categorical_mask: Tensor,  # [..., C]
         *,
         cache: Cache | None = None,
-        offload: Literal["cpu"] | None = None,
+        workspace: _HostWorkspace | None = None,
     ) -> Tensor:  # [..., R, K * D]
+
+        if workspace is not None and x.numel() and y.numel():
+            return self._forward_offload(
+                x=x,
+                y=y,
+                categorical_mask=categorical_mask,
+                cache=cache,
+                workspace=workspace,
+            ).flatten(-2)
 
         *B, R, C = x.size()
         R_train = y.size(-1)
         K = self.readout_token.size(-2)
         D = self.channels
 
-        y_emb: Tensor | None = None  # [..., R_train, D]
-        if y.numel() > 0:
-            if self.y_emb is not None:
-                y_emb = self.y_emb(y)
-            else:
-                assert self.y_mlp is not None
-                y_emb = self.y_mlp(y.unsqueeze(-1))
-
+        buffer: Tensor | None = None
         if torch.is_grad_enabled():
-            if offload is not None:
-                raise RuntimeError(
-                    "'offload' is only supported when gradients are disabled"
-                )
-            return self._forward_autograd(
-                x=x,
-                y_emb=y_emb,
-                categorical_mask=categorical_mask,
-                train_size=R_train,
-                cache=cache,
+            x = self.cell_embedding(x, categorical_mask)  # [..., R, C, D]
+        else:
+            buffer = torch.empty(
+                (*B, R, K + C, D),
+                device=x.device,
+                dtype=torch.get_autocast_dtype(x.device.type)
+                if torch.is_autocast_enabled(x.device.type)
+                else x.dtype,
             )
-
-        buffer = TokenBuffer(
-            (*B, R, K + C, D),
-            dtype=torch.get_autocast_dtype(x.device.type)
-            if torch.is_autocast_enabled(x.device.type)
-            else x.dtype,
-            device=x.device,
-            offload=offload,
-        )
-
-        def embed(cells: Tensor, columns: slice) -> None:  # [..., N, R, D]
-            self.cell_embedding(
+            buffer[..., :K, :] = self.readout_token.to(buffer.dtype)
+            x = self.cell_embedding(
                 x,
                 categorical_mask,
-                columns=slice(columns.start - K, columns.stop - K),
                 batch_size_limit="auto",
-                out=cells.transpose(-2, -3),
+                out=buffer[..., K:, :],
             )
-            if y_emb is not None:
-                cells[..., :R_train, :] += y_emb.unsqueeze(-3).to(cells.dtype)
 
-        with buffer:
-            readout = buffer.readout(K)  # [..., R, K, D]
-            for i, (col_layers, col_proj, row_layers, row_norm) in enumerate(
-                zip(
-                    self.col_blocks,
-                    self.col_projections,
-                    self.row_blocks,
-                    self.row_norms,
-                )
-            ):
-                # Later repeats also attend over readout tokens column-wise.
-                run_column_layers(
-                    buffer,
-                    [
-                        (f"row_embedding.col_layer{i}.{j}", col_layer)
-                        for j, col_layer in enumerate(col_layers)
-                    ],
-                    tokens=slice(K if i == 0 else 0, K + C),
-                    key_rows=[slice(R_train)] * len(col_layers),
-                    cache=cache,
-                    embed=embed if i == 0 else None,
-                    epilogue=lambda cells, col_proj=col_proj: cells.copy_(
-                        col_proj(cells)
-                    ),
-                )
-                y_emb = None
-
-                first = i == 0
-                last = i == len(self.row_blocks) - 1
-
-                def update(
-                    tokens: Tensor,  # [..., N, K + C, D]
-                    rows: slice,
-                    row_layers: ModuleList = row_layers,
-                    row_norm: torch.nn.Module = row_norm,
-                    first: bool = first,
-                    last: bool = last,
-                ) -> None:
-                    if first:
-                        tokens[..., :K, :] = self.readout_token.to(
-                            tokens.dtype
-                        )
-                    x = tokens
-                    for j, row_layer in enumerate(row_layers):
-                        if last and j == len(row_layers) - 1:
-                            x = row_layer(
-                                query=x[..., :K, :],
-                                key_value=x,
-                                batch_size_limit="auto",
-                                out=readout[..., rows, :, :],
-                            )
-                        else:
-                            x = row_layer(
-                                query=x,
-                                key_value=x,
-                                batch_size_limit="auto",
-                                out=x,
-                            )
-                    # Normalize in column-major storage order, since
-                    # strided inputs make RMSNorm copy.
-                    x = x.transpose(-2, -3)
-                    x.copy_(row_norm(x))
-
-                buffer.rows(update, store=not last)
-
-        return readout.flatten(-2)
-
-    def _forward_autograd(
-        self,
-        x: Tensor,  # [..., R, C]
-        y_emb: Tensor | None,  # [..., R_train, D]
-        categorical_mask: Tensor,  # [..., C]
-        *,
-        train_size: int,
-        cache: Cache | None,
-    ) -> Tensor:  # [..., R, K * D]
-        *B, R, _ = x.size()
-        R_train = train_size
-        K = self.readout_token.size(-2)
-        D = self.channels
-
-        x = self.cell_embedding(x, categorical_mask)  # [..., R, C, D]
-        if y_emb is not None:
-            x[..., :R_train, :, :] += y_emb.unsqueeze(-2).to(x.dtype)
+        if y.numel() > 0:
+            y_emb = self._embed_labels(y)  # [..., R_train, 1, D]
+            x[..., :R_train, :, :] += y_emb.to(x.dtype)
 
         for i, (col_layers, col_proj, row_layers, row_norm) in enumerate(
             zip(
@@ -300,6 +213,7 @@ class RowEmbedding(torch.nn.Module):
                     else x[..., :R_train, :],
                     return_key_value=cache is not None and cache.is_recording,
                     batch_size_limit="auto",
+                    out=None if buffer is None else x,
                 )  # [..., C, R, D]
 
                 if cache is not None and cache.is_recording:
@@ -311,17 +225,21 @@ class RowEmbedding(torch.nn.Module):
                     x = result
                 del result
 
-            x = col_proj(x.transpose(-2, -3))  # [..., R, C, D]
-            if i == 0:  # Prepend readout tokens before row-wise attention.
-                x = torch.cat(
-                    [
-                        self.readout_token.to(x.dtype)
-                        .view(*(1,) * len(B), 1, K, D)
-                        .expand(*B, R, K, D),
-                        x,  # [..., R, C, D]
-                    ],
-                    dim=-2,
-                )  # [..., R, K + C, D]
+            if buffer is None:
+                x = col_proj(x.transpose(-2, -3))  # [..., R, C, D]
+                if i == 0:  # Prepend readout tokens before row-wise attention.
+                    x = torch.cat(
+                        [
+                            self.readout_token.to(x.dtype)
+                            .view(*(1,) * len(B), 1, K, D)
+                            .expand(*B, R, K, D),
+                            x,  # [..., R, C, D]
+                        ],
+                        dim=-2,
+                    )  # [..., R, K + C, D]
+            else:
+                x.copy_(col_proj(x))  # NOTE Double peak memory.
+                x = buffer  # [..., R, K + C, D]
 
             # Row-wise attention (B * R as the batch axis).
             for j, row_layer in enumerate(row_layers):
@@ -333,8 +251,130 @@ class RowEmbedding(torch.nn.Module):
                     query=query,  # [..., R, K + C, D] or [..., R, K, D]
                     key_value=x,  # [..., R, K + C, D]
                     batch_size_limit="auto",
+                    out=None if buffer is None else query,
                 )  # [..., R, K + C, D] or [..., R, K, D]
 
-            x = row_norm(x)
+            if buffer is None:
+                x = row_norm(x)
+            else:
+                x.copy_(row_norm(x))  # NOTE Double peak memory.
 
         return x.flatten(-2)
+
+    def _embed_labels(
+        self,
+        y: Tensor,  # [..., R_train]
+    ) -> Tensor:  # [..., R_train, 1, D]
+        if self.y_emb is not None:
+            return self.y_emb(y).unsqueeze(-2)
+        assert self.y_mlp is not None
+        return self.y_mlp(y.unsqueeze(-1)).unsqueeze(-2)
+
+    def _forward_offload(
+        self,
+        x: Tensor,  # [..., R, C]
+        y: Tensor,  # [..., R_train]
+        categorical_mask: Tensor,  # [..., C]
+        cache: Cache | None,
+        workspace: _HostWorkspace,
+    ) -> Tensor:  # [..., R, K, D]
+        *B, R, C = x.size()
+        R_train = y.size(-1)
+        K = self.readout_token.size(-2)
+        D = self.channels
+        last = len(self.row_blocks) - 1, len(self.row_blocks[-1]) - 1
+        readout = x.new_empty((*B, R, K, D), dtype=_output_dtype(x))
+        categorical_mask = categorical_mask.expand(*B, C)
+
+        def embed(
+            index: tuple[int, ...],
+            rows: slice,
+            tokens: Tensor,
+            columns: slice = slice(None),
+        ) -> None:
+            # Row chunks include space for the readout tokens.
+            if columns.start is None:
+                tokens = tokens[:, K:, :]
+            self.cell_embedding(
+                x[index][rows],
+                categorical_mask[index],
+                columns=columns,
+                batch_size_limit="auto",
+                out=tokens,
+            )
+            if rows.start < R_train:
+                y_emb = self._embed_labels(y[index][rows])  # [N, 1, D]
+                tokens += y_emb.to(tokens.dtype)
+
+        def project(
+            i: int,
+            index: tuple[int, ...],
+            rows: slice,
+            tokens: Tensor,  # [N, K + C, D]
+        ) -> None:
+            # Later repeats also attend over the readout tokens per column.
+            if i == 0:
+                tokens[:, :K, :] = self.readout_token.to(tokens.dtype)
+                tokens = tokens[:, K:, :]
+            tokens.copy_(self.col_projections[i](tokens))
+
+        def row_step(
+            i: int,
+            j: int,
+            index: tuple[int, ...],
+            rows: slice,
+            tokens: Tensor,  # [N, K + C, D]
+        ) -> None:
+            self.row_blocks[i][j](
+                query=tokens[:, :K, :] if (i, j) == last else tokens,
+                key_value=tokens,
+                batch_size_limit="auto",
+                out=readout[index][rows] if (i, j) == last else tokens,
+            )
+
+        def norm(
+            i: int,
+            index: tuple[int, ...],
+            rows: slice,
+            tokens: Tensor,  # [N, K + C, D]
+        ) -> None:
+            out = readout[index][rows] if i == last[0] else tokens
+            out.copy_(self.row_norms[i](out))
+
+        program: list[_RowStep | _ColumnStep] = [embed]
+        for i, layers in enumerate(self.col_blocks):
+            col_layers = cast(Sequence[InducedTransformerBlock], layers)
+            columns = slice(K if i == 0 else 0, None)
+            program += [(layer, columns) for layer in col_layers]
+            program.append(partial(project, i))
+            program += [
+                partial(row_step, i, j) for j in range(len(self.row_blocks[i]))
+            ]
+            program.append(partial(norm, i))
+
+        entries = run_passes(
+            program=program,
+            embed_columns=embed,
+            batch_shape=tuple(B),
+            rows=R,
+            context_rows=R_train,
+            row_shape=(K + C, D),
+            dtype=readout.dtype,
+            device=x.device,
+            workspace=workspace,
+            return_key_value=cache is not None and cache.is_recording,
+        )
+        if cache is not None and cache.is_recording:
+            layers = [
+                (i, j)
+                for i, col_layers in enumerate(self.col_blocks)
+                for j in range(len(col_layers))
+            ]
+            for (i, j), entry in zip(layers, entries, strict=True):
+                # `[E, C, I, H, D]`
+                cache._record(
+                    f"row_embedding.col_layer{i}.{j}",
+                    entry,
+                    dims={-3: -5, -1: -4},
+                )
+        return readout

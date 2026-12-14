@@ -22,6 +22,7 @@ from sdm import (
 from sdm._inference import inference_mode
 from sdm._memory import set_pinned_max_round_threshold
 from sdm.cache import Cache
+from sdm.models._offload import _HostWorkspace
 from sdm.models.base import Callback, Model
 from sdm.models.base.compile import _call_compiled_model, _compile_kwargs
 from sdm.processing.execution import (
@@ -147,11 +148,7 @@ class ICLModel(Model):
                 stores them in pinned host memory and streams them through
                 the device in chunks. This lowers peak device memory at the
                 cost of host-device transfers, which overlap with compute.
-                Offloading requires CUDA inputs, disabled gradients,
-                ``estimator_batch_size=1``, and no more target classes than
-                the model predicts natively.
-                Offloading also requires ``cuda-bindings``, which PyTorch's
-                CUDA wheels install on Linux with Python 3.14 or older.
+                Offloading requires CUDA inputs and disabled gradients.
                 See :ref:`cpu-offloading` for supported models and pinned
                 memory settings.
             kwargs: Additional keyword arguments passed to the model.
@@ -241,6 +238,9 @@ class ICLModel(Model):
                 related_tables=related_query_tables,
             )
 
+        workspace = (
+            _HostWorkspace(x_query.device) if offload == "cpu" else None
+        )
         try:
             outs = self._forward_members(
                 contexts=contexts,
@@ -249,12 +249,12 @@ class ICLModel(Model):
                 callbacks=callbacks,
                 requires_grad=requires_grad,
                 generator=generator,
-                offload=offload,
+                workspace=workspace,
                 **kwargs,
             )
         finally:
-            if offload == "cpu":
-                torch._C._host_emptyCache()
+            if workspace is not None:
+                workspace.close()
 
         # Regression: invert target before stacking estimator outputs.
         if contexts[0].y.numerical.size(-1) > 0:
@@ -322,10 +322,7 @@ class ICLModel(Model):
                 streams them through the device in chunks. This lowers peak
                 device memory at the cost of host-device transfers, which
                 overlap with compute. :meth:`predict` does not offload.
-                Offloading requires CUDA inputs, ``estimator_batch_size=1``,
-                and no more target classes than the model predicts natively.
-                Offloading also requires ``cuda-bindings``, which PyTorch's
-                CUDA wheels install on Linux with Python 3.14 or older.
+                Offloading requires CUDA inputs.
                 See :ref:`cpu-offloading` for supported models and pinned
                 memory settings.
             kwargs: Additional keyword arguments passed to the model.
@@ -381,6 +378,7 @@ class ICLModel(Model):
             kwargs=kwargs,
             num_batches=len(batches),
         )
+        workspace = _HostWorkspace(x.device) if offload == "cpu" else None
         try:
             for i, batch in enumerate(batches):
                 with inference_mode("no_grad"):
@@ -412,7 +410,7 @@ class ICLModel(Model):
                         cache=batch_cache,
                         generator=generator,
                         categorical_mask=categorical_mask,
-                        offload=offload,
+                        workspace=workspace,
                         **kwargs,
                     )
 
@@ -435,8 +433,8 @@ class ICLModel(Model):
 
                 cache[i] = batch_cache
         finally:
-            if offload == "cpu":
-                torch._C._host_emptyCache()
+            if workspace is not None:
+                workspace.close()
 
         self._cache = cache.freeze()
 
@@ -637,7 +635,7 @@ class ICLModel(Model):
         generator: torch.Generator | None,
         *,
         categorical_mask: Tensor,
-        offload: Literal["cpu"] | None = None,
+        workspace: _HostWorkspace | None = None,
         **kwargs: Any,
     ) -> TableTensor:  # [..., R_query, *]
         r"""Run the model on preprocessed tables of one estimator batch.
@@ -671,10 +669,9 @@ class ICLModel(Model):
                 numerical feature columns that were categorical before
                 preprocessing. Passed on recording, replaying and uncached
                 calls alike.
-            offload: Where to store the largest intermediate activations, as
-                in :meth:`forward` and :meth:`fit`. Always ``None`` for
-                models that do not support offloading and when replaying
-                a cache in :meth:`predict`.
+            workspace: Host memory shared by estimator batches when offloading
+                in :meth:`forward` or :meth:`fit`. Always ``None`` in
+                :meth:`predict`.
             kwargs: Additional keyword arguments passed by the caller.
 
         Returns:

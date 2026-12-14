@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 
 from collections.abc import Callable
+from contextlib import closing
 from functools import partial
-from typing import Any
 
 import pytest
 import torch
@@ -13,6 +13,7 @@ import sdm.processing as sp
 from sdm import CategoricalTensor, Stype, TableTensor
 from sdm.cache import Cache
 from sdm.models import ICLModel, KumoRelational, KumoTabular, TabFM, TabICLv2
+from sdm.models._offload import _HostWorkspace
 from sdm.models.kumo.tabular.row_embedding import (
     RowEmbedding as KumoTabularRowEmbedding,
 )
@@ -20,7 +21,7 @@ from sdm.models.tabfm.row_embedding import RowEmbedding as TabFMRowEmbedding
 from sdm.models.tabiclv2.row_embedding import (
     RowEmbedding as TabICLv2RowEmbedding,
 )
-from sdm.testing import onlyCUDA
+from sdm.testing import onlyCUDA, withCUDA
 
 
 def _randomize(module: torch.nn.Module) -> torch.nn.Module:
@@ -110,30 +111,22 @@ def test_row_embedding_offload(
     x = torch.randn(1, 40, 5, device=device)
     y = torch.randint(0, 3, (1, 30), device=device)
 
-    outs: dict[Any, Tensor] = {}
+    outs = []
     with (
+        closing(_HostWorkspace(device)) as host,
         torch.no_grad(),
         torch.autocast(device.type, dtype=dtype, enabled=dtype is not None),
     ):
-        for offload in (None, "cpu"):
+        for workspace in (None, host):
             cache = Cache()
-            outs[offload, "fit"] = embedding(
-                x[:, :30], y, cache=cache, offload=offload
-            )
-            outs[offload, "predict"] = embedding(
-                x[:, 30:], y[:, :0], cache=cache.freeze()
-            )
-            outs[offload, None] = embedding(x, y, offload=offload)
+            fit = embedding(x[:, :30], y, cache=cache, workspace=workspace)
+            predict = embedding(x[:, 30:], y[:, :0], cache=cache.freeze())
+            forward = embedding(x, y, workspace=workspace)
+            outs.append((fit, predict, forward))
 
     # Chunked inducing-point summaries round differently in half precision.
     tol = None if dtype is None else 5e-2
-    for key in ("fit", "predict", None):
-        torch.testing.assert_close(
-            outs["cpu", key],
-            outs[None, key],
-            atol=tol,
-            rtol=tol,
-        )
+    torch.testing.assert_close(outs[1], outs[0], atol=tol, rtol=tol)
 
 
 @onlyCUDA
@@ -151,33 +144,32 @@ def test_row_embedding_offload_compile(
 
     def fit_predict(x: Tensor, y: Tensor) -> tuple[Tensor, Tensor]:
         cache = Cache()
-        fit = embedding(x[:, :30], y, cache=cache, offload="cpu")
+        fit = embedding(x[:, :30], y, cache=cache, workspace=workspace)
         return fit, embedding(x[:, 30:], y[:, :0], cache=cache.freeze())
 
-    with torch.no_grad():
+    with torch.no_grad(), closing(_HostWorkspace(device)) as workspace:
         expected = fit_predict(x, y)
         out = torch.compile(fit_predict, backend="eager")(x, y)
 
     torch.testing.assert_close(out, expected)
 
 
-@onlyCUDA
-def test_row_embedding_offload_subsamples_keys() -> None:
-    device = torch.device("cuda")
+@withCUDA
+def test_row_embedding_offload_subsamples_keys(device: torch.device) -> None:
     embedding = _tabiclv2(device)
     x = torch.randn(1, 40, 5, device=device)
     y = torch.randint(0, 3, (1, 30), device=device)
 
-    with torch.no_grad():
+    with torch.no_grad(), closing(_HostWorkspace(device)) as host:
         outs = [
             embedding(
                 x,
                 y,
                 max_keys=10,
                 generator=torch.Generator(device).manual_seed(0),
-                offload=offload,
+                workspace=workspace,
             )
-            for offload in (None, "cpu")
+            for workspace in (None, host)
         ]
 
     torch.testing.assert_close(outs[1], outs[0])
@@ -195,8 +187,11 @@ def test_row_embedding_grad(
         expected = embedding(x, y)
     torch.testing.assert_close(embedding(x, y), expected)
 
-    with pytest.raises(RuntimeError, match="gradients are disabled"):
-        embedding(x, y, offload="cpu")
+    with (
+        closing(_HostWorkspace(x.device)) as workspace,
+        pytest.raises(RuntimeError, match="disabled gradients"),
+    ):
+        embedding(x, y, workspace=workspace)
 
 
 def test_offload_requires_cuda_inputs() -> None:
@@ -230,7 +225,10 @@ def test_offload_requires_model_support() -> None:
     "model_cls",
     [partial(KumoTabular, size="small"), TabFM, TabICLv2],
 )
-def test_fit_predict_offload(model_cls: Callable[..., ICLModel]) -> None:
+@pytest.mark.parametrize("estimator_batch_size", [1, None])
+def test_fit_predict_offload(
+    model_cls: Callable[..., ICLModel], estimator_batch_size: int | None
+) -> None:
     device = torch.device("cuda")
     model = model_cls(task="classification", pretrained=False, device=device)
     _randomize(model)
@@ -249,17 +247,14 @@ def test_fit_predict_offload(model_cls: Callable[..., ICLModel]) -> None:
 
     outs = []
     for offload in (None, "cpu"):
-        model.fit(x[:32], y, recipe=recipe, num_estimators=2, offload=offload)
+        model.fit(
+            x=x[:32],
+            y=y,
+            recipe=recipe,
+            num_estimators=2,
+            estimator_batch_size=estimator_batch_size,
+            offload=offload,
+        )
         outs.append(model.predict(x[32:]))
 
     torch.testing.assert_close(outs[1].numerical, outs[0].numerical)
-
-    with pytest.raises(ValueError, match="estimator_batch_size"):
-        model.fit(
-            x[:32],
-            y,
-            recipe=recipe,
-            num_estimators=2,
-            estimator_batch_size=None,
-            offload="cpu",
-        )

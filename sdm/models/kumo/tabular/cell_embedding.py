@@ -37,13 +37,14 @@ class CellEmbedding(TabFMCellEmbedding):
             dtype=dtype,
         )
 
-    def impute_mean(
+    def context_mean(
         self,
         x: Tensor,  # [..., R, C]
+        train_size: int | Tensor | None,
         *,
-        train_size: int | Tensor | None = None,
         cache: Cache | None = None,
     ) -> Tensor:  # [..., 1, C]
+        r"""Computes the per-column mean of the observed context values."""
         if cache is not None and cache.is_replaying:
             return cast(Tensor, cache["cell_impute_mean"])
 
@@ -56,11 +57,13 @@ class CellEmbedding(TabFMCellEmbedding):
             observed = x[..., :train_size, :]
         impute_mean = observed.nanmean(dim=-2, keepdim=True)
         impute_mean = impute_mean.masked_fill(impute_mean.isnan(), 0.0)
+
         if cache is not None and cache.is_recording:
             # `[E, 1, C]`
             cache._record(
                 "cell_impute_mean", impute_mean, dims={-3: -3, -1: -1}
             )
+
         return impute_mean
 
     def forward(  # type: ignore
@@ -69,26 +72,26 @@ class CellEmbedding(TabFMCellEmbedding):
         categorical_mask: Tensor,  # [..., C]
         *,
         train_size: int | Tensor | None = None,
-        impute_mean: Tensor | None = None,  # [..., 1, C]
-        columns: slice = slice(None),
+        context_mean: Tensor | None = None,  # [..., 1, C]
         num_columns: Tensor | None = None,  # [...]
         cache: Cache | None = None,
         batch_size_limit: int | Literal["auto"] | None = None,
         out: Tensor | None = None,
-    ) -> Tensor:  # [..., R, N, D] for the N columns in `columns`
-        if impute_mean is None:
-            impute_mean = self.impute_mean(
-                x, train_size=train_size, cache=cache
-            )
+    ) -> Tensor:  # [..., R, C, D]
+        missing = x.isnan()
+
+        if context_mean is None:
+            context_mean = self.context_mean(x, train_size, cache=cache)
+
+        x = torch.where(missing, context_mean, x)
 
         return super().forward(
             x,
             categorical_mask,
-            columns=columns,
             num_columns=num_columns,
             batch_size_limit=batch_size_limit,
             out=out,
-            impute_mean=impute_mean.expand_as(x),
+            missing=missing,
         )
 
     def _forward(  # type: ignore
@@ -98,11 +101,9 @@ class CellEmbedding(TabFMCellEmbedding):
         weight: Tensor,  # [..., 1, C, G, D, 2F]
         bias: Tensor,  # [..., 1, C, D]
         *,
-        impute_mean: Tensor,  # [..., R, C, G]
+        missing: Tensor,  # [..., R, C, G]
         out: Tensor | None = None,
     ) -> Tensor:
-        missing = x.isnan()
-        x = torch.where(missing, impute_mean, x)
 
         out = super()._forward(x, freq, weight, bias, out=out)
         out += self.nan_lin(missing.to(out.dtype))

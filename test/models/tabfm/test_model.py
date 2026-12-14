@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import functools
+from typing import Literal
 
 import pytest
 import torch
@@ -9,7 +10,7 @@ import torch
 from sdm import CategoricalTensor, TableTensor
 from sdm.models import TabFM
 from sdm.models.tabfm import model as tabfm_module
-from sdm.testing import withCUDA
+from sdm.testing import onlyCUDA, withCUDA
 
 
 @withCUDA
@@ -99,3 +100,62 @@ def test_forward(
     assert model._cache.size() > 0
     assert model.predict(x_query).allclose(out, atol=1e-4, rtol=1e-4)
     model.clear()
+
+
+@onlyCUDA
+@pytest.mark.parametrize("num_classes", [0, 3])
+def test_offload(num_classes: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SDM_OFFLOAD_ROWS_PER_CHUNK", "6")
+    device = torch.device("cuda", torch.cuda.current_device())
+    model = TabFM(
+        task="classification" if num_classes else "regression",
+        pretrained=False,
+        device=device,
+    )
+    for parameter in model.parameters():
+        if not parameter.any():
+            torch.nn.init.normal_(parameter, std=0.02)
+
+    x = TableTensor(
+        numerical=torch.randn(31, 3, device=device),
+        categorical=CategoricalTensor.from_tensor(
+            torch.randint(2, (31, 2), device=device)
+        ),
+    )
+    x_context, x_query = x.split(24, dim=0)
+    y_context = torch.randn(24, 1, device=device)
+    if num_classes:
+        y_context = (
+            torch.arange(24, device=device)
+            .remainder(num_classes)
+            .unsqueeze(-1)
+        )
+
+    def run(offload: Literal["cpu"] | None) -> list[torch.Tensor]:
+        model.fit(
+            x_context,
+            y_context,
+            generator=torch.Generator(device=device).manual_seed(0),
+            offload=offload,
+            num_estimators=3,
+            estimator_batch_size=2,
+        )
+        predicted = model.predict(x_query)
+        out = model(
+            x_context,
+            y_context,
+            x_query,
+            generator=torch.Generator(device=device).manual_seed(0),
+            offload=offload,
+            num_estimators=3,
+            estimator_batch_size=2,
+        )
+        return [predicted.numerical, out.numerical]
+
+    for actual, expected in zip(run("cpu"), run(None), strict=True):
+        torch.testing.assert_close(
+            actual=actual,
+            expected=expected,
+            atol=1e-4,
+            rtol=1e-4,
+        )
