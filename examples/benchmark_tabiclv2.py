@@ -730,6 +730,13 @@ def accuracy_block(
     return block
 
 
+def compile_backbone(module: torch.nn.Module, **kwargs: Any) -> None:
+    """Compile direct backbone calls made by the serving benchmark."""
+    # SDM's public compile API applies only to cached prediction. These
+    # cells also deliberately time compiled one-shot and cache recording.
+    module.forward = torch.compile(module.forward, **kwargs)
+
+
 def run_cell(spec: dict[str, Any], workdir: str) -> dict[str, Any]:
     """Run one (config, workload, task, route) benchmark cell."""
     config, workload = spec["config"], spec["workload"]
@@ -855,7 +862,7 @@ def run_cell(spec: dict[str, Any], workdir: str) -> dict[str, Any]:
             # RuntimeError at the first call on torch 2.13.
         else:
             for sub_model in model.models.values():
-                sub_model.compile(**compile_kwargs)
+                compile_backbone(sub_model, **compile_kwargs)
 
     x, y = make_table(workload, task, seed=0, device=device)
     x, y = cast_inputs(x, y, precision)

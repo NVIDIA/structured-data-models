@@ -9,6 +9,7 @@ from types import ModuleType, SimpleNamespace
 
 import pytest
 import torch
+from torch._dynamo.testing import CompileCounter
 from torch.nn.attention import SDPBackend
 
 from sdm import Recipe
@@ -29,6 +30,20 @@ def benchmark() -> ModuleType:
         return importlib.import_module("benchmark_tabiclv2")
     finally:
         sys.path.remove(str(EXAMPLES))
+
+
+@pytest.mark.usefixtures("compilation")
+def test_compile_backbone_captures_direct_forward(
+    benchmark: ModuleType,
+) -> None:
+    model = torch.nn.Linear(3, 2)
+    x = torch.randn(4, 3)
+    expected = model.forward(x)
+    counter = CompileCounter()
+    benchmark.compile_backbone(model, backend=counter, fullgraph=True)
+
+    torch.testing.assert_close(model.forward(x), expected)
+    assert counter.frame_count == 1
 
 
 @pytest.fixture
