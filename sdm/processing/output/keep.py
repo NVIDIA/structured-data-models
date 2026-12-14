@@ -8,7 +8,7 @@ from sdm.processing import TargetAwareEnsembleProcessor
 
 
 class KeepFirstEstimatorAtZeroMinimum(TargetAwareEnsembleProcessor):
-    r"""Replace estimators with the first where observed minimum is zero."""
+    r"""Use first-estimator outputs for targets with zero observed minimum."""
 
     handles_stypes = (Stype.numerical,)
     requires_fit = False
