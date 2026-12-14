@@ -108,6 +108,9 @@ class _OffloadedTensor:
         self._column_major = column_major
         self._rows_per_chunk = rows_per_chunk
         capacity = min(rows, rows_per_chunk) * math.prod(row_shape)
+        if column_major:
+            # A group of column layers needs all context rows of one token.
+            capacity = max(capacity, rows * row_shape[-1])
         num_slots = min(-(-rows // rows_per_chunk), _NUM_SLOTS)
         self._slots = torch.empty(
             (num_slots, capacity), dtype=dtype, device=device
@@ -288,9 +291,6 @@ def run_passes(
             row_bytes=math.prod(row_shape) * dtype.itemsize,
             device=device,
         )
-    # Stay within the row staging budget even for very tall tables.
-    if rows_per_chunk * row_shape[0] < context_rows:
-        embed_columns = None
     buffer = torch.empty(
         (min(rows_per_chunk, rows - context_rows), *row_shape),
         dtype=dtype,

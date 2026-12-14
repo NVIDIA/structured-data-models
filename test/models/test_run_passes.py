@@ -56,6 +56,32 @@ def test_offloaded_tensor_delayed_compute() -> None:
     assert torch.equal(out, 2 * (values + 3))
 
 
+@withCUDA
+def test_offload_tall_columns(device: torch.device) -> None:
+    # A two-row chunk is smaller than a single column of the context.
+    x = torch.randn(17, 5, 8, device=device)
+    out = torch.empty_like(x)
+    workspace = _HostWorkspace(device)
+    with _OffloadedTensor(
+        rows=x.size(0),
+        row_shape=(5, 8),
+        dtype=x.dtype,
+        device=device,
+        workspace=workspace,
+        rows_per_chunk=2,
+        column_major=True,
+    ) as table:
+        for columns, chunk in table.chunks(
+            load=False, store=True, columns=slice(None)
+        ):
+            chunk.copy_(x[:, columns])
+        for rows, chunk in table.chunks(load=True, store=False):
+            out[rows] = chunk
+    workspace.close()
+
+    torch.testing.assert_close(out, x)
+
+
 def _induced_block(device: torch.device) -> InducedTransformerBlock:
     def transformer_block() -> TransformerBlock:
         return TransformerBlock(
@@ -124,6 +150,7 @@ def _dense(
     [
         (False, (2,), 3),
         (False, (2,), None),
+        (True, (1,), 1),
         (True, (1,), 3),
         (True, (2,), 3),
         (True, (1,), None),
@@ -136,10 +163,11 @@ def test_run_passes(
     batch_shape: tuple[int, ...],
     rows_per_chunk: int | None,
 ) -> None:
-    # A three-row slot holds three full columns, leaving a short final
-    # chunk both before and after introducing the readout token.
+    # A one-row slot needs extra space for a column. A three-row slot
+    # holds three columns and leaves a short final chunk in both passes.
     row_shape = (11, 16)
-    context_rows, rows = 10, 15
+    context_rows = 12 if rows_per_chunk == 1 else 10
+    rows = context_rows + 5
     x = torch.randn(*batch_shape, rows, 10, 16, device=device)
     mlp = torch.nn.Linear(16, 16, device=device)
     out = x.new_empty(*batch_shape, rows, 1, 16)
