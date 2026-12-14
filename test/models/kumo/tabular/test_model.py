@@ -18,7 +18,7 @@ from sdm import (
 from sdm.cache import Float8PerHead, Int8KeyFloat8Value, KVCacheFormat
 from sdm.models import Callback, KumoTabular
 from sdm.nn.attention_backend import AttentionBackend, TorchAttentionBackend
-from sdm.testing import onlyCUDA, onlyMPS
+from sdm.testing import onlyCUDA, onlyMPS, withCUDA
 
 
 def _build(
@@ -497,6 +497,123 @@ def test_estimator_batching_many_classes(
     actual = model.predict(x_query)
     assert actual.columns == expected.columns
     torch.testing.assert_close(actual.numerical, expected.numerical)
+
+
+def _offload_inputs(
+    num_classes: int,
+    device: torch.device | None = None,
+) -> tuple[TableTensor, TableTensor, TableTensor]:
+    x = torch.randn(31, 4, device=device)
+    x[[2, 27], [1, 3]] = torch.nan
+    x_context, x_query = TableTensor.from_tensor(x).split(24, dim=0)
+    if num_classes == 0:
+        y = torch.randn(24, 1, device=device)
+        return x_context, TableTensor.from_tensor(y), x_query
+    target = TableTensor(
+        columns={Stype.categorical: ("target",)},
+        categorical=CategoricalTensor(
+            code=torch.arange(24, device=device)
+            .remainder(num_classes)
+            .unsqueeze(-1),
+            categories=(torch.arange(num_classes, device=device),),
+        ),
+    )
+    return x_context, target, x_query
+
+
+def _fit_predict(
+    model: KumoTabular,
+    inputs: tuple[TableTensor, TableTensor, TableTensor],
+    offload: bool,
+) -> TableTensor:
+    x_context, target, x_query = inputs
+    model.fit(
+        x=x_context,
+        y=target,
+        num_estimators=3,
+        estimator_batch_size=2,
+        generator=torch.Generator(x_query.device).manual_seed(0),
+        offload=offload,
+    )
+    return model.predict(x_query)
+
+
+def _forward(
+    model: KumoTabular,
+    inputs: tuple[TableTensor, TableTensor, TableTensor],
+    offload: bool,
+) -> TableTensor:
+    x_context, target, x_query = inputs
+    return model(
+        x_context=x_context,
+        y_context=target,
+        x_query=x_query,
+        num_estimators=3,
+        estimator_batch_size=2,
+        generator=torch.Generator(x_query.device).manual_seed(0),
+        offload=offload,
+    )
+
+
+@withCUDA
+@pytest.mark.parametrize("num_classes", [0, 12])
+def test_offload(
+    device: torch.device,
+    num_classes: int,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("SDM_OFFLOAD_ROWS_PER_CHUNK", "2")
+    task = "classification" if num_classes else "regression"
+    model = _build(task, "small").to(device)
+    inputs = _offload_inputs(num_classes, device=device)
+
+    for run in (_fit_predict, _forward):
+        expected = run(model, inputs, offload=False)
+        actual = run(model, inputs, offload=True)
+        assert actual.columns == expected.columns
+        torch.testing.assert_close(
+            actual=actual.numerical,
+            expected=expected.numerical,
+            atol=1e-4,
+            rtol=1e-4,
+        )
+
+
+@onlyCUDA
+def test_offload_autocast(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("SDM_OFFLOAD_ROWS_PER_CHUNK", raising=False)
+    monkeypatch.setenv("SDM_CHUNK_MEMORY_FRACTION", "1e-9")
+    device = torch.device("cuda", torch.cuda.current_device())
+    model = _build("classification", "small").to(device)
+    inputs = _offload_inputs(num_classes=12, device=device)
+
+    for run in (_fit_predict, _forward):
+        with torch.autocast("cuda", dtype=torch.float16):
+            expected = run(model, inputs, offload=False)
+            actual = run(model, inputs, offload=True)
+        torch.testing.assert_close(
+            actual=actual.numerical,
+            expected=expected.numerical,
+            atol=1e-2,
+            rtol=1e-2,
+        )
+
+
+def test_fit_offload_kv_cache_format(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SDM_OFFLOAD_ROWS_PER_CHUNK", "2")
+    backend = TorchAttentionBackend()
+    backend.kv_cache_format = Float8PerHead()
+    model = _build(
+        "classification", "small", attention_backend={"row_embedding": backend}
+    )
+    inputs = _offload_inputs(num_classes=3)
+
+    torch.testing.assert_close(
+        actual=_fit_predict(model, inputs, offload=True).numerical,
+        expected=_fit_predict(model, inputs, offload=False).numerical,
+        atol=2e-4,
+        rtol=2e-4,
+    )
 
 
 @onlyMPS

@@ -29,6 +29,7 @@ from torch.nn import ModuleDict
 from sdm import Recipe, RelatedTables, Stype, TableTensor, Task, TaskLike
 from sdm.cache import Cache
 from sdm.models._huggingface import download_checkpoint
+from sdm.models._offload import _HostWorkspace
 from sdm.models.base import ICLModel
 from sdm.models.tabfm.ckpt import remap_ckpt
 from sdm.models.tabfm.icl import ICLBlock
@@ -196,6 +197,7 @@ class TabFM(ICLModel):
         generator: torch.Generator | None,
         *,
         categorical_mask: Tensor,
+        workspace: _HostWorkspace | None = None,
         **kwargs: Any,
     ) -> TableTensor:  # [..., R_query, num_classes or 1]
 
@@ -232,7 +234,12 @@ class TabFM(ICLModel):
 
         task = Task.classification if classes is not None else Task.regression
         out = self._call_model(
-            task, x=x, y=y, categorical_mask=categorical_mask, cache=cache
+            task,
+            x=x,
+            y=y,
+            categorical_mask=categorical_mask,
+            cache=cache,
+            workspace=workspace,
         )
 
         if classes is None:
@@ -307,6 +314,13 @@ class _TabFM(torch.nn.Module):
         categorical_mask: Tensor,  # [..., C]
         *,
         cache: Cache | None = None,
+        workspace: _HostWorkspace | None = None,
     ) -> Tensor:  # [..., R_test, 1 or num_classes]
-        x = self.row_embedding(x, y, categorical_mask, cache=cache)
+        x = self.row_embedding(
+            x,
+            y,
+            categorical_mask,
+            cache=cache,
+            workspace=workspace,
+        )
         return self.icl_block(x, y, cache=cache)

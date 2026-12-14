@@ -17,6 +17,7 @@ from sdm import Recipe, RelatedTables, Stype, TableTensor, Task, TaskLike
 from sdm.cache import Cache
 from sdm.models import ECOC, ICLModel
 from sdm.models._huggingface import download_checkpoint
+from sdm.models._offload import _HostWorkspace
 from sdm.models.kumo.tabular.icl import ICLBlock
 from sdm.models.kumo.tabular.recipe import default_recipe
 from sdm.models.kumo.tabular.row_embedding import RowEmbedding
@@ -231,6 +232,7 @@ class KumoTabular(ICLModel):
         generator: torch.Generator | None,
         *,
         categorical_mask: Tensor,
+        workspace: _HostWorkspace | None = None,
         **kwargs: Any,
     ) -> TableTensor:  # [..., R_query, num_classes or 999]
 
@@ -266,6 +268,7 @@ class KumoTabular(ICLModel):
                 y=y,
                 categorical_mask=categorical_mask,
                 cache=cache,
+                workspace=workspace,
             )
             return TableTensor(
                 columns={Stype.numerical: _QUANTILE_COLUMNS},
@@ -281,6 +284,7 @@ class KumoTabular(ICLModel):
             cache=cache,
             generator=generator,
             categorical_mask=categorical_mask,
+            workspace=workspace,
         )
         if cache is not None and cache.is_replaying:
             columns = cast(tuple[str, ...], cache["class_columns"])
@@ -367,8 +371,15 @@ class _KumoTabular(torch.nn.Module):
         categorical_mask: Tensor,  # [..., C]
         *,
         cache: Cache | None = None,
+        workspace: _HostWorkspace | None = None,
     ) -> Tensor:  # [..., R_test, num_classes or num_quantiles]
-        x = self.row_embedding(x, y, categorical_mask, cache=cache)
+        x = self.row_embedding(
+            x,
+            y,
+            categorical_mask,
+            cache=cache,
+            workspace=workspace,
+        )
         x = self.row_project(x)
         return self.icl_block(x=x, y=y, cache=cache)
 

@@ -3,6 +3,8 @@
 
 # ruff: noqa: D101, D102
 
+from collections.abc import Sequence
+from functools import partial
 from typing import Any, cast
 
 import torch
@@ -10,6 +12,12 @@ from torch import Tensor
 from torch.nn import Embedding, Linear, ModuleList, Parameter
 
 from sdm.cache import Cache, KVCacheEntry
+from sdm.models._offload import (
+    _ColumnStep,
+    _HostWorkspace,
+    _RowStep,
+    run_passes,
+)
 from sdm.models.kumo.tabular.block import KumoTabularTransformerBlock
 from sdm.models.kumo.tabular.cell_embedding import CellEmbedding
 from sdm.nn import (
@@ -19,7 +27,7 @@ from sdm.nn import (
     RMSNorm,
     RotaryEmbedding,
 )
-from sdm.nn.attention_backend import AttentionBackend
+from sdm.nn.attention_backend import AttentionBackend, _output_dtype
 
 
 class RowEmbedding(torch.nn.Module):
@@ -120,7 +128,18 @@ class RowEmbedding(torch.nn.Module):
         cache: Cache | None = None,
         num_columns: Tensor | None = None,
         train_size: Tensor | None = None,
+        workspace: _HostWorkspace | None = None,
     ) -> Tensor:  # [..., R, K * D]
+
+        if workspace is not None:
+            out = self._forward_offload(
+                x=x,
+                y=y,
+                categorical_mask=categorical_mask,
+                cache=cache,
+                workspace=workspace,
+            )
+            return self.norm(out).flatten(-2)
 
         *B, R, C = x.size()
         R_train = y.size(-1)
@@ -161,11 +180,7 @@ class RowEmbedding(torch.nn.Module):
             )
 
         if y.numel() > 0:
-            if self.y_emb is not None:
-                y_emb = self.y_emb(y).unsqueeze(-2)  # [..., R_train, 1, D]
-            else:
-                assert self.y_lin is not None
-                y_emb = self.y_lin(y.unsqueeze(-1)).unsqueeze(-2)
+            y_emb = self._embed_labels(y)  # [..., R_train, 1, D]
             if train_size is not None:
                 context = torch.arange(R_train, device=y.device)
                 context = context < train_size[..., None]
@@ -238,3 +253,87 @@ class RowEmbedding(torch.nn.Module):
                 )
 
         return self.norm(buffer if buffer is not None else x).flatten(-2)
+
+    def _embed_labels(
+        self,
+        y: Tensor,  # [..., R_train]
+    ) -> Tensor:  # [..., R_train, 1, D]
+        if self.y_emb is not None:
+            return self.y_emb(y).unsqueeze(-2)
+        assert self.y_lin is not None
+        return self.y_lin(y.unsqueeze(-1)).unsqueeze(-2)
+
+    def _forward_offload(
+        self,
+        x: Tensor,  # [..., R, C]
+        y: Tensor,  # [..., R_train]
+        categorical_mask: Tensor,  # [..., C]
+        cache: Cache | None,
+        workspace: _HostWorkspace,
+    ) -> Tensor:  # [..., R, K, D]
+        *B, R, C = x.size()
+        R_train = y.size(-1)
+        K = self.readout_token.size(-2)
+        D = self.channels
+        L = len(self.row_blocks)
+        readout = x.new_empty((*B, R, K, D), dtype=_output_dtype(x))
+        context_mean = self.cell_embedding.context_mean(
+            x=x,
+            train_size=R_train,
+            cache=cache,
+        )  # [..., 1, C]
+        categorical_mask = categorical_mask.expand(*B, C)
+
+        def embed(index: tuple[int, ...], rows: slice, tokens: Tensor) -> None:
+            # [N, K + C, D]
+            tokens[:, :K, :] = self.readout_token.to(tokens.dtype)
+            self.cell_embedding(
+                x=x[index][rows],
+                categorical_mask=categorical_mask[index],
+                context_mean=context_mean[index],
+                batch_size_limit="auto",
+                out=tokens[:, K:, :],
+            )
+            if rows.start < R_train:
+                y_emb = self._embed_labels(y[index][rows])  # [N, 1, D]
+                tokens[:, K:, :] += y_emb.to(tokens.dtype)
+
+        def row_step(
+            i: int,
+            index: tuple[int, ...],
+            rows: slice,
+            tokens: Tensor,  # [N, K + C, D]
+        ) -> None:
+            last = i == L - 1
+            self.row_blocks[i](
+                query=tokens[:, :K, :] if last else tokens,
+                key_value=tokens,
+                batch_size_limit="auto",
+                out=readout[index][rows] if last else tokens,
+            )
+
+        col_blocks = cast(Sequence[InducedTransformerBlock], self.col_blocks)
+        program: list[_RowStep | _ColumnStep] = [embed]
+        for i, col_block in enumerate(col_blocks):
+            program += [(col_block, slice(K, None)), partial(row_step, i)]
+
+        entries = run_passes(
+            program=program,
+            batch_shape=tuple(B),
+            rows=R,
+            context_rows=R_train,
+            row_shape=(K + C, D),
+            dtype=readout.dtype,
+            device=x.device,
+            workspace=workspace,
+            return_key_value=cache is not None and cache.is_recording,
+        )
+        if cache is not None and cache.is_recording:
+            for i, entry in enumerate(entries):
+                # `[E, C, I, H, D]`
+                cache._record(
+                    f"row_embedding.col_block{i}",
+                    entry,
+                    dims={-3: -5, -1: -4},
+                )
+        return readout
