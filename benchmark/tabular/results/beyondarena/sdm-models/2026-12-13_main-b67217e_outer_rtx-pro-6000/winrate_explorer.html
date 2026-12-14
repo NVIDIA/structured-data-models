@@ -1,0 +1,1694 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BeyondArena win-rate matrix</title>
+<style>
+  :root {
+        --fam-foundation: #b07cf0;
+    --fam-foundation-edge: #6a4a90;
+    --fam-nn: #5aa9e6;
+    --fam-nn-edge: #36658a;
+    --fam-tree: #5cb85c;
+    --fam-tree-edge: #376e37;
+    --fam-system: #f0a35a;
+    --fam-system-edge: #906236;
+    --fam-baseline: #9e9e9e;
+    --fam-baseline-edge: #5f5f5f;
+    --fam-other: #9e9e9e;
+    --fam-other-edge: #5f5f5f;
+    --fam-system-llm: #dc8540;
+    --fam-system-llm-edge: #845026;
+    --paper: #ffffff;
+    --card: #ffffff;
+    --ink: #14161a;
+    --muted: #6d6c65;
+    --line: #e4e3db;
+    --accent: #2a78d6;
+    --chip-bg: #f2f1ec;
+    --pt-muted: #b9b8b1;
+    /* The same family hues as *text*. The mark colors are tuned for fills and
+    drop below readable contrast as small labels on the light surface, so
+    light mode darkens them; dark mode reuses the mark colors as-is. */
+    --fam-foundation-ink: #7d3fc2;
+    --fam-nn-ink: #1c6fa8;
+    --fam-tree-ink: #2f7d32;
+    /* The one family that does not darken for the light surface: a mid orange taken to the
+    lightness the others use reads as brown, and any tone dark enough to gain contrast stops
+    matching the swatch beside it. The static paper figures print system names in the family
+    colour itself, so this does too, and the two agree. */
+    --fam-system-ink: var(--fam-system);
+    --fam-baseline-ink: #5f5f5f;
+    --fam-other-ink: #5f5f5f;
+    /* Tuning-variant series (default / tuned / tuned + ensembled). Light mode
+    is the paper view's surface, so it uses the *static figures' own* seaborn
+    pastels — figures exported from here drop straight into a paper beside
+    them. The cost is colorblind separation: green vs. orange is 4.0 deutan
+    ΔE, well inside the band that needs secondary encoding, which here is the
+    fixed concentric bar widths plus the legend and the data table. Dark mode
+    (the website) keeps the stepped, better-separated version below. */
+    --var-default: #a1c9f4;
+    --var-tuned: #ffb482;
+    --var-tunedens: #8de5a1;
+    /* Systems are not a tuning variant, so they sit outside the blue -> orange -> green
+    progression rather than inside it. Everything else in that chart already claims a hue:
+    orange reads as Tuned, green as Tuned + Ens., blue as Default, and purple as the
+    Foundation Model family, whose colour the method names below the axis are set in — which
+    rules out magenta too, close enough to that purple to be read as it. Wine is far from all
+    of them and dark enough to hold its own weight; a system bar is never nested inside
+    another, so it does not have to stay light to keep one legible. */
+    --var-system: #f2aac6;
+    --optimal: #228b22;
+    --tooltip-bg: #14161a;
+    --tooltip-ink: #fbfbf9;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --paper: #131316;
+      --card: #1b1b1f;
+      --ink: #f0efea;
+      --muted: #9b9a92;
+      --line: #2e2e33;
+      --accent: #3987e5;
+      --chip-bg: #232327;
+      --pt-muted: #55555c;
+      --fam-foundation-ink: var(--fam-foundation);
+      --fam-nn-ink: var(--fam-nn);
+      --fam-tree-ink: var(--fam-tree);
+      --fam-system-ink: var(--fam-system);
+      --fam-baseline-ink: var(--fam-baseline);
+      --fam-other-ink: var(--fam-other);
+      /* An emphasized marker's face already carries its family on the dark surface; its edge
+      only separates neighbours, so it takes the card color. */
+      --fam-foundation-edge: var(--card);
+      --fam-nn-edge: var(--card);
+      --fam-tree-edge: var(--card);
+      --fam-system-edge: var(--card);
+      --fam-system-llm-edge: var(--card);
+      --fam-baseline-edge: var(--card);
+      --fam-other-edge: var(--card);
+      --var-default: #4386d5;
+      --var-tuned: #c05f38;
+      --var-tunedens: #289972;
+      --var-system: #b04a72;
+      --optimal: #2ea043;
+      --tooltip-bg: #f0efea;
+      --tooltip-ink: #14161a;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --paper: #131316;
+    --card: #1b1b1f;
+    --ink: #f0efea;
+    --muted: #9b9a92;
+    --line: #2e2e33;
+    --accent: #3987e5;
+    --chip-bg: #232327;
+    --pt-muted: #55555c;
+    --fam-foundation-ink: var(--fam-foundation);
+    --fam-nn-ink: var(--fam-nn);
+    --fam-tree-ink: var(--fam-tree);
+    --fam-system-ink: var(--fam-system);
+    --fam-baseline-ink: var(--fam-baseline);
+    --fam-other-ink: var(--fam-other);
+    /* An emphasized marker's face already carries its family on the dark surface; its edge
+    only separates neighbours, so it takes the card color. */
+    --fam-foundation-edge: var(--card);
+    --fam-nn-edge: var(--card);
+    --fam-tree-edge: var(--card);
+    --fam-system-edge: var(--card);
+    --fam-system-llm-edge: var(--card);
+    --fam-baseline-edge: var(--card);
+    --fam-other-edge: var(--card);
+    --var-default: #4386d5;
+    --var-tuned: #c05f38;
+    --var-tunedens: #289972;
+    --var-system: #b04a72;
+    --optimal: #2ea043;
+    --tooltip-bg: #f0efea;
+    --tooltip-ink: #14161a;
+    color-scheme: dark;
+  }
+  :root[data-theme="light"] {
+        --fam-foundation: #b07cf0;
+    --fam-foundation-edge: #6a4a90;
+    --fam-nn: #5aa9e6;
+    --fam-nn-edge: #36658a;
+    --fam-tree: #5cb85c;
+    --fam-tree-edge: #376e37;
+    --fam-system: #f0a35a;
+    --fam-system-edge: #906236;
+    --fam-baseline: #9e9e9e;
+    --fam-baseline-edge: #5f5f5f;
+    --fam-other: #9e9e9e;
+    --fam-other-edge: #5f5f5f;
+    --fam-system-llm: #dc8540;
+    --fam-system-llm-edge: #845026;
+    --paper: #ffffff;
+    --card: #ffffff;
+    --ink: #14161a;
+    --muted: #6d6c65;
+    --line: #e4e3db;
+    --accent: #2a78d6;
+    --chip-bg: #f2f1ec;
+    --pt-muted: #b9b8b1;
+    /* The same family hues as *text*. The mark colors are tuned for fills and
+    drop below readable contrast as small labels on the light surface, so
+    light mode darkens them; dark mode reuses the mark colors as-is. */
+    --fam-foundation-ink: #7d3fc2;
+    --fam-nn-ink: #1c6fa8;
+    --fam-tree-ink: #2f7d32;
+    /* The one family that does not darken for the light surface: a mid orange taken to the
+    lightness the others use reads as brown, and any tone dark enough to gain contrast stops
+    matching the swatch beside it. The static paper figures print system names in the family
+    colour itself, so this does too, and the two agree. */
+    --fam-system-ink: var(--fam-system);
+    --fam-baseline-ink: #5f5f5f;
+    --fam-other-ink: #5f5f5f;
+    /* Tuning-variant series (default / tuned / tuned + ensembled). Light mode
+    is the paper view's surface, so it uses the *static figures' own* seaborn
+    pastels — figures exported from here drop straight into a paper beside
+    them. The cost is colorblind separation: green vs. orange is 4.0 deutan
+    ΔE, well inside the band that needs secondary encoding, which here is the
+    fixed concentric bar widths plus the legend and the data table. Dark mode
+    (the website) keeps the stepped, better-separated version below. */
+    --var-default: #a1c9f4;
+    --var-tuned: #ffb482;
+    --var-tunedens: #8de5a1;
+    /* Systems are not a tuning variant, so they sit outside the blue -> orange -> green
+    progression rather than inside it. Everything else in that chart already claims a hue:
+    orange reads as Tuned, green as Tuned + Ens., blue as Default, and purple as the
+    Foundation Model family, whose colour the method names below the axis are set in — which
+    rules out magenta too, close enough to that purple to be read as it. Wine is far from all
+    of them and dark enough to hold its own weight; a system bar is never nested inside
+    another, so it does not have to stay light to keep one legible. */
+    --var-system: #f2aac6;
+    --optimal: #228b22;
+    --tooltip-bg: #14161a;
+    --tooltip-ink: #fbfbf9;
+    color-scheme: light;
+  }
+  html, body { margin: 0; background: var(--paper); }
+  /* The colour emoji fonts are named *before* the generic `sans-serif`. A generic
+     family matches every character through the browser's own fallback chain, so
+     anything listed after it is unreachable — and that fallback resolves emoji to
+     a monochrome font on Linux, which flattens the family symbols on the chips.
+     Latin glyphs are unaffected: the emoji fonts carry none. */
+  body {
+    color: var(--ink);
+    font-family: system-ui, -apple-system, "Segoe UI",
+      "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+    line-height: 1.5;
+    padding: 10px 12px 14px;
+  }
+  /* The [hidden] attribute must beat author display rules (e.g. the
+     inline-flex on .metricpick), else hidden controls render empty. */
+  [hidden] { display: none !important; }
+  /* A method with a leakage warning (`leakageOf`): a red badge after its name in the table. */
+  .leak-tag {
+    display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 4px;
+    background: #d6363c; color: #fff; font-size: 10.5px; font-weight: 800; letter-spacing: 0.04em;
+    text-transform: uppercase; vertical-align: 1px; white-space: nowrap;
+  }
+
+  .explorer-title { font-size: 15px; font-weight: 650; margin: 0 0 8px; }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 10px; }
+  .controls .hint { font-size: 12.5px; color: var(--muted); }
+  .btnrow { display: flex; gap: 6px; flex-wrap: wrap; }
+  .btn {
+    font: 600 12.5px/1 system-ui, sans-serif; color: var(--ink);
+    background: var(--chip-bg); border: 1px solid var(--line); border-radius: 7px;
+    padding: 6px 11px; cursor: pointer;
+  }
+  .btn:hover { border-color: var(--muted); }
+  .btn:focus-visible, .chip:focus-visible, .famchip:focus-visible, select:focus-visible {
+    outline: 2px solid var(--accent); outline-offset: 2px;
+  }
+  .metricpick { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+  .metricpick select {
+    font: 600 12.5px/1.2 system-ui, sans-serif; color: var(--ink);
+    background: var(--chip-bg); border: 1px solid var(--line); border-radius: 7px;
+    padding: 5px 7px; cursor: pointer;
+  }
+
+  .chips { display: flex; flex-direction: column; gap: 9px; }
+  /* One block per family: the family toggle on top, its chips wrapping below. */
+  .chiprow { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; }
+  .famchip {
+    display: inline-flex; align-items: center; gap: 6px;
+    font: 650 10.5px/1.3 system-ui, sans-serif; letter-spacing: 0.06em; text-transform: uppercase;
+    color: var(--muted); background: var(--chip-bg); border: 1px dashed var(--line);
+    border-radius: 999px; padding: 5px 10px; cursor: pointer;
+  }
+  .famchip .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--fam); flex: none; }
+  .famchip .count { font-weight: 500; letter-spacing: 0; opacity: 0.75; }
+  /* The family symbol sits at text size, not the chip's small-caps size. */
+  .famchip .sym { font-size: 1.05em; letter-spacing: 0; }
+  .famchip:hover { border-color: var(--fam); color: var(--ink); }
+  .famchip[aria-pressed="true"] {
+    border: 1px solid var(--fam);
+    background: color-mix(in srgb, var(--fam) 13%, transparent);
+    color: var(--ink);
+  }
+  /* A toggle button that carries its own colour: off is faded with a neutral
+     border, on takes the colour as border and tint. Opt-in via `.toggle` so the
+     older explorers, which fade their variant buttons with inline styles, are
+     unaffected. */
+  .btn.toggle[aria-pressed] { opacity: 0.5; }
+  .btn.toggle[aria-pressed="true"] {
+    opacity: 1;
+    border-color: var(--fam);
+    background: color-mix(in srgb, var(--fam) 18%, var(--chip-bg));
+  }
+  .btn.toggle .swatch {
+    display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+    background: var(--fam); margin-right: 6px; vertical-align: middle;
+  }
+  .btn.toggle[aria-pressed="false"] .swatch { background: var(--pt-muted); }
+  .grouplabel { font-size: 12.5px; font-weight: 600; color: var(--muted); }
+
+  .chipset { display: flex; flex-wrap: wrap; gap: 4px; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 5px;
+    font: 500 12.5px/1 system-ui, sans-serif; color: var(--ink);
+    background: none; border: 1px solid var(--line); border-radius: 999px;
+    padding: 5px 10px 5px 8px; cursor: pointer;
+  }
+  .chip .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--pt-muted); flex: none; }
+  .chip .imp-mark { color: var(--muted); font-weight: 700; margin-left: -2px; }
+  .chip[aria-pressed="true"] { border-color: var(--fam); background: color-mix(in srgb, var(--fam) 13%, transparent); font-weight: 650; }
+  .chip[aria-pressed="true"] .dot { background: var(--fam); }
+  .chip:hover { border-color: var(--muted); }
+
+  .legendstrip {
+    display: flex; flex-wrap: wrap; gap: 5px 16px; align-items: center;
+    font-size: 12.5px; color: var(--muted); padding: 2px 2px 8px;
+  }
+  .legendstrip .item { display: inline-flex; align-items: center; gap: 6px; }
+
+  .tooltip {
+    position: absolute; pointer-events: none; display: none;
+    background: var(--tooltip-bg); color: var(--tooltip-ink);
+    border-radius: 8px; padding: 8px 11px; font-size: 12px; line-height: 1.45;
+    max-width: 260px; z-index: 5; font-variant-numeric: tabular-nums;
+    box-shadow: 0 4px 14px rgba(0,0,0,0.25);
+  }
+  .tooltip .t-name { font-weight: 700; font-size: 12.5px; }
+  .tooltip .t-var { opacity: 0.75; }
+  .tooltip .t-imp { opacity: 0.85; font-style: italic; }
+
+  details.datatable { margin-top: 8px; font-size: 12.5px; }
+  details.datatable summary { cursor: pointer; color: var(--muted); font-weight: 600; }
+  details.datatable .tblwrap { overflow-x: auto; margin-top: 8px; }
+  details.datatable table { border-collapse: collapse; font-variant-numeric: tabular-nums; min-width: 560px; }
+  details.datatable th, details.datatable td {
+    text-align: left; padding: 3px 12px 3px 0; border-bottom: 1px solid var(--line);
+  }
+  details.datatable th { font-size: 11px; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
+
+  svg text {
+    font-family: system-ui, -apple-system, "Segoe UI",
+      "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .chip, .btn, .famchip { transition: border-color 120ms ease, background-color 120ms ease; }
+  }
+
+  /* --- Paper view -----------------------------------------------------------
+     A figure-ready state for slides and papers: white surface, and only the
+     things needed to read the plot — the caption, the legend and the chart.
+     The controls, the chip list and the data table are interactive scaffolding,
+     not part of the figure. Entered via the "Paper view" button (which stamps
+     data-theme="light" on the root, see the scopes above). */
+  /* One toggle, in the same place in both states and never hidden — an exit
+     tucked into a corner of the figure was easy to miss. */
+  .viewbar { display: flex; align-items: center; gap: 10px; margin: 0 0 9px; }
+  body.paper .controls,
+  body.paper .chips,
+  body.paper .sidebox,
+  body.paper details.datatable { display: none !important; }
+  body.paper { padding: 14px 18px 18px; }
+  /* Export controls, revealed with the paper view. */
+  .exportbar { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; }
+  .exportbar .hint { font-size: 12.5px; font-weight: 600; color: var(--muted); }
+
+
+  /* The matrix scrolls in both directions: 40+ models will not fit a page either
+     way, and shrinking the cells to fit makes the numbers unreadable. `margin:
+     auto` centres it once the selection is small enough to fit — and collapses
+     to zero when it overflows, which `justify-content: center` would not. */
+  .wr-scroll {
+    overflow: auto; max-width: 100%;
+    scrollbar-width: thin; scrollbar-color: var(--pt-muted) transparent;
+  }
+  .wr-scroll::-webkit-scrollbar { width: 11px; height: 11px; }
+  .wr-scroll::-webkit-scrollbar-thumb {
+    background: var(--pt-muted); border-radius: 8px;
+    border: 3px solid transparent; background-clip: content-box;
+  }
+  #chart { display: block; margin-inline: auto; }
+  .wr-empty { padding: 40px 0; text-align: center; color: var(--muted); font-size: 13px; }
+  .chips-head { flex: 1 1 100%; font-size: 12.5px; color: var(--muted); font-weight: 600; }
+  .chips { margin: 2px 0 10px; flex-direction: row; flex-wrap: wrap; gap: 12px 28px; align-items: flex-start; }
+  .chiprow { flex: 0 1 auto; min-width: 0; }
+
+  /* The figure title box spans the controls. */
+  .titlepick { width: 100%; }
+  .titlepick input {
+    flex: 1 1 auto; min-width: 0; box-sizing: border-box;
+    font: 600 12.5px/1.2 system-ui, sans-serif; color: var(--ink);
+    background: var(--chip-bg); border: 1px solid var(--line); border-radius: 7px; padding: 5px 7px;
+  }
+  .titlepick input::placeholder { color: var(--muted); font-weight: 500; }
+  .titlepick input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  /* A model chip's rename button sits on the chip's corner while the chip is hovered or focused,
+     so the chips keep their layout; the rename box takes the chip's place while it is open. */
+  .chipwrap { position: relative; display: inline-flex; }
+  .chip-edit {
+    position: absolute; top: -7px; right: -6px; width: 18px; height: 18px; padding: 0;
+    display: none; align-items: center; justify-content: center;
+    font: 600 11px/1 system-ui, sans-serif; color: var(--ink); cursor: pointer;
+    background: var(--card); border: 1px solid var(--line); border-radius: 50%;
+  }
+  .chipwrap:hover .chip-edit, .chipwrap:focus-within .chip-edit { display: inline-flex; }
+  .chip-edit:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .chip-rename {
+    font: 500 12.5px/1 system-ui, sans-serif; color: var(--ink); background: var(--card);
+    border: 1px solid var(--accent); border-radius: 999px; padding: 4px 9px; min-width: 9ch; max-width: 100%;
+  }
+  .chip-rename:focus-visible { outline: none; }
+</style>
+</head>
+<body>
+  <div class="viewbar">
+    <button class="btn" id="btn-paper" title="White background, matrix only — for slides and papers">Paper view</button>
+    <button class="btn" id="btn-save-view"
+      title="Download this page opening on the current view (models, variants, order, size, title and names); it stays editable">Save view</button>
+  </div>
+  <div class="controls">
+    <label class="metricpick titlepick">Title
+      <input id="fig-title" type="text" spellcheck="false" placeholder="No title" aria-label="Figure title">
+    </label>
+    <button class="btn toggle" id="btn-best"
+      title="Keep only each model's best-performing variant, one row and column per model — as the static figure does">One per model</button>
+    <span class="grouplabel">Variants</span>
+    <div class="btnrow" id="variant-btns"></div>
+    <label class="metricpick">Order
+      <select id="order-select">
+        <option value="published">As published</option>
+        <option value="winrate">Mean win rate</option>
+        <option value="name">Name</option>
+      </select>
+    </label>
+    <label class="metricpick">Size
+      <select id="zoom-select" title="Fit scales the whole matrix into the panel; the percentages draw it at reading size and scroll">
+        <option value="fit">Fit panel</option>
+        <option value="0.6">60%</option>
+        <option value="0.8">80%</option>
+        <option value="1">100%</option>
+      </select>
+    </label>
+    <button class="btn" id="btn-reset-names" hidden title="Back to the models' own names">Reset names</button>
+    <span class="hint">Click a row or column label to remove that model &middot; &#9998; on a model chip renames it</span>
+  </div>
+  <div class="exportbar" id="exportbar" hidden>
+    <span class="hint">Export figure</span>
+    <button class="btn" id="btn-svg" title="Download as SVG — vector, keeps text selectable">Download SVG</button>
+    <button class="btn" id="btn-pdf" title="Download as a one-page PDF">Download PDF</button>
+    <button class="btn" id="btn-png" title="Download as PNG at 3x scale">Download PNG</button>
+  </div>
+  <div class="chips" id="chips"></div>
+  <div class="wr-scroll" id="wrap">
+    <svg id="chart" role="img" aria-label="Pairwise win-rate matrix"></svg>
+  </div>
+  <div class="tooltip"></div>
+
+<script type="application/json" id="saved-view">null</script>
+<script>
+(function () {
+  "use strict";
+  const CONFIG = {"title": null, "methods": ["KumoTabular-Large INT8", "KumoTabular-Large 16-bit", "KumoTabular-Large INT8 compiled", "KumoTabular-Large FP8", "KumoTabular-Large FP8 compiled", "KumoTabular-Large FP8 query-scale compiled", "KumoTabular-Large FP8 query-scale", "KumoTabular-Medium 16-bit", "KumoTabular-Medium INT8", "KumoTabular-Medium FP8", "KumoTabular-Medium FP8 query-scale", "KumoTabular-Medium FP8 query-scale compiled", "KumoTabular-Medium FP8 compiled", "KumoTabular-Medium INT8 compiled", "TabFM FP8", "TabFM FP8 query-scale", "TabFM INT8", "TabFM 16-bit", "TabFM FP8 query-scale compiled", "TabFM FP8 compiled", "TabFM INT8 compiled", "KumoTabular-Small FP8 query-scale", "KumoTabular-Small FP8 query-scale compiled", "KumoTabular-Small INT8", "KumoTabular-Small FP8", "KumoTabular-Small 16-bit", "KumoTabular-Small FP8 compiled", "KumoTabular-Small INT8 compiled", "TabICLv2 INT8 compiled", "TabICLv2 16-bit", "TabICLv2 INT8", "TabICLv2 FP8 query-scale compiled", "TabICLv2 FP8 compiled", "TabICLv2 FP8", "TabICLv2 FP8 query-scale"], "matrix": [[NaN, 0.5404, 0.5561, 0.5457, 0.5546, 0.566, 0.5518, 0.707, 0.714, 0.7131, 0.7114, 0.7121, 0.7142, 0.7142, 0.6824, 0.6859, 0.6833, 0.6824, 0.6838, 0.6803, 0.6811, 0.798, 0.794, 0.798, 0.798, 0.798, 0.794, 0.7975, 0.859, 0.8624, 0.8624, 0.8622, 0.8634, 0.8624, 0.8612], [0.4596, NaN, 0.4893, 0.5452, 0.5506, 0.5653, 0.5482, 0.714, 0.714, 0.7131, 0.7114, 0.7116, 0.7142, 0.7142, 0.6824, 0.6859, 0.6798, 0.6833, 0.6838, 0.6811, 0.6811, 0.798, 0.794, 0.798, 0.798, 0.798, 0.7944, 0.7975, 0.8587, 0.8612, 0.8612, 0.8622, 0.8634, 0.8624, 0.8612], [0.4439, 0.5107, NaN, 0.5195, 0.532, 0.5539, 0.5439, 0.708, 0.708, 0.7141, 0.7124, 0.7117, 0.7152, 0.7082, 0.682, 0.6855, 0.6829, 0.682, 0.6838, 0.6803, 0.6811, 0.7997, 0.7952, 0.7997, 0.7997, 0.7997, 0.7952, 0.7987, 0.8604, 0.8629, 0.8618, 0.8628, 0.8639, 0.8629, 0.8618], [0.4543, 0.4548, 0.4805, NaN, 0.5305, 0.5218, 0.5245, 0.7114, 0.7064, 0.7161, 0.7143, 0.708, 0.7163, 0.7101, 0.6824, 0.6824, 0.6833, 0.6833, 0.6838, 0.6811, 0.6838, 0.7927, 0.7887, 0.7962, 0.7927, 0.7927, 0.7887, 0.7958, 0.8622, 0.8612, 0.8612, 0.8622, 0.8634, 0.8624, 0.8612], [0.4454, 0.4494, 0.468, 0.4695, NaN, 0.5002, 0.5179, 0.7124, 0.7065, 0.7171, 0.7144, 0.7076, 0.7173, 0.7102, 0.6785, 0.682, 0.6829, 0.6829, 0.6838, 0.6811, 0.6847, 0.7945, 0.7899, 0.798, 0.7945, 0.7945, 0.7899, 0.7969, 0.8628, 0.8618, 0.8618, 0.8628, 0.8639, 0.8629, 0.8618], [0.434, 0.4347, 0.4461, 0.4782, 0.4998, NaN, 0.512, 0.7097, 0.7074, 0.7197, 0.7153, 0.7155, 0.7208, 0.7076, 0.6829, 0.6829, 0.6829, 0.6829, 0.6838, 0.6811, 0.6855, 0.7953, 0.7899, 0.7953, 0.7953, 0.7945, 0.7908, 0.7934, 0.8628, 0.8626, 0.8626, 0.8637, 0.8648, 0.8638, 0.8626], [0.4482, 0.4518, 0.4561, 0.4755, 0.4821, 0.488, NaN, 0.7123, 0.7064, 0.7152, 0.7143, 0.7159, 0.7186, 0.7101, 0.6833, 0.6824, 0.6833, 0.6833, 0.6838, 0.6811, 0.6855, 0.7945, 0.7896, 0.7927, 0.7936, 0.7927, 0.7931, 0.7923, 0.8622, 0.8612, 0.8621, 0.8622, 0.8634, 0.8624, 0.8621], [0.293, 0.286, 0.292, 0.2886, 0.2876, 0.2903, 0.2877, NaN, 0.5381, 0.4905, 0.5097, 0.4919, 0.5012, 0.5265, 0.629, 0.629, 0.6276, 0.6325, 0.6313, 0.6322, 0.6278, 0.7305, 0.7278, 0.7316, 0.7305, 0.7316, 0.7288, 0.7288, 0.8052, 0.8052, 0.8087, 0.8034, 0.8029, 0.802, 0.8069], [0.286, 0.286, 0.292, 0.2936, 0.2935, 0.2926, 0.2936, 0.4619, NaN, 0.5124, 0.5138, 0.5168, 0.5084, 0.5222, 0.636, 0.629, 0.6276, 0.6325, 0.6313, 0.6322, 0.6278, 0.7305, 0.7278, 0.7316, 0.7305, 0.7316, 0.7288, 0.7288, 0.8034, 0.8052, 0.8034, 0.8034, 0.8043, 0.8034, 0.8069], [0.2869, 0.2869, 0.2859, 0.2839, 0.2829, 0.2803, 0.2848, 0.5095, 0.4876, NaN, 0.5027, 0.4973, 0.538, 0.5162, 0.636, 0.629, 0.6311, 0.6325, 0.6313, 0.6313, 0.6357, 0.7316, 0.7288, 0.7245, 0.7245, 0.7245, 0.7288, 0.7288, 0.8034, 0.8034, 0.8069, 0.8034, 0.802, 0.802, 0.8055], [0.2886, 0.2886, 0.2876, 0.2857, 0.2856, 0.2847, 0.2857, 0.4903, 0.4862, 0.4973, NaN, 0.518, 0.5202, 0.516, 0.629, 0.629, 0.6311, 0.6325, 0.6313, 0.6313, 0.6278, 0.7235, 0.7207, 0.7245, 0.7235, 0.7235, 0.7217, 0.7217, 0.8034, 0.8043, 0.8069, 0.8043, 0.8034, 0.8078, 0.8078], [0.2879, 0.2884, 0.2883, 0.292, 0.2924, 0.2845, 0.2841, 0.5081, 0.4832, 0.5027, 0.482, NaN, 0.5109, 0.5027, 0.6289, 0.6289, 0.6324, 0.6324, 0.6306, 0.6306, 0.6279, 0.7206, 0.7201, 0.7216, 0.7206, 0.7206, 0.7201, 0.7201, 0.8038, 0.8047, 0.8074, 0.8047, 0.8033, 0.8033, 0.8082], [0.2858, 0.2858, 0.2848, 0.2837, 0.2827, 0.2792, 0.2814, 0.4988, 0.4916, 0.462, 0.4798, 0.4891, NaN, 0.5169, 0.636, 0.6289, 0.631, 0.6324, 0.6297, 0.6306, 0.6332, 0.7286, 0.7282, 0.7286, 0.7286, 0.7286, 0.7282, 0.7282, 0.8038, 0.8038, 0.8074, 0.8038, 0.8047, 0.8038, 0.8074], [0.2858, 0.2858, 0.2918, 0.2899, 0.2898, 0.2924, 0.2899, 0.4735, 0.4778, 0.4838, 0.484, 0.4973, 0.4831, NaN, 0.6289, 0.6289, 0.6275, 0.6324, 0.6297, 0.6306, 0.6262, 0.7276, 0.7272, 0.7286, 0.7276, 0.7286, 0.7282, 0.7282, 0.8038, 0.8056, 0.8056, 0.8038, 0.8047, 0.8038, 0.8074], [0.3176, 0.3176, 0.318, 0.3176, 0.3215, 0.3171, 0.3167, 0.371, 0.364, 0.364, 0.371, 0.3711, 0.364, 0.3711, NaN, 0.5196, 0.5241, 0.5249, 0.5429, 0.5403, 0.5653, 0.4944, 0.4905, 0.5023, 0.4953, 0.5023, 0.4913, 0.5019, 0.7629, 0.7579, 0.7626, 0.7664, 0.7676, 0.7533, 0.7591], [0.3141, 0.3141, 0.3145, 0.3176, 0.318, 0.3171, 0.3176, 0.371, 0.371, 0.371, 0.371, 0.3711, 0.3711, 0.3711, 0.4804, NaN, 0.5193, 0.5054, 0.5189, 0.5273, 0.5657, 0.4886, 0.4855, 0.4992, 0.4895, 0.5001, 0.4846, 0.4996, 0.7615, 0.7579, 0.7626, 0.7662, 0.7662, 0.7533, 0.7603], [0.3167, 0.3202, 0.3171, 0.3167, 0.3171, 0.3171, 0.3167, 0.3724, 0.3724, 0.3689, 0.3689, 0.3676, 0.369, 0.3725, 0.4759, 0.4807, NaN, 0.5324, 0.5024, 0.4955, 0.5556, 0.4949, 0.4945, 0.4949, 0.4949, 0.5019, 0.4935, 0.4945, 0.763, 0.7589, 0.7636, 0.765, 0.7662, 0.7518, 0.7577], [0.3176, 0.3167, 0.318, 0.3167, 0.3171, 0.3171, 0.3167, 0.3675, 0.3675, 0.3675, 0.3675, 0.3676, 0.3676, 0.3676, 0.4751, 0.4946, 0.4676, NaN, 0.5021, 0.4899, 0.53, 0.5009, 0.5005, 0.508, 0.5009, 0.508, 0.5005, 0.5075, 0.7652, 0.7638, 0.7638, 0.7664, 0.7676, 0.7533, 0.7591], [0.3162, 0.3162, 0.3162, 0.3162, 0.3162, 0.3162, 0.3162, 0.3687, 0.3687, 0.3687, 0.3687, 0.3694, 0.3703, 0.3703, 0.4571, 0.4811, 0.4976, 0.4979, NaN, 0.526, 0.5247, 0.4892, 0.4902, 0.495, 0.4905, 0.4936, 0.4901, 0.4946, 0.7614, 0.7573, 0.762, 0.7661, 0.7685, 0.7526, 0.7597], [0.3197, 0.3189, 0.3197, 0.3189, 0.3189, 0.3189, 0.3189, 0.3678, 0.3678, 0.3687, 0.3687, 0.3694, 0.3694, 0.3694, 0.4597, 0.4727, 0.5045, 0.5101, 0.474, NaN, 0.4984, 0.4941, 0.4946, 0.4941, 0.4941, 0.5012, 0.4937, 0.4937, 0.76, 0.7573, 0.762, 0.7636, 0.7671, 0.7526, 0.7585], [0.3189, 0.3189, 0.3189, 0.3162, 0.3153, 0.3145, 0.3145, 0.3722, 0.3722, 0.3643, 0.3722, 0.3721, 0.3668, 0.3738, 0.4347, 0.4343, 0.4444, 0.47, 0.4753, 0.5016, NaN, 0.4926, 0.4922, 0.4917, 0.4917, 0.4917, 0.4913, 0.4922, 0.7647, 0.7676, 0.7723, 0.7644, 0.767, 0.7605, 0.7664], [0.202, 0.202, 0.2003, 0.2073, 0.2055, 0.2047, 0.2055, 0.2695, 0.2695, 0.2684, 0.2765, 0.2794, 0.2714, 0.2724, 0.5056, 0.5114, 0.5051, 0.4991, 0.5108, 0.5059, 0.5074, NaN, 0.5164, 0.5045, 0.5104, 0.5174, 0.5489, 0.547, 0.8094, 0.8144, 0.8144, 0.809, 0.8102, 0.8152, 0.8141], [0.206, 0.206, 0.2048, 0.2113, 0.2101, 0.2101, 0.2104, 0.2722, 0.2722, 0.2712, 0.2793, 0.2799, 0.2718, 0.2728, 0.5095, 0.5145, 0.5055, 0.4995, 0.5098, 0.5054, 0.5078, 0.4836, NaN, 0.5002, 0.5074, 0.5079, 0.536, 0.5434, 0.8108, 0.8135, 0.8135, 0.8081, 0.8092, 0.8134, 0.8131], [0.202, 0.202, 0.2003, 0.2038, 0.202, 0.2047, 0.2073, 0.2684, 0.2684, 0.2755, 0.2755, 0.2784, 0.2714, 0.2714, 0.4977, 0.5008, 0.5051, 0.492, 0.505, 0.5059, 0.5083, 0.4955, 0.4998, NaN, 0.5126, 0.5257, 0.5311, 0.5381, 0.8094, 0.8144, 0.8144, 0.809, 0.8105, 0.8156, 0.8141], [0.202, 0.202, 0.2003, 0.2073, 0.2055, 0.2047, 0.2064, 0.2695, 0.2695, 0.2755, 0.2765, 0.2794, 0.2714, 0.2724, 0.5047, 0.5105, 0.5051, 0.4991, 0.5095, 0.5059, 0.5083, 0.4896, 0.4926, 0.4874, NaN, 0.514, 0.5095, 0.5183, 0.8094, 0.8144, 0.8144, 0.809, 0.8102, 0.8152, 0.8141], [0.202, 0.202, 0.2003, 0.2073, 0.2055, 0.2055, 0.2073, 0.2684, 0.2684, 0.2755, 0.2765, 0.2794, 0.2714, 0.2714, 0.4977, 0.4999, 0.4981, 0.492, 0.5064, 0.4988, 0.5083, 0.4826, 0.4921, 0.4743, 0.486, NaN, 0.5144, 0.5083, 0.8094, 0.8144, 0.8144, 0.809, 0.8105, 0.8156, 0.8141], [0.206, 0.2056, 0.2048, 0.2113, 0.2101, 0.2092, 0.2069, 0.2712, 0.2712, 0.2712, 0.2783, 0.2799, 0.2718, 0.2718, 0.5087, 0.5154, 0.5065, 0.4995, 0.5099, 0.5063, 0.5087, 0.4511, 0.464, 0.4689, 0.4905, 0.4856, NaN, 0.5083, 0.8108, 0.8135, 0.8135, 0.8081, 0.8092, 0.8143, 0.8131], [0.2025, 0.2025, 0.2013, 0.2042, 0.2031, 0.2066, 0.2077, 0.2712, 0.2712, 0.2712, 0.2783, 0.2799, 0.2718, 0.2718, 0.4981, 0.5004, 0.5055, 0.4925, 0.5054, 0.5063, 0.5078, 0.453, 0.4566, 0.4619, 0.4817, 0.4917, 0.4917, NaN, 0.8108, 0.8135, 0.8135, 0.8081, 0.8096, 0.8147, 0.8131], [0.141, 0.1413, 0.1396, 0.1378, 0.1372, 0.1372, 0.1378, 0.1948, 0.1966, 0.1966, 0.1966, 0.1962, 0.1962, 0.1962, 0.2371, 0.2385, 0.237, 0.2348, 0.2386, 0.24, 0.2353, 0.1906, 0.1892, 0.1906, 0.1906, 0.1906, 0.1892, 0.1892, NaN, 0.5548, 0.5159, 0.5846, 0.5805, 0.5988, 0.618], [0.1376, 0.1388, 0.1371, 0.1388, 0.1382, 0.1374, 0.1388, 0.1948, 0.1948, 0.1966, 0.1957, 0.1953, 0.1962, 0.1944, 0.2421, 0.2421, 0.2411, 0.2362, 0.2427, 0.2427, 0.2324, 0.1856, 0.1865, 0.1856, 0.1856, 0.1856, 0.1865, 0.1865, 0.4452, NaN, 0.5313, 0.5156, 0.5091, 0.561, 0.5861], [0.1376, 0.1388, 0.1382, 0.1388, 0.1382, 0.1374, 0.1379, 0.1913, 0.1966, 0.1931, 0.1931, 0.1926, 0.1926, 0.1944, 0.2374, 0.2374, 0.2364, 0.2362, 0.238, 0.238, 0.2277, 0.1856, 0.1865, 0.1856, 0.1856, 0.1856, 0.1865, 0.1865, 0.4841, 0.4687, NaN, 0.5099, 0.5089, 0.5567, 0.5905], [0.1378, 0.1378, 0.1372, 0.1378, 0.1372, 0.1363, 0.1378, 0.1966, 0.1966, 0.1966, 0.1957, 0.1953, 0.1962, 0.1962, 0.2336, 0.2338, 0.235, 0.2336, 0.2339, 0.2364, 0.2356, 0.191, 0.1919, 0.191, 0.191, 0.191, 0.1919, 0.1919, 0.4154, 0.4844, 0.4901, NaN, 0.5063, 0.5534, 0.5435], [0.1366, 0.1366, 0.1361, 0.1366, 0.1361, 0.1352, 0.1366, 0.1971, 0.1957, 0.198, 0.1966, 0.1967, 0.1953, 0.1953, 0.2324, 0.2338, 0.2338, 0.2324, 0.2315, 0.2329, 0.233, 0.1898, 0.1908, 0.1895, 0.1898, 0.1895, 0.1908, 0.1904, 0.4195, 0.4909, 0.4911, 0.4937, NaN, 0.5283, 0.5279], [0.1376, 0.1376, 0.1371, 0.1376, 0.1371, 0.1362, 0.1376, 0.198, 0.1966, 0.198, 0.1922, 0.1967, 0.1962, 0.1962, 0.2467, 0.2467, 0.2482, 0.2467, 0.2474, 0.2474, 0.2395, 0.1848, 0.1866, 0.1844, 0.1848, 0.1844, 0.1857, 0.1853, 0.4012, 0.439, 0.4433, 0.4466, 0.4717, NaN, 0.5171], [0.1388, 0.1388, 0.1382, 0.1388, 0.1382, 0.1374, 0.1379, 0.1931, 0.1931, 0.1945, 0.1922, 0.1918, 0.1926, 0.1926, 0.2409, 0.2397, 0.2423, 0.2409, 0.2403, 0.2415, 0.2336, 0.1859, 0.1869, 0.1859, 0.1859, 0.1859, 0.1869, 0.1869, 0.382, 0.4139, 0.4095, 0.4565, 0.4721, 0.4829, NaN]], "variants": ["Default", "Tuned", "Tuned + Ens."], "methodNames": {}};
+  const POINTS = [{"method":"KumoTabular-Large INT8","model":"KumoTabular-Large INT8","variant":"","family":"Other","shade":null,"mean":0.7262},{"method":"KumoTabular-Large 16-bit","model":"KumoTabular-Large 16-bit","variant":"","family":"Other","shade":null,"mean":0.7217},{"method":"KumoTabular-Large INT8 compiled","model":"KumoTabular-Large INT8 compiled","variant":"","family":"Other","shade":null,"mean":0.7201},{"method":"KumoTabular-Large FP8","model":"KumoTabular-Large FP8","variant":"","family":"Other","shade":null,"mean":0.715},{"method":"KumoTabular-Large FP8 compiled","model":"KumoTabular-Large FP8 compiled","variant":"","family":"Other","shade":null,"mean":0.712},{"method":"KumoTabular-Large FP8 query-scale compiled","model":"KumoTabular-Large FP8 query-scale compiled","variant":"","family":"Other","shade":null,"mean":0.7112},{"method":"KumoTabular-Large FP8 query-scale","model":"KumoTabular-Large FP8 query-scale","variant":"","family":"Other","shade":null,"mean":0.7106},{"method":"KumoTabular-Medium 16-bit","model":"KumoTabular-Medium 16-bit","variant":"","family":"Other","shade":null,"mean":0.5952},{"method":"KumoTabular-Medium INT8","model":"KumoTabular-Medium INT8","variant":"","family":"Other","shade":null,"mean":0.595},{"method":"KumoTabular-Medium FP8","model":"KumoTabular-Medium FP8","variant":"","family":"Other","shade":null,"mean":0.5938},{"method":"KumoTabular-Medium FP8 query-scale","model":"KumoTabular-Medium FP8 query-scale","variant":"","family":"Other","shade":null,"mean":0.5925},{"method":"KumoTabular-Medium FP8 query-scale compiled","model":"KumoTabular-Medium FP8 query-scale compiled","variant":"","family":"Other","shade":null,"mean":0.5911},{"method":"KumoTabular-Medium FP8 compiled","model":"KumoTabular-Medium FP8 compiled","variant":"","family":"Other","shade":null,"mean":0.5905},{"method":"KumoTabular-Medium INT8 compiled","model":"KumoTabular-Medium INT8 compiled","variant":"","family":"Other","shade":null,"mean":0.59},{"method":"TabFM FP8","model":"TabFM FP8","variant":"","family":"Foundation Model","shade":null,"mean":0.4949},{"method":"TabFM FP8 query-scale","model":"TabFM FP8 query-scale","variant":"","family":"Foundation Model","shade":null,"mean":0.4912},{"method":"TabFM INT8","model":"TabFM INT8","variant":"","family":"Foundation Model","shade":null,"mean":0.4897},{"method":"TabFM 16-bit","model":"TabFM 16-bit","variant":"","family":"Foundation Model","shade":null,"mean":0.4888},{"method":"TabFM FP8 query-scale compiled","model":"TabFM FP8 query-scale compiled","variant":"","family":"Foundation Model","shade":null,"mean":0.4869},{"method":"TabFM FP8 compiled","model":"TabFM FP8 compiled","variant":"","family":"Foundation Model","shade":null,"mean":0.4859},{"method":"TabFM INT8 compiled","model":"TabFM INT8 compiled","variant":"","family":"Foundation Model","shade":null,"mean":0.4817},{"method":"KumoTabular-Small FP8 query-scale","model":"KumoTabular-Small FP8 query-scale","variant":"","family":"Other","shade":null,"mean":0.4621},{"method":"KumoTabular-Small FP8 query-scale compiled","model":"KumoTabular-Small FP8 query-scale compiled","variant":"","family":"Other","shade":null,"mean":0.4615},{"method":"KumoTabular-Small INT8","model":"KumoTabular-Small INT8","variant":"","family":"Other","shade":null,"mean":0.4599},{"method":"KumoTabular-Small FP8","model":"KumoTabular-Small FP8","variant":"","family":"Other","shade":null,"mean":0.4583},{"method":"KumoTabular-Small 16-bit","model":"KumoTabular-Small 16-bit","variant":"","family":"Other","shade":null,"mean":0.4555},{"method":"KumoTabular-Small FP8 compiled","model":"KumoTabular-Small FP8 compiled","variant":"","family":"Other","shade":null,"mean":0.4552},{"method":"KumoTabular-Small INT8 compiled","model":"KumoTabular-Small INT8 compiled","variant":"","family":"Other","shade":null,"mean":0.4523},{"method":"TabICLv2 INT8 compiled","model":"TabICLv2 INT8 compiled","variant":"","family":"Foundation Model","shade":null,"mean":0.2585},{"method":"TabICLv2 16-bit","model":"TabICLv2 16-bit","variant":"","family":"Foundation Model","shade":null,"mean":0.2489},{"method":"TabICLv2 INT8","model":"TabICLv2 INT8","variant":"","family":"Foundation Model","shade":null,"mean":0.2468},{"method":"TabICLv2 FP8 query-scale compiled","model":"TabICLv2 FP8 query-scale compiled","variant":"","family":"Foundation Model","shade":null,"mean":0.2444},{"method":"TabICLv2 FP8 compiled","model":"TabICLv2 FP8 compiled","variant":"","family":"Foundation Model","shade":null,"mean":0.2424},{"method":"TabICLv2 FP8","model":"TabICLv2 FP8","variant":"","family":"Foundation Model","shade":null,"mean":0.2374},{"method":"TabICLv2 FP8 query-scale","model":"TabICLv2 FP8 query-scale","variant":"","family":"Foundation Model","shade":null,"mean":0.2329}];
+  // The page as it loaded, before any script changed it: "Save view" writes a view into a copy of it.
+  const PRISTINE = document.documentElement.cloneNode(true);
+
+
+  const NS = "http://www.w3.org/2000/svg";
+  // Methods with a leakage warning: test data is proven to have leaked into their training on some
+  // datasets, so any of their results may be too good. The website's converter writes them into the
+  // page (`window.TABARENA_LEAKAGE`, method -> the datasets it is proven on; `inject_leakage`), and
+  // every chart puts the mark after their name wherever it shows one. A name may carry its variant
+  // ("LimiX-2 (default)"), so a flagged method matches with or without it.
+  const LEAKAGE = new Map(Object.entries(window.TABARENA_LEAKAGE || {}));
+  const LEAKAGE_MARK = " \u26a0\ufe0e";
+  function leakageOf(name) {
+    for (const [method, datasets] of LEAKAGE) {
+      if (name === method || String(name).startsWith(method + " (")) return datasets;
+    }
+    return null;
+  }
+  function leakageMark(name) { return leakageOf(name) ? LEAKAGE_MARK : ""; }
+  // The embedding page's theme. The leaderboard loads each page from its URL with `#theme=dark` or
+  // `#theme=light`, read here before any chart is drawn; a page embedded as srcdoc carries a
+  // `data-theme` stamp instead, and standalone there is neither, so the viewer's OS preference
+  // applies (see the scopes in EXPLORER_BASE_CSS).
+  const HASH_THEME = (/(?:^#|&)theme=(dark|light)\b/.exec(location.hash) || [])[1];
+  if (HASH_THEME) document.documentElement.setAttribute("data-theme", HASH_THEME);
+  // Baseline and Other are one bucket, as in the site's own type legend: they
+  // already share a color, and each holds only a handful of methods.
+  const FAM_MERGED = "Baseline / Other";
+  const famOf = (family) => (family === "Baseline" || family === "Other" ? FAM_MERGED : family);
+  // Normalized up front so every later lookup — colors, chips, sorting — sees
+  // the merged family. Both templates declare POINTS above this block.
+  for (const p of POINTS) p.family = famOf(p.family);
+
+  const FAM_ORDER = ["Foundation Model", "Tree-based", "Neural Network", "System", FAM_MERGED];
+  const FAM_VAR = {
+    "Foundation Model": "var(--fam-foundation)",
+    "Tree-based": "var(--fam-tree)",
+    "Neural Network": "var(--fam-nn)",
+    "System": "var(--fam-system)",
+    [FAM_MERGED]: "var(--fam-baseline)",
+  };
+  // The symbol the website shows for each family, so a family chip here reads the
+  // same as the Type column on the site. Baseline and Other are one bucket, so
+  // that chip carries both symbols.
+  const FAM_SYMBOL = {
+    "Foundation Model": "🧠⚡",
+    "Tree-based": "🌳",
+    "Neural Network": "🧠🔁",
+    "System": "📊",
+    [FAM_MERGED]: "📏 ❓",
+  };
+  // Tuning-variant colours, matching the --var-* tokens the charts plot with.
+  const VARIANT_VAR = {
+    "Default": "var(--var-default)",
+    "Tuned": "var(--var-tuned)",
+    "Tuned + Ens.": "var(--var-tunedens)",
+  };
+
+  // A family chip's label: its symbol, its name and how many methods it holds.
+  function famChipLabel(family, count) {
+    const symbol = FAM_SYMBOL[family];
+    return '<span class="dot"></span>' + (symbol ? '<span class="sym">' + symbol + "</span> " : "") +
+      family + ' <span class="count">&times;' + count + "</span>";
+  }
+
+  // The same hues stepped for use as text (see the --fam-*-ink tokens).
+  const FAM_INK = {
+    "Foundation Model": "var(--fam-foundation-ink)",
+    "Tree-based": "var(--fam-tree-ink)",
+    "Neural Network": "var(--fam-nn-ink)",
+    "System": "var(--fam-system-ink)",
+    [FAM_MERGED]: "var(--fam-baseline-ink)",
+  };
+  // The edge of an emphasized marker (see the --fam-*-edge tokens).
+  const FAM_EDGE = {
+    "Foundation Model": "var(--fam-foundation-edge)",
+    "Tree-based": "var(--fam-tree-edge)",
+    "Neural Network": "var(--fam-nn-edge)",
+    "System": "var(--fam-system-edge)",
+    [FAM_MERGED]: "var(--fam-baseline-edge)",
+  };
+
+  // A system's shade (its `shade`, a tag from website_format.SYSTEM_SHADE_TAGS): a darker System
+  // colour. A record without one takes its family's colours. Like the System colour, a shade is
+  // its own text colour on both surfaces. A closed-source API is no shade: it keeps its colour
+  // and its mark gets a dashed outline (`api`).
+  const SHADE_ORDER = ["with-llm"];
+  const SHADE_VAR = {
+    "with-llm": "var(--fam-system-llm)",
+  };
+  const SHADE_EDGE = {
+    "with-llm": "var(--fam-system-llm-edge)",
+  };
+  const SHADE_LABEL = {
+    "with-llm": "System with LLMs",
+  };
+  // Mark, text and marker-edge colour of one record (a point, a method, a label).
+  const famColor = (r) => SHADE_VAR[r.shade] || FAM_VAR[r.family];
+  const famInk = (r) => SHADE_VAR[r.shade] || FAM_INK[r.family];
+  const famEdge = (r) => SHADE_EDGE[r.shade] || FAM_EDGE[r.family];
+  // What a tooltip names as the record's kind: its shade's label, or its family, followed by a
+  // note when the method, model or system, sits behind a closed-source API (`api`).
+  const famLabel = (r) => {
+    const kind = SHADE_LABEL[r.shade] || r.family;
+    return r.api ? `${kind} · 🔒 closed-source API` : kind;
+  };
+
+  // The colours a family legend names for `records`: each family present, with the shade of each
+  // kind of system present right after System, which itself appears only for an unshaded one.
+  function legendSwatches(records) {
+    const out = [];
+    for (const fam of FAM_ORDER) {
+      const members = records.filter(r => r.family === fam);
+      if (members.some(r => !SHADE_VAR[r.shade])) out.push({ label: fam, color: FAM_VAR[fam], ink: FAM_INK[fam] });
+      for (const shade of SHADE_ORDER) {
+        if (members.some(r => r.shade === shade)) {
+          out.push({ label: SHADE_LABEL[shade], color: SHADE_VAR[shade], ink: SHADE_VAR[shade] });
+        }
+      }
+    }
+    return out;
+  }
+
+  // Create an SVG element with attributes, optionally appended to `parent`.
+  function el(name, attrs, parent) {
+    const node = document.createElementNS(NS, name);
+    for (const k in attrs) node.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(node);
+    return node;
+  }
+
+  // Rendered width of a string, measured in the live document: font metrics are
+  // not knowable up front, and the label layouts need real widths to decide
+  // where a name breaks and on which side of a point it fits. Memoized per
+  // (weight, size), since the layouts measure the same words repeatedly.
+  function makeTextMeasurer(svg, { size = 13, weight = 400 } = {}) {
+    const cache = new Map();
+    return function textWidth(text) {
+      let w = cache.get(text);
+      if (w === undefined) {
+        const probe = el("text", {
+          "font-size": size, "font-weight": weight, visibility: "hidden",
+        }, svg);
+        probe.textContent = text;
+        w = probe.getComputedTextLength();
+        probe.remove();
+        // A frame that has loaded but not been laid out yet measures every string as 0. Caching
+        // that would bake a broken layout in for good: the label-fitting code would keep reading
+        // 0 on every later redraw and go on stacking names on top of each other. Treat it as
+        // "not measurable yet" and try again next time.
+        if (w > 0 || !text) cache.set(text, w);
+      }
+      return w;
+    };
+  }
+
+  // Redraw when `el` first has a real width, and whenever that width changes.
+  //
+  // A chart sizes itself from its container, so one drawn before layout collapses to its
+  // minimum. `window.onresize` recovers the cases where the viewport changes, but not the one
+  // that actually bites: a frame loaded off-screen is laid out later without its viewport ever
+  // changing, so no resize fires and the collapsed chart is what the reader eventually scrolls
+  // to. A ResizeObserver sees that transition; `onresize` never does.
+  function redrawOnResize(el, draw) {
+    let last = 0, timer = null;
+    const check = () => {
+      const width = Math.round(el.getBoundingClientRect().width);
+      if (!width || width === last) return;
+      last = width;
+      clearTimeout(timer);
+      timer = setTimeout(draw, 60);
+    };
+    if (window.ResizeObserver) new ResizeObserver(check).observe(el);
+    window.addEventListener("resize", check);
+    return check;
+  }
+
+  // Plain, ungrouped numbers with a "." decimal separator. `toFixed` is
+  // locale-independent by definition, which is the point: `toLocaleString`
+  // would follow the *viewer's* browser locale and print 1234,5 for a German
+  // visitor, disagreeing with the figures and CSVs beside it.
+  function fmtNum(v, decimals) {
+    if (v == null || !isFinite(v)) return "—";
+    return v.toFixed(decimals);
+  }
+
+  function fmtMetric(metric, v) {
+    if (v == null || !isFinite(v)) return "—";
+    return fmtNum(v, metric.decimals) + (metric.suffix || "");
+  }
+
+  function fmtTime(v) {
+    if (v >= 100) return fmtNum(v, 0) + " s";
+    if (v >= 1) return fmtNum(v, 1) + " s";
+    if (v >= 0.1) return fmtNum(v, 2) + " s";
+    return fmtNum(v, 3) + " s";
+  }
+
+  // Smallest "nice" (1/2/2.5/5 x a power of ten) step that is at least `raw`.
+  function niceStep(raw) {
+    if (!(raw > 0)) return 1;
+    const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+    for (const m of [1, 2, 2.5, 5, 10]) {
+      if (mag * m >= raw) return mag * m;
+    }
+    return mag * 10;
+  }
+
+  // ~`target` evenly spaced "nice" tick values covering [min, max]. Stepped by
+  // index rather than by accumulation so fractional steps do not drift.
+  function ticks(min, max, target) {
+    const step = niceStep((max - min) / target);
+    const first = Math.ceil(min / step);
+    const out = [];
+    for (let i = 0; first * step + i * step <= max + 1e-9; i++) out.push((first + i) * step);
+    return out.length ? out : [min];
+  }
+
+  // A hover tooltip anchored inside `box` (which must be position:relative).
+  function makeTooltip(box) {
+    const node = box.querySelector(".tooltip");
+    return {
+      show(html, ev) { node.innerHTML = html; node.style.display = "block"; this.move(ev); },
+      move(ev) {
+        const r = box.getBoundingClientRect();
+        let tx = ev.clientX - r.left + 14;
+        const ty = ev.clientY - r.top + 12;
+        if (tx > r.width - 270) tx = ev.clientX - r.left - 274;
+        node.style.left = tx + "px";
+        node.style.top = ty + "px";
+      },
+      hide() { node.style.display = "none"; },
+    };
+  }
+
+  // Paper view — white surface, legend + chart only — is the *default*: what a
+  // reader wants first is the figure, and it is the state worth exporting. The
+  // controls, chip list and data table are one click away behind "Edit view".
+  // `afterToggle` re-renders charts whose size is measured from the layout.
+  // `options.openInPaper` (default true) decides the state the page opens in. A
+  // chart opens as the figure; the leaderboard table opens with its controls,
+  // since there the interaction is the point rather than scaffolding around it.
+  function setUpPaperView(afterToggle, options) {
+    const opts = options || {};
+    const root = document.documentElement;
+    // The embedding page's choice, read before this function touches the stamp. Captured here
+    // and not on entering paper view: a page that opens *out* of paper view (the tables, where
+    // the controls are the point) would otherwise clear the stamp on its very first call and
+    // then follow the viewer's OS preference rather than the site's theme. A
+    // `tabarena-explorer-theme` message replaces it when the reader switches the site's theme.
+    let hostTheme = root.getAttribute("data-theme");
+    const btn = document.getElementById("btn-paper");
+    const embedded = window.parent !== window;
+
+    function setPaper(on) {
+      document.body.classList.toggle("paper", on);
+      if (on) {
+        root.setAttribute("data-theme", "light");
+      } else if (hostTheme) {
+        root.setAttribute("data-theme", hostTheme);
+      } else {
+        root.removeAttribute("data-theme");
+      }
+      btn.textContent = on ? "Edit view" : "Paper view";
+      document.getElementById("exportbar").hidden = !on || embedded;
+      if (afterToggle) requestAnimationFrame(afterToggle);
+      postHeight();
+    }
+    btn.addEventListener("click", () => setPaper(!document.body.classList.contains("paper")));
+    // Embedded, the host page owns these controls — they sit beside the panel's
+    // static-figure toggle and are driven from the outside. Standalone (the
+    // shareable single file) this page needs its own.
+    if (embedded) document.querySelector(".viewbar").hidden = true;
+    window.addEventListener("message", ev => {
+      const d = ev.data;
+      if (d && d.type === "tabarena-explorer-paper" && typeof d.on === "boolean") setPaper(d.on);
+      if (d && d.type === "tabarena-explorer-theme" && (d.theme === "dark" || d.theme === "light")) {
+        hostTheme = d.theme;
+        // Paper view stays white; the edit view takes the new theme at once.
+        if (!document.body.classList.contains("paper")) setPaper(false);
+      }
+    });
+    // Only standalone: embedded, the host owns the button and would not see the
+    // key press, so its label would fall out of step with the frame.
+    if (!embedded) {
+      document.addEventListener("keydown", ev => {
+        if (ev.key === "Escape" && !document.body.classList.contains("paper")) setPaper(true);
+      });
+    }
+    setPaper(opts.openInPaper !== false);   // for a chart, the figure is what opens
+  }
+
+  // --- Figure export ---------------------------------------------------------
+  // The chart is live SVG, so a file can be built from it directly. Three things
+  // a copy has to fix up: the colors are CSS custom properties (var(--x) means
+  // nothing outside this document), it has no background or font of its own, and
+  // the legend is HTML rather than part of the SVG.
+
+  // Rebuild the HTML legend as SVG, reusing its live layout: each item's glyph is
+  // cloned and its label re-emitted at the measured position. foreignObject would
+  // be far simpler, but Chrome refuses to rasterize it onto a canvas, which would
+  // break the PNG path.
+  // Rewrite every var(--x) in a clone's paint attributes; they resolve to nothing
+  // once the node leaves this document.
+  function resolveVars(root, resolve) {
+    for (const node of [root, ...root.querySelectorAll("*")]) {
+      for (const attr of ["fill", "stroke"]) {
+        const value = node.getAttribute(attr);
+        if (value && value.includes("var(")) node.setAttribute(attr, resolve(value));
+      }
+    }
+  }
+
+  function legendToSvg(container, resolve) {
+    const base = container.getBoundingClientRect();
+    const group = document.createElementNS(NS, "g");
+    let height = 0;
+    for (const item of container.querySelectorAll(".item")) {
+      const box = item.getBoundingClientRect();
+      if (!box.width) continue;
+      height = Math.max(height, box.bottom - base.top);
+      let textLeft = box.left - base.left;
+      const glyph = item.querySelector("svg");
+      if (glyph) {
+        const gbox = glyph.getBoundingClientRect();
+        const wrap = el("g", {
+          transform: `translate(${gbox.left - base.left} ${gbox.top - base.top})`,
+        }, group);
+        const glyphClone = glyph.cloneNode(true);
+        resolveVars(glyphClone, resolve);
+        wrap.appendChild(glyphClone);
+        textLeft = gbox.right - base.left + 5;
+      }
+      const label = item.textContent.trim();
+      if (!label) continue;
+      const colored = item.querySelector("[style*='color']");
+      const text = el("text", {
+        x: textLeft, y: box.top - base.top + box.height / 2 + 4, "font-size": 12.5,
+        fill: resolve(getComputedStyle(colored || item).color),
+      }, group);
+      text.textContent = label;
+    }
+    return { group, height: Math.ceil(height) };
+  }
+
+  // `parts` is a list of {svg, dx}, so a chart split across panes (the sticky
+  // y-axis beside the scrolling plot) still exports as one figure.
+  function buildExportSvg(parts, legendEl, pad = 10) {
+    const rootStyle = getComputedStyle(document.documentElement);
+    const resolve = value => String(value).replace(
+      /var\((--[\w-]+)\)/g, (_, name) => rootStyle.getPropertyValue(name).trim() || "none");
+    const paper = rootStyle.getPropertyValue("--paper").trim() || "#ffffff";
+
+    let chartW = 0, chartH = 0;
+    for (const part of parts) {
+      chartW = Math.max(chartW, part.dx + Number(part.svg.getAttribute("width")));
+      chartH = Math.max(chartH, Number(part.svg.getAttribute("height")));
+    }
+
+    const out = document.createElementNS(NS, "svg");
+    out.setAttribute("xmlns", NS);
+    out.setAttribute("font-family", 'system-ui, -apple-system, "Segoe UI", sans-serif');
+    let top = pad;
+    const later = [];   // built after the width is known
+    const legend = legendEl ? legendToSvg(legendEl, resolve) : null;
+    if (legend && legend.height) {
+      legend.group.setAttribute("transform", `translate(${pad} ${top})`);
+      later.push(() => out.appendChild(legend.group));
+      top += legend.height + 8;
+    }
+
+    const width = Math.max(chartW, legendEl ? legendEl.getBoundingClientRect().width : 0) + pad * 2;
+    const height = top + chartH + pad;
+    out.setAttribute("width", Math.ceil(width));
+    out.setAttribute("height", Math.ceil(height));
+    el("rect", { x: 0, y: 0, width: Math.ceil(width), height: Math.ceil(height), fill: paper }, out);
+    for (const build of later) build();
+
+    for (const part of parts) {
+      const group = el("g", { transform: `translate(${part.dx + pad} ${top})` }, out);
+      const clone = part.svg.cloneNode(true);
+      resolveVars(clone, resolve);
+      while (clone.firstChild) group.appendChild(clone.firstChild);
+    }
+    return out;
+  }
+
+  // Page title -> a safe file stem, e.g. "tabarena-leaderboard-explorer-all-tasks".
+  function slugify(text) {
+    return (text || "chart").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80);
+  }
+
+  function downloadUrl(url, filename) {
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+
+  // "Save view" (`#btn-save-view`) downloads the page as it loaded (`pristine`: a copy of the
+  // document taken before any script changed it) with `getView()` written into its `#saved-view`
+  // block, so the file opens on the current view and stays editable; at load, a saved view is handed
+  // to `applyView`. The JSON escapes "<", so no view can close the block's script element early.
+  function setUpSaveView(pristine, getView, applyView, filename) {
+    let saved = null;
+    try {
+      saved = JSON.parse(document.getElementById("saved-view").textContent);
+    } catch (e) {
+      saved = null;
+    }
+    if (saved) applyView(saved);
+    document.getElementById("btn-save-view").addEventListener("click", () => {
+      const page = pristine.cloneNode(true);
+      page.querySelector("#saved-view").textContent = JSON.stringify(getView()).replace(/</g, "\\u003c");
+      const url = URL.createObjectURL(new Blob(["<!doctype html>\n" + page.outerHTML], { type: "text/html" }));
+      downloadUrl(url, filename() + ".html");
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+  }
+
+  // Rasterize the export SVG into a canvas at `scale`, then hand it to `done`.
+  function rasterize(svg, scale, done, fail) {
+    const width = Number(svg.getAttribute("width")), height = Number(svg.getAttribute("height"));
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(width * scale);
+      canvas.height = Math.round(height * scale);
+      const ctx = canvas.getContext("2d");
+      ctx.setTransform(scale, 0, 0, scale, 0, 0);
+      ctx.drawImage(img, 0, 0);
+      done(canvas, width, height);
+    };
+    img.onerror = fail;
+    img.src = "data:image/svg+xml;charset=utf-8,"
+      + encodeURIComponent(new XMLSerializer().serializeToString(svg));
+  }
+
+  // A one-page PDF wrapping the rendered figure, written by hand: a library would
+  // cost this page its zero-dependency, single-file property. The image is stored
+  // losslessly (raw RGB + /FlateDecode via CompressionStream) and the page is sized
+  // in points to the figure's CSS size, so it prints at the size it appears here
+  // and the pixels land at 96*scale dpi.
+  async function buildPdf(canvas, cssWidth, cssHeight) {
+    const pixels = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
+    const rgb = new Uint8Array((pixels.length / 4) * 3);
+    for (let i = 0, j = 0; i < pixels.length; i += 4, j += 3) {
+      rgb[j] = pixels[i];
+      rgb[j + 1] = pixels[i + 1];
+      rgb[j + 2] = pixels[i + 2];
+    }
+    const deflated = new Uint8Array(await new Response(
+      new Blob([rgb]).stream().pipeThrough(new CompressionStream("deflate"))).arrayBuffer());
+
+    const encoder = new TextEncoder();
+    const chunks = [];
+    const offsets = [];
+    let cursor = 0;
+    const put = data => {
+      const bytes = typeof data === "string" ? encoder.encode(data) : data;
+      chunks.push(bytes);
+      cursor += bytes.length;
+    };
+    const object = (id, body, stream) => {
+      offsets[id] = cursor;
+      put(`${id} 0 obj\n${body}\n`);
+      if (stream) {
+        put("stream\n");
+        put(stream);
+        put("\nendstream\n");
+      }
+      put("endobj\n");
+    };
+
+    const ptW = (cssWidth * 0.75).toFixed(2), ptH = (cssHeight * 0.75).toFixed(2);
+    const content = `q ${ptW} 0 0 ${ptH} 0 0 cm /Im0 Do Q`;
+    put("%PDF-1.4\n");
+    put(new Uint8Array([0x25, 0xe2, 0xe3, 0xcf, 0xd3, 0x0a]));   // binary marker
+    object(1, "<< /Type /Catalog /Pages 2 0 R >>");
+    object(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+    object(3, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${ptW} ${ptH}] `
+      + "/Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>");
+    object(4, "<< /Type /XObject /Subtype /Image "
+      + `/Width ${canvas.width} /Height ${canvas.height} /ColorSpace /DeviceRGB `
+      + `/BitsPerComponent 8 /Filter /FlateDecode /Length ${deflated.length} >>`, deflated);
+    object(5, `<< /Length ${content.length} >>`, content);
+
+    const xref = cursor;
+    let table = "xref\n0 6\n0000000000 65535 f \n";
+    for (let id = 1; id <= 5; id++) table += String(offsets[id]).padStart(10, "0") + " 00000 n \n";
+    put(table);
+    put(`trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+    return new Blob(chunks, { type: "application/pdf" });
+  }
+
+  // Wire up the export buttons; `getParts` is called per click so the file always
+  // matches what is on screen. Returns a `run(format)` the host page can drive.
+  function setUpExport(getParts, basename) {
+    const buttons = {
+      svg: document.getElementById("btn-svg"),
+      png: document.getElementById("btn-png"),
+      pdf: document.getElementById("btn-pdf"),
+    };
+    const figure = () => buildExportSvg(getParts(), document.getElementById("legendstrip"));
+
+    // A sandboxed frame has no modals, so a failure is reported on the button.
+    function complain(format) {
+      const button = buttons[format];
+      if (!button) return;
+      const label = button.textContent;
+      button.textContent = "failed";
+      setTimeout(() => { button.textContent = label; }, 2500);
+    }
+
+    function run(format) {
+      const svg = figure();
+      const name = basename();
+      if (format === "svg") {
+        downloadUrl("data:image/svg+xml;charset=utf-8,"
+          + encodeURIComponent(new XMLSerializer().serializeToString(svg)), name + ".svg");
+        return;
+      }
+      // 3x for a screen-resolution PNG; 2x for the PDF, whose page is sized in
+      // points so the pixels already land near 200 dpi at print size.
+      rasterize(svg, format === "pdf" ? 2 : 3, (canvas, cssWidth, cssHeight) => {
+        if (format === "png") {
+          canvas.toBlob(blob => downloadUrl(URL.createObjectURL(blob), name + ".png"), "image/png");
+        } else {
+          buildPdf(canvas, cssWidth, cssHeight)
+            .then(blob => downloadUrl(URL.createObjectURL(blob), name + ".pdf"))
+            .catch(() => complain("pdf"));
+        }
+      }, () => complain(format));
+    }
+
+    for (const format of Object.keys(buttons)) {
+      if (buttons[format]) buttons[format].addEventListener("click", () => run(format));
+    }
+    // Embedded, the buttons live in the host's panel header (see main.taExport).
+    window.addEventListener("message", ev => {
+      const d = ev.data;
+      if (d && d.type === "tabarena-explorer-export" && buttons[d.format] !== undefined) run(d.format);
+    });
+  }
+
+  // Embedded, the host can take methods out of the page altogether: the leaderboard's
+  // "Include non-commercial methods" toggle. This is stronger than a chip toggle, which only
+  // greys a method out and leaves it one click away: an excluded method is dropped from the
+  // chips, the "all" buttons and every computation (fronts, axes, rankings) as if it had not
+  // been published in this cell. The host re-sends the list with every height report, so
+  // `apply` must be cheap to call with an unchanged set. Names are the method's display name
+  // without its tuning variant, which is what every explorer keys its methods on.
+  function onExcludeMessage(apply) {
+    let current = "";
+    window.addEventListener("message", ev => {
+      const d = ev.data;
+      if (!d || d.type !== "tabarena-explorer-exclude" || !Array.isArray(d.methods)) return;
+      const names = d.methods.filter(m => typeof m === "string").sort();
+      const key = names.join("\u0000");
+      if (key === current) return;
+      current = key;
+      apply(new Set(names));
+    });
+  }
+
+  // Embedded, the host can ask every chart of the page to follow some methods (the leaderboard's
+  // "Follow" picker): each chart keeps them highlighted, whatever its own controls select, and
+  // marks them in its own way. Names as in `onExcludeMessage`; a repeat of the current set is
+  // ignored, so the host can re-send it with every height report.
+  function onFollowMessage(apply) {
+    let current = null;
+    window.addEventListener("message", ev => {
+      const d = ev.data;
+      if (!d || d.type !== "tabarena-explorer-follow" || !Array.isArray(d.methods)) return;
+      const names = d.methods.filter(m => typeof m === "string").sort();
+      const key = names.join("\u0000");
+      if (key === current) return;
+      current = key;
+      apply(new Set(names));
+    });
+  }
+
+  // Linked hover. The method under the reader's pointer goes up to the host, which hands it to the
+  // other charts of the page as `tabarena-explorer-hovered`, so one method lights up in each of
+  // them at once; `null` when the pointer leaves. Posted only on a change, since pointer events
+  // fire per pixel.
+  let lastHover = null;
+  function postHover(method) {
+    if (window.parent === window || method === lastHover) return;
+    lastHover = method;
+    window.parent.postMessage({ type: "tabarena-explorer-hover", method: method }, "*");
+  }
+  function onHoverMessage(apply) {
+    window.addEventListener("message", ev => {
+      const d = ev.data;
+      if (d && d.type === "tabarena-explorer-hovered") apply(typeof d.method === "string" ? d.method : null);
+    });
+  }
+
+  // A click on a method's marks (a point, a bar, a label, a row). Embedded, it asks the host to
+  // follow the method, or to stop following it, on every chart of the page; the host answers with
+  // `tabarena-explorer-follow` to every frame, this one included. Standalone there is no host, and
+  // `local` (the chart's own toggle) runs instead. The chips keep their local role either way.
+  const EMBEDDED = window.parent !== window;
+  function pickMethod(method, local) {
+    if (EMBEDDED) window.parent.postMessage({ type: "tabarena-explorer-pick", method: method }, "*");
+    else if (local) local();
+  }
+  // The tooltip line saying so, empty standalone.
+  const PICK_HINT = EMBEDDED ? '<div class="t-var">Click to follow it in every chart</div>' : "";
+
+  // When embedded, report the content height so the host page can size the
+  // iframe to fit (avoids an inner scrollbar). Works from a sandboxed frame.
+  // Measure the body (viewport-independent) — documentElement.scrollHeight is
+  // clamped to at least the iframe's current viewport, which turns the
+  // resize round-trip into a grow-forever feedback loop. The change guard
+  // stops re-posting once the height settles.
+  let lastPostedHeight = 0;
+  function postHeight() {
+    if (window.parent === window) return;
+    const height = Math.ceil(document.body.offsetHeight);
+    if (Math.abs(height - lastPostedHeight) < 3) return;
+    lastPostedHeight = height;
+    window.parent.postMessage({ type: "tabarena-explorer-height", height: height }, "*");
+  }
+
+
+  // POINTS is one record per matrix label (its model, variant, family and mean
+  // win rate); the matrix itself is CONFIG.matrix, row-major over CONFIG.methods.
+  const METHODS = CONFIG.methods;
+  const MATRIX = CONFIG.matrix;
+  const rowOf = new Map(METHODS.map((m, i) => [m, i]));
+  const info = new Map(POINTS.map(p => [p.method, p]));
+  const MODELS = [...new Set(POINTS.map(p => p.model))];
+  const VARIANTS = CONFIG.variants.filter(v => POINTS.some(p => p.variant === v));
+  const VARIANT_BTN = { "Tuned + Ens.": "Tuned + Ensembled" };
+
+  // Nothing is hidden on load. Which entrants compete is now decided upstream by the
+  // leaderboard's entrant pool (see tabarena.evaluation.entrants): if a system is in this
+  // matrix at all, the reader picked a pool that includes it, and its win-rates were
+  // computed against that field. Hiding it here would contradict that choice.
+  const OFF_BY_DEFAULT = new Set([]);
+  const familyOf = new Map(POINTS.map(p => [p.model, p.family]));
+  const DEFAULT_MODELS = MODELS.filter(m => !OFF_BY_DEFAULT.has(familyOf.get(m)));
+
+  const state = {
+    models: new Set(DEFAULT_MODELS.length > 1 ? DEFAULT_MODELS : MODELS),
+    variants: new Set(VARIANTS),
+    // Models the host took out of the page (see `onExcludeMessage`): never drawn, never listed.
+    excluded: new Set(),
+    // One entry per model by default, as the static figure shows it: 80 rows of
+    // model-variant pairs is a wall, and the comparison people want first is
+    // between models.
+    best: true,
+    order: "published",
+    // Default to fitting the panel: at reading size the matrix is taller than a
+    // screen, and the shape of the heatmap is what most readers want first.
+    zoom: "fit",
+  };
+  // Models the host asks every chart to follow (`onFollowMessage`), shown whatever the chips
+  // select; `hovered` is the model under the pointer in another chart of the page
+  // (`onHoverMessage`), and `layout` the last render's grid, to mark it without a redraw.
+  let followed = new Set();
+  let hovered = null;
+  let layout = null;
+  let hoverMark = null;
+  // Ceiling on the fitted height. Fitting is normally width-driven; this only bites
+  // on very tall selections, and it is set where the labels are still readable
+  // rather than at half a screen, which would shrink 30 rows to 8px type.
+  const FIT_H = 1040;
+  // Nominal (drawn) size of the last render; the display size is a CSS scale of it.
+  let nomW = 0, nomH = 0;
+  const svg = document.getElementById("chart");
+  const wrap = document.getElementById("wrap");
+  const tooltip = document.querySelector(".tooltip");
+  const chipsBox = document.getElementById("chips");
+  const famChips = new Map();
+  const chipByModel = new Map();
+
+  // Sized against the static figure rather than the other explorers: that one uses
+  // 16pt tick labels and 18pt axis labels on generously sized cells, and it stayed
+  // the easier of the two to read. Weight still matches the explorers' 650, so a
+  // model name looks like the same name everywhere.
+  const LABEL_SIZE = 16, LABEL_WEIGHT = 650, CAPTION_SIZE = 18, CELL = 42, VALUE_SIZE = 15;
+  // The colour key is a vertical bar to the right of the matrix, as on the static
+  // figure. It sits beside the rows rather than above them, so it is in view
+  // wherever the reader is in a tall matrix.
+  const BAR_W = 30, BAR_GAP = 32, TICK_SIZE = 15;
+  // The figure title's row above the column labels, when there is a title.
+  const TITLE_SIZE = 24, TITLE_H = TITLE_SIZE + 22;
+
+  // The figure title, drawn into the figure so that paper view and the exports carry it. It opens on
+  // the builder's title (by default the subset's name), and an emptied box draws none.
+  const titleInput = document.getElementById("fig-title");
+  let figTitle = CONFIG.title || "";
+  titleInput.value = figTitle;
+  const SCALE_CAPTION = "win rate of the row over the column";
+  const SCALE_CAPTION_SHORT = "win rate";
+
+  // Purple (the column wins) through white to green (the row wins), the same
+  // diverging reading as the static figure's PRGn colormap.
+  const LOSE = [118, 42, 131], MID = [247, 247, 247], WIN = [27, 120, 55];
+  function cellColor(rate) {
+    if (rate == null || !isFinite(rate)) return "#8884";
+    const t = Math.max(0, Math.min(1, rate));
+    const [a, b, u] = t < 0.5 ? [LOSE, MID, t / 0.5] : [MID, WIN, (t - 0.5) / 0.5];
+    return "rgb(" + a.map((v, i) => Math.round(v + u * (b[i] - v))).join(",") + ")";
+  }
+
+  // Measured where possible: the labels are model names of wildly different
+  // lengths, and the margins have to clear the longest one exactly or a rotated
+  // column label runs into the caption above it. `getComputedTextLength` returns 0
+  // when the frame has not been laid out yet (it is lazily loaded, and may still be
+  // off-screen on the first paint), which would collapse both margins and push
+  // every label outside the viewBox — invisible until something forced a redraw.
+  // So fall back to an estimate, and redraw once the fonts have settled.
+  function textWidth(text, size, weight) {
+    const probe = el("text", {
+      "font-size": size || LABEL_SIZE, "font-weight": weight || LABEL_WEIGHT,
+    }, svg);
+    probe.textContent = text;
+    let width = 0;
+    try { width = probe.getComputedTextLength(); } catch (e) { width = 0; }
+    probe.remove();
+    return width > 0 ? width : text.length * (size || LABEL_SIZE) * 0.58;
+  }
+
+  // Display names: what the matrix, chips and tooltips call a model. The model stays the key
+  // everywhere else (the selection, the host's messages). The builder can preset names
+  // (`CONFIG.methodNames`); a model renamed on its chip keeps the name on all its variants, and an
+  // empty name gives the model its own back.
+  const names = new Map(Object.entries(CONFIG.methodNames || {}));
+  function plainName(model) { return names.get(model) || model; }
+  function displayName(model) { return plainName(model) + leakageMark(model); }
+  function escHtml(text) {
+    return String(text).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  }
+
+  // Labels carry their variant tag — "(tuned)" / "(tuned + ensembled)" — including in
+  // one-per-model mode, where the tag is precisely what says which variant survived the
+  // filter. A default carries none, as in the leaderboard table, so a bare name is the
+  // model out of the box. A renamed model keeps its tag after the new name.
+  function labelText(label) {
+    const model = info.get(label).model;
+    const tag = label.slice(model.length);
+    return displayName(model) + (tag.trim() === "(default)" ? "" : tag);
+  }
+
+  function shown() {
+    let list = METHODS.filter(label => {
+      const p = info.get(label);
+      if (!p || !(state.models.has(p.model) || followed.has(p.model)) || state.excluded.has(p.model)) return false;
+      return !p.variant || state.variants.has(p.variant);
+    });
+    if (state.best) {
+      // Best *among the variants still selected*, so the variant toggles keep
+      // meaning something in this mode.
+      const pick = new Map();
+      for (const label of list) {
+        const p = info.get(label);
+        const held = pick.get(p.model);
+        if (!held || (info.get(held).mean || 0) < (p.mean || 0)) pick.set(p.model, label);
+      }
+      list = list.filter(label => pick.get(info.get(label).model) === label);
+    }
+    if (state.order === "winrate") {
+      list.sort((a, b) => (info.get(b).mean || 0) - (info.get(a).mean || 0));
+    } else if (state.order === "name") {
+      list.sort((a, b) => labelText(a).localeCompare(labelText(b)));
+    }
+    return list;
+  }
+
+  function render() {
+    const list = shown();
+    svg.innerHTML = "";
+    layout = null;
+    hoverMark = null;
+    if (list.length < 2) {
+      svg.setAttribute("width", 0);
+      svg.setAttribute("height", 0);
+      // Also drop the display scale, or the empty chart keeps the last figure's box.
+      svg.style.width = svg.style.height = "";
+      nomW = nomH = 0;
+      wrap.querySelector(".wr-empty") ||
+        wrap.insertAdjacentHTML("beforeend",
+          '<p class="wr-empty">Select at least two models to compare.</p>');
+      postHeight();
+      return;
+    }
+    const empty = wrap.querySelector(".wr-empty");
+    if (empty) empty.remove();
+
+    const widths = list.map(label => textWidth(labelText(label)));
+    const longest = Math.max(...widths);
+    // A label rotated -60° rises 0.866 of its length; the captions sit in the
+    // corner box rather than above the columns, where long names would cross them.
+    // Floor the header so the two corner captions always have room, even when
+    // every selected name is short.
+    const title = figTitle.trim();
+    const titleH = title ? TITLE_H : 0;
+    const headerH = Math.max(Math.ceil(longest * 0.866) + 14, 2 * CAPTION_SIZE + 26) + titleH;
+    const labelW = Math.ceil(longest) + 16;
+    const n = list.length;
+    // A -60° label anchored at (x, y) reaches (x + 0.5L, y - 0.866L): it grows up
+    // *and right*. headerH covers the rise; this covers the run, or the rightmost
+    // column's name is clipped by half its length.
+    const overhang = Math.ceil(longest * 0.5);
+    const matrixRight = labelW + n * CELL;
+    // The key occupies the band to the right of the matrix; the label overhang is
+    // above the matrix, so the two never collide and the wider of the two wins.
+    const tickW = Math.ceil(textWidth("100%", TICK_SIZE, 700));
+    const barX = matrixRight + BAR_GAP;
+    const keyRight = barX + BAR_W + 12 + tickW + 10 + CAPTION_SIZE;
+    const width = Math.max(matrixRight + overhang + 12, keyRight + 10);
+    const height = headerH + n * CELL + 12;
+    svg.setAttribute("width", width);
+    svg.setAttribute("height", height);
+    svg.setAttribute("viewBox", "0 0 " + width + " " + height);
+
+    if (title) {
+      // Centred over the figure, and set smaller where the figure is too narrow for it.
+      const size = Math.max(12, Math.min(TITLE_SIZE, TITLE_SIZE * (width - 16) / textWidth(title, TITLE_SIZE, 700)));
+      el("text", {
+        x: width / 2, y: TITLE_SIZE + 4, "font-size": size, "font-weight": 700,
+        "text-anchor": "middle", fill: "var(--ink)",
+      }, svg).textContent = title;
+    }
+
+    // Captions, stacked in the corner box and bold, as on the static figure.
+    const capB = el("text", {
+      x: 4, y: headerH - 34, "font-size": CAPTION_SIZE, "font-weight": 700, fill: "var(--ink)",
+    }, svg);
+    capB.textContent = "Model B: loser →";
+    const capA = el("text", {
+      x: 4, y: headerH - 14, "font-size": CAPTION_SIZE, "font-weight": 700, fill: "var(--ink)",
+    }, svg);
+    capA.textContent = "Model A: winner ↓";
+
+    list.forEach((label, j) => {
+      const x = labelW + j * CELL + CELL / 2 + 4;
+      const text = el("text", {
+        x: x, y: headerH - 8, "font-size": LABEL_SIZE, "font-weight": LABEL_WEIGHT,
+        "text-anchor": "start", fill: famInk(info.get(label)) || "var(--ink)",
+        transform: "rotate(-60 " + x + " " + (headerH - 8) + ")", cursor: "pointer",
+      }, svg);
+      text.textContent = labelText(label);
+      if (followed.has(info.get(label).model)) text.setAttribute("text-decoration", "underline");
+      const model = info.get(label).model;
+      text.addEventListener("click", () => pickMethod(model, () => toggleModel(model)));
+    });
+
+    list.forEach((rowLabel, i) => {
+      const y = headerH + i * CELL;
+      const text = el("text", {
+        x: labelW - 12, y: y + CELL / 2 + 6, "font-size": LABEL_SIZE, "font-weight": LABEL_WEIGHT,
+        "text-anchor": "end", fill: famInk(info.get(rowLabel)) || "var(--ink)",
+        cursor: "pointer",
+      }, svg);
+      text.textContent = labelText(rowLabel);
+      if (followed.has(info.get(rowLabel).model)) text.setAttribute("text-decoration", "underline");
+      const rowModel = info.get(rowLabel).model;
+      text.addEventListener("click", () => pickMethod(rowModel, () => toggleModel(rowModel)));
+
+      list.forEach((colLabel, j) => {
+        const rate = valueAt(rowLabel, colLabel);
+        const x = labelW + j * CELL;
+        const same = rowLabel === colLabel;
+        const rect = el("rect", {
+          x: x, y: y, width: CELL - 1, height: CELL - 1, rx: 2,
+          fill: same ? "#8883" : cellColor(rate),
+        }, svg);
+        if (same) return;
+        const value = el("text", {
+          x: x + (CELL - 1) / 2, y: y + CELL / 2 + 5.5, "font-size": VALUE_SIZE,
+          "font-weight": 600, "text-anchor": "middle",
+          fill: Math.abs(rate - 0.5) > 0.3 ? "#ffffff" : "#14161a", "pointer-events": "none",
+        }, svg);
+        value.textContent = rate == null || !isFinite(rate) ? "" : Math.round(rate * 100);
+        rect.addEventListener("mousemove", ev => {
+          showTip(ev, rowLabel, colLabel, rate);
+          postHover(info.get(rowLabel).model);
+        });
+        rect.addEventListener("mouseleave", () => { tooltip.style.display = "none"; });
+        // A cell is the row's model, as its tooltip leads with it.
+        if (EMBEDDED) {
+          rect.style.cursor = "pointer";
+          rect.addEventListener("click", () => pickMethod(rowModel));
+        }
+      });
+    });
+
+    drawScale(barX, headerH, n * CELL - 2, tickW);
+    layout = { list, labelW, headerH, n };
+    // Followed models: their row and their column outlined, on every chart of the page at once.
+    outline(new Set(list.filter(label => followed.has(info.get(label).model))), "var(--accent)", 3, "");
+    markHovered();
+    nomW = width;
+    nomH = height;
+    applyZoom();
+  }
+
+  // Outline the row and the column of each label in `labels`; returns the group drawn.
+  function outline(labels, stroke, strokeWidth, dash) {
+    const group = el("g", { "pointer-events": "none" }, svg);
+    if (!layout) return group;
+    const span = layout.n * CELL - 1;
+    layout.list.forEach((label, i) => {
+      if (!labels.has(label)) return;
+      const attrs = { fill: "none", stroke: stroke, "stroke-width": strokeWidth, rx: 3 };
+      if (dash) attrs["stroke-dasharray"] = dash;
+      el("rect", { ...attrs, x: layout.labelW, y: layout.headerH + i * CELL, width: span, height: CELL - 1 }, group);
+      el("rect", { ...attrs, x: layout.labelW + i * CELL, y: layout.headerH, width: CELL - 1, height: span }, group);
+    });
+    return group;
+  }
+
+  // Outline the model under the pointer in another chart of the page, dashed so it does not
+  // read as followed.
+  function markHovered() {
+    if (hoverMark) hoverMark.remove();
+    hoverMark = null;
+    if (!hovered || !layout) return;
+    hoverMark = outline(new Set(layout.list.filter(label => info.get(label).model === hovered)), "var(--ink)", 2, "5 4");
+  }
+  svg.addEventListener("mouseleave", () => postHover(null));
+  onHoverMessage(model => {
+    hovered = model;
+    markHovered();
+  });
+  onFollowMessage(names => {
+    followed = names;
+    render();
+  });
+
+  // Scale the figure for display only: the width/height *attributes* stay nominal,
+  // so the export helpers keep building full-size figures, and the CSS box drives
+  // what the page shows (the viewBox does the scaling, so it stays vector-sharp).
+  function applyZoom() {
+    if (!nomW || !nomH) return;
+    let scale = Number(state.zoom);
+    if (!(scale > 0)) {
+      const availW = Math.max(240, (wrap.clientWidth || nomW) - 4);
+      scale = Math.min(1, availW / nomW, FIT_H / nomH);
+    }
+    svg.style.width = Math.round(nomW * scale) + "px";
+    svg.style.height = Math.round(nomH * scale) + "px";
+    postHeight();
+  }
+
+  // The colour key, drawn into the figure so it is there in paper view and in an
+  // exported SVG/PNG/PDF, not only beside the live chart.
+  function drawScale(x, y, barH, tickW) {
+    const id = "wr-ramp";
+    const grad = el("linearGradient", { id: id, x1: "0", x2: "0", y1: "0", y2: "1" },
+      el("defs", {}, svg));
+    // Top of the bar is the row winning outright, the bottom is the column winning.
+    for (const [offset, rate] of [[0, 1], [0.5, 0.5], [1, 0]]) {
+      el("stop", { offset: offset, "stop-color": cellColor(rate) }, grad);
+    }
+    el("rect", {
+      x: x, y: y, width: BAR_W, height: barH, rx: 7,
+      fill: "url(#" + id + ")", stroke: "var(--muted)", "stroke-width": 1,
+    }, svg);
+    for (const [frac, label] of [[0, "100%"], [0.5, "50%"], [1, "0%"]]) {
+      const ty = y + frac * barH;
+      el("line", {
+        x1: x + BAR_W, y1: ty, x2: x + BAR_W + 6, y2: ty,
+        stroke: "var(--muted)", "stroke-width": 1.5,
+      }, svg);
+      const tick = el("text", {
+        x: x + BAR_W + 11, y: ty + TICK_SIZE * 0.36, "font-size": TICK_SIZE,
+        "font-weight": 700, "text-anchor": "start", fill: "var(--ink)",
+      }, svg);
+      tick.textContent = label;
+    }
+    // The label reads down the bar. It shortens rather than growing past the bar
+    // when only a couple of models are selected: anything above the bar would run
+    // into the rightmost column's rotated name.
+    const size = CAPTION_SIZE - 2;
+    const cx = x + BAR_W + 11 + tickW + 10 + size * 0.5;
+    const cy = y + barH / 2;
+    const caption = el("text", {
+      x: cx, y: cy, "font-size": size, "font-weight": 700,
+      "text-anchor": "middle", fill: "var(--ink)",
+      transform: "rotate(90 " + cx + " " + cy + ")",
+    }, svg);
+    caption.textContent =
+      textWidth(SCALE_CAPTION, size, 700) <= barH ? SCALE_CAPTION : SCALE_CAPTION_SHORT;
+  }
+
+  function valueAt(rowLabel, colLabel) {
+    const i = rowOf.get(rowLabel), j = rowOf.get(colLabel);
+    if (i == null || j == null) return null;
+    const row = MATRIX[i];
+    return row ? row[j] : null;
+  }
+
+  function showTip(ev, rowLabel, colLabel, rate) {
+    tooltip.style.display = "block";
+    const row = escHtml(labelText(rowLabel)), col = escHtml(labelText(colLabel));
+    tooltip.innerHTML =
+      '<div class="t-name">' + row + " vs " + col + "</div>" +
+      "<div>" + row + " wins " + fmtNum(rate * 100, 1) + "% of tasks</div>" +
+      '<div class="t-var">' + col + " wins " + fmtNum((1 - rate) * 100, 1) + "%</div>" + PICK_HINT;
+    const box = document.body.getBoundingClientRect();
+    tooltip.style.left = (ev.clientX - box.left + 14) + "px";
+    tooltip.style.top = (ev.clientY - box.top + 12) + "px";
+  }
+
+  // ---------- model chips, by family ----------
+  function familyModels(fam) {
+    return [...new Set(POINTS.filter(p => p.family === fam && !state.excluded.has(p.model)).map(p => p.model))];
+  }
+  function meanOfModel(model) {
+    const values = POINTS.filter(p => p.model === model && isFinite(p.mean)).map(p => p.mean);
+    return values.length ? Math.max(...values) : 0;
+  }
+  function buildChips() {
+    const head = document.createElement("div");
+    head.className = "chips-head";
+    head.textContent = "Models compared — click to remove, click a family to toggle the whole group";
+    chipsBox.appendChild(head);
+    for (const fam of FAM_ORDER) {
+      const members = familyModels(fam);
+      if (!members.length) continue;
+      members.sort((a, b) => meanOfModel(b) - meanOfModel(a));
+      const row = document.createElement("div");
+      row.className = "chiprow";
+      const famBtn = document.createElement("button");
+      famBtn.className = "famchip";
+      famBtn.style.setProperty("--fam", FAM_VAR[fam]);
+      famBtn.innerHTML = famChipLabel(fam, members.length);
+      famBtn.title = "Toggle all " + members.length + " " + fam + " models";
+      famBtn.addEventListener("click", () => toggleFamily(fam));
+      row.appendChild(famBtn);
+      famChips.set(fam, famBtn);
+      const set = document.createElement("div");
+      set.className = "chipset";
+      for (const model of members) {
+        const wrap = document.createElement("span");
+        wrap.className = "chipwrap";
+        const b = document.createElement("button");
+        b.className = "chip";
+        b.style.setProperty("--fam", famColor(POINTS.find(p => p.model === model)));
+        b.innerHTML = '<span class="dot"></span><span class="chip-label"></span>';
+        b.addEventListener("click", () => toggleModel(model));
+        const edit = document.createElement("button");
+        edit.className = "chip-edit";
+        edit.textContent = "✎";
+        edit.addEventListener("click", ev => { ev.stopPropagation(); startRename(model, wrap, b, edit); });
+        wrap.appendChild(b);
+        wrap.appendChild(edit);
+        set.appendChild(wrap);
+        chipByModel.set(model, b);
+        nameChip(model);
+      }
+      row.appendChild(set);
+      chipsBox.appendChild(row);
+    }
+  }
+  // A chip's label and hover text from the model's display name.
+  function nameChip(model) {
+    const b = chipByModel.get(model);
+    const edit = b.parentElement.querySelector(".chip-edit");
+    b.querySelector(".chip-label").textContent = displayName(model);
+    b.title = displayName(model) + (names.has(model) ? " (" + model + ")" : "") +
+      " — best mean win rate " + fmtNum(meanOfModel(model) * 100, 1) + "%";
+    edit.title = "Rename " + displayName(model);
+    edit.setAttribute("aria-label", "Rename " + displayName(model));
+  }
+  // The rename box opens in the chip's place: Enter or leaving the box applies the name, Escape
+  // keeps the old one. Both keys stop at the box (Escape elsewhere opens paper view, and an Enter
+  // reaching the chip would toggle it); closed from the keyboard, the box hands the focus back to its
+  // chip on the next frame.
+  function startRename(model, wrap, chip, edit) {
+    const input = document.createElement("input");
+    input.className = "chip-rename";
+    input.type = "text";
+    input.spellcheck = false;
+    input.value = plainName(model);
+    input.placeholder = model;
+    input.size = Math.max(9, input.value.length + 1);
+    input.setAttribute("aria-label", "New name for " + model);
+    chip.hidden = true;
+    edit.hidden = true;
+    wrap.insertBefore(input, chip);
+    input.focus();
+    input.select();
+    let open = true;
+    function close(apply, refocus) {
+      if (!open) return;
+      open = false;
+      input.remove();
+      chip.hidden = false;
+      edit.hidden = false;
+      if (apply) setName(model, input.value);
+      if (refocus) requestAnimationFrame(() => chip.focus());
+    }
+    input.addEventListener("keydown", ev => {
+      if (ev.key !== "Enter" && ev.key !== "Escape") return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      close(ev.key === "Enter", true);
+    });
+    input.addEventListener("blur", () => close(true, false));
+  }
+  const resetNamesBtn = document.getElementById("btn-reset-names");
+  function setName(model, text) {
+    const name = text.trim();
+    if (!name || name === model) names.delete(model); else names.set(model, name);
+    refreshNames();
+  }
+  function refreshNames() {
+    for (const model of chipByModel.keys()) nameChip(model);
+    resetNamesBtn.hidden = !names.size;
+    render();
+  }
+  resetNamesBtn.addEventListener("click", () => {
+    names.clear();
+    refreshNames();
+  });
+  resetNamesBtn.hidden = !names.size;
+
+  function syncChips() {
+    for (const [model, b] of chipByModel) {
+      b.setAttribute("aria-pressed", String(state.models.has(model)));
+      b.parentElement.hidden = state.excluded.has(model);
+    }
+    for (const [fam, b] of famChips) {
+      const members = familyModels(fam);
+      b.hidden = !members.length;
+      b.setAttribute("aria-pressed", String(members.every(m => state.models.has(m))));
+      b.innerHTML = famChipLabel(fam, members.length);
+    }
+  }
+  onExcludeMessage(excluded => {
+    state.excluded = excluded;
+    syncChips();
+    render();
+  });
+  function toggleModel(model) {
+    if (state.models.has(model)) state.models.delete(model); else state.models.add(model);
+    syncChips();
+    render();
+  }
+  function toggleFamily(fam) {
+    const members = familyModels(fam);
+    const allOn = members.every(m => state.models.has(m));
+    for (const m of members) { if (allOn) state.models.delete(m); else state.models.add(m); }
+    syncChips();
+    render();
+  }
+
+  // ---------- variant toggles ----------
+  const variantBtns = new Map();
+  function buildVariantBtns() {
+    const box = document.getElementById("variant-btns");
+    for (const v of VARIANTS) {
+      const b = document.createElement("button");
+      b.className = "btn toggle";
+      b.innerHTML = '<span class="swatch"></span>';
+      // Spelled out: the matrix labels carry the long form the data uses, so the
+      // toggle should not be the only place showing the abbreviated key.
+      b.appendChild(document.createTextNode(VARIANT_BTN[v] || v));
+      b.style.setProperty("--fam", VARIANT_VAR[v] || "var(--accent)");
+      b.title = "Show or hide the " + (VARIANT_BTN[v] || v).toLowerCase() + " results";
+      b.addEventListener("click", () => {
+        if (state.variants.has(v)) state.variants.delete(v); else state.variants.add(v);
+        syncVariantBtns();
+        render();
+      });
+      box.appendChild(b);
+      variantBtns.set(v, b);
+    }
+  }
+  function syncVariantBtns() {
+    for (const [v, b] of variantBtns) b.setAttribute("aria-pressed", String(state.variants.has(v)));
+  }
+
+  // ---------- boot ----------
+  titleInput.addEventListener("input", ev => {
+    figTitle = ev.target.value;
+    render();
+  });
+  document.getElementById("zoom-select").addEventListener("change", ev => {
+    state.zoom = ev.target.value;
+    applyZoom();
+  });
+  window.addEventListener("resize", applyZoom);
+  // Embedded in a lazily shown panel, the first render can measure a zero-width
+  // panel; re-fit once it has a width. Width changes only, so the height applyZoom
+  // itself produces cannot feed back into another fit.
+  if (window.ResizeObserver) {
+    let lastWidth = 0;
+    new ResizeObserver(() => {
+      const w = wrap.clientWidth;
+      if (Math.abs(w - lastWidth) < 2) return;
+      lastWidth = w;
+      applyZoom();
+    }).observe(wrap);
+  }
+  document.getElementById("order-select").addEventListener("change", ev => {
+    state.order = ev.target.value;
+    render();
+  });
+  const bestBtn = document.getElementById("btn-best");
+  bestBtn.style.setProperty("--fam", "var(--accent)");
+  bestBtn.addEventListener("click", () => {
+    state.best = !state.best;
+    bestBtn.setAttribute("aria-pressed", String(state.best));
+    render();
+  });
+  bestBtn.setAttribute("aria-pressed", String(state.best));
+  setUpPaperView(render);
+  setUpExport(() => [{ svg: svg, dx: 0 }], () => slugify(figTitle.trim() || document.title));
+
+  // ---------- saved view ----------
+  // Everything the reader set: the models and variants shown, one per model or not, the order and
+  // size, the title and the names. Applied before the first render; models and variants the page
+  // does not have are dropped.
+  function currentView() {
+    return {
+      models: [...state.models], variants: [...state.variants], best: state.best, order: state.order, zoom: state.zoom,
+      title: figTitle, names: [...names],
+    };
+  }
+  function restoreView(v) {
+    if (Array.isArray(v.models)) state.models = new Set(v.models.filter(m => MODELS.includes(m)));
+    if (Array.isArray(v.variants)) state.variants = new Set(v.variants.filter(x => VARIANTS.includes(x)));
+    if (typeof v.best === "boolean") state.best = v.best;
+    const orderSelect = document.getElementById("order-select");
+    const zoomSelect = document.getElementById("zoom-select");
+    if ([...orderSelect.options].some(o => o.value === v.order)) state.order = v.order;
+    if ([...zoomSelect.options].some(o => o.value === v.zoom)) state.zoom = v.zoom;
+    orderSelect.value = state.order;
+    zoomSelect.value = state.zoom;
+    if (typeof v.title === "string") figTitle = v.title;
+    titleInput.value = figTitle;
+    for (const [m, n] of v.names || []) names.set(m, n);
+    bestBtn.setAttribute("aria-pressed", String(state.best));
+    resetNamesBtn.hidden = !names.size;
+  }
+  setUpSaveView(PRISTINE, currentView, restoreView, () => slugify(figTitle.trim() || document.title) + "-view");
+  buildVariantBtns();
+  buildChips();
+  syncChips();
+  syncVariantBtns();
+  render();
+  // The first render may have had to estimate label widths (see textWidth); redraw
+  // with real measurements as soon as the fonts are in.
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(render);
+})();
+</script>
+</body>
+</html>

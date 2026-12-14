@@ -1,0 +1,43 @@
+\begin{tabular}{lcccccrr}
+\toprule
+\textbf{Model} & \textbf{Elo ($\uparrow$)} & \textbf{Improva-} & \textbf{Avg.} & \textbf{Harm.} & \textbf{\#wins ($\uparrow$)} & \textbf{Train time} & \textbf{Predict time} \\
+ &  & \textbf{bility ($\downarrow$)} & \textbf{rank ($\downarrow$)} & \textbf{mean} &  & \textbf{per 1K [s]} & \textbf{per 1K [s]} \\
+ &  &  &  & \textbf{rank ($\downarrow$)} &  &  &  \\
+\midrule
+KumoTabular-Large INT8 & \textcolor{gold}{\textbf{1390${}_{-31,+32}$}} & \textcolor{gold}{\textbf{3.3\%}} & \textcolor{gold}{\textbf{10.3}} & \textcolor{silver}{\textbf{4.7}} & \textcolor{silver}{\textbf{11.1}} & 0.69 & 0.58 \\
+KumoTabular-Large 16-bit & \textcolor{silver}{\textbf{1386${}_{-29,+32}$}} & \textcolor{gold}{\textbf{3.3\%}} & \textcolor{silver}{\textbf{10.5}} & \textcolor{gold}{\textbf{4.6}} & \textcolor{gold}{\textbf{13.2}} & 0.68 & 0.58 \\
+KumoTabular-Large INT8 compiled & \textcolor{bronze}{\textbf{1385${}_{-30,+34}$}} & \textcolor{gold}{\textbf{3.3\%}} & \textcolor{silver}{\textbf{10.5}} & \textcolor{bronze}{\textbf{5.2}} & 7.9 & 0.74 & 0.50 \\
+KumoTabular-Large FP8 & 1380${}_{-31,+30}$ & \textcolor{gold}{\textbf{3.3\%}} & 10.7 & 5.8 & 6.7 & 0.69 & 0.56 \\
+KumoTabular-Large FP8 compiled & 1378${}_{-31,+31}$ & \textcolor{gold}{\textbf{3.3\%}} & 10.8 & 5.4 & \textcolor{bronze}{\textbf{9.9}} & 0.69 & 0.46 \\
+KumoTabular-Large FP8 query-scale compiled & 1377${}_{-29,+33}$ & \textcolor{gold}{\textbf{3.3\%}} & 10.8 & 5.5 & 7.7 & 0.70 & 0.47 \\
+KumoTabular-Large FP8 query-scale & 1376${}_{-30,+30}$ & \textcolor{gold}{\textbf{3.3\%}} & 10.8 & 5.9 & 6.4 & 0.69 & 0.57 \\
+KumoTabular-Medium 16-bit & 1281${}_{-24,+32}$ & 5.4\% & 14.8 & 8.9 & 3.6 & 0.39 & 0.31 \\
+KumoTabular-Medium INT8 & 1281${}_{-24,+30}$ & 5.4\% & 14.8 & 9.7 & 1.8 & 0.40 & 0.33 \\
+KumoTabular-Medium FP8 & 1280${}_{-23,+27}$ & 5.4\% & 14.8 & 9.6 & 2.8 & 0.39 & 0.30 \\
+KumoTabular-Medium FP8 query-scale & 1279${}_{-22,+26}$ & 5.4\% & 14.9 & 9.6 & 2.7 & 0.39 & 0.31 \\
+KumoTabular-Medium FP8 query-scale compiled & 1278${}_{-22,+27}$ & 5.4\% & 14.9 & 9.0 & 3.8 & 0.39 & 0.27 \\
+KumoTabular-Medium FP8 compiled & 1278${}_{-22,+28}$ & 5.4\% & 14.9 & 9.6 & 2.6 & 0.41 & 0.26 \\
+KumoTabular-Medium INT8 compiled & 1277${}_{-23,+32}$ & 5.4\% & 14.9 & 9.2 & 2.9 & 0.41 & 0.30 \\
+TabFM FP8 & 1204${}_{-27,+28}$ & 5.8\% & 18.2 & 7.8 & 7.2 & 3.74 & 1.61 \\
+TabFM FP8 query-scale & 1202${}_{-26,+27}$ & 5.8\% & 18.3 & 8.9 & 4.0 & 3.64 & 1.61 \\
+TabFM INT8 & 1200${}_{-29,+29}$ & 5.8\% & 18.3 & 9.3 & 3.3 & 5.59 & 1.67 \\
+TabFM 16-bit & 1200${}_{-27,+28}$ & 5.8\% & 18.4 & 9.2 & 3.6 & 4.03 & 1.58 \\
+TabFM FP8 query-scale compiled & 1198${}_{-26,+27}$ & 5.8\% & 18.4 & 7.7 & 6.9 & 3.79 & 1.43 \\
+TabFM FP8 compiled & 1198${}_{-28,+27}$ & 5.8\% & 18.5 & 8.9 & 3.2 & 3.74 & 1.44 \\
+TabFM INT8 compiled & 1194${}_{-30,+28}$ & 5.8\% & 18.6 & 9.1 & 4.4 & 5.60 & 1.56 \\
+KumoTabular-Small FP8 query-scale & 1179${}_{-22,+20}$ & 7.3\% & 19.3 & 11.9 & 2.8 & 0.23 & 0.16 \\
+KumoTabular-Small FP8 query-scale compiled & 1179${}_{-22,+21}$ & 7.2\% & 19.3 & 11.5 & 3.1 & 0.24 & 0.16 \\
+KumoTabular-Small INT8 & 1178${}_{-20,+19}$ & 7.3\% & 19.4 & 13.0 & 1.9 & 0.25 & 0.18 \\
+KumoTabular-Small FP8 & 1176${}_{-21,+19}$ & 7.3\% & 19.4 & 12.6 & 1.8 & 0.23 & 0.16 \\
+KumoTabular-Small 16-bit & 1174${}_{-21,+17}$ & 7.3\% & 19.5 & 13.5 & 1.4 & 0.24 & 0.17 \\
+KumoTabular-Small FP8 compiled & 1174${}_{-24,+22}$ & 7.2\% & 19.5 & 12.1 & 2.4 & 0.24 & 0.16 \\
+KumoTabular-Small INT8 compiled & 1172${}_{-22,+21}$ & 7.2\% & 19.6 & 12.7 & 1.9 & 0.26 & 0.20 \\
+TabICLv2 INT8 compiled & 1009${}_{-40,+32}$ & 12.0\% & 26.2 & 16.1 & 1.8 & 0.38 & 0.18 \\
+TabICLv2 16-bit & 1000${}_{-40,+34}$ & 11.9\% & 26.5 & 16.6 & 2.0 & 0.33 & 0.17 \\
+TabICLv2 INT8 & 998${}_{-43,+33}$ & 12.1\% & 26.6 & 18.0 & 0.9 & 0.38 & 0.19 \\
+TabICLv2 FP8 query-scale compiled & 996${}_{-42,+34}$ & 12.1\% & 26.7 & 16.2 & 1.9 & 0.34 & 0.15 \\
+TabICLv2 FP8 compiled & 994${}_{-44,+36}$ & 12.1\% & 26.8 & 17.1 & 1.4 & 0.34 & 0.15 \\
+TabICLv2 FP8 & 988${}_{-45,+37}$ & 12.1\% & 26.9 & 16.6 & 1.9 & 0.33 & 0.18 \\
+TabICLv2 FP8 query-scale & 984${}_{-44,+37}$ & 12.2\% & 27.1 & 17.4 & 1.0 & 0.34 & 0.18 \\
+\bottomrule
+\end{tabular}

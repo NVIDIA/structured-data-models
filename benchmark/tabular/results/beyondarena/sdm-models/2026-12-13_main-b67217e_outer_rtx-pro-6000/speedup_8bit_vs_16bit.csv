@@ -1,0 +1,31 @@
+arm,baseline,common_splits,train_median_s_per_1K_16bit,train_median_s_per_1K_arm,train_median_speedup,train_summed_s_16bit,train_summed_s_arm,train_summed_speedup,predict_median_s_per_1K_16bit,predict_median_s_per_1K_arm,predict_median_speedup,predict_summed_s_16bit,predict_summed_s_arm,predict_summed_speedup
+KumoTabular-Large (FP8 query-scale),KumoTabular-Large (16-bit),507,1.04248,1.06743,0.977,10415.3,8815.5,1.181,0.62854,0.62097,1.012,6806.1,5404.4,1.259
+"KumoTabular-Large (FP8 query-scale, compiled)",KumoTabular-Large (16-bit),507,1.04248,1.11628,0.934,10415.3,8835.6,1.179,0.62854,0.49645,1.266,6806.1,5305.5,1.283
+KumoTabular-Large (FP8),KumoTabular-Large (16-bit),507,1.04248,1.04605,0.997,10415.3,8805.5,1.183,0.62854,0.62949,0.998,6806.1,5406.5,1.259
+"KumoTabular-Large (FP8, compiled)",KumoTabular-Large (16-bit),507,1.04248,1.05776,0.986,10415.3,8830.3,1.179,0.62854,0.5034,1.249,6806.1,5312.7,1.281
+KumoTabular-Large (INT8),KumoTabular-Large (16-bit),507,1.04248,1.03934,1.003,10415.3,9140.7,1.139,0.62854,0.65265,0.963,6806.1,5316.1,1.28
+"KumoTabular-Large (INT8, compiled)",KumoTabular-Large (16-bit),507,1.04248,1.0605,0.983,10415.3,9146.6,1.139,0.62854,0.53054,1.185,6806.1,5137.3,1.325
+KumoTabular-Medium (FP8 query-scale),KumoTabular-Medium (16-bit),507,0.69756,0.70486,0.99,4335.8,3909.3,1.109,0.39669,0.41513,0.956,2413.0,2089.8,1.155
+"KumoTabular-Medium (FP8 query-scale, compiled)",KumoTabular-Medium (16-bit),507,0.69756,0.76251,0.915,4335.8,3904.9,1.11,0.39669,0.33225,1.194,2413.0,2071.4,1.165
+KumoTabular-Medium (FP8),KumoTabular-Medium (16-bit),507,0.69756,0.73577,0.948,4335.8,3896.0,1.113,0.39669,0.4254,0.933,2413.0,2087.9,1.156
+"KumoTabular-Medium (FP8, compiled)",KumoTabular-Medium (16-bit),507,0.69756,0.79983,0.872,4335.8,3903.4,1.111,0.39669,0.33624,1.18,2413.0,2073.8,1.164
+KumoTabular-Medium (INT8),KumoTabular-Medium (16-bit),507,0.69756,0.71961,0.969,4335.8,3991.1,1.086,0.39669,0.42742,0.928,2413.0,2108.6,1.144
+"KumoTabular-Medium (INT8, compiled)",KumoTabular-Medium (16-bit),507,0.69756,0.78274,0.891,4335.8,4012.6,1.081,0.39669,0.33002,1.202,2413.0,2077.9,1.161
+KumoTabular-Small (FP8 query-scale),KumoTabular-Small (16-bit),507,0.46201,0.44296,1.043,2183.3,1854.5,1.177,0.25411,0.25521,0.996,1043.4,873.3,1.195
+"KumoTabular-Small (FP8 query-scale, compiled)",KumoTabular-Small (16-bit),507,0.46201,0.49679,0.93,2183.3,1857.3,1.176,0.25411,0.23036,1.103,1043.4,893.7,1.168
+KumoTabular-Small (FP8),KumoTabular-Small (16-bit),507,0.46201,0.5043,0.916,2183.3,1852.6,1.179,0.25411,0.28074,0.905,1043.4,874.7,1.193
+"KumoTabular-Small (FP8, compiled)",KumoTabular-Small (16-bit),507,0.46201,0.48965,0.944,2183.3,1870.4,1.167,0.25411,0.21701,1.171,1043.4,891.3,1.171
+KumoTabular-Small (INT8),KumoTabular-Small (16-bit),507,0.46201,0.43766,1.056,2183.3,2035.8,1.072,0.25411,0.28846,0.881,1043.4,898.8,1.161
+"KumoTabular-Small (INT8, compiled)",KumoTabular-Small (16-bit),507,0.46201,0.47738,0.968,2183.3,2062.6,1.059,0.25411,0.25352,1.002,1043.4,1135.9,0.919
+TabFM (FP8 query-scale),TabFM (16-bit),494,6.31039,6.18382,1.02,22139.6,19001.1,1.165,1.60657,1.6182,0.993,17906.4,17171.4,1.043
+"TabFM (FP8 query-scale, compiled)",TabFM (16-bit),494,6.31039,6.16306,1.024,22139.6,19133.0,1.157,1.60657,1.4388,1.117,17906.4,15441.1,1.16
+TabFM (FP8),TabFM (16-bit),494,6.31039,6.02443,1.047,22139.6,18912.0,1.171,1.60657,1.61696,0.994,17906.4,17152.7,1.044
+"TabFM (FP8, compiled)",TabFM (16-bit),494,6.31039,6.62104,0.953,22139.6,18946.7,1.169,1.60657,1.45981,1.101,17906.4,15436.1,1.16
+TabFM (INT8),TabFM (16-bit),494,6.31039,7.23466,0.872,22139.6,64893.1,0.341,1.60657,1.67328,0.96,17906.4,17166.8,1.043
+"TabFM (INT8, compiled)",TabFM (16-bit),494,6.31039,7.59336,0.831,22139.6,64970.1,0.341,1.60657,1.57674,1.019,17906.4,15490.7,1.156
+TabICLv2 (FP8 query-scale),TabICLv2 (16-bit),507,0.56869,0.55344,1.028,8808.0,6568.9,1.341,0.23143,0.24214,0.956,2381.6,1826.3,1.304
+"TabICLv2 (FP8 query-scale, compiled)",TabICLv2 (16-bit),507,0.56869,0.52099,1.092,8808.0,6552.6,1.344,0.23143,0.19883,1.164,2381.6,1724.9,1.381
+TabICLv2 (FP8),TabICLv2 (16-bit),507,0.56869,0.50134,1.134,8808.0,6540.7,1.347,0.23143,0.24325,0.951,2381.6,1826.0,1.304
+"TabICLv2 (FP8, compiled)",TabICLv2 (16-bit),507,0.56869,0.51814,1.098,8808.0,6522.7,1.35,0.23143,0.19471,1.189,2381.6,1722.8,1.382
+TabICLv2 (INT8),TabICLv2 (16-bit),507,0.56869,0.56066,1.014,8808.0,7775.3,1.133,0.23143,0.254,0.911,2381.6,1868.0,1.275
+"TabICLv2 (INT8, compiled)",TabICLv2 (16-bit),507,0.56869,0.53057,1.072,8808.0,7762.1,1.135,0.23143,0.21475,1.078,2381.6,2779.4,0.857

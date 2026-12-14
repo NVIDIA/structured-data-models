@@ -1,0 +1,360 @@
+{
+ "run": "BeyondArena core, outer protocol (no bagging), SDM arms, RTX PRO 6000 (AWS g7e)",
+ "date": "2026-12-13",
+ "code": {
+  "repo": "NVIDIA/structured-data-models",
+  "commit": "b67217e3c675fbe1b5d1b73ea60fb8ff3f02c59b",
+  "patched": false,
+  "entry": "python -m benchmark.tabular.beyondarena.main"
+ },
+ "benchmark": {
+  "subset": "core",
+  "datasets": 142,
+  "splits": 507
+ },
+ "anchor": "TabICLv2 (16-bit) = Elo 1000",
+ "own_results_only": true,
+ "spend_usd_estimate": 1722,
+ "settings": {
+  "max_context_size": {
+   "KumoTabular-*": 200000,
+   "TabICLv2": null,
+   "TabFM": "per dataset, cell-budget rule (see context_capped_datasets)"
+  }
+ },
+ "context_cap_reference": "autogluon/tabarena kumo_tabular default_max_context_size = 200_000",
+ "context_capped_datasets": {
+  "KumoTabular-Medium": {
+   "amex_non_iid_1m": {
+    "cap": 200000,
+    "max_train_rows": 1000350
+   },
+   "maps_router_eta_1m": {
+    "cap": 200000,
+    "max_train_rows": 1000000
+   },
+   "mercari_price_suggestion_1m": {
+    "cap": 200000,
+    "max_train_rows": 1000000
+   },
+   "consumer_complaints_1m": {
+    "cap": 200000,
+    "max_train_rows": 1000000
+   },
+   "climate_model_weather_forecasting_1m": {
+    "cap": 200000,
+    "max_train_rows": 1000000
+   },
+   "home_credit_default_stability_1m": {
+    "cap": 200000,
+    "max_train_rows": 1000000
+   },
+   "cooking_time_1m": {
+    "cap": 200000,
+    "max_train_rows": 1000000
+   },
+   "delivery_eta_1m": {
+    "cap": 200000,
+    "max_train_rows": 1000000
+   },
+   "sepsis_prediction_1m": {
+    "cap": 200000,
+    "max_train_rows": 970175
+   },
+   "electric_motor_temperature_prediction": {
+    "cap": 200000,
+    "max_train_rows": 968996
+   },
+   "lending_club_1m": {
+    "cap": 200000,
+    "max_train_rows": 814751
+   },
+   "rossmann_store_sales": {
+    "cap": 200000,
+    "max_train_rows": 802996
+   },
+   "covertype": {
+    "cap": 200000,
+    "max_train_rows": 482741
+   },
+   "ieee_fraud_detection": {
+    "cap": 200000,
+    "max_train_rows": 417559
+   },
+   "porto_seguro": {
+    "cap": 200000,
+    "max_train_rows": 396804
+   },
+   "home_credit_default_risk": {
+    "cap": 200000,
+    "max_train_rows": 205004
+   }
+  },
+  "KumoTabular-Small": {
+   "amex_non_iid_1m": {
+    "cap": 200000,
+    "max_train_rows": 1000350
+   },
+   "home_credit_default_stability_1m": {
+    "cap": 200000,
+    "max_train_rows": 1000000
+   },
+   "consumer_complaints_1m": {
+    "cap": 200000,
+    "max_train_rows": 1000000
+   },
+   "mercari_price_suggestion_1m": {
+    "cap": 200000,
+    "max_train_rows": 1000000
+   },
+   "delivery_eta_1m": {
+    "cap": 200000,
+    "max_train_rows": 1000000
+   },
+   "cooking_time_1m": {
+    "cap": 200000,
+    "max_train_rows": 1000000
+   },
+   "maps_router_eta_1m": {
+    "cap": 200000,
+    "max_train_rows": 1000000
+   },
+   "climate_model_weather_forecasting_1m": {
+    "cap": 200000,
+    "max_train_rows": 1000000
+   },
+   "sepsis_prediction_1m": {
+    "cap": 200000,
+    "max_train_rows": 970175
+   },
+   "electric_motor_temperature_prediction": {
+    "cap": 200000,
+    "max_train_rows": 968996
+   },
+   "lending_club_1m": {
+    "cap": 200000,
+    "max_train_rows": 814751
+   },
+   "rossmann_store_sales": {
+    "cap": 200000,
+    "max_train_rows": 802996
+   },
+   "covertype": {
+    "cap": 200000,
+    "max_train_rows": 482741
+   },
+   "ieee_fraud_detection": {
+    "cap": 200000,
+    "max_train_rows": 417559
+   },
+   "porto_seguro": {
+    "cap": 200000,
+    "max_train_rows": 396804
+   },
+   "home_credit_default_risk": {
+    "cap": 200000,
+    "max_train_rows": 205004
+   }
+  },
+  "KumoTabular-Large": {
+   "amex_non_iid_1m": {
+    "cap": 200000,
+    "max_train_rows": 1000350
+   },
+   "mercari_price_suggestion_1m": {
+    "cap": 200000,
+    "max_train_rows": 1000000
+   },
+   "consumer_complaints_1m": {
+    "cap": 200000,
+    "max_train_rows": 1000000
+   },
+   "home_credit_default_stability_1m": {
+    "cap": 200000,
+    "max_train_rows": 1000000
+   },
+   "delivery_eta_1m": {
+    "cap": 200000,
+    "max_train_rows": 1000000
+   },
+   "maps_router_eta_1m": {
+    "cap": 140000,
+    "max_train_rows": 1000000
+   },
+   "cooking_time_1m": {
+    "cap": 200000,
+    "max_train_rows": 1000000
+   },
+   "climate_model_weather_forecasting_1m": {
+    "cap": 200000,
+    "max_train_rows": 1000000
+   },
+   "sepsis_prediction_1m": {
+    "cap": 200000,
+    "max_train_rows": 970175
+   },
+   "electric_motor_temperature_prediction": {
+    "cap": 200000,
+    "max_train_rows": 968996
+   },
+   "lending_club_1m": {
+    "cap": 200000,
+    "max_train_rows": 814751
+   },
+   "rossmann_store_sales": {
+    "cap": 200000,
+    "max_train_rows": 802996
+   },
+   "covertype": {
+    "cap": 200000,
+    "max_train_rows": 482741
+   },
+   "ieee_fraud_detection": {
+    "cap": 200000,
+    "max_train_rows": 417559
+   },
+   "porto_seguro": {
+    "cap": 200000,
+    "max_train_rows": 396804
+   },
+   "home_credit_default_risk": {
+    "cap": 200000,
+    "max_train_rows": 205004
+   }
+  },
+  "TabICLv2": {
+   "maps_router_eta_1m": {
+    "cap": 100000,
+    "max_train_rows": 1000000
+   },
+   "home_credit_default_stability_1m": {
+    "cap": 200000,
+    "max_train_rows": 1000000
+   }
+  },
+  "TabFM": {
+   "amex_non_iid_1m": {
+    "cap": 76706,
+    "max_train_rows": 1000350
+   },
+   "climate_model_weather_forecasting_1m": {
+    "cap": 139338,
+    "max_train_rows": 1000000
+   },
+   "delivery_eta_1m": {
+    "cap": 64905,
+    "max_train_rows": 1000000
+   },
+   "cooking_time_1m": {
+    "cap": 74087,
+    "max_train_rows": 1000000
+   },
+   "consumer_complaints_1m": {
+    "cap": 133227,
+    "max_train_rows": 1000000
+   },
+   "mercari_price_suggestion_1m": {
+    "cap": 116829,
+    "max_train_rows": 1000000
+   },
+   "maps_router_eta_1m": {
+    "cap": 15233,
+    "max_train_rows": 1000000
+   },
+   "home_credit_default_stability_1m": {
+    "cap": 21094,
+    "max_train_rows": 1000000
+   },
+   "electric_motor_temperature_prediction": {
+    "cap": 139338,
+    "max_train_rows": 968996
+   },
+   "lending_club_1m": {
+    "cap": 54632,
+    "max_train_rows": 814751
+   },
+   "covertype": {
+    "cap": 75000,
+    "max_train_rows": 482741
+   },
+   "ieee_fraud_detection": {
+    "cap": 34206,
+    "max_train_rows": 417559
+   },
+   "home_credit_default_risk": {
+    "cap": 30134,
+    "max_train_rows": 205004
+   },
+   "homesite_quote_conversion": {
+    "cap": 49960,
+    "max_train_rows": 173835
+   },
+   "acquire_valued_shoppers_challenge": {
+    "cap": 126565,
+    "max_train_rows": 140701
+   },
+   "santander_customer_transaction_predictio": {
+    "cap": 25313,
+    "max_train_rows": 133333
+   },
+   "kickstarter": {
+    "cap": 73727,
+    "max_train_rows": 131836
+   },
+   "allstate_claims_severity": {
+    "cap": 116829,
+    "max_train_rows": 125544
+   },
+   "pva_revenue_prediction_kddcup98": {
+    "cap": 8442,
+    "max_train_rows": 96063
+   },
+   "sf_permit_time": {
+    "cap": 31641,
+    "max_train_rows": 90784
+   },
+   "wids_diabetes_mellitus": {
+    "cap": 62501,
+    "max_train_rows": 84905
+   },
+   "labour_inspection_compliance": {
+    "cap": 30375,
+    "max_train_rows": 42422
+   }
+  }
+ },
+ "official_config": {
+  "source_repo": "autogluon/tabarena",
+  "commit": "ec893f4362ee92a7a5d3e5f57f81a4eca4f2844a",
+  "read": "2026-12-13",
+  "KumoTabular": {
+   "official": "default_max_context_size 200_000",
+   "path": "tabarena/models/kumo_tabular/model.py",
+   "passed": "--max_context_size 200000 (Large on maps_router_eta_1m: 140000, ran out of GPU memory at 200000)"
+  },
+  "TabICLv2": {
+   "official": "no row cap; n_estimators 1 at >=700k rows; batch size by cells",
+   "path": "tabarena/models/tabicl/model.py",
+   "passed": "none (home_credit_default_stability_1m: 200000, maps_router_eta_1m: 100000, ran out of GPU memory)"
+  },
+  "TabFM": {
+   "official": "cell-budget rule (TABFM_BYTES_PER_CELL 4700, TABFM_CELL_SAFETY 0.7, TABFM_MIN_ROWS_PER_MEMBER 5000); hosted run limited to <=100k rows",
+   "path": "tabarena/models/tabfm/model.py, contexts/beyondarena/methods.py",
+   "passed": "per-dataset --max_context_size from the cell budget (15,187,892 cells); covertype 75000 (own choice)"
+  }
+ },
+ "known_differences": [
+  "official used 8-fold bagging with refit; we ran a single outer fit",
+  "official used 16 h limits",
+  "different hardware",
+  "no flag for TabICLv2 n_estimators/batch rules"
+ ],
+ "unsupported": {
+  "TabFM": "more than 10 classes: asp_potassco_classification, ljubljana_primary_tumor, micro_mass (imputed)"
+ },
+ "failures": "see sdm_arm_status.csv note column",
+ "timing_unreliable_splits": 0,
+ "notes": [
+  "TabFM INT8 compiled on covertype (3 splits): hardware_per_split.csv has no max_context_size flag and job_rc 1 (failed GPU-OOM attempt record); results match the capped INT8 arm in train time and error, so the 75000 cap is believed but not recorded"
+ ]
+}

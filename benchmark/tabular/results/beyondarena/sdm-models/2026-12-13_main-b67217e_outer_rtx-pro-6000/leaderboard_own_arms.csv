@@ -1,0 +1,36 @@
+Model,Elo,CI_minus,CI_plus,splits_done,splits_total
+KumoTabular-Large (INT8),1390.0,30.0,32.0,507,507
+KumoTabular-Large (16-bit),1386.0,29.0,32.0,507,507
+"KumoTabular-Large (INT8, compiled)",1385.0,29.0,34.0,507,507
+KumoTabular-Large (FP8),1380.0,31.0,29.0,507,507
+"KumoTabular-Large (FP8, compiled)",1378.0,30.0,30.0,507,507
+"KumoTabular-Large (FP8 query-scale, compiled)",1377.0,29.0,32.0,507,507
+KumoTabular-Large (FP8 query-scale),1376.0,29.0,29.0,507,507
+KumoTabular-Medium (16-bit),1281.0,23.0,32.0,507,507
+KumoTabular-Medium (INT8),1281.0,24.0,29.0,507,507
+KumoTabular-Medium (FP8),1280.0,22.0,27.0,507,507
+KumoTabular-Medium (FP8 query-scale),1279.0,21.0,26.0,507,507
+"KumoTabular-Medium (FP8 query-scale, compiled)",1278.0,21.0,26.0,507,507
+"KumoTabular-Medium (FP8, compiled)",1278.0,22.0,28.0,507,507
+"KumoTabular-Medium (INT8, compiled)",1277.0,22.0,31.0,507,507
+TabFM (FP8),1204.0,26.0,28.0,495,507
+TabFM (FP8 query-scale),1202.0,26.0,27.0,495,507
+TabFM (INT8),1200.0,29.0,28.0,495,507
+TabFM (16-bit),1200.0,27.0,28.0,494,507
+"TabFM (FP8 query-scale, compiled)",1198.0,26.0,26.0,495,507
+"TabFM (FP8, compiled)",1198.0,28.0,27.0,495,507
+"TabFM (INT8, compiled)",1194.0,30.0,27.0,495,507
+KumoTabular-Small (FP8 query-scale),1179.0,22.0,20.0,507,507
+"KumoTabular-Small (FP8 query-scale, compiled)",1179.0,21.0,20.0,507,507
+KumoTabular-Small (INT8),1178.0,20.0,18.0,507,507
+KumoTabular-Small (FP8),1176.0,21.0,18.0,507,507
+KumoTabular-Small (16-bit),1174.0,20.0,17.0,507,507
+"KumoTabular-Small (FP8, compiled)",1174.0,24.0,21.0,507,507
+"KumoTabular-Small (INT8, compiled)",1172.0,22.0,20.0,507,507
+"TabICLv2 (INT8, compiled)",1009.0,39.0,32.0,507,507
+TabICLv2 (16-bit),1000.0,40.0,34.0,507,507
+TabICLv2 (INT8),998.0,43.0,33.0,507,507
+"TabICLv2 (FP8 query-scale, compiled)",996.0,41.0,34.0,507,507
+"TabICLv2 (FP8, compiled)",994.0,44.0,36.0,507,507
+TabICLv2 (FP8),988.0,44.0,36.0,507,507
+TabICLv2 (FP8 query-scale),984.0,44.0,36.0,507,507

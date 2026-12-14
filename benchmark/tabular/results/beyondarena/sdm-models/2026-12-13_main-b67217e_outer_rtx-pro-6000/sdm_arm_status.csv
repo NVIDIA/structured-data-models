@@ -1,0 +1,36 @@
+arm,datasets_with_results,datasets_total,splits_done,splits_total,note
+KumoTabular-Large (16-bit),142,142,507,507,
+KumoTabular-Large (FP8 query-scale),142,142,507,507,
+"KumoTabular-Large (FP8 query-scale, compiled)",142,142,507,507,
+KumoTabular-Large (FP8),142,142,507,507,
+"KumoTabular-Large (FP8, compiled)",142,142,507,507,
+KumoTabular-Large (INT8),142,142,507,507,
+"KumoTabular-Large (INT8, compiled)",142,142,507,507,
+KumoTabular-Medium (16-bit),142,142,507,507,
+KumoTabular-Medium (FP8 query-scale),142,142,507,507,
+"KumoTabular-Medium (FP8 query-scale, compiled)",142,142,507,507,
+KumoTabular-Medium (FP8),142,142,507,507,
+"KumoTabular-Medium (FP8, compiled)",142,142,507,507,
+KumoTabular-Medium (INT8),142,142,507,507,
+"KumoTabular-Medium (INT8, compiled)",142,142,507,507,
+KumoTabular-Small (16-bit),142,142,507,507,
+KumoTabular-Small (FP8 query-scale),142,142,507,507,
+"KumoTabular-Small (FP8 query-scale, compiled)",142,142,507,507,
+KumoTabular-Small (FP8),142,142,507,507,
+"KumoTabular-Small (FP8, compiled)",142,142,507,507,
+KumoTabular-Small (INT8),142,142,507,507,
+"KumoTabular-Small (INT8, compiled)",142,142,507,507,
+TabFM (16-bit),135,142,494,507,"asp_potassco_classification (4 splits): unsupported: more than 10 classes (TabFM limit); ljubljana_primary_tumor (3 splits): unsupported: more than 10 classes (TabFM limit); mercari_price_suggestion_1m (1 splits): host memory exhausted on g7e.12xlarge (two attempts); not retried on g7e.24xlarge; micro_mass (1 splits): unsupported: more than 10 classes (TabFM limit); porto_seguro (1 splits): GPU out of memory (also at a lower retry batch size) at the cell-budget context cap; not retried at a lower cap; rossmann_store_sales (2 splits): GPU out of memory (also at a lower retry batch size) at the cell-budget context cap; not retried at a lower cap; sepsis_prediction_1m (1 splits): GPU out of memory at the cell-budget cap, or host memory exhausted (also on a g7e.24xlarge)"
+TabFM (FP8 query-scale),136,142,495,507,"asp_potassco_classification (4 splits): unsupported: more than 10 classes (TabFM limit); ljubljana_primary_tumor (3 splits): unsupported: more than 10 classes (TabFM limit); micro_mass (1 splits): unsupported: more than 10 classes (TabFM limit); porto_seguro (1 splits): GPU out of memory (also at a lower retry batch size) at the cell-budget context cap; not retried at a lower cap; rossmann_store_sales (2 splits): GPU out of memory (also at a lower retry batch size) at the cell-budget context cap; not retried at a lower cap; sepsis_prediction_1m (1 splits): GPU out of memory at the cell-budget cap, or host memory exhausted (also on a g7e.24xlarge)"
+"TabFM (FP8 query-scale, compiled)",136,142,495,507,"asp_potassco_classification (4 splits): unsupported: more than 10 classes (TabFM limit); ljubljana_primary_tumor (3 splits): unsupported: more than 10 classes (TabFM limit); micro_mass (1 splits): unsupported: more than 10 classes (TabFM limit); porto_seguro (1 splits): GPU out of memory (also at a lower retry batch size) at the cell-budget context cap; not retried at a lower cap; rossmann_store_sales (2 splits): GPU out of memory (also at a lower retry batch size) at the cell-budget context cap; not retried at a lower cap; sepsis_prediction_1m (1 splits): GPU out of memory at the cell-budget cap, or host memory exhausted (also on a g7e.24xlarge)"
+TabFM (FP8),136,142,495,507,"asp_potassco_classification (4 splits): unsupported: more than 10 classes (TabFM limit); ljubljana_primary_tumor (3 splits): unsupported: more than 10 classes (TabFM limit); micro_mass (1 splits): unsupported: more than 10 classes (TabFM limit); porto_seguro (1 splits): GPU out of memory (also at a lower retry batch size) at the cell-budget context cap; not retried at a lower cap; rossmann_store_sales (2 splits): GPU out of memory (also at a lower retry batch size) at the cell-budget context cap; not retried at a lower cap; sepsis_prediction_1m (1 splits): GPU out of memory at the cell-budget cap, or host memory exhausted (also on a g7e.24xlarge)"
+"TabFM (FP8, compiled)",136,142,495,507,"asp_potassco_classification (4 splits): unsupported: more than 10 classes (TabFM limit); ljubljana_primary_tumor (3 splits): unsupported: more than 10 classes (TabFM limit); micro_mass (1 splits): unsupported: more than 10 classes (TabFM limit); porto_seguro (1 splits): GPU out of memory (also at a lower retry batch size) at the cell-budget context cap; not retried at a lower cap; rossmann_store_sales (2 splits): GPU out of memory (also at a lower retry batch size) at the cell-budget context cap; not retried at a lower cap; sepsis_prediction_1m (1 splits): GPU out of memory at the cell-budget cap, or host memory exhausted (also on a g7e.24xlarge)"
+TabFM (INT8),136,142,495,507,"asp_potassco_classification (4 splits): unsupported: more than 10 classes (TabFM limit); ljubljana_primary_tumor (3 splits): unsupported: more than 10 classes (TabFM limit); micro_mass (1 splits): unsupported: more than 10 classes (TabFM limit); porto_seguro (1 splits): GPU out of memory (also at a lower retry batch size) at the cell-budget context cap; not retried at a lower cap; rossmann_store_sales (2 splits): GPU out of memory (also at a lower retry batch size) at the cell-budget context cap; not retried at a lower cap; sepsis_prediction_1m (1 splits): GPU out of memory at the cell-budget cap, or host memory exhausted (also on a g7e.24xlarge)"
+"TabFM (INT8, compiled)",136,142,495,507,"asp_potassco_classification (4 splits): unsupported: more than 10 classes (TabFM limit); ljubljana_primary_tumor (3 splits): unsupported: more than 10 classes (TabFM limit); micro_mass (1 splits): unsupported: more than 10 classes (TabFM limit); porto_seguro (1 splits): GPU out of memory (also at a lower retry batch size) at the cell-budget context cap; not retried at a lower cap; rossmann_store_sales (2 splits): GPU out of memory (also at a lower retry batch size) at the cell-budget context cap; not retried at a lower cap; sepsis_prediction_1m (1 splits): GPU out of memory at the cell-budget cap, or host memory exhausted (also on a g7e.24xlarge)"
+TabICLv2 (16-bit),142,142,507,507,
+TabICLv2 (FP8 query-scale),142,142,507,507,
+"TabICLv2 (FP8 query-scale, compiled)",142,142,507,507,
+TabICLv2 (FP8),142,142,507,507,
+"TabICLv2 (FP8, compiled)",142,142,507,507,
+TabICLv2 (INT8),142,142,507,507,
+"TabICLv2 (INT8, compiled)",142,142,507,507,

@@ -1,0 +1,1407 @@
+dataset,speedup,n,capped,nsplits,model,metric
+5g_energy_consumption-10eca1f7da02,1.2301573613174372,61740.5,False,2,KumoTabular-Large,fit+predict
+acquire_valued_shoppers_challenge-f519aa482bb5,1.2081145184745112,105052.0,False,5,KumoTabular-Large,fit+predict
+airfoil_self_noise-6278f0ada559,0.9524502659174919,1002.0,False,1,KumoTabular-Large,fit+predict
+allstate_claims_severity-ac12f04f54e8,1.2382372417478233,125544.0,False,1,KumoTabular-Large,fit+predict
+amazon_employee_access-4417c4c952bc,0.8116736803040578,21846.0,False,1,KumoTabular-Large,fit+predict
+amex_non_iid_1m-e2e64ee8b42e,1.2249214881064283,1000350.0,True,1,KumoTabular-Large,fit+predict
+anes_voting_2026-58a0e941922e,1.052434654285578,39912.0,False,2,KumoTabular-Large,fit+predict
+aps_failure-b63fc6330117,1.124497672202715,50667.0,False,5,KumoTabular-Large,fit+predict
+asp_potassco_classification-6cbac33e4d1f,1.0049252211533348,809.5,False,4,KumoTabular-Large,fit+predict
+audiology_diagnosis-90d4820bace0,0.9908320620292046,132.5,False,4,KumoTabular-Large,fit+predict
+bad_customer_detection-7b2ea3462dce,0.9906794337564293,1149.0,False,8,KumoTabular-Large,fit+predict
+bank_customer_churn-b1fc11f3ea36,0.7049452284662954,6666.0,False,1,KumoTabular-Large,fit+predict
+bank_marketing-ba2b45409a51,0.9493620811310232,30140.0,False,1,KumoTabular-Large,fit+predict
+biogeographical_ancestry_prediction-a940a550ed40,0.947245228950008,423.0,False,1,KumoTabular-Large,fit+predict
+biomechanical_orthopaedic_prediction-c744da7b0d83,1.0884964746975774,207.0,False,5,KumoTabular-Large,fit+predict
+bioresponse-63f85b558d70,0.9877135708181457,2501.0,False,3,KumoTabular-Large,fit+predict
+blood_tests_drink_prediction-aeec267edab7,1.008741093753943,230.0,False,12,KumoTabular-Large,fit+predict
+blood_transfusion-c0b8fbb104f3,0.9875507148687441,499.0,False,3,KumoTabular-Large,fit+predict
+body_density_prediction-19548b7220c1,1.0198067566000444,168.0,False,4,KumoTabular-Large,fit+predict
+california_house_prices_2020-08905ffc576b,0.9465266599997684,10382.0,False,1,KumoTabular-Large,fit+predict
+cardiotocography-172ef52f9a1b,1.000982890894401,1454.0,False,3,KumoTabular-Large,fit+predict
+churn-4ae7db677764,1.070537204817662,3333.0,False,3,KumoTabular-Large,fit+predict
+cirrhosis_patient_survival_prediction-c8851fd8162a,1.0003901170297593,107.0,False,6,KumoTabular-Large,fit+predict
+climate_model_weather_forecasting_1m-88f9bd87b0e4,1.374475499334491,1000000.0,True,1,KumoTabular-Large,fit+predict
+clock_protein_toxicity-f1eed69eb784,1.0977511600887195,114.0,False,9,KumoTabular-Large,fit+predict
+coffee_rating_prediction-5ff37781e0a3,1.05971992671173,1868.0,False,3,KumoTabular-Large,fit+predict
+coil_2000-d498c6d7849f,1.0663809895793026,6548.0,False,2,KumoTabular-Large,fit+predict
+concrete_compressive_strength-4c0702dec5d1,0.987893710845027,686.0,False,1,KumoTabular-Large,fit+predict
+consumer_complaints_1m-853af219eb5a,1.2415236627119635,1000000.0,True,1,KumoTabular-Large,fit+predict
+cooking_time_1m-835a54525572,1.2816034612886318,1000000.0,True,1,KumoTabular-Large,fit+predict
+covertype-1ed1c3d23864,1.5405448124472985,286899.0,True,3,KumoTabular-Large,fit+predict
+credit_approval-a37d9105992b,0.9828620428272973,460.0,False,4,KumoTabular-Large,fit+predict
+credit_card_clients_default-9470ea90c86d,1.0599564474556247,20000.0,False,1,KumoTabular-Large,fit+predict
+credit_g-6ced9fa4ef3f,0.9850552670588013,667.0,False,9,KumoTabular-Large,fit+predict
+customer_satisfaction_in_airline-717af216790d,1.3636921496893708,86586.0,False,1,KumoTabular-Large,fit+predict
+delivery_eta_1m-2a88c3ab9376,1.2684909971679643,1000000.0,True,1,KumoTabular-Large,fit+predict
+dementia_prediction-d8ce15bd8d63,0.9829207514793299,250.0,False,5,KumoTabular-Large,fit+predict
+diabetes_130_us-a06cb03600f0,1.2081204923205107,47678.0,False,1,KumoTabular-Large,fit+predict
+diamonds-910d3c5757be,1.2643682734382733,35960.0,False,1,KumoTabular-Large,fit+predict
+drug_induced_autoimmunity_prediction-752f934a6ee0,1.0741836119335892,398.0,False,3,KumoTabular-Large,fit+predict
+early_learning_predictors-90d92cf6004c,1.00911902824735,12839.0,False,1,KumoTabular-Large,fit+predict
+early_stage_diabetes_risk_prediction-51d4ebef5816,1.005717127475716,167.0,False,4,KumoTabular-Large,fit+predict
+ecoli_proteins-88ead48fb030,1.0007486288087037,218.0,False,8,KumoTabular-Large,fit+predict
+ecommerce_shipping-db33e797abb9,1.1349726714821193,7333.0,False,8,KumoTabular-Large,fit+predict
+electric_motor_temperature_prediction-a13b29b9e53d,1.3745874588349536,968996.0,True,1,KumoTabular-Large,fit+predict
+emscad-1790bb44ad91,1.0342705893843447,11640.0,False,2,KumoTabular-Large,fit+predict
+eryhemato_squamous_disease-a64cf6ea937e,1.0560279797020027,244.0,False,2,KumoTabular-Large,fit+predict
+fiat_500-b26e24c630ed,0.9632640667449721,1025.0,False,2,KumoTabular-Large,fit+predict
+fitness_club-95daf6614f7a,0.9712871793271171,1000.0,False,2,KumoTabular-Large,fit+predict
+food_delivery_time-c2db6ce03f6d,1.2477422687218997,30300.0,False,1,KumoTabular-Large,fit+predict
+forensic_glass_identification-e304196b0ccc,1.0977410886708405,142.5,False,2,KumoTabular-Large,fit+predict
+forest_fires-7dc3af8601af,0.9322315116512304,345.0,False,6,KumoTabular-Large,fit+predict
+gallstone_disease-63982cfe3e7c,0.9403197505241522,212.5,False,4,KumoTabular-Large,fit+predict
+garments_worker_productivity-7b6a94e87c93,1.0077604875360862,995.0,False,18,KumoTabular-Large,fit+predict
+ghanas_indigenous_intel-ecbbda50d44e,0.8181413101620276,7150.5,False,6,KumoTabular-Large,fit+predict
+give_me_some_credit-51f4a5f15bd6,1.4008322953098062,100000.0,False,1,KumoTabular-Large,fit+predict
+hazelnut_spread_contaminant_detection-2e831ed5986d,1.0015196964316315,1600.0,False,1,KumoTabular-Large,fit+predict
+healthcare_insurance_expenses-ad067e29f4ae,0.9710722841164973,892.0,False,2,KumoTabular-Large,fit+predict
+heart_disease_cleveland-1e633334e0ef,1.0696257944481713,202.0,False,14,KumoTabular-Large,fit+predict
+heart_disease_hungary-f5ca5cfb8352,1.0875303535252823,196.0,False,6,KumoTabular-Large,fit+predict
+heart_disease_va_long_beach-062b5d1dcb90,0.9097818547773496,133.0,False,12,KumoTabular-Large,fit+predict
+heart_failure_followup_survival-25d12c8bf5bb,1.071017391639922,199.0,False,6,KumoTabular-Large,fit+predict
+heloc-d2ac12c6b994,1.1806600995382028,6972.0,False,1,KumoTabular-Large,fit+predict
+hepatitis_c_prediction-d17a9e02b43b,0.936877279391415,405.0,False,4,KumoTabular-Large,fit+predict
+hepatitis_survival_prediction-d1673748bbbe,1.0787902417593136,103.0,False,17,KumoTabular-Large,fit+predict
+hiva_agnostic-c4b35582c204,1.0218373688975557,2563.0,False,6,KumoTabular-Large,fit+predict
+home_credit_default_risk-1b1ae7eb0542,1.1477980367215752,205004.0,True,1,KumoTabular-Large,fit+predict
+home_credit_default_stability_1m-e56e2cf55fa2,1.1473855631930254,1000000.0,True,1,KumoTabular-Large,fit+predict
+homeq_default_prediction-6da1464558b9,1.1188337340330405,3805.0,False,1,KumoTabular-Large,fit+predict
+homesite_quote_conversion-f57214c4e0ab,1.1641960442067516,173835.0,False,1,KumoTabular-Large,fit+predict
+horse_colic_survival-e1beb13d0b4e,0.9882597968196785,229.0,False,5,KumoTabular-Large,fit+predict
+hotel_booking_demand-9541da6f5a2b,1.2497251485187408,62419.0,False,2,KumoTabular-Large,fit+predict
+houses-ca1697d5c050,1.076335576645527,13116.0,False,1,KumoTabular-Large,fit+predict
+hr_analytics-9f0cb22a2cd4,1.1286598337108207,12772.0,False,2,KumoTabular-Large,fit+predict
+ieee_fraud_detection-5e0af5cbbb73,1.1478514746584654,417559.0,True,1,KumoTabular-Large,fit+predict
+immoscout_german_house_prices-58b4f389c67d,0.8899648196227604,6878.0,False,1,KumoTabular-Large,fit+predict
+in_vehicle_coupon_recommendation-102e68b480bd,1.0427514726813412,8456.0,False,1,KumoTabular-Large,fit+predict
+indian_liver_patient_dataset-0216cd985bcf,0.9903406253845324,389.0,False,6,KumoTabular-Large,fit+predict
+iranian_churn-87d6fa636729,0.9951414562447068,1900.0,False,1,KumoTabular-Large,fit+predict
+jm1-c8cfe392b650,1.179655084146587,7256.0,False,1,KumoTabular-Large,fit+predict
+kdd_cup_09_appetency-72d0143e7c3d,1.088036238688807,33333.0,False,1,KumoTabular-Large,fit+predict
+kick-57821d387256,1.233093507148882,62684.0,False,3,KumoTabular-Large,fit+predict
+kickstarter-fc5123d788a6,1.1844728769033628,131836.0,False,1,KumoTabular-Large,fit+predict
+labour_inspection_compliance-17b501f52bd1,1.0568801561679766,42422.0,False,1,KumoTabular-Large,fit+predict
+lending_club_1m-f6bf13e264e4,1.2293977218446897,814751.0,True,1,KumoTabular-Large,fit+predict
+ljubljana_breast_cancer-28c8b88c6b23,0.9217227125290647,191.0,False,8,KumoTabular-Large,fit+predict
+ljubljana_primary_tumor-b1acf2d83b0d,0.9845521837149224,201.0,False,3,KumoTabular-Large,fit+predict
+lung_cancer-48c9b1f8934d,1.0088137528681922,131.0,False,3,KumoTabular-Large,fit+predict
+lung_cancer_epithelial_genexp-ff6233558b2e,0.9952542377184529,125.0,False,12,KumoTabular-Large,fit+predict
+maps_router_eta_1m-8072a09ffab6,1.147032288361294,1000000.0,True,1,KumoTabular-Large,fit+predict
+marketing_campaign-45b76b0f0de6,1.0292793959718636,1493.0,False,2,KumoTabular-Large,fit+predict
+maternal_health_risk-002da4815804,0.9865004374480394,676.0,False,1,KumoTabular-Large,fit+predict
+mercari_price_suggestion_1m-12cff1856413,1.328009077545249,1000000.0,True,1,KumoTabular-Large,fit+predict
+mercedes_benz_greener_manufacturing-da8ac0e00317,0.9697067718759134,1804.0,False,4,KumoTabular-Large,fit+predict
+miami_housing-77ada7242bed,0.6418397283919292,9184.0,False,1,KumoTabular-Large,fit+predict
+mic-ba10980b94f8,1.06340787631558,1132.0,False,1,KumoTabular-Large,fit+predict
+mice_protein_trisomy_discriminant-14c7a0eb99a0,1.1683100288965438,720.0,False,3,KumoTabular-Large,fit+predict
+micro_mass-5deb16d4fa0e,1.027444118021915,380.0,False,1,KumoTabular-Large,fit+predict
+musk-16dca0dbddf5,1.0543211456857362,4468.0,False,19,KumoTabular-Large,fit+predict
+mutual_funds_india-5fbf8efc1836,1.0254802184227005,528.5,False,2,KumoTabular-Large,fit+predict
+naticusdroid_android_permissions_dataset-c7f072cebb01,1.0972945939730734,4994.0,False,1,KumoTabular-Large,fit+predict
+obesity_estimation-37bb57808420,1.01826671318442,332.0,False,5,KumoTabular-Large,fit+predict
+online_shoppers_purchasing_intention_dat-7c9d5262e1c0,1.0140473622376087,8220.0,False,1,KumoTabular-Large,fit+predict
+otto_group_product_classification_challe-08decc7aebcb,1.06707622903332,41252.0,False,1,KumoTabular-Large,fit+predict
+pancreatic_cancer_mouse_detection-bebbbfb72cb4,1.0776294076547548,118.5,False,10,KumoTabular-Large,fit+predict
+parkinsons_biomedical_voice_measurements-44c2da69ace1,1.0048997275897382,128.0,False,19,KumoTabular-Large,fit+predict
+physiochemical_protein-d68ec1dd11a4,1.2524021963902667,30486.0,False,1,KumoTabular-Large,fit+predict
+polish_companies_bankruptcy-c6e7be38cb09,1.0481144444166814,3860.0,False,1,KumoTabular-Large,fit+predict
+porto_seguro-7894967113f3,1.4568487916445418,396804.0,True,1,KumoTabular-Large,fit+predict
+predict_students_dropout_and_academic_su-60806510bdda,1.1357896845337603,2949.0,False,1,KumoTabular-Large,fit+predict
+prostate_cancer_detection-d59b58af2363,1.0052491180833474,215.0,False,8,KumoTabular-Large,fit+predict
+pva_revenue_prediction_kddcup98-94a4b79d0042,1.071541819094065,96063.0,False,1,KumoTabular-Large,fit+predict
+qsar_aquatic_toxicity-96e503f00d74,0.9888823432515649,364.0,False,1,KumoTabular-Large,fit+predict
+qsar_biodeg-99edbe20f66b,0.9878253869942681,703.0,False,5,KumoTabular-Large,fit+predict
+qsar_fish_toxicity-7d92081eed10,0.9919097859730556,605.0,False,2,KumoTabular-Large,fit+predict
+qsar_tid_11-34170685abe8,1.002019713836607,3827.0,False,1,KumoTabular-Large,fit+predict
+regensburg_pediatric_appendicitis-e7c24901d0c7,1.0053641395261905,509.0,False,8,KumoTabular-Large,fit+predict
+rossmann_store_sales-7f007635f770,1.4549423436741127,784259.5,True,2,KumoTabular-Large,fit+predict
+santander_customer_satisfaction-504299481d76,1.1045947729489065,47386.0,False,1,KumoTabular-Large,fit+predict
+santander_customer_transaction_predictio-23a97d4b68f1,1.0978194337308531,133333.0,False,1,KumoTabular-Large,fit+predict
+santander_transaction_value-46443292502e,1.0349576429710041,2964.0,False,1,KumoTabular-Large,fit+predict
+sat11_hand_algo_runtime-cda3af888024,1.0060506159613543,1970.0,False,3,KumoTabular-Large,fit+predict
+sberbank_housing_market_forecasting-54316cfd1a18,0.9990093239213427,18508.0,False,3,KumoTabular-Large,fit+predict
+sdss_17-3d9b16fdea21,1.3294322148218716,52035.0,False,1,KumoTabular-Large,fit+predict
+seismic_bumps-9636045db12f,0.969899798815353,1723.0,False,7,KumoTabular-Large,fit+predict
+sepsis_prediction_1m-77a236a7d8eb,1.459300025441793,970175.0,True,1,KumoTabular-Large,fit+predict
+sepsis_survival_minimal_clinical_records-225532acc0df,1.386815477912353,73469.0,False,2,KumoTabular-Large,fit+predict
+sf_permit_time-a3faf4c318ef,1.06149815726873,76377.5,False,4,KumoTabular-Large,fit+predict
+south_africa_coronary_heart_disease-0e8d7cd42b03,1.082783748508161,308.0,False,4,KumoTabular-Large,fit+predict
+splice-0b61e96684a9,1.1396145769114978,2126.0,False,1,KumoTabular-Large,fit+predict
+student_portuguese_performance-3bb888dc8310,1.0299035797223646,433.0,False,7,KumoTabular-Large,fit+predict
+superconductivity-f6f2e1d679cc,0.9532676766340232,14175.0,False,1,KumoTabular-Large,fit+predict
+taiwanese_bankruptcy_prediction-e1d1c0962bcb,1.1007894800965048,4546.0,False,7,KumoTabular-Large,fit+predict
+telemonitoring_parkinsons_biomedical_voi-c608f1a3d898,1.077533334662368,334.5,False,24,KumoTabular-Large,fit+predict
+thyroid_discordant-1111dc4e4f7d,1.2012452748446534,2474.0,False,5,KumoTabular-Large,fit+predict
+tour_travels_churn-638a10e1adbe,1.0372688386632585,636.0,False,2,KumoTabular-Large,fit+predict
+video_game_fps_prediction-af230e95b2ad,0.6959798772123048,8184.0,False,1,KumoTabular-Large,fit+predict
+video_transcoding_time_prediction-1aa8b8149615,1.241992814708491,44898.0,False,3,KumoTabular-Large,fit+predict
+website_phishing-e1ffdd9e6d3a,1.0018344580483352,902.0,False,1,KumoTabular-Large,fit+predict
+wids_diabetes_mellitus-d05f898265f2,1.1036538446701047,84905.0,False,1,KumoTabular-Large,fit+predict
+wine_quality-6ad3969edbaa,0.6828429211563941,4331.0,False,1,KumoTabular-Large,fit+predict
+wine_world_cost-59804d5f92e6,0.9577287127337424,852.0,False,1,KumoTabular-Large,fit+predict
+5g_energy_consumption-10eca1f7da02,1.2712210879508135,61740.5,False,2,KumoTabular-Medium,fit+predict
+acquire_valued_shoppers_challenge-f519aa482bb5,1.156523224655878,105052.0,False,5,KumoTabular-Medium,fit+predict
+airfoil_self_noise-6278f0ada559,0.8915152521024945,1002.0,False,1,KumoTabular-Medium,fit+predict
+allstate_claims_severity-ac12f04f54e8,1.1593712020352158,125544.0,False,1,KumoTabular-Medium,fit+predict
+amazon_employee_access-4417c4c952bc,1.194339215955085,21846.0,False,1,KumoTabular-Medium,fit+predict
+amex_non_iid_1m-e2e64ee8b42e,1.1345482087217085,1000350.0,True,1,KumoTabular-Medium,fit+predict
+anes_voting_2026-58a0e941922e,1.0322337757925166,39912.0,False,2,KumoTabular-Medium,fit+predict
+aps_failure-b63fc6330117,1.093836769645398,50667.0,False,5,KumoTabular-Medium,fit+predict
+asp_potassco_classification-6cbac33e4d1f,1.0016267414019153,809.5,False,4,KumoTabular-Medium,fit+predict
+audiology_diagnosis-90d4820bace0,0.87422875240372,132.5,False,4,KumoTabular-Medium,fit+predict
+bad_customer_detection-7b2ea3462dce,0.9851288523667493,1149.0,False,8,KumoTabular-Medium,fit+predict
+bank_customer_churn-b1fc11f3ea36,0.6844159691494236,6666.0,False,1,KumoTabular-Medium,fit+predict
+bank_marketing-ba2b45409a51,1.249622083029681,30140.0,False,1,KumoTabular-Medium,fit+predict
+biogeographical_ancestry_prediction-a940a550ed40,1.0123304001687206,423.0,False,1,KumoTabular-Medium,fit+predict
+biomechanical_orthopaedic_prediction-c744da7b0d83,0.9527652803776114,207.0,False,5,KumoTabular-Medium,fit+predict
+bioresponse-63f85b558d70,1.0097268214766622,2501.0,False,3,KumoTabular-Medium,fit+predict
+blood_tests_drink_prediction-aeec267edab7,0.9842178066574455,230.0,False,12,KumoTabular-Medium,fit+predict
+blood_transfusion-c0b8fbb104f3,0.9392402125289592,499.0,False,3,KumoTabular-Medium,fit+predict
+body_density_prediction-19548b7220c1,1.0736890868262199,168.0,False,4,KumoTabular-Medium,fit+predict
+california_house_prices_2020-08905ffc576b,0.994224746602425,10382.0,False,1,KumoTabular-Medium,fit+predict
+cardiotocography-172ef52f9a1b,0.9732774200244894,1454.0,False,3,KumoTabular-Medium,fit+predict
+churn-4ae7db677764,1.190213016069325,3333.0,False,3,KumoTabular-Medium,fit+predict
+cirrhosis_patient_survival_prediction-c8851fd8162a,0.9144293972655309,107.0,False,6,KumoTabular-Medium,fit+predict
+climate_model_weather_forecasting_1m-88f9bd87b0e4,1.2060661826130346,1000000.0,True,1,KumoTabular-Medium,fit+predict
+clock_protein_toxicity-f1eed69eb784,1.1032322623937194,114.0,False,9,KumoTabular-Medium,fit+predict
+coffee_rating_prediction-5ff37781e0a3,1.0122195767863305,1868.0,False,3,KumoTabular-Medium,fit+predict
+coil_2000-d498c6d7849f,0.9052891539550477,6548.0,False,2,KumoTabular-Medium,fit+predict
+concrete_compressive_strength-4c0702dec5d1,0.9731113021758852,686.0,False,1,KumoTabular-Medium,fit+predict
+consumer_complaints_1m-853af219eb5a,1.0800279933383796,1000000.0,True,1,KumoTabular-Medium,fit+predict
+cooking_time_1m-835a54525572,1.1419872112127714,1000000.0,True,1,KumoTabular-Medium,fit+predict
+covertype-1ed1c3d23864,1.5130369273921467,286899.0,True,3,KumoTabular-Medium,fit+predict
+credit_approval-a37d9105992b,1.0733203143993904,460.0,False,4,KumoTabular-Medium,fit+predict
+credit_card_clients_default-9470ea90c86d,0.8436095196409201,20000.0,False,1,KumoTabular-Medium,fit+predict
+credit_g-6ced9fa4ef3f,1.0539546576565908,667.0,False,9,KumoTabular-Medium,fit+predict
+customer_satisfaction_in_airline-717af216790d,1.3615071768249136,86586.0,False,1,KumoTabular-Medium,fit+predict
+delivery_eta_1m-2a88c3ab9376,1.146456358176092,1000000.0,True,1,KumoTabular-Medium,fit+predict
+dementia_prediction-d8ce15bd8d63,1.1157180401946196,250.0,False,5,KumoTabular-Medium,fit+predict
+diabetes_130_us-a06cb03600f0,1.1418387823142255,47678.0,False,1,KumoTabular-Medium,fit+predict
+diamonds-910d3c5757be,1.0260825548227968,35960.0,False,1,KumoTabular-Medium,fit+predict
+drug_induced_autoimmunity_prediction-752f934a6ee0,1.0579285215041827,398.0,False,3,KumoTabular-Medium,fit+predict
+early_learning_predictors-90d92cf6004c,0.990529443906681,12839.0,False,1,KumoTabular-Medium,fit+predict
+early_stage_diabetes_risk_prediction-51d4ebef5816,1.0758297496474256,167.0,False,4,KumoTabular-Medium,fit+predict
+ecoli_proteins-88ead48fb030,1.0886100928966762,218.0,False,8,KumoTabular-Medium,fit+predict
+ecommerce_shipping-db33e797abb9,1.1159124524775417,7333.0,False,8,KumoTabular-Medium,fit+predict
+electric_motor_temperature_prediction-a13b29b9e53d,1.207969641129972,968996.0,True,1,KumoTabular-Medium,fit+predict
+emscad-1790bb44ad91,1.0030450957681059,11640.0,False,2,KumoTabular-Medium,fit+predict
+eryhemato_squamous_disease-a64cf6ea937e,1.01149339613955,244.0,False,2,KumoTabular-Medium,fit+predict
+fiat_500-b26e24c630ed,0.9263909725320925,1025.0,False,2,KumoTabular-Medium,fit+predict
+fitness_club-95daf6614f7a,0.9013150037765566,1000.0,False,2,KumoTabular-Medium,fit+predict
+food_delivery_time-c2db6ce03f6d,1.197539918906251,30300.0,False,1,KumoTabular-Medium,fit+predict
+forensic_glass_identification-e304196b0ccc,1.0214333574443302,142.5,False,2,KumoTabular-Medium,fit+predict
+forest_fires-7dc3af8601af,1.0456318471865649,345.0,False,6,KumoTabular-Medium,fit+predict
+gallstone_disease-63982cfe3e7c,0.9931904617379239,212.5,False,4,KumoTabular-Medium,fit+predict
+garments_worker_productivity-7b6a94e87c93,0.9966981760070851,995.0,False,18,KumoTabular-Medium,fit+predict
+ghanas_indigenous_intel-ecbbda50d44e,1.0094463609818842,7150.5,False,6,KumoTabular-Medium,fit+predict
+give_me_some_credit-51f4a5f15bd6,1.3627462567802833,100000.0,False,1,KumoTabular-Medium,fit+predict
+hazelnut_spread_contaminant_detection-2e831ed5986d,0.948853561555012,1600.0,False,1,KumoTabular-Medium,fit+predict
+healthcare_insurance_expenses-ad067e29f4ae,1.0611576421139854,892.0,False,2,KumoTabular-Medium,fit+predict
+heart_disease_cleveland-1e633334e0ef,0.902227634236984,202.0,False,14,KumoTabular-Medium,fit+predict
+heart_disease_hungary-f5ca5cfb8352,1.0796412565669575,196.0,False,6,KumoTabular-Medium,fit+predict
+heart_disease_va_long_beach-062b5d1dcb90,0.9255902906379639,133.0,False,12,KumoTabular-Medium,fit+predict
+heart_failure_followup_survival-25d12c8bf5bb,0.9882635515495828,199.0,False,6,KumoTabular-Medium,fit+predict
+heloc-d2ac12c6b994,0.5682539458600175,6972.0,False,1,KumoTabular-Medium,fit+predict
+hepatitis_c_prediction-d17a9e02b43b,1.0030633422782484,405.0,False,4,KumoTabular-Medium,fit+predict
+hepatitis_survival_prediction-d1673748bbbe,1.041045738386918,103.0,False,17,KumoTabular-Medium,fit+predict
+hiva_agnostic-c4b35582c204,1.0280520780110336,2563.0,False,6,KumoTabular-Medium,fit+predict
+home_credit_default_risk-1b1ae7eb0542,1.0948529765924728,205004.0,True,1,KumoTabular-Medium,fit+predict
+home_credit_default_stability_1m-e56e2cf55fa2,1.0815213965673118,1000000.0,True,1,KumoTabular-Medium,fit+predict
+homeq_default_prediction-6da1464558b9,1.1660528901565936,3805.0,False,1,KumoTabular-Medium,fit+predict
+homesite_quote_conversion-f57214c4e0ab,1.1131924715882269,173835.0,False,1,KumoTabular-Medium,fit+predict
+horse_colic_survival-e1beb13d0b4e,0.9169363505509136,229.0,False,5,KumoTabular-Medium,fit+predict
+hotel_booking_demand-9541da6f5a2b,1.2270883183568373,62419.0,False,2,KumoTabular-Medium,fit+predict
+houses-ca1697d5c050,0.4850970755629732,13116.0,False,1,KumoTabular-Medium,fit+predict
+hr_analytics-9f0cb22a2cd4,0.9417234995089039,12772.0,False,2,KumoTabular-Medium,fit+predict
+ieee_fraud_detection-5e0af5cbbb73,1.0915092698757989,417559.0,True,1,KumoTabular-Medium,fit+predict
+immoscout_german_house_prices-58b4f389c67d,0.8280332439759609,6878.0,False,1,KumoTabular-Medium,fit+predict
+in_vehicle_coupon_recommendation-102e68b480bd,1.0178208296580467,8456.0,False,1,KumoTabular-Medium,fit+predict
+indian_liver_patient_dataset-0216cd985bcf,1.0120983328107873,389.0,False,6,KumoTabular-Medium,fit+predict
+iranian_churn-87d6fa636729,0.9846838910694268,1900.0,False,1,KumoTabular-Medium,fit+predict
+jm1-c8cfe392b650,1.140735567636886,7256.0,False,1,KumoTabular-Medium,fit+predict
+kdd_cup_09_appetency-72d0143e7c3d,1.0578965604064061,33333.0,False,1,KumoTabular-Medium,fit+predict
+kick-57821d387256,1.1745142114477658,62684.0,False,3,KumoTabular-Medium,fit+predict
+kickstarter-fc5123d788a6,1.111524360393639,131836.0,False,1,KumoTabular-Medium,fit+predict
+labour_inspection_compliance-17b501f52bd1,1.046240248458701,42422.0,False,1,KumoTabular-Medium,fit+predict
+lending_club_1m-f6bf13e264e4,1.1431423725082133,814751.0,True,1,KumoTabular-Medium,fit+predict
+ljubljana_breast_cancer-28c8b88c6b23,1.0111088526979712,191.0,False,8,KumoTabular-Medium,fit+predict
+ljubljana_primary_tumor-b1acf2d83b0d,1.0148795806364634,201.0,False,3,KumoTabular-Medium,fit+predict
+lung_cancer-48c9b1f8934d,0.9797395101158188,131.0,False,3,KumoTabular-Medium,fit+predict
+lung_cancer_epithelial_genexp-ff6233558b2e,1.0078867473678543,125.0,False,12,KumoTabular-Medium,fit+predict
+maps_router_eta_1m-8072a09ffab6,1.115424234686144,1000000.0,True,1,KumoTabular-Medium,fit+predict
+marketing_campaign-45b76b0f0de6,0.926692429472424,1493.0,False,2,KumoTabular-Medium,fit+predict
+maternal_health_risk-002da4815804,1.0632271593520677,676.0,False,1,KumoTabular-Medium,fit+predict
+mercari_price_suggestion_1m-12cff1856413,1.1562375692649611,1000000.0,True,1,KumoTabular-Medium,fit+predict
+mercedes_benz_greener_manufacturing-da8ac0e00317,1.0126856047106472,1804.0,False,4,KumoTabular-Medium,fit+predict
+miami_housing-77ada7242bed,0.6549177995235708,9184.0,False,1,KumoTabular-Medium,fit+predict
+mic-ba10980b94f8,1.209999377801005,1132.0,False,1,KumoTabular-Medium,fit+predict
+mice_protein_trisomy_discriminant-14c7a0eb99a0,1.059346233602479,720.0,False,3,KumoTabular-Medium,fit+predict
+micro_mass-5deb16d4fa0e,1.0321281298473073,380.0,False,1,KumoTabular-Medium,fit+predict
+musk-16dca0dbddf5,1.026509426285793,4468.0,False,19,KumoTabular-Medium,fit+predict
+mutual_funds_india-5fbf8efc1836,1.096134552648574,528.5,False,2,KumoTabular-Medium,fit+predict
+naticusdroid_android_permissions_dataset-c7f072cebb01,1.020969134752179,4994.0,False,1,KumoTabular-Medium,fit+predict
+obesity_estimation-37bb57808420,0.8937623418493241,332.0,False,5,KumoTabular-Medium,fit+predict
+online_shoppers_purchasing_intention_dat-7c9d5262e1c0,1.0309820477731721,8220.0,False,1,KumoTabular-Medium,fit+predict
+otto_group_product_classification_challe-08decc7aebcb,1.1226204428996025,41252.0,False,1,KumoTabular-Medium,fit+predict
+pancreatic_cancer_mouse_detection-bebbbfb72cb4,1.0901978729013362,118.5,False,10,KumoTabular-Medium,fit+predict
+parkinsons_biomedical_voice_measurements-44c2da69ace1,0.9955799768131058,128.0,False,19,KumoTabular-Medium,fit+predict
+physiochemical_protein-d68ec1dd11a4,1.1933181961792958,30486.0,False,1,KumoTabular-Medium,fit+predict
+polish_companies_bankruptcy-c6e7be38cb09,1.0182018349724968,3860.0,False,1,KumoTabular-Medium,fit+predict
+porto_seguro-7894967113f3,1.4278478831768946,396804.0,True,1,KumoTabular-Medium,fit+predict
+predict_students_dropout_and_academic_su-60806510bdda,1.1481828655427184,2949.0,False,1,KumoTabular-Medium,fit+predict
+prostate_cancer_detection-d59b58af2363,1.013443434869706,215.0,False,8,KumoTabular-Medium,fit+predict
+pva_revenue_prediction_kddcup98-94a4b79d0042,1.0542056239234974,96063.0,False,1,KumoTabular-Medium,fit+predict
+qsar_aquatic_toxicity-96e503f00d74,1.1081646677094306,364.0,False,1,KumoTabular-Medium,fit+predict
+qsar_biodeg-99edbe20f66b,1.0418137213389076,703.0,False,5,KumoTabular-Medium,fit+predict
+qsar_fish_toxicity-7d92081eed10,1.0086567013774848,605.0,False,2,KumoTabular-Medium,fit+predict
+qsar_tid_11-34170685abe8,0.9915386060650477,3827.0,False,1,KumoTabular-Medium,fit+predict
+regensburg_pediatric_appendicitis-e7c24901d0c7,1.1339889657113194,509.0,False,8,KumoTabular-Medium,fit+predict
+rossmann_store_sales-7f007635f770,1.4206410048624518,784259.5,True,2,KumoTabular-Medium,fit+predict
+santander_customer_satisfaction-504299481d76,1.0802153951749096,47386.0,False,1,KumoTabular-Medium,fit+predict
+santander_customer_transaction_predictio-23a97d4b68f1,1.060336193367949,133333.0,False,1,KumoTabular-Medium,fit+predict
+santander_transaction_value-46443292502e,1.0239586749455811,2964.0,False,1,KumoTabular-Medium,fit+predict
+sat11_hand_algo_runtime-cda3af888024,0.9872853149849133,1970.0,False,3,KumoTabular-Medium,fit+predict
+sberbank_housing_market_forecasting-54316cfd1a18,0.9850585175013846,18508.0,False,3,KumoTabular-Medium,fit+predict
+sdss_17-3d9b16fdea21,1.3136826979158784,52035.0,False,1,KumoTabular-Medium,fit+predict
+seismic_bumps-9636045db12f,0.9785503397721931,1723.0,False,7,KumoTabular-Medium,fit+predict
+sepsis_prediction_1m-77a236a7d8eb,1.4002565476395081,970175.0,True,1,KumoTabular-Medium,fit+predict
+sepsis_survival_minimal_clinical_records-225532acc0df,1.4393283245194644,73469.0,False,2,KumoTabular-Medium,fit+predict
+sf_permit_time-a3faf4c318ef,1.0314660681155055,76377.5,False,4,KumoTabular-Medium,fit+predict
+south_africa_coronary_heart_disease-0e8d7cd42b03,0.9330045094359328,308.0,False,4,KumoTabular-Medium,fit+predict
+splice-0b61e96684a9,1.0297307229798167,2126.0,False,1,KumoTabular-Medium,fit+predict
+student_portuguese_performance-3bb888dc8310,1.0051010604540318,433.0,False,7,KumoTabular-Medium,fit+predict
+superconductivity-f6f2e1d679cc,0.8243346220072797,14175.0,False,1,KumoTabular-Medium,fit+predict
+taiwanese_bankruptcy_prediction-e1d1c0962bcb,1.014714038366884,4546.0,False,7,KumoTabular-Medium,fit+predict
+telemonitoring_parkinsons_biomedical_voi-c608f1a3d898,0.8472807276424966,334.5,False,24,KumoTabular-Medium,fit+predict
+thyroid_discordant-1111dc4e4f7d,1.0373250465754666,2474.0,False,5,KumoTabular-Medium,fit+predict
+tour_travels_churn-638a10e1adbe,1.0546462036683875,636.0,False,2,KumoTabular-Medium,fit+predict
+video_game_fps_prediction-af230e95b2ad,0.847683727783521,8184.0,False,1,KumoTabular-Medium,fit+predict
+video_transcoding_time_prediction-1aa8b8149615,1.1637354043742518,44898.0,False,3,KumoTabular-Medium,fit+predict
+website_phishing-e1ffdd9e6d3a,0.9842319577941401,902.0,False,1,KumoTabular-Medium,fit+predict
+wids_diabetes_mellitus-d05f898265f2,1.0969708496629498,84905.0,False,1,KumoTabular-Medium,fit+predict
+wine_quality-6ad3969edbaa,0.378243566124869,4331.0,False,1,KumoTabular-Medium,fit+predict
+wine_world_cost-59804d5f92e6,1.0987418170932046,852.0,False,1,KumoTabular-Medium,fit+predict
+5g_energy_consumption-10eca1f7da02,1.4382353067813562,61740.5,False,2,KumoTabular-Small,fit+predict
+acquire_valued_shoppers_challenge-f519aa482bb5,1.3085134060015797,105052.0,False,5,KumoTabular-Small,fit+predict
+airfoil_self_noise-6278f0ada559,0.9349532014096875,1002.0,False,1,KumoTabular-Small,fit+predict
+allstate_claims_severity-ac12f04f54e8,1.1870958496319595,125544.0,False,1,KumoTabular-Small,fit+predict
+amazon_employee_access-4417c4c952bc,0.47399388121804237,21846.0,False,1,KumoTabular-Small,fit+predict
+amex_non_iid_1m-e2e64ee8b42e,1.160405257153696,1000350.0,True,1,KumoTabular-Small,fit+predict
+anes_voting_2026-58a0e941922e,1.0956056246359092,39912.0,False,2,KumoTabular-Small,fit+predict
+aps_failure-b63fc6330117,1.1989114064922421,50667.0,False,5,KumoTabular-Small,fit+predict
+asp_potassco_classification-6cbac33e4d1f,0.9887810372933524,809.5,False,4,KumoTabular-Small,fit+predict
+audiology_diagnosis-90d4820bace0,1.06199214881074,132.5,False,4,KumoTabular-Small,fit+predict
+bad_customer_detection-7b2ea3462dce,0.9996031281666551,1149.0,False,8,KumoTabular-Small,fit+predict
+bank_customer_churn-b1fc11f3ea36,1.3349320035642787,6666.0,False,1,KumoTabular-Small,fit+predict
+bank_marketing-ba2b45409a51,1.5003250432117516,30140.0,False,1,KumoTabular-Small,fit+predict
+biogeographical_ancestry_prediction-a940a550ed40,1.0002301867649515,423.0,False,1,KumoTabular-Small,fit+predict
+biomechanical_orthopaedic_prediction-c744da7b0d83,0.9844147890422592,207.0,False,5,KumoTabular-Small,fit+predict
+bioresponse-63f85b558d70,0.968358685108558,2501.0,False,3,KumoTabular-Small,fit+predict
+blood_tests_drink_prediction-aeec267edab7,0.8993256770244086,230.0,False,12,KumoTabular-Small,fit+predict
+blood_transfusion-c0b8fbb104f3,0.8783966629961515,499.0,False,3,KumoTabular-Small,fit+predict
+body_density_prediction-19548b7220c1,0.948466853314214,168.0,False,4,KumoTabular-Small,fit+predict
+california_house_prices_2020-08905ffc576b,1.0033321560325688,10382.0,False,1,KumoTabular-Small,fit+predict
+cardiotocography-172ef52f9a1b,0.9259193191852543,1454.0,False,3,KumoTabular-Small,fit+predict
+churn-4ae7db677764,0.9864738704107712,3333.0,False,3,KumoTabular-Small,fit+predict
+cirrhosis_patient_survival_prediction-c8851fd8162a,0.9720189929471361,107.0,False,6,KumoTabular-Small,fit+predict
+climate_model_weather_forecasting_1m-88f9bd87b0e4,1.3047349729663151,1000000.0,True,1,KumoTabular-Small,fit+predict
+clock_protein_toxicity-f1eed69eb784,1.118126369954509,114.0,False,9,KumoTabular-Small,fit+predict
+coffee_rating_prediction-5ff37781e0a3,1.0648565872121436,1868.0,False,3,KumoTabular-Small,fit+predict
+coil_2000-d498c6d7849f,0.9348534417417451,6548.0,False,2,KumoTabular-Small,fit+predict
+concrete_compressive_strength-4c0702dec5d1,0.9557736041779655,686.0,False,1,KumoTabular-Small,fit+predict
+consumer_complaints_1m-853af219eb5a,1.1392873025523007,1000000.0,True,1,KumoTabular-Small,fit+predict
+cooking_time_1m-835a54525572,1.1378838063931889,1000000.0,True,1,KumoTabular-Small,fit+predict
+covertype-1ed1c3d23864,1.573218974358654,286899.0,True,3,KumoTabular-Small,fit+predict
+credit_approval-a37d9105992b,0.9182028984609042,460.0,False,4,KumoTabular-Small,fit+predict
+credit_card_clients_default-9470ea90c86d,1.1341401477012096,20000.0,False,1,KumoTabular-Small,fit+predict
+credit_g-6ced9fa4ef3f,0.9108063633379623,667.0,False,9,KumoTabular-Small,fit+predict
+customer_satisfaction_in_airline-717af216790d,1.508302881231027,86586.0,False,1,KumoTabular-Small,fit+predict
+delivery_eta_1m-2a88c3ab9376,1.1500587565901927,1000000.0,True,1,KumoTabular-Small,fit+predict
+dementia_prediction-d8ce15bd8d63,0.9844754588770731,250.0,False,5,KumoTabular-Small,fit+predict
+diabetes_130_us-a06cb03600f0,1.3104330187599524,47678.0,False,1,KumoTabular-Small,fit+predict
+diamonds-910d3c5757be,1.5243973700645588,35960.0,False,1,KumoTabular-Small,fit+predict
+drug_induced_autoimmunity_prediction-752f934a6ee0,1.051433547258323,398.0,False,3,KumoTabular-Small,fit+predict
+early_learning_predictors-90d92cf6004c,1.04281974476268,12839.0,False,1,KumoTabular-Small,fit+predict
+early_stage_diabetes_risk_prediction-51d4ebef5816,0.8755436755454614,167.0,False,4,KumoTabular-Small,fit+predict
+ecoli_proteins-88ead48fb030,1.0767072380564087,218.0,False,8,KumoTabular-Small,fit+predict
+ecommerce_shipping-db33e797abb9,1.1881434188000786,7333.0,False,8,KumoTabular-Small,fit+predict
+electric_motor_temperature_prediction-a13b29b9e53d,1.1739363555222875,968996.0,True,1,KumoTabular-Small,fit+predict
+emscad-1790bb44ad91,1.0320164912960805,11640.0,False,2,KumoTabular-Small,fit+predict
+eryhemato_squamous_disease-a64cf6ea937e,1.0368644801277445,244.0,False,2,KumoTabular-Small,fit+predict
+fiat_500-b26e24c630ed,0.9980269903139148,1025.0,False,2,KumoTabular-Small,fit+predict
+fitness_club-95daf6614f7a,1.0154716764788747,1000.0,False,2,KumoTabular-Small,fit+predict
+food_delivery_time-c2db6ce03f6d,1.5018666235605174,30300.0,False,1,KumoTabular-Small,fit+predict
+forensic_glass_identification-e304196b0ccc,1.0941594124450498,142.5,False,2,KumoTabular-Small,fit+predict
+forest_fires-7dc3af8601af,0.9166519527806927,345.0,False,6,KumoTabular-Small,fit+predict
+gallstone_disease-63982cfe3e7c,0.9175517052416112,212.5,False,4,KumoTabular-Small,fit+predict
+garments_worker_productivity-7b6a94e87c93,0.8354122729180349,995.0,False,18,KumoTabular-Small,fit+predict
+ghanas_indigenous_intel-ecbbda50d44e,1.081865291815519,7150.5,False,6,KumoTabular-Small,fit+predict
+give_me_some_credit-51f4a5f15bd6,1.5136944152338339,100000.0,False,1,KumoTabular-Small,fit+predict
+hazelnut_spread_contaminant_detection-2e831ed5986d,0.9985240501323878,1600.0,False,1,KumoTabular-Small,fit+predict
+healthcare_insurance_expenses-ad067e29f4ae,0.9823770745525002,892.0,False,2,KumoTabular-Small,fit+predict
+heart_disease_cleveland-1e633334e0ef,0.9935060954855969,202.0,False,14,KumoTabular-Small,fit+predict
+heart_disease_hungary-f5ca5cfb8352,0.8687147194290898,196.0,False,6,KumoTabular-Small,fit+predict
+heart_disease_va_long_beach-062b5d1dcb90,1.0058346805243827,133.0,False,12,KumoTabular-Small,fit+predict
+heart_failure_followup_survival-25d12c8bf5bb,1.0240105591105373,199.0,False,6,KumoTabular-Small,fit+predict
+heloc-d2ac12c6b994,0.7158804038974916,6972.0,False,1,KumoTabular-Small,fit+predict
+hepatitis_c_prediction-d17a9e02b43b,0.9910785613207616,405.0,False,4,KumoTabular-Small,fit+predict
+hepatitis_survival_prediction-d1673748bbbe,1.0688977271658617,103.0,False,17,KumoTabular-Small,fit+predict
+hiva_agnostic-c4b35582c204,0.9932845539486361,2563.0,False,6,KumoTabular-Small,fit+predict
+home_credit_default_risk-1b1ae7eb0542,1.1354439238079868,205004.0,True,1,KumoTabular-Small,fit+predict
+home_credit_default_stability_1m-e56e2cf55fa2,1.0873679020074256,1000000.0,True,1,KumoTabular-Small,fit+predict
+homeq_default_prediction-6da1464558b9,1.086362928477946,3805.0,False,1,KumoTabular-Small,fit+predict
+homesite_quote_conversion-f57214c4e0ab,1.188456385118476,173835.0,False,1,KumoTabular-Small,fit+predict
+horse_colic_survival-e1beb13d0b4e,0.9936581415607233,229.0,False,5,KumoTabular-Small,fit+predict
+hotel_booking_demand-9541da6f5a2b,1.4080584603513282,62419.0,False,2,KumoTabular-Small,fit+predict
+houses-ca1697d5c050,1.4624043320075586,13116.0,False,1,KumoTabular-Small,fit+predict
+hr_analytics-9f0cb22a2cd4,1.4203497010715984,12772.0,False,2,KumoTabular-Small,fit+predict
+ieee_fraud_detection-5e0af5cbbb73,1.128691574038089,417559.0,True,1,KumoTabular-Small,fit+predict
+immoscout_german_house_prices-58b4f389c67d,0.9545649604906967,6878.0,False,1,KumoTabular-Small,fit+predict
+in_vehicle_coupon_recommendation-102e68b480bd,0.7993441253070621,8456.0,False,1,KumoTabular-Small,fit+predict
+indian_liver_patient_dataset-0216cd985bcf,0.9456480860520465,389.0,False,6,KumoTabular-Small,fit+predict
+iranian_churn-87d6fa636729,0.9933917312368559,1900.0,False,1,KumoTabular-Small,fit+predict
+jm1-c8cfe392b650,0.6937675771756878,7256.0,False,1,KumoTabular-Small,fit+predict
+kdd_cup_09_appetency-72d0143e7c3d,1.1736965796265941,33333.0,False,1,KumoTabular-Small,fit+predict
+kick-57821d387256,1.2825898810849952,62684.0,False,3,KumoTabular-Small,fit+predict
+kickstarter-fc5123d788a6,1.176934364287692,131836.0,False,1,KumoTabular-Small,fit+predict
+labour_inspection_compliance-17b501f52bd1,1.0718015778853944,42422.0,False,1,KumoTabular-Small,fit+predict
+lending_club_1m-f6bf13e264e4,1.1609547409133403,814751.0,True,1,KumoTabular-Small,fit+predict
+ljubljana_breast_cancer-28c8b88c6b23,0.9770447342036669,191.0,False,8,KumoTabular-Small,fit+predict
+ljubljana_primary_tumor-b1acf2d83b0d,0.9246724032377178,201.0,False,3,KumoTabular-Small,fit+predict
+lung_cancer-48c9b1f8934d,1.086750382282534,131.0,False,3,KumoTabular-Small,fit+predict
+lung_cancer_epithelial_genexp-ff6233558b2e,0.9455626092416826,125.0,False,12,KumoTabular-Small,fit+predict
+maps_router_eta_1m-8072a09ffab6,1.0990662012455723,1000000.0,True,1,KumoTabular-Small,fit+predict
+marketing_campaign-45b76b0f0de6,0.9731433996035728,1493.0,False,2,KumoTabular-Small,fit+predict
+maternal_health_risk-002da4815804,1.0118124871315035,676.0,False,1,KumoTabular-Small,fit+predict
+mercari_price_suggestion_1m-12cff1856413,1.1544009035438438,1000000.0,True,1,KumoTabular-Small,fit+predict
+mercedes_benz_greener_manufacturing-da8ac0e00317,1.0367618230193807,1804.0,False,4,KumoTabular-Small,fit+predict
+miami_housing-77ada7242bed,0.77830533885519,9184.0,False,1,KumoTabular-Small,fit+predict
+mic-ba10980b94f8,1.3028731768148816,1132.0,False,1,KumoTabular-Small,fit+predict
+mice_protein_trisomy_discriminant-14c7a0eb99a0,1.1682841650696683,720.0,False,3,KumoTabular-Small,fit+predict
+micro_mass-5deb16d4fa0e,0.9967009297629693,380.0,False,1,KumoTabular-Small,fit+predict
+musk-16dca0dbddf5,1.0629683487273636,4468.0,False,19,KumoTabular-Small,fit+predict
+mutual_funds_india-5fbf8efc1836,1.06878274273085,528.5,False,2,KumoTabular-Small,fit+predict
+naticusdroid_android_permissions_dataset-c7f072cebb01,0.7114263874361533,4994.0,False,1,KumoTabular-Small,fit+predict
+obesity_estimation-37bb57808420,0.9489945113954817,332.0,False,5,KumoTabular-Small,fit+predict
+online_shoppers_purchasing_intention_dat-7c9d5262e1c0,1.2105866482399847,8220.0,False,1,KumoTabular-Small,fit+predict
+otto_group_product_classification_challe-08decc7aebcb,1.2504711622867808,41252.0,False,1,KumoTabular-Small,fit+predict
+pancreatic_cancer_mouse_detection-bebbbfb72cb4,1.1120490256222675,118.5,False,10,KumoTabular-Small,fit+predict
+parkinsons_biomedical_voice_measurements-44c2da69ace1,1.0670058792637085,128.0,False,19,KumoTabular-Small,fit+predict
+physiochemical_protein-d68ec1dd11a4,1.599694923740406,30486.0,False,1,KumoTabular-Small,fit+predict
+polish_companies_bankruptcy-c6e7be38cb09,1.1169155343480588,3860.0,False,1,KumoTabular-Small,fit+predict
+porto_seguro-7894967113f3,1.5106696126811188,396804.0,True,1,KumoTabular-Small,fit+predict
+predict_students_dropout_and_academic_su-60806510bdda,1.1651847300033513,2949.0,False,1,KumoTabular-Small,fit+predict
+prostate_cancer_detection-d59b58af2363,0.9085357035513971,215.0,False,8,KumoTabular-Small,fit+predict
+pva_revenue_prediction_kddcup98-94a4b79d0042,1.1093943536505906,96063.0,False,1,KumoTabular-Small,fit+predict
+qsar_aquatic_toxicity-96e503f00d74,1.1251587327483816,364.0,False,1,KumoTabular-Small,fit+predict
+qsar_biodeg-99edbe20f66b,0.9427730224344683,703.0,False,5,KumoTabular-Small,fit+predict
+qsar_fish_toxicity-7d92081eed10,1.0605833663014093,605.0,False,2,KumoTabular-Small,fit+predict
+qsar_tid_11-34170685abe8,1.0262534057018509,3827.0,False,1,KumoTabular-Small,fit+predict
+regensburg_pediatric_appendicitis-e7c24901d0c7,1.1590190407411347,509.0,False,8,KumoTabular-Small,fit+predict
+rossmann_store_sales-7f007635f770,1.4525944405984192,784259.5,True,2,KumoTabular-Small,fit+predict
+santander_customer_satisfaction-504299481d76,1.1631064312849497,47386.0,False,1,KumoTabular-Small,fit+predict
+santander_customer_transaction_predictio-23a97d4b68f1,1.1251457428968634,133333.0,False,1,KumoTabular-Small,fit+predict
+santander_transaction_value-46443292502e,0.9987394208972291,2964.0,False,1,KumoTabular-Small,fit+predict
+sat11_hand_algo_runtime-cda3af888024,1.1382694062572134,1970.0,False,3,KumoTabular-Small,fit+predict
+sberbank_housing_market_forecasting-54316cfd1a18,1.032037920170861,18508.0,False,3,KumoTabular-Small,fit+predict
+sdss_17-3d9b16fdea21,1.461294290616606,52035.0,False,1,KumoTabular-Small,fit+predict
+seismic_bumps-9636045db12f,0.925830741336783,1723.0,False,7,KumoTabular-Small,fit+predict
+sepsis_prediction_1m-77a236a7d8eb,1.5018646573186318,970175.0,True,1,KumoTabular-Small,fit+predict
+sepsis_survival_minimal_clinical_records-225532acc0df,1.6404613696718509,73469.0,False,2,KumoTabular-Small,fit+predict
+sf_permit_time-a3faf4c318ef,1.0510075260714555,76377.5,False,4,KumoTabular-Small,fit+predict
+south_africa_coronary_heart_disease-0e8d7cd42b03,0.9168713307546792,308.0,False,4,KumoTabular-Small,fit+predict
+splice-0b61e96684a9,1.2269142704954192,2126.0,False,1,KumoTabular-Small,fit+predict
+student_portuguese_performance-3bb888dc8310,0.9919567590595237,433.0,False,7,KumoTabular-Small,fit+predict
+superconductivity-f6f2e1d679cc,0.8596109554321517,14175.0,False,1,KumoTabular-Small,fit+predict
+taiwanese_bankruptcy_prediction-e1d1c0962bcb,1.138973791345745,4546.0,False,7,KumoTabular-Small,fit+predict
+telemonitoring_parkinsons_biomedical_voi-c608f1a3d898,1.0224446519496986,334.5,False,24,KumoTabular-Small,fit+predict
+thyroid_discordant-1111dc4e4f7d,1.0859727238869574,2474.0,False,5,KumoTabular-Small,fit+predict
+tour_travels_churn-638a10e1adbe,0.9527843961243241,636.0,False,2,KumoTabular-Small,fit+predict
+video_game_fps_prediction-af230e95b2ad,1.3743793097987393,8184.0,False,1,KumoTabular-Small,fit+predict
+video_transcoding_time_prediction-1aa8b8149615,1.5493625459175235,44898.0,False,3,KumoTabular-Small,fit+predict
+website_phishing-e1ffdd9e6d3a,1.085285953046459,902.0,False,1,KumoTabular-Small,fit+predict
+wids_diabetes_mellitus-d05f898265f2,1.186057318273977,84905.0,False,1,KumoTabular-Small,fit+predict
+wine_quality-6ad3969edbaa,0.6635735299259606,4331.0,False,1,KumoTabular-Small,fit+predict
+wine_world_cost-59804d5f92e6,1.0636178849644002,852.0,False,1,KumoTabular-Small,fit+predict
+5g_energy_consumption-10eca1f7da02,1.0487697807979035,61740.5,False,2,TabFM,fit+predict
+acquire_valued_shoppers_challenge-f519aa482bb5,1.2585477962478255,105052.0,True,5,TabFM,fit+predict
+airfoil_self_noise-6278f0ada559,1.042916283911346,1002.0,False,1,TabFM,fit+predict
+allstate_claims_severity-ac12f04f54e8,1.0710336007728187,125544.0,True,1,TabFM,fit+predict
+amazon_employee_access-4417c4c952bc,1.3816737620237693,21846.0,False,1,TabFM,fit+predict
+amex_non_iid_1m-e2e64ee8b42e,1.159062417116652,1000350.0,True,1,TabFM,fit+predict
+anes_voting_2026-58a0e941922e,1.1563870205678326,39912.0,False,2,TabFM,fit+predict
+aps_failure-b63fc6330117,1.1825299273326453,50667.0,False,5,TabFM,fit+predict
+audiology_diagnosis-90d4820bace0,0.9977641974547533,132.5,False,4,TabFM,fit+predict
+bad_customer_detection-7b2ea3462dce,1.015791201381709,1149.0,False,8,TabFM,fit+predict
+bank_customer_churn-b1fc11f3ea36,1.3777917881229904,6666.0,False,1,TabFM,fit+predict
+bank_marketing-ba2b45409a51,1.3586240511625114,30140.0,False,1,TabFM,fit+predict
+biogeographical_ancestry_prediction-a940a550ed40,1.0551371093928135,423.0,False,1,TabFM,fit+predict
+biomechanical_orthopaedic_prediction-c744da7b0d83,0.8653012336213437,207.0,False,5,TabFM,fit+predict
+bioresponse-63f85b558d70,1.0329606465871874,2501.0,False,3,TabFM,fit+predict
+blood_tests_drink_prediction-aeec267edab7,0.9140460894539207,230.0,False,12,TabFM,fit+predict
+blood_transfusion-c0b8fbb104f3,0.9548873650244285,499.0,False,3,TabFM,fit+predict
+body_density_prediction-19548b7220c1,1.0338120515203262,168.0,False,4,TabFM,fit+predict
+california_house_prices_2020-08905ffc576b,1.1164389679738635,10382.0,False,1,TabFM,fit+predict
+cardiotocography-172ef52f9a1b,0.99551854829381,1454.0,False,3,TabFM,fit+predict
+churn-4ae7db677764,1.0041030082682838,3333.0,False,3,TabFM,fit+predict
+cirrhosis_patient_survival_prediction-c8851fd8162a,0.9952015408694426,107.0,False,6,TabFM,fit+predict
+climate_model_weather_forecasting_1m-88f9bd87b0e4,1.089708528467037,1000000.0,True,1,TabFM,fit+predict
+clock_protein_toxicity-f1eed69eb784,1.0166550685523426,114.0,False,9,TabFM,fit+predict
+coffee_rating_prediction-5ff37781e0a3,0.9805984148749215,1868.0,False,3,TabFM,fit+predict
+coil_2000-d498c6d7849f,1.273739552242355,6548.0,False,2,TabFM,fit+predict
+concrete_compressive_strength-4c0702dec5d1,1.0666917661248316,686.0,False,1,TabFM,fit+predict
+consumer_complaints_1m-853af219eb5a,1.15200859404876,1000000.0,True,1,TabFM,fit+predict
+cooking_time_1m-835a54525572,1.128244279073859,1000000.0,True,1,TabFM,fit+predict
+covertype-1ed1c3d23864,1.233321796225982,286899.0,True,3,TabFM,fit+predict
+credit_approval-a37d9105992b,0.9437692597612523,460.0,False,4,TabFM,fit+predict
+credit_card_clients_default-9470ea90c86d,1.333827110956525,20000.0,False,1,TabFM,fit+predict
+credit_g-6ced9fa4ef3f,0.9556604679901947,667.0,False,9,TabFM,fit+predict
+customer_satisfaction_in_airline-717af216790d,1.3207145389065533,86586.0,False,1,TabFM,fit+predict
+delivery_eta_1m-2a88c3ab9376,1.1383858792296842,1000000.0,True,1,TabFM,fit+predict
+dementia_prediction-d8ce15bd8d63,0.9989217868542186,250.0,False,5,TabFM,fit+predict
+diabetes_130_us-a06cb03600f0,1.339747951154262,47678.0,False,1,TabFM,fit+predict
+diamonds-910d3c5757be,1.2312452054710281,35960.0,False,1,TabFM,fit+predict
+drug_induced_autoimmunity_prediction-752f934a6ee0,1.0016079973728147,398.0,False,3,TabFM,fit+predict
+early_learning_predictors-90d92cf6004c,1.0973076103253006,12839.0,False,1,TabFM,fit+predict
+early_stage_diabetes_risk_prediction-51d4ebef5816,0.9424380906964475,167.0,False,4,TabFM,fit+predict
+ecoli_proteins-88ead48fb030,0.9272823146820312,218.0,False,8,TabFM,fit+predict
+ecommerce_shipping-db33e797abb9,1.360480105264724,7333.0,False,8,TabFM,fit+predict
+electric_motor_temperature_prediction-a13b29b9e53d,1.0987242242857165,968996.0,True,1,TabFM,fit+predict
+emscad-1790bb44ad91,1.1367711133920682,11640.0,False,2,TabFM,fit+predict
+eryhemato_squamous_disease-a64cf6ea937e,1.0320194596503718,244.0,False,2,TabFM,fit+predict
+fiat_500-b26e24c630ed,1.00315848075638,1025.0,False,2,TabFM,fit+predict
+fitness_club-95daf6614f7a,0.9754268545778728,1000.0,False,2,TabFM,fit+predict
+food_delivery_time-c2db6ce03f6d,1.229086918918568,30300.0,False,1,TabFM,fit+predict
+forensic_glass_identification-e304196b0ccc,0.9369080014867783,142.5,False,2,TabFM,fit+predict
+forest_fires-7dc3af8601af,0.9713785030060657,345.0,False,6,TabFM,fit+predict
+gallstone_disease-63982cfe3e7c,0.9704832751371464,212.5,False,4,TabFM,fit+predict
+garments_worker_productivity-7b6a94e87c93,1.0506687201866678,995.0,False,18,TabFM,fit+predict
+ghanas_indigenous_intel-ecbbda50d44e,1.3801027591781483,7150.5,False,6,TabFM,fit+predict
+give_me_some_credit-51f4a5f15bd6,1.337398594971469,100000.0,False,1,TabFM,fit+predict
+hazelnut_spread_contaminant_detection-2e831ed5986d,0.9954063192751899,1600.0,False,1,TabFM,fit+predict
+healthcare_insurance_expenses-ad067e29f4ae,1.0114687412531362,892.0,False,2,TabFM,fit+predict
+heart_disease_cleveland-1e633334e0ef,0.8996026760512913,202.0,False,14,TabFM,fit+predict
+heart_disease_hungary-f5ca5cfb8352,0.9235848547206252,196.0,False,6,TabFM,fit+predict
+heart_disease_va_long_beach-062b5d1dcb90,0.9094390110332076,133.0,False,12,TabFM,fit+predict
+heart_failure_followup_survival-25d12c8bf5bb,0.9536520489587803,199.0,False,6,TabFM,fit+predict
+heloc-d2ac12c6b994,1.3212496007268102,6972.0,False,1,TabFM,fit+predict
+hepatitis_c_prediction-d17a9e02b43b,0.9946889699684914,405.0,False,4,TabFM,fit+predict
+hepatitis_survival_prediction-d1673748bbbe,0.951931899302647,103.0,False,17,TabFM,fit+predict
+hiva_agnostic-c4b35582c204,1.0321837217323888,2563.0,False,6,TabFM,fit+predict
+home_credit_default_risk-1b1ae7eb0542,1.1700500700021939,205004.0,True,1,TabFM,fit+predict
+home_credit_default_stability_1m-e56e2cf55fa2,1.1780885111636712,1000000.0,True,1,TabFM,fit+predict
+homeq_default_prediction-6da1464558b9,1.0056005544801965,3805.0,False,1,TabFM,fit+predict
+homesite_quote_conversion-f57214c4e0ab,1.1427738616477459,173835.0,True,1,TabFM,fit+predict
+horse_colic_survival-e1beb13d0b4e,1.0059295556698806,229.0,False,5,TabFM,fit+predict
+hotel_booking_demand-9541da6f5a2b,1.2861080629738857,62419.0,False,2,TabFM,fit+predict
+houses-ca1697d5c050,1.3105040357528297,13116.0,False,1,TabFM,fit+predict
+hr_analytics-9f0cb22a2cd4,1.3269607759393538,12772.0,False,2,TabFM,fit+predict
+ieee_fraud_detection-5e0af5cbbb73,1.1811248032587194,417559.0,True,1,TabFM,fit+predict
+immoscout_german_house_prices-58b4f389c67d,1.1548984039261099,6878.0,False,1,TabFM,fit+predict
+in_vehicle_coupon_recommendation-102e68b480bd,1.3370827605168598,8456.0,False,1,TabFM,fit+predict
+indian_liver_patient_dataset-0216cd985bcf,0.9665500144596578,389.0,False,6,TabFM,fit+predict
+iranian_churn-87d6fa636729,0.9982453657541686,1900.0,False,1,TabFM,fit+predict
+jm1-c8cfe392b650,1.380853782712428,7256.0,False,1,TabFM,fit+predict
+kdd_cup_09_appetency-72d0143e7c3d,1.1862717901408775,33333.0,False,1,TabFM,fit+predict
+kick-57821d387256,1.2813660690823552,62684.0,False,3,TabFM,fit+predict
+kickstarter-fc5123d788a6,1.1854502424272855,131836.0,True,1,TabFM,fit+predict
+labour_inspection_compliance-17b501f52bd1,1.114599836481987,42422.0,True,1,TabFM,fit+predict
+lending_club_1m-f6bf13e264e4,1.1544535664793945,814751.0,True,1,TabFM,fit+predict
+ljubljana_breast_cancer-28c8b88c6b23,0.9882367639651752,191.0,False,8,TabFM,fit+predict
+lung_cancer-48c9b1f8934d,0.976264817593104,131.0,False,3,TabFM,fit+predict
+lung_cancer_epithelial_genexp-ff6233558b2e,0.9523075493778247,125.0,False,12,TabFM,fit+predict
+maps_router_eta_1m-8072a09ffab6,1.1828998591691404,1000000.0,True,1,TabFM,fit+predict
+marketing_campaign-45b76b0f0de6,1.0256530283629386,1493.0,False,2,TabFM,fit+predict
+maternal_health_risk-002da4815804,1.0017599147608485,676.0,False,1,TabFM,fit+predict
+mercedes_benz_greener_manufacturing-da8ac0e00317,0.9855900541890236,1804.0,False,4,TabFM,fit+predict
+miami_housing-77ada7242bed,1.2153302723395212,9184.0,False,1,TabFM,fit+predict
+mic-ba10980b94f8,1.3602482930654969,1132.0,False,1,TabFM,fit+predict
+mice_protein_trisomy_discriminant-14c7a0eb99a0,1.0095389596986513,720.0,False,3,TabFM,fit+predict
+musk-16dca0dbddf5,1.1143395630231197,4468.0,False,19,TabFM,fit+predict
+mutual_funds_india-5fbf8efc1836,1.0024132652746445,528.5,False,2,TabFM,fit+predict
+naticusdroid_android_permissions_dataset-c7f072cebb01,1.2272603315094222,4994.0,False,1,TabFM,fit+predict
+obesity_estimation-37bb57808420,0.9947858834193588,332.0,False,5,TabFM,fit+predict
+online_shoppers_purchasing_intention_dat-7c9d5262e1c0,1.4015678425159257,8220.0,False,1,TabFM,fit+predict
+otto_group_product_classification_challe-08decc7aebcb,1.2097690103597425,41252.0,False,1,TabFM,fit+predict
+pancreatic_cancer_mouse_detection-bebbbfb72cb4,1.0504688527133077,118.5,False,10,TabFM,fit+predict
+parkinsons_biomedical_voice_measurements-44c2da69ace1,0.9513050242265358,128.0,False,19,TabFM,fit+predict
+physiochemical_protein-d68ec1dd11a4,1.257894538697279,30486.0,False,1,TabFM,fit+predict
+polish_companies_bankruptcy-c6e7be38cb09,1.010367616604361,3860.0,False,1,TabFM,fit+predict
+predict_students_dropout_and_academic_su-60806510bdda,1.088868688360258,2949.0,False,1,TabFM,fit+predict
+prostate_cancer_detection-d59b58af2363,1.031382784580416,215.0,False,8,TabFM,fit+predict
+pva_revenue_prediction_kddcup98-94a4b79d0042,1.1630323054817409,96063.0,True,1,TabFM,fit+predict
+qsar_aquatic_toxicity-96e503f00d74,0.9582432465154854,364.0,False,1,TabFM,fit+predict
+qsar_biodeg-99edbe20f66b,0.9739262998453135,703.0,False,5,TabFM,fit+predict
+qsar_fish_toxicity-7d92081eed10,1.0046660357774388,605.0,False,2,TabFM,fit+predict
+qsar_tid_11-34170685abe8,1.0365795500598411,3827.0,False,1,TabFM,fit+predict
+regensburg_pediatric_appendicitis-e7c24901d0c7,1.035375783571341,509.0,False,8,TabFM,fit+predict
+santander_customer_satisfaction-504299481d76,1.190712889958958,47386.0,False,1,TabFM,fit+predict
+santander_customer_transaction_predictio-23a97d4b68f1,1.1553696522198993,133333.0,True,1,TabFM,fit+predict
+santander_transaction_value-46443292502e,1.035900597344953,2964.0,False,1,TabFM,fit+predict
+sat11_hand_algo_runtime-cda3af888024,1.016090242357062,1970.0,False,3,TabFM,fit+predict
+sberbank_housing_market_forecasting-54316cfd1a18,1.1120234626472585,18508.0,False,3,TabFM,fit+predict
+sdss_17-3d9b16fdea21,1.2848663705864074,52035.0,False,1,TabFM,fit+predict
+seismic_bumps-9636045db12f,0.9938858484016976,1723.0,False,7,TabFM,fit+predict
+sepsis_survival_minimal_clinical_records-225532acc0df,1.3471766201292068,73469.0,False,2,TabFM,fit+predict
+sf_permit_time-a3faf4c318ef,1.092399992301699,76377.5,True,4,TabFM,fit+predict
+south_africa_coronary_heart_disease-0e8d7cd42b03,0.9750841588432839,308.0,False,4,TabFM,fit+predict
+splice-0b61e96684a9,1.0408371220755706,2126.0,False,1,TabFM,fit+predict
+student_portuguese_performance-3bb888dc8310,0.9615593278675192,433.0,False,7,TabFM,fit+predict
+superconductivity-f6f2e1d679cc,1.19654678942524,14175.0,False,1,TabFM,fit+predict
+taiwanese_bankruptcy_prediction-e1d1c0962bcb,1.2664661907718127,4546.0,False,7,TabFM,fit+predict
+telemonitoring_parkinsons_biomedical_voi-c608f1a3d898,0.9398910005962187,334.5,False,24,TabFM,fit+predict
+thyroid_discordant-1111dc4e4f7d,1.0019336383579043,2474.0,False,5,TabFM,fit+predict
+tour_travels_churn-638a10e1adbe,0.9272087551815951,636.0,False,2,TabFM,fit+predict
+video_game_fps_prediction-af230e95b2ad,1.212694182447075,8184.0,False,1,TabFM,fit+predict
+video_transcoding_time_prediction-1aa8b8149615,1.1789536014540907,44898.0,False,3,TabFM,fit+predict
+website_phishing-e1ffdd9e6d3a,1.0109503013026815,902.0,False,1,TabFM,fit+predict
+wids_diabetes_mellitus-d05f898265f2,1.1261341232068862,84905.0,True,1,TabFM,fit+predict
+wine_quality-6ad3969edbaa,1.353138709344581,4331.0,False,1,TabFM,fit+predict
+wine_world_cost-59804d5f92e6,1.034253722859143,852.0,False,1,TabFM,fit+predict
+5g_energy_consumption-10eca1f7da02,1.297949101886795,61740.5,False,2,TabICLv2,fit+predict
+acquire_valued_shoppers_challenge-f519aa482bb5,1.2451331878526304,105052.0,False,5,TabICLv2,fit+predict
+airfoil_self_noise-6278f0ada559,0.9666432939984472,1002.0,False,1,TabICLv2,fit+predict
+allstate_claims_severity-ac12f04f54e8,1.2659147313636672,125544.0,False,1,TabICLv2,fit+predict
+amazon_employee_access-4417c4c952bc,1.5063993832150624,21846.0,False,1,TabICLv2,fit+predict
+amex_non_iid_1m-e2e64ee8b42e,1.3550479170624403,1000350.0,False,1,TabICLv2,fit+predict
+anes_voting_2026-58a0e941922e,1.145847229055307,39912.0,False,2,TabICLv2,fit+predict
+aps_failure-b63fc6330117,1.2986467222593654,50667.0,False,5,TabICLv2,fit+predict
+asp_potassco_classification-6cbac33e4d1f,0.9886150692497425,809.5,False,4,TabICLv2,fit+predict
+audiology_diagnosis-90d4820bace0,1.0750713842510615,132.5,False,4,TabICLv2,fit+predict
+bad_customer_detection-7b2ea3462dce,0.9993029636945167,1149.0,False,8,TabICLv2,fit+predict
+bank_customer_churn-b1fc11f3ea36,0.6472144384678911,6666.0,False,1,TabICLv2,fit+predict
+bank_marketing-ba2b45409a51,1.485261778150355,30140.0,False,1,TabICLv2,fit+predict
+biogeographical_ancestry_prediction-a940a550ed40,0.926113817388026,423.0,False,1,TabICLv2,fit+predict
+biomechanical_orthopaedic_prediction-c744da7b0d83,0.9651953968388169,207.0,False,5,TabICLv2,fit+predict
+bioresponse-63f85b558d70,1.073475058009409,2501.0,False,3,TabICLv2,fit+predict
+blood_tests_drink_prediction-aeec267edab7,1.132157069189145,230.0,False,12,TabICLv2,fit+predict
+blood_transfusion-c0b8fbb104f3,0.9783813498695809,499.0,False,3,TabICLv2,fit+predict
+body_density_prediction-19548b7220c1,0.9120483199379633,168.0,False,4,TabICLv2,fit+predict
+california_house_prices_2020-08905ffc576b,1.1357787398980734,10382.0,False,1,TabICLv2,fit+predict
+cardiotocography-172ef52f9a1b,0.9666225105901519,1454.0,False,3,TabICLv2,fit+predict
+churn-4ae7db677764,0.976996727148744,3333.0,False,3,TabICLv2,fit+predict
+cirrhosis_patient_survival_prediction-c8851fd8162a,0.9720969573816904,107.0,False,6,TabICLv2,fit+predict
+climate_model_weather_forecasting_1m-88f9bd87b0e4,1.4527310195228114,1000000.0,False,1,TabICLv2,fit+predict
+clock_protein_toxicity-f1eed69eb784,1.1006992350007716,114.0,False,9,TabICLv2,fit+predict
+coffee_rating_prediction-5ff37781e0a3,1.0243777182742653,1868.0,False,3,TabICLv2,fit+predict
+coil_2000-d498c6d7849f,1.2299180611333527,6548.0,False,2,TabICLv2,fit+predict
+concrete_compressive_strength-4c0702dec5d1,1.0321952721430867,686.0,False,1,TabICLv2,fit+predict
+consumer_complaints_1m-853af219eb5a,1.4852623697796286,1000000.0,False,1,TabICLv2,fit+predict
+cooking_time_1m-835a54525572,1.3959130493205385,1000000.0,False,1,TabICLv2,fit+predict
+covertype-1ed1c3d23864,1.5723017352515725,286899.0,False,3,TabICLv2,fit+predict
+credit_approval-a37d9105992b,0.9641657333265675,460.0,False,4,TabICLv2,fit+predict
+credit_card_clients_default-9470ea90c86d,1.0831908415644054,20000.0,False,1,TabICLv2,fit+predict
+credit_g-6ced9fa4ef3f,0.9050611149440818,667.0,False,9,TabICLv2,fit+predict
+customer_satisfaction_in_airline-717af216790d,1.536304523756144,86586.0,False,1,TabICLv2,fit+predict
+delivery_eta_1m-2a88c3ab9376,1.3916141299863856,1000000.0,False,1,TabICLv2,fit+predict
+dementia_prediction-d8ce15bd8d63,0.9996306491785056,250.0,False,5,TabICLv2,fit+predict
+diabetes_130_us-a06cb03600f0,1.2319260456712016,47678.0,False,1,TabICLv2,fit+predict
+diamonds-910d3c5757be,1.5296481041370829,35960.0,False,1,TabICLv2,fit+predict
+drug_induced_autoimmunity_prediction-752f934a6ee0,1.0425382398360044,398.0,False,3,TabICLv2,fit+predict
+early_learning_predictors-90d92cf6004c,1.0911100861945005,12839.0,False,1,TabICLv2,fit+predict
+early_stage_diabetes_risk_prediction-51d4ebef5816,1.0066486758366355,167.0,False,4,TabICLv2,fit+predict
+ecoli_proteins-88ead48fb030,1.0801480494494782,218.0,False,8,TabICLv2,fit+predict
+ecommerce_shipping-db33e797abb9,1.3587633933226615,7333.0,False,8,TabICLv2,fit+predict
+electric_motor_temperature_prediction-a13b29b9e53d,1.3445171075367528,968996.0,False,1,TabICLv2,fit+predict
+emscad-1790bb44ad91,1.1476055286439824,11640.0,False,2,TabICLv2,fit+predict
+eryhemato_squamous_disease-a64cf6ea937e,0.9296781099388339,244.0,False,2,TabICLv2,fit+predict
+fiat_500-b26e24c630ed,0.9734340943301014,1025.0,False,2,TabICLv2,fit+predict
+fitness_club-95daf6614f7a,0.9186749951194594,1000.0,False,2,TabICLv2,fit+predict
+food_delivery_time-c2db6ce03f6d,1.1734925296605674,30300.0,False,1,TabICLv2,fit+predict
+forensic_glass_identification-e304196b0ccc,0.9353594912562327,142.5,False,2,TabICLv2,fit+predict
+forest_fires-7dc3af8601af,0.8824433505830969,345.0,False,6,TabICLv2,fit+predict
+gallstone_disease-63982cfe3e7c,0.9973537121961372,212.5,False,4,TabICLv2,fit+predict
+garments_worker_productivity-7b6a94e87c93,1.0693760357272097,995.0,False,18,TabICLv2,fit+predict
+ghanas_indigenous_intel-ecbbda50d44e,1.0252674918893272,7150.5,False,6,TabICLv2,fit+predict
+give_me_some_credit-51f4a5f15bd6,1.5487619398423924,100000.0,False,1,TabICLv2,fit+predict
+hazelnut_spread_contaminant_detection-2e831ed5986d,1.0615744972695862,1600.0,False,1,TabICLv2,fit+predict
+healthcare_insurance_expenses-ad067e29f4ae,0.9197422053137149,892.0,False,2,TabICLv2,fit+predict
+heart_disease_cleveland-1e633334e0ef,0.9934989230696303,202.0,False,14,TabICLv2,fit+predict
+heart_disease_hungary-f5ca5cfb8352,0.8832484369131616,196.0,False,6,TabICLv2,fit+predict
+heart_disease_va_long_beach-062b5d1dcb90,0.9587282721337749,133.0,False,12,TabICLv2,fit+predict
+heart_failure_followup_survival-25d12c8bf5bb,0.9830206802350298,199.0,False,6,TabICLv2,fit+predict
+heloc-d2ac12c6b994,1.2876963615755395,6972.0,False,1,TabICLv2,fit+predict
+hepatitis_c_prediction-d17a9e02b43b,0.9770935318325288,405.0,False,4,TabICLv2,fit+predict
+hepatitis_survival_prediction-d1673748bbbe,1.0605853908104506,103.0,False,17,TabICLv2,fit+predict
+hiva_agnostic-c4b35582c204,1.1164725618784272,2563.0,False,6,TabICLv2,fit+predict
+home_credit_default_risk-1b1ae7eb0542,1.227766854568161,205004.0,False,1,TabICLv2,fit+predict
+home_credit_default_stability_1m-e56e2cf55fa2,1.2479610383475825,1000000.0,True,1,TabICLv2,fit+predict
+homeq_default_prediction-6da1464558b9,1.0643371606494705,3805.0,False,1,TabICLv2,fit+predict
+homesite_quote_conversion-f57214c4e0ab,1.3036986881705046,173835.0,False,1,TabICLv2,fit+predict
+horse_colic_survival-e1beb13d0b4e,0.9970397364002772,229.0,False,5,TabICLv2,fit+predict
+hotel_booking_demand-9541da6f5a2b,1.4478008282196146,62419.0,False,2,TabICLv2,fit+predict
+houses-ca1697d5c050,1.4365307871959743,13116.0,False,1,TabICLv2,fit+predict
+hr_analytics-9f0cb22a2cd4,1.3662424328961555,12772.0,False,2,TabICLv2,fit+predict
+ieee_fraud_detection-5e0af5cbbb73,1.2347768458847495,417559.0,False,1,TabICLv2,fit+predict
+immoscout_german_house_prices-58b4f389c67d,1.1116301470807,6878.0,False,1,TabICLv2,fit+predict
+in_vehicle_coupon_recommendation-102e68b480bd,0.8235129637183003,8456.0,False,1,TabICLv2,fit+predict
+indian_liver_patient_dataset-0216cd985bcf,1.0659927901367847,389.0,False,6,TabICLv2,fit+predict
+iranian_churn-87d6fa636729,1.0076710007947252,1900.0,False,1,TabICLv2,fit+predict
+jm1-c8cfe392b650,1.311782289435996,7256.0,False,1,TabICLv2,fit+predict
+kdd_cup_09_appetency-72d0143e7c3d,1.2573310631310017,33333.0,False,1,TabICLv2,fit+predict
+kick-57821d387256,1.2919631811026353,62684.0,False,3,TabICLv2,fit+predict
+kickstarter-fc5123d788a6,1.2492619514753192,131836.0,False,1,TabICLv2,fit+predict
+labour_inspection_compliance-17b501f52bd1,1.1919900522829916,42422.0,False,1,TabICLv2,fit+predict
+lending_club_1m-f6bf13e264e4,1.331734116709042,814751.0,False,1,TabICLv2,fit+predict
+ljubljana_breast_cancer-28c8b88c6b23,1.0630489684747595,191.0,False,8,TabICLv2,fit+predict
+ljubljana_primary_tumor-b1acf2d83b0d,1.036138010906642,201.0,False,3,TabICLv2,fit+predict
+lung_cancer-48c9b1f8934d,1.0667893317127006,131.0,False,3,TabICLv2,fit+predict
+lung_cancer_epithelial_genexp-ff6233558b2e,1.0563834859105228,125.0,False,12,TabICLv2,fit+predict
+maps_router_eta_1m-8072a09ffab6,1.3916808411397443,1000000.0,True,1,TabICLv2,fit+predict
+marketing_campaign-45b76b0f0de6,0.9700295696312694,1493.0,False,2,TabICLv2,fit+predict
+maternal_health_risk-002da4815804,1.0768721169387183,676.0,False,1,TabICLv2,fit+predict
+mercari_price_suggestion_1m-12cff1856413,1.4007577341721933,1000000.0,False,1,TabICLv2,fit+predict
+mercedes_benz_greener_manufacturing-da8ac0e00317,1.064763598696636,1804.0,False,4,TabICLv2,fit+predict
+miami_housing-77ada7242bed,0.8090000773227891,9184.0,False,1,TabICLv2,fit+predict
+mic-ba10980b94f8,1.26158531665262,1132.0,False,1,TabICLv2,fit+predict
+mice_protein_trisomy_discriminant-14c7a0eb99a0,1.0140578186002216,720.0,False,3,TabICLv2,fit+predict
+micro_mass-5deb16d4fa0e,0.9959791024837352,380.0,False,1,TabICLv2,fit+predict
+musk-16dca0dbddf5,1.1322438544045754,4468.0,False,19,TabICLv2,fit+predict
+mutual_funds_india-5fbf8efc1836,0.9713706095693865,528.5,False,2,TabICLv2,fit+predict
+naticusdroid_android_permissions_dataset-c7f072cebb01,0.6536545009402331,4994.0,False,1,TabICLv2,fit+predict
+obesity_estimation-37bb57808420,0.9905535499934165,332.0,False,5,TabICLv2,fit+predict
+online_shoppers_purchasing_intention_dat-7c9d5262e1c0,1.4187524333257755,8220.0,False,1,TabICLv2,fit+predict
+otto_group_product_classification_challe-08decc7aebcb,1.3179751831758262,41252.0,False,1,TabICLv2,fit+predict
+pancreatic_cancer_mouse_detection-bebbbfb72cb4,1.0079857233132956,118.5,False,10,TabICLv2,fit+predict
+parkinsons_biomedical_voice_measurements-44c2da69ace1,0.8746250739644859,128.0,False,19,TabICLv2,fit+predict
+physiochemical_protein-d68ec1dd11a4,1.2500250136158266,30486.0,False,1,TabICLv2,fit+predict
+polish_companies_bankruptcy-c6e7be38cb09,1.0264654602240986,3860.0,False,1,TabICLv2,fit+predict
+porto_seguro-7894967113f3,1.5382766218117792,396804.0,False,1,TabICLv2,fit+predict
+predict_students_dropout_and_academic_su-60806510bdda,1.1158626465124173,2949.0,False,1,TabICLv2,fit+predict
+prostate_cancer_detection-d59b58af2363,0.9963229114660044,215.0,False,8,TabICLv2,fit+predict
+pva_revenue_prediction_kddcup98-94a4b79d0042,1.162053515837708,96063.0,False,1,TabICLv2,fit+predict
+qsar_aquatic_toxicity-96e503f00d74,0.9790822134770908,364.0,False,1,TabICLv2,fit+predict
+qsar_biodeg-99edbe20f66b,0.990381261201742,703.0,False,5,TabICLv2,fit+predict
+qsar_fish_toxicity-7d92081eed10,0.9979448882299855,605.0,False,2,TabICLv2,fit+predict
+qsar_tid_11-34170685abe8,1.1084812331817167,3827.0,False,1,TabICLv2,fit+predict
+regensburg_pediatric_appendicitis-e7c24901d0c7,1.0666459541799818,509.0,False,8,TabICLv2,fit+predict
+rossmann_store_sales-7f007635f770,1.5498843973222165,784259.5,False,2,TabICLv2,fit+predict
+santander_customer_satisfaction-504299481d76,1.2683656827359104,47386.0,False,1,TabICLv2,fit+predict
+santander_customer_transaction_predictio-23a97d4b68f1,1.2366380310147598,133333.0,False,1,TabICLv2,fit+predict
+santander_transaction_value-46443292502e,1.1390922893840827,2964.0,False,1,TabICLv2,fit+predict
+sat11_hand_algo_runtime-cda3af888024,0.9844594338837063,1970.0,False,3,TabICLv2,fit+predict
+sberbank_housing_market_forecasting-54316cfd1a18,1.0662020576815752,18508.0,False,3,TabICLv2,fit+predict
+sdss_17-3d9b16fdea21,1.5694572029478233,52035.0,False,1,TabICLv2,fit+predict
+seismic_bumps-9636045db12f,1.000479944384569,1723.0,False,7,TabICLv2,fit+predict
+sepsis_prediction_1m-77a236a7d8eb,1.5399776099057878,970175.0,False,1,TabICLv2,fit+predict
+sepsis_survival_minimal_clinical_records-225532acc0df,1.566036047004581,73469.0,False,2,TabICLv2,fit+predict
+sf_permit_time-a3faf4c318ef,1.0860407938135732,76377.5,False,4,TabICLv2,fit+predict
+south_africa_coronary_heart_disease-0e8d7cd42b03,1.0692793335718276,308.0,False,4,TabICLv2,fit+predict
+splice-0b61e96684a9,1.0929134499003452,2126.0,False,1,TabICLv2,fit+predict
+student_portuguese_performance-3bb888dc8310,1.093356506331435,433.0,False,7,TabICLv2,fit+predict
+superconductivity-f6f2e1d679cc,0.8703215324357557,14175.0,False,1,TabICLv2,fit+predict
+taiwanese_bankruptcy_prediction-e1d1c0962bcb,1.2187520309820812,4546.0,False,7,TabICLv2,fit+predict
+telemonitoring_parkinsons_biomedical_voi-c608f1a3d898,1.1323518882447532,334.5,False,24,TabICLv2,fit+predict
+thyroid_discordant-1111dc4e4f7d,1.0388856413335186,2474.0,False,5,TabICLv2,fit+predict
+tour_travels_churn-638a10e1adbe,0.9014416191001818,636.0,False,2,TabICLv2,fit+predict
+video_game_fps_prediction-af230e95b2ad,1.2374400229900688,8184.0,False,1,TabICLv2,fit+predict
+video_transcoding_time_prediction-1aa8b8149615,1.4532755045274088,44898.0,False,3,TabICLv2,fit+predict
+website_phishing-e1ffdd9e6d3a,0.9333952984432676,902.0,False,1,TabICLv2,fit+predict
+wids_diabetes_mellitus-d05f898265f2,1.2939524637996858,84905.0,False,1,TabICLv2,fit+predict
+wine_quality-6ad3969edbaa,0.5800081650156883,4331.0,False,1,TabICLv2,fit+predict
+wine_world_cost-59804d5f92e6,0.9867992233901398,852.0,False,1,TabICLv2,fit+predict
+5g_energy_consumption-10eca1f7da02,1.3705435890646396,61740.5,False,2,KumoTabular-Large,predict only
+acquire_valued_shoppers_challenge-f519aa482bb5,1.2674840240968128,105052.0,False,5,KumoTabular-Large,predict only
+airfoil_self_noise-6278f0ada559,1.0701065908620417,1002.0,False,1,KumoTabular-Large,predict only
+allstate_claims_severity-ac12f04f54e8,1.292707852724867,125544.0,False,1,KumoTabular-Large,predict only
+amazon_employee_access-4417c4c952bc,0.9669945932161907,21846.0,False,1,KumoTabular-Large,predict only
+amex_non_iid_1m-e2e64ee8b42e,1.2236385913497085,1000350.0,True,1,KumoTabular-Large,predict only
+anes_voting_2026-58a0e941922e,1.1040784578522163,39912.0,False,2,KumoTabular-Large,predict only
+aps_failure-b63fc6330117,1.181814166093645,50667.0,False,5,KumoTabular-Large,predict only
+asp_potassco_classification-6cbac33e4d1f,1.075256079544085,809.5,False,4,KumoTabular-Large,predict only
+audiology_diagnosis-90d4820bace0,1.1142924789355861,132.5,False,4,KumoTabular-Large,predict only
+bad_customer_detection-7b2ea3462dce,1.012984064299291,1149.0,False,8,KumoTabular-Large,predict only
+bank_customer_churn-b1fc11f3ea36,0.43476521344293345,6666.0,False,1,KumoTabular-Large,predict only
+bank_marketing-ba2b45409a51,1.1029283062846533,30140.0,False,1,KumoTabular-Large,predict only
+biogeographical_ancestry_prediction-a940a550ed40,0.9839392419269519,423.0,False,1,KumoTabular-Large,predict only
+biomechanical_orthopaedic_prediction-c744da7b0d83,1.5178285473203383,207.0,False,5,KumoTabular-Large,predict only
+bioresponse-63f85b558d70,1.047074655045638,2501.0,False,3,KumoTabular-Large,predict only
+blood_tests_drink_prediction-aeec267edab7,1.3399179510133634,230.0,False,12,KumoTabular-Large,predict only
+blood_transfusion-c0b8fbb104f3,1.3416900223574153,499.0,False,3,KumoTabular-Large,predict only
+body_density_prediction-19548b7220c1,1.3123249647772988,168.0,False,4,KumoTabular-Large,predict only
+california_house_prices_2020-08905ffc576b,1.0701032270384407,10382.0,False,1,KumoTabular-Large,predict only
+cardiotocography-172ef52f9a1b,1.053183608916442,1454.0,False,3,KumoTabular-Large,predict only
+churn-4ae7db677764,1.6794011702098894,3333.0,False,3,KumoTabular-Large,predict only
+cirrhosis_patient_survival_prediction-c8851fd8162a,1.196945751720768,107.0,False,6,KumoTabular-Large,predict only
+climate_model_weather_forecasting_1m-88f9bd87b0e4,1.417881567851642,1000000.0,True,1,KumoTabular-Large,predict only
+clock_protein_toxicity-f1eed69eb784,1.52350490319905,114.0,False,9,KumoTabular-Large,predict only
+coffee_rating_prediction-5ff37781e0a3,1.9089177910443302,1868.0,False,3,KumoTabular-Large,predict only
+coil_2000-d498c6d7849f,1.0811828492349307,6548.0,False,2,KumoTabular-Large,predict only
+concrete_compressive_strength-4c0702dec5d1,1.1709626052248987,686.0,False,1,KumoTabular-Large,predict only
+consumer_complaints_1m-853af219eb5a,1.2386980822950833,1000000.0,True,1,KumoTabular-Large,predict only
+cooking_time_1m-835a54525572,1.3295998155202653,1000000.0,True,1,KumoTabular-Large,predict only
+covertype-1ed1c3d23864,1.5598079277225525,286899.0,True,3,KumoTabular-Large,predict only
+credit_approval-a37d9105992b,1.119635357992177,460.0,False,4,KumoTabular-Large,predict only
+credit_card_clients_default-9470ea90c86d,0.9509577756779276,20000.0,False,1,KumoTabular-Large,predict only
+credit_g-6ced9fa4ef3f,0.9934188858216313,667.0,False,9,KumoTabular-Large,predict only
+customer_satisfaction_in_airline-717af216790d,1.4081864270613105,86586.0,False,1,KumoTabular-Large,predict only
+delivery_eta_1m-2a88c3ab9376,1.3210378944690357,1000000.0,True,1,KumoTabular-Large,predict only
+dementia_prediction-d8ce15bd8d63,1.2568478404590353,250.0,False,5,KumoTabular-Large,predict only
+diabetes_130_us-a06cb03600f0,1.2479001021309613,47678.0,False,1,KumoTabular-Large,predict only
+diamonds-910d3c5757be,1.3848169801258485,35960.0,False,1,KumoTabular-Large,predict only
+drug_induced_autoimmunity_prediction-752f934a6ee0,2.0779990478891928,398.0,False,3,KumoTabular-Large,predict only
+early_learning_predictors-90d92cf6004c,1.0771274845505245,12839.0,False,1,KumoTabular-Large,predict only
+early_stage_diabetes_risk_prediction-51d4ebef5816,1.2251043044449932,167.0,False,4,KumoTabular-Large,predict only
+ecoli_proteins-88ead48fb030,1.281225459627937,218.0,False,8,KumoTabular-Large,predict only
+ecommerce_shipping-db33e797abb9,1.0999746115345335,7333.0,False,8,KumoTabular-Large,predict only
+electric_motor_temperature_prediction-a13b29b9e53d,1.4132648205024465,968996.0,True,1,KumoTabular-Large,predict only
+emscad-1790bb44ad91,1.0703002379065225,11640.0,False,2,KumoTabular-Large,predict only
+eryhemato_squamous_disease-a64cf6ea937e,1.1870305996633617,244.0,False,2,KumoTabular-Large,predict only
+fiat_500-b26e24c630ed,1.006492363067206,1025.0,False,2,KumoTabular-Large,predict only
+fitness_club-95daf6614f7a,1.0007793584404174,1000.0,False,2,KumoTabular-Large,predict only
+food_delivery_time-c2db6ce03f6d,1.350725620359167,30300.0,False,1,KumoTabular-Large,predict only
+forensic_glass_identification-e304196b0ccc,1.4368070342322805,142.5,False,2,KumoTabular-Large,predict only
+forest_fires-7dc3af8601af,1.153833003924211,345.0,False,6,KumoTabular-Large,predict only
+gallstone_disease-63982cfe3e7c,1.0781488545288191,212.5,False,4,KumoTabular-Large,predict only
+garments_worker_productivity-7b6a94e87c93,1.1733225063644437,995.0,False,18,KumoTabular-Large,predict only
+ghanas_indigenous_intel-ecbbda50d44e,0.3688402850389239,7150.5,False,6,KumoTabular-Large,predict only
+give_me_some_credit-51f4a5f15bd6,1.4383960953819488,100000.0,False,1,KumoTabular-Large,predict only
+hazelnut_spread_contaminant_detection-2e831ed5986d,1.053381656331098,1600.0,False,1,KumoTabular-Large,predict only
+healthcare_insurance_expenses-ad067e29f4ae,1.0286090621380912,892.0,False,2,KumoTabular-Large,predict only
+heart_disease_cleveland-1e633334e0ef,1.300530001999143,202.0,False,14,KumoTabular-Large,predict only
+heart_disease_hungary-f5ca5cfb8352,1.3320717860789315,196.0,False,6,KumoTabular-Large,predict only
+heart_disease_va_long_beach-062b5d1dcb90,1.127069241517641,133.0,False,12,KumoTabular-Large,predict only
+heart_failure_followup_survival-25d12c8bf5bb,1.3718413687751614,199.0,False,6,KumoTabular-Large,predict only
+heloc-d2ac12c6b994,1.070139848153735,6972.0,False,1,KumoTabular-Large,predict only
+hepatitis_c_prediction-d17a9e02b43b,1.1419440733768995,405.0,False,4,KumoTabular-Large,predict only
+hepatitis_survival_prediction-d1673748bbbe,1.2938146472159633,103.0,False,17,KumoTabular-Large,predict only
+hiva_agnostic-c4b35582c204,1.0686777671981191,2563.0,False,6,KumoTabular-Large,predict only
+home_credit_default_risk-1b1ae7eb0542,1.1695750497946802,205004.0,True,1,KumoTabular-Large,predict only
+home_credit_default_stability_1m-e56e2cf55fa2,1.1551426104654738,1000000.0,True,1,KumoTabular-Large,predict only
+homeq_default_prediction-6da1464558b9,1.7365300394980276,3805.0,False,1,KumoTabular-Large,predict only
+homesite_quote_conversion-f57214c4e0ab,1.1672519362019556,173835.0,False,1,KumoTabular-Large,predict only
+horse_colic_survival-e1beb13d0b4e,1.1974469416424007,229.0,False,5,KumoTabular-Large,predict only
+hotel_booking_demand-9541da6f5a2b,1.3113890040658753,62419.0,False,2,KumoTabular-Large,predict only
+houses-ca1697d5c050,1.1712810726372131,13116.0,False,1,KumoTabular-Large,predict only
+hr_analytics-9f0cb22a2cd4,1.183928210571708,12772.0,False,2,KumoTabular-Large,predict only
+ieee_fraud_detection-5e0af5cbbb73,1.161551792452355,417559.0,True,1,KumoTabular-Large,predict only
+immoscout_german_house_prices-58b4f389c67d,1.0774254095266498,6878.0,False,1,KumoTabular-Large,predict only
+in_vehicle_coupon_recommendation-102e68b480bd,1.107544394872717,8456.0,False,1,KumoTabular-Large,predict only
+indian_liver_patient_dataset-0216cd985bcf,1.2220851382705369,389.0,False,6,KumoTabular-Large,predict only
+iranian_churn-87d6fa636729,1.0473119925758618,1900.0,False,1,KumoTabular-Large,predict only
+jm1-c8cfe392b650,1.1518172049724236,7256.0,False,1,KumoTabular-Large,predict only
+kdd_cup_09_appetency-72d0143e7c3d,1.1350754554369278,33333.0,False,1,KumoTabular-Large,predict only
+kick-57821d387256,1.3266875380740275,62684.0,False,3,KumoTabular-Large,predict only
+kickstarter-fc5123d788a6,1.2488867000889279,131836.0,False,1,KumoTabular-Large,predict only
+labour_inspection_compliance-17b501f52bd1,1.10845025495885,42422.0,False,1,KumoTabular-Large,predict only
+lending_club_1m-f6bf13e264e4,1.2320591455976997,814751.0,True,1,KumoTabular-Large,predict only
+ljubljana_breast_cancer-28c8b88c6b23,1.125076370199532,191.0,False,8,KumoTabular-Large,predict only
+ljubljana_primary_tumor-b1acf2d83b0d,1.0431563716746055,201.0,False,3,KumoTabular-Large,predict only
+lung_cancer-48c9b1f8934d,1.4010857196826627,131.0,False,3,KumoTabular-Large,predict only
+lung_cancer_epithelial_genexp-ff6233558b2e,1.2243072632364953,125.0,False,12,KumoTabular-Large,predict only
+maps_router_eta_1m-8072a09ffab6,1.1919307791180906,1000000.0,True,1,KumoTabular-Large,predict only
+marketing_campaign-45b76b0f0de6,1.0774455162559289,1493.0,False,2,KumoTabular-Large,predict only
+maternal_health_risk-002da4815804,1.1502533254215028,676.0,False,1,KumoTabular-Large,predict only
+mercari_price_suggestion_1m-12cff1856413,1.39396402420756,1000000.0,True,1,KumoTabular-Large,predict only
+mercedes_benz_greener_manufacturing-da8ac0e00317,1.1821581060559956,1804.0,False,4,KumoTabular-Large,predict only
+miami_housing-77ada7242bed,0.5903473882145575,9184.0,False,1,KumoTabular-Large,predict only
+mic-ba10980b94f8,1.6033300619021282,1132.0,False,1,KumoTabular-Large,predict only
+mice_protein_trisomy_discriminant-14c7a0eb99a0,2.3058919080545857,720.0,False,3,KumoTabular-Large,predict only
+micro_mass-5deb16d4fa0e,1.052636925477611,380.0,False,1,KumoTabular-Large,predict only
+musk-16dca0dbddf5,1.0045370716792306,4468.0,False,19,KumoTabular-Large,predict only
+mutual_funds_india-5fbf8efc1836,1.9244593941594028,528.5,False,2,KumoTabular-Large,predict only
+naticusdroid_android_permissions_dataset-c7f072cebb01,1.0827101751444488,4994.0,False,1,KumoTabular-Large,predict only
+obesity_estimation-37bb57808420,1.218543264170606,332.0,False,5,KumoTabular-Large,predict only
+online_shoppers_purchasing_intention_dat-7c9d5262e1c0,1.094658543502349,8220.0,False,1,KumoTabular-Large,predict only
+otto_group_product_classification_challe-08decc7aebcb,1.1828042477743639,41252.0,False,1,KumoTabular-Large,predict only
+pancreatic_cancer_mouse_detection-bebbbfb72cb4,1.4365954325646075,118.5,False,10,KumoTabular-Large,predict only
+parkinsons_biomedical_voice_measurements-44c2da69ace1,1.0985311171596666,128.0,False,19,KumoTabular-Large,predict only
+physiochemical_protein-d68ec1dd11a4,1.3533662830813022,30486.0,False,1,KumoTabular-Large,predict only
+polish_companies_bankruptcy-c6e7be38cb09,1.0259373217600705,3860.0,False,1,KumoTabular-Large,predict only
+porto_seguro-7894967113f3,1.4958597179368298,396804.0,True,1,KumoTabular-Large,predict only
+predict_students_dropout_and_academic_su-60806510bdda,1.5745748166917821,2949.0,False,1,KumoTabular-Large,predict only
+prostate_cancer_detection-d59b58af2363,1.277534248788892,215.0,False,8,KumoTabular-Large,predict only
+pva_revenue_prediction_kddcup98-94a4b79d0042,1.0954419704033285,96063.0,False,1,KumoTabular-Large,predict only
+qsar_aquatic_toxicity-96e503f00d74,1.3137827622387732,364.0,False,1,KumoTabular-Large,predict only
+qsar_biodeg-99edbe20f66b,1.0342372657403651,703.0,False,5,KumoTabular-Large,predict only
+qsar_fish_toxicity-7d92081eed10,1.3305523973035749,605.0,False,2,KumoTabular-Large,predict only
+qsar_tid_11-34170685abe8,1.0553619926468254,3827.0,False,1,KumoTabular-Large,predict only
+regensburg_pediatric_appendicitis-e7c24901d0c7,1.867620906306076,509.0,False,8,KumoTabular-Large,predict only
+rossmann_store_sales-7f007635f770,1.5046130260398134,784259.5,True,2,KumoTabular-Large,predict only
+santander_customer_satisfaction-504299481d76,1.1611016628154032,47386.0,False,1,KumoTabular-Large,predict only
+santander_customer_transaction_predictio-23a97d4b68f1,1.1188122028693586,133333.0,False,1,KumoTabular-Large,predict only
+santander_transaction_value-46443292502e,1.067379884095619,2964.0,False,1,KumoTabular-Large,predict only
+sat11_hand_algo_runtime-cda3af888024,1.0530317671558287,1970.0,False,3,KumoTabular-Large,predict only
+sberbank_housing_market_forecasting-54316cfd1a18,1.0848408188376286,18508.0,False,3,KumoTabular-Large,predict only
+sdss_17-3d9b16fdea21,1.4167349501530118,52035.0,False,1,KumoTabular-Large,predict only
+seismic_bumps-9636045db12f,1.036796183052283,1723.0,False,7,KumoTabular-Large,predict only
+sepsis_prediction_1m-77a236a7d8eb,1.4940012776409748,970175.0,True,1,KumoTabular-Large,predict only
+sepsis_survival_minimal_clinical_records-225532acc0df,1.432776497231433,73469.0,False,2,KumoTabular-Large,predict only
+sf_permit_time-a3faf4c318ef,1.1380245115817715,76377.5,False,4,KumoTabular-Large,predict only
+south_africa_coronary_heart_disease-0e8d7cd42b03,1.3872702476075867,308.0,False,4,KumoTabular-Large,predict only
+splice-0b61e96684a9,1.6542781467292547,2126.0,False,1,KumoTabular-Large,predict only
+student_portuguese_performance-3bb888dc8310,1.0865375208757224,433.0,False,7,KumoTabular-Large,predict only
+superconductivity-f6f2e1d679cc,0.9470146389771884,14175.0,False,1,KumoTabular-Large,predict only
+taiwanese_bankruptcy_prediction-e1d1c0962bcb,1.0880114823553975,4546.0,False,7,KumoTabular-Large,predict only
+telemonitoring_parkinsons_biomedical_voi-c608f1a3d898,1.3150955314123816,334.5,False,24,KumoTabular-Large,predict only
+thyroid_discordant-1111dc4e4f7d,2.2775875723130783,2474.0,False,5,KumoTabular-Large,predict only
+tour_travels_churn-638a10e1adbe,1.225036323221511,636.0,False,2,KumoTabular-Large,predict only
+video_game_fps_prediction-af230e95b2ad,0.5983061914384026,8184.0,False,1,KumoTabular-Large,predict only
+video_transcoding_time_prediction-1aa8b8149615,1.348325118292075,44898.0,False,3,KumoTabular-Large,predict only
+website_phishing-e1ffdd9e6d3a,1.0295731102320649,902.0,False,1,KumoTabular-Large,predict only
+wids_diabetes_mellitus-d05f898265f2,1.187972499880289,84905.0,False,1,KumoTabular-Large,predict only
+wine_quality-6ad3969edbaa,0.4961939783178334,4331.0,False,1,KumoTabular-Large,predict only
+wine_world_cost-59804d5f92e6,1.0385916703347402,852.0,False,1,KumoTabular-Large,predict only
+5g_energy_consumption-10eca1f7da02,1.3302073623400297,61740.5,False,2,KumoTabular-Medium,predict only
+acquire_valued_shoppers_challenge-f519aa482bb5,1.207666180228233,105052.0,False,5,KumoTabular-Medium,predict only
+airfoil_self_noise-6278f0ada559,1.1940791550348313,1002.0,False,1,KumoTabular-Medium,predict only
+allstate_claims_severity-ac12f04f54e8,1.2201611595964883,125544.0,False,1,KumoTabular-Medium,predict only
+amazon_employee_access-4417c4c952bc,1.2022367237403055,21846.0,False,1,KumoTabular-Medium,predict only
+amex_non_iid_1m-e2e64ee8b42e,1.1431873725442758,1000350.0,True,1,KumoTabular-Medium,predict only
+anes_voting_2026-58a0e941922e,1.064589532401981,39912.0,False,2,KumoTabular-Medium,predict only
+aps_failure-b63fc6330117,1.1278145819922036,50667.0,False,5,KumoTabular-Medium,predict only
+asp_potassco_classification-6cbac33e4d1f,1.0749265333676945,809.5,False,4,KumoTabular-Medium,predict only
+audiology_diagnosis-90d4820bace0,1.0267568458445613,132.5,False,4,KumoTabular-Medium,predict only
+bad_customer_detection-7b2ea3462dce,1.1412194165070535,1149.0,False,8,KumoTabular-Medium,predict only
+bank_customer_churn-b1fc11f3ea36,0.30562865557407687,6666.0,False,1,KumoTabular-Medium,predict only
+bank_marketing-ba2b45409a51,1.2416904168649994,30140.0,False,1,KumoTabular-Medium,predict only
+biogeographical_ancestry_prediction-a940a550ed40,0.9891558390650642,423.0,False,1,KumoTabular-Medium,predict only
+biomechanical_orthopaedic_prediction-c744da7b0d83,1.4352414340906343,207.0,False,5,KumoTabular-Medium,predict only
+bioresponse-63f85b558d70,1.0462255676871794,2501.0,False,3,KumoTabular-Medium,predict only
+blood_tests_drink_prediction-aeec267edab7,1.4169832814388281,230.0,False,12,KumoTabular-Medium,predict only
+blood_transfusion-c0b8fbb104f3,1.3346530748959984,499.0,False,3,KumoTabular-Medium,predict only
+body_density_prediction-19548b7220c1,1.504405859029229,168.0,False,4,KumoTabular-Medium,predict only
+california_house_prices_2020-08905ffc576b,1.065417460605026,10382.0,False,1,KumoTabular-Medium,predict only
+cardiotocography-172ef52f9a1b,0.9792712086361202,1454.0,False,3,KumoTabular-Medium,predict only
+churn-4ae7db677764,2.245250777553998,3333.0,False,3,KumoTabular-Medium,predict only
+cirrhosis_patient_survival_prediction-c8851fd8162a,1.1258865435312633,107.0,False,6,KumoTabular-Medium,predict only
+climate_model_weather_forecasting_1m-88f9bd87b0e4,1.191347485054019,1000000.0,True,1,KumoTabular-Medium,predict only
+clock_protein_toxicity-f1eed69eb784,1.5710803802804882,114.0,False,9,KumoTabular-Medium,predict only
+coffee_rating_prediction-5ff37781e0a3,1.5957797009564703,1868.0,False,3,KumoTabular-Medium,predict only
+coil_2000-d498c6d7849f,0.726124284163511,6548.0,False,2,KumoTabular-Medium,predict only
+concrete_compressive_strength-4c0702dec5d1,1.3767732664647874,686.0,False,1,KumoTabular-Medium,predict only
+consumer_complaints_1m-853af219eb5a,1.1081413714517017,1000000.0,True,1,KumoTabular-Medium,predict only
+cooking_time_1m-835a54525572,1.1379857318295505,1000000.0,True,1,KumoTabular-Medium,predict only
+covertype-1ed1c3d23864,1.5188247974103888,286899.0,True,3,KumoTabular-Medium,predict only
+credit_approval-a37d9105992b,1.3500681436478241,460.0,False,4,KumoTabular-Medium,predict only
+credit_card_clients_default-9470ea90c86d,0.6441461057696405,20000.0,False,1,KumoTabular-Medium,predict only
+credit_g-6ced9fa4ef3f,1.317505518548638,667.0,False,9,KumoTabular-Medium,predict only
+customer_satisfaction_in_airline-717af216790d,1.3727965397618935,86586.0,False,1,KumoTabular-Medium,predict only
+delivery_eta_1m-2a88c3ab9376,1.1538435659394866,1000000.0,True,1,KumoTabular-Medium,predict only
+dementia_prediction-d8ce15bd8d63,1.5173747067454584,250.0,False,5,KumoTabular-Medium,predict only
+diabetes_130_us-a06cb03600f0,1.0698502927287548,47678.0,False,1,KumoTabular-Medium,predict only
+diamonds-910d3c5757be,0.7846032474262442,35960.0,False,1,KumoTabular-Medium,predict only
+drug_induced_autoimmunity_prediction-752f934a6ee0,1.8185664520308285,398.0,False,3,KumoTabular-Medium,predict only
+early_learning_predictors-90d92cf6004c,1.064936627794014,12839.0,False,1,KumoTabular-Medium,predict only
+early_stage_diabetes_risk_prediction-51d4ebef5816,1.3880870190052013,167.0,False,4,KumoTabular-Medium,predict only
+ecoli_proteins-88ead48fb030,1.5072899026737252,218.0,False,8,KumoTabular-Medium,predict only
+ecommerce_shipping-db33e797abb9,1.4707221660778635,7333.0,False,8,KumoTabular-Medium,predict only
+electric_motor_temperature_prediction-a13b29b9e53d,1.1957859309725782,968996.0,True,1,KumoTabular-Medium,predict only
+emscad-1790bb44ad91,0.998582917666021,11640.0,False,2,KumoTabular-Medium,predict only
+eryhemato_squamous_disease-a64cf6ea937e,1.200268943261686,244.0,False,2,KumoTabular-Medium,predict only
+fiat_500-b26e24c630ed,1.1945279744239328,1025.0,False,2,KumoTabular-Medium,predict only
+fitness_club-95daf6614f7a,1.2183471198222782,1000.0,False,2,KumoTabular-Medium,predict only
+food_delivery_time-c2db6ce03f6d,1.2646124195096355,30300.0,False,1,KumoTabular-Medium,predict only
+forensic_glass_identification-e304196b0ccc,1.4745415125410528,142.5,False,2,KumoTabular-Medium,predict only
+forest_fires-7dc3af8601af,1.363039830780042,345.0,False,6,KumoTabular-Medium,predict only
+gallstone_disease-63982cfe3e7c,1.279637177614963,212.5,False,4,KumoTabular-Medium,predict only
+garments_worker_productivity-7b6a94e87c93,1.2128476377523154,995.0,False,18,KumoTabular-Medium,predict only
+ghanas_indigenous_intel-ecbbda50d44e,1.346548689693538,7150.5,False,6,KumoTabular-Medium,predict only
+give_me_some_credit-51f4a5f15bd6,1.3181064874960096,100000.0,False,1,KumoTabular-Medium,predict only
+hazelnut_spread_contaminant_detection-2e831ed5986d,1.0077741442234163,1600.0,False,1,KumoTabular-Medium,predict only
+healthcare_insurance_expenses-ad067e29f4ae,1.4218306248966803,892.0,False,2,KumoTabular-Medium,predict only
+heart_disease_cleveland-1e633334e0ef,1.198767451977781,202.0,False,14,KumoTabular-Medium,predict only
+heart_disease_hungary-f5ca5cfb8352,1.3628150422453473,196.0,False,6,KumoTabular-Medium,predict only
+heart_disease_va_long_beach-062b5d1dcb90,1.2131290870015363,133.0,False,12,KumoTabular-Medium,predict only
+heart_failure_followup_survival-25d12c8bf5bb,1.3062729713715073,199.0,False,6,KumoTabular-Medium,predict only
+heloc-d2ac12c6b994,0.2829037441907552,6972.0,False,1,KumoTabular-Medium,predict only
+hepatitis_c_prediction-d17a9e02b43b,1.3535417192538672,405.0,False,4,KumoTabular-Medium,predict only
+hepatitis_survival_prediction-d1673748bbbe,1.3544791094212354,103.0,False,17,KumoTabular-Medium,predict only
+hiva_agnostic-c4b35582c204,1.06428456179066,2563.0,False,6,KumoTabular-Medium,predict only
+home_credit_default_risk-1b1ae7eb0542,1.1148515781183819,205004.0,True,1,KumoTabular-Medium,predict only
+home_credit_default_stability_1m-e56e2cf55fa2,1.0911443597830746,1000000.0,True,1,KumoTabular-Medium,predict only
+homeq_default_prediction-6da1464558b9,2.003694856338174,3805.0,False,1,KumoTabular-Medium,predict only
+homesite_quote_conversion-f57214c4e0ab,1.1070497493282219,173835.0,False,1,KumoTabular-Medium,predict only
+horse_colic_survival-e1beb13d0b4e,1.1854985585510438,229.0,False,5,KumoTabular-Medium,predict only
+hotel_booking_demand-9541da6f5a2b,1.2492505434969527,62419.0,False,2,KumoTabular-Medium,predict only
+houses-ca1697d5c050,0.3447284419041995,13116.0,False,1,KumoTabular-Medium,predict only
+hr_analytics-9f0cb22a2cd4,0.5816394403212289,12772.0,False,2,KumoTabular-Medium,predict only
+ieee_fraud_detection-5e0af5cbbb73,1.100312244993168,417559.0,True,1,KumoTabular-Medium,predict only
+immoscout_german_house_prices-58b4f389c67d,1.0347812251211341,6878.0,False,1,KumoTabular-Medium,predict only
+in_vehicle_coupon_recommendation-102e68b480bd,1.0362434348553722,8456.0,False,1,KumoTabular-Medium,predict only
+indian_liver_patient_dataset-0216cd985bcf,1.3732456053072475,389.0,False,6,KumoTabular-Medium,predict only
+iranian_churn-87d6fa636729,1.0025752269035164,1900.0,False,1,KumoTabular-Medium,predict only
+jm1-c8cfe392b650,1.031482402460297,7256.0,False,1,KumoTabular-Medium,predict only
+kdd_cup_09_appetency-72d0143e7c3d,1.09670439832253,33333.0,False,1,KumoTabular-Medium,predict only
+kick-57821d387256,1.287334053109808,62684.0,False,3,KumoTabular-Medium,predict only
+kickstarter-fc5123d788a6,1.140969768093379,131836.0,False,1,KumoTabular-Medium,predict only
+labour_inspection_compliance-17b501f52bd1,1.0897102538945127,42422.0,False,1,KumoTabular-Medium,predict only
+lending_club_1m-f6bf13e264e4,1.1526335141614443,814751.0,True,1,KumoTabular-Medium,predict only
+ljubljana_breast_cancer-28c8b88c6b23,1.314909806397124,191.0,False,8,KumoTabular-Medium,predict only
+ljubljana_primary_tumor-b1acf2d83b0d,1.0234941805889697,201.0,False,3,KumoTabular-Medium,predict only
+lung_cancer-48c9b1f8934d,1.3552937535736231,131.0,False,3,KumoTabular-Medium,predict only
+lung_cancer_epithelial_genexp-ff6233558b2e,1.256812825793635,125.0,False,12,KumoTabular-Medium,predict only
+maps_router_eta_1m-8072a09ffab6,1.1665092711124554,1000000.0,True,1,KumoTabular-Medium,predict only
+marketing_campaign-45b76b0f0de6,0.977062669855038,1493.0,False,2,KumoTabular-Medium,predict only
+maternal_health_risk-002da4815804,1.5496575781520652,676.0,False,1,KumoTabular-Medium,predict only
+mercari_price_suggestion_1m-12cff1856413,1.1680487979988594,1000000.0,True,1,KumoTabular-Medium,predict only
+mercedes_benz_greener_manufacturing-da8ac0e00317,1.205802010354476,1804.0,False,4,KumoTabular-Medium,predict only
+miami_housing-77ada7242bed,0.31056358913311904,9184.0,False,1,KumoTabular-Medium,predict only
+mic-ba10980b94f8,1.8208423610780786,1132.0,False,1,KumoTabular-Medium,predict only
+mice_protein_trisomy_discriminant-14c7a0eb99a0,1.8812045256546497,720.0,False,3,KumoTabular-Medium,predict only
+micro_mass-5deb16d4fa0e,1.0282764874417771,380.0,False,1,KumoTabular-Medium,predict only
+musk-16dca0dbddf5,0.8719190920992803,4468.0,False,19,KumoTabular-Medium,predict only
+mutual_funds_india-5fbf8efc1836,1.9087859465176267,528.5,False,2,KumoTabular-Medium,predict only
+naticusdroid_android_permissions_dataset-c7f072cebb01,0.9906527729871,4994.0,False,1,KumoTabular-Medium,predict only
+obesity_estimation-37bb57808420,1.1463513515565622,332.0,False,5,KumoTabular-Medium,predict only
+online_shoppers_purchasing_intention_dat-7c9d5262e1c0,1.1609549710883258,8220.0,False,1,KumoTabular-Medium,predict only
+otto_group_product_classification_challe-08decc7aebcb,1.1412632884855334,41252.0,False,1,KumoTabular-Medium,predict only
+pancreatic_cancer_mouse_detection-bebbbfb72cb4,1.452603521516506,118.5,False,10,KumoTabular-Medium,predict only
+parkinsons_biomedical_voice_measurements-44c2da69ace1,1.2084570088223292,128.0,False,19,KumoTabular-Medium,predict only
+physiochemical_protein-d68ec1dd11a4,1.2757012619346995,30486.0,False,1,KumoTabular-Medium,predict only
+polish_companies_bankruptcy-c6e7be38cb09,1.0410916589395047,3860.0,False,1,KumoTabular-Medium,predict only
+porto_seguro-7894967113f3,1.4405598497937646,396804.0,True,1,KumoTabular-Medium,predict only
+predict_students_dropout_and_academic_su-60806510bdda,1.798288288670819,2949.0,False,1,KumoTabular-Medium,predict only
+prostate_cancer_detection-d59b58af2363,1.3417773605730499,215.0,False,8,KumoTabular-Medium,predict only
+pva_revenue_prediction_kddcup98-94a4b79d0042,1.0695106821031226,96063.0,False,1,KumoTabular-Medium,predict only
+qsar_aquatic_toxicity-96e503f00d74,1.4562112399443354,364.0,False,1,KumoTabular-Medium,predict only
+qsar_biodeg-99edbe20f66b,1.0572556738553962,703.0,False,5,KumoTabular-Medium,predict only
+qsar_fish_toxicity-7d92081eed10,1.4275268562833459,605.0,False,2,KumoTabular-Medium,predict only
+qsar_tid_11-34170685abe8,1.040446857600257,3827.0,False,1,KumoTabular-Medium,predict only
+regensburg_pediatric_appendicitis-e7c24901d0c7,1.9698989883792395,509.0,False,8,KumoTabular-Medium,predict only
+rossmann_store_sales-7f007635f770,1.4534309432170405,784259.5,True,2,KumoTabular-Medium,predict only
+santander_customer_satisfaction-504299481d76,1.1149791913868377,47386.0,False,1,KumoTabular-Medium,predict only
+santander_customer_transaction_predictio-23a97d4b68f1,1.0653750909851971,133333.0,False,1,KumoTabular-Medium,predict only
+santander_transaction_value-46443292502e,1.0970098376605055,2964.0,False,1,KumoTabular-Medium,predict only
+sat11_hand_algo_runtime-cda3af888024,1.04140458052019,1970.0,False,3,KumoTabular-Medium,predict only
+sberbank_housing_market_forecasting-54316cfd1a18,1.0735893583405576,18508.0,False,3,KumoTabular-Medium,predict only
+sdss_17-3d9b16fdea21,1.3205408761362385,52035.0,False,1,KumoTabular-Medium,predict only
+seismic_bumps-9636045db12f,0.9629413284625965,1723.0,False,7,KumoTabular-Medium,predict only
+sepsis_prediction_1m-77a236a7d8eb,1.4150846508804602,970175.0,True,1,KumoTabular-Medium,predict only
+sepsis_survival_minimal_clinical_records-225532acc0df,1.4362724082810168,73469.0,False,2,KumoTabular-Medium,predict only
+sf_permit_time-a3faf4c318ef,1.097947947787046,76377.5,False,4,KumoTabular-Medium,predict only
+south_africa_coronary_heart_disease-0e8d7cd42b03,1.2436809806299578,308.0,False,4,KumoTabular-Medium,predict only
+splice-0b61e96684a9,1.5757982416643732,2126.0,False,1,KumoTabular-Medium,predict only
+student_portuguese_performance-3bb888dc8310,1.225867003609546,433.0,False,7,KumoTabular-Medium,predict only
+superconductivity-f6f2e1d679cc,0.758035470664544,14175.0,False,1,KumoTabular-Medium,predict only
+taiwanese_bankruptcy_prediction-e1d1c0962bcb,1.0569738671515332,4546.0,False,7,KumoTabular-Medium,predict only
+telemonitoring_parkinsons_biomedical_voi-c608f1a3d898,1.1378193405804287,334.5,False,24,KumoTabular-Medium,predict only
+thyroid_discordant-1111dc4e4f7d,1.8527421905978827,2474.0,False,5,KumoTabular-Medium,predict only
+tour_travels_churn-638a10e1adbe,1.3772608657526415,636.0,False,2,KumoTabular-Medium,predict only
+video_game_fps_prediction-af230e95b2ad,1.0334387505741478,8184.0,False,1,KumoTabular-Medium,predict only
+video_transcoding_time_prediction-1aa8b8149615,1.2743344791268478,44898.0,False,3,KumoTabular-Medium,predict only
+website_phishing-e1ffdd9e6d3a,1.3032458451605522,902.0,False,1,KumoTabular-Medium,predict only
+wids_diabetes_mellitus-d05f898265f2,1.1397657824209626,84905.0,False,1,KumoTabular-Medium,predict only
+wine_quality-6ad3969edbaa,0.18194917883982312,4331.0,False,1,KumoTabular-Medium,predict only
+wine_world_cost-59804d5f92e6,1.2618583790715898,852.0,False,1,KumoTabular-Medium,predict only
+5g_energy_consumption-10eca1f7da02,1.3361043097298608,61740.5,False,2,KumoTabular-Small,predict only
+acquire_valued_shoppers_challenge-f519aa482bb5,1.2202025273858477,105052.0,False,5,KumoTabular-Small,predict only
+airfoil_self_noise-6278f0ada559,1.115961256758583,1002.0,False,1,KumoTabular-Small,predict only
+allstate_claims_severity-ac12f04f54e8,1.2502280273960273,125544.0,False,1,KumoTabular-Small,predict only
+amazon_employee_access-4417c4c952bc,1.235577076200658,21846.0,False,1,KumoTabular-Small,predict only
+amex_non_iid_1m-e2e64ee8b42e,1.1124681699935237,1000350.0,True,1,KumoTabular-Small,predict only
+anes_voting_2026-58a0e941922e,1.085700707411606,39912.0,False,2,KumoTabular-Small,predict only
+aps_failure-b63fc6330117,1.1557197108833173,50667.0,False,5,KumoTabular-Small,predict only
+asp_potassco_classification-6cbac33e4d1f,1.0797034880558498,809.5,False,4,KumoTabular-Small,predict only
+audiology_diagnosis-90d4820bace0,1.233133709866283,132.5,False,4,KumoTabular-Small,predict only
+bad_customer_detection-7b2ea3462dce,1.176759209546297,1149.0,False,8,KumoTabular-Small,predict only
+bank_customer_churn-b1fc11f3ea36,1.5088319360212419,6666.0,False,1,KumoTabular-Small,predict only
+bank_marketing-ba2b45409a51,1.3313045027764314,30140.0,False,1,KumoTabular-Small,predict only
+biogeographical_ancestry_prediction-a940a550ed40,1.0659555611590223,423.0,False,1,KumoTabular-Small,predict only
+biomechanical_orthopaedic_prediction-c744da7b0d83,1.3350559723583812,207.0,False,5,KumoTabular-Small,predict only
+bioresponse-63f85b558d70,1.0170653873096869,2501.0,False,3,KumoTabular-Small,predict only
+blood_tests_drink_prediction-aeec267edab7,1.211154699906116,230.0,False,12,KumoTabular-Small,predict only
+blood_transfusion-c0b8fbb104f3,1.1909551865202799,499.0,False,3,KumoTabular-Small,predict only
+body_density_prediction-19548b7220c1,1.2473262068556021,168.0,False,4,KumoTabular-Small,predict only
+california_house_prices_2020-08905ffc576b,1.0525600714364824,10382.0,False,1,KumoTabular-Small,predict only
+cardiotocography-172ef52f9a1b,1.0596368315094602,1454.0,False,3,KumoTabular-Small,predict only
+churn-4ae7db677764,1.7050278853864236,3333.0,False,3,KumoTabular-Small,predict only
+cirrhosis_patient_survival_prediction-c8851fd8162a,1.1830718299319132,107.0,False,6,KumoTabular-Small,predict only
+climate_model_weather_forecasting_1m-88f9bd87b0e4,1.35769904272425,1000000.0,True,1,KumoTabular-Small,predict only
+clock_protein_toxicity-f1eed69eb784,1.923920517218492,114.0,False,9,KumoTabular-Small,predict only
+coffee_rating_prediction-5ff37781e0a3,1.580899953004461,1868.0,False,3,KumoTabular-Small,predict only
+coil_2000-d498c6d7849f,1.0479145717164466,6548.0,False,2,KumoTabular-Small,predict only
+concrete_compressive_strength-4c0702dec5d1,1.1381975730444656,686.0,False,1,KumoTabular-Small,predict only
+consumer_complaints_1m-853af219eb5a,1.2106296422877232,1000000.0,True,1,KumoTabular-Small,predict only
+cooking_time_1m-835a54525572,1.1055416321335747,1000000.0,True,1,KumoTabular-Small,predict only
+covertype-1ed1c3d23864,1.5483776709750003,286899.0,True,3,KumoTabular-Small,predict only
+credit_approval-a37d9105992b,1.1195434833710307,460.0,False,4,KumoTabular-Small,predict only
+credit_card_clients_default-9470ea90c86d,1.2829742160165958,20000.0,False,1,KumoTabular-Small,predict only
+credit_g-6ced9fa4ef3f,1.0801525222508508,667.0,False,9,KumoTabular-Small,predict only
+customer_satisfaction_in_airline-717af216790d,1.3988535937246194,86586.0,False,1,KumoTabular-Small,predict only
+delivery_eta_1m-2a88c3ab9376,1.1324456190892207,1000000.0,True,1,KumoTabular-Small,predict only
+dementia_prediction-d8ce15bd8d63,1.2408528232616791,250.0,False,5,KumoTabular-Small,predict only
+diabetes_130_us-a06cb03600f0,0.8837667393623868,47678.0,False,1,KumoTabular-Small,predict only
+diamonds-910d3c5757be,1.322131726471934,35960.0,False,1,KumoTabular-Small,predict only
+drug_induced_autoimmunity_prediction-752f934a6ee0,1.6833247403128833,398.0,False,3,KumoTabular-Small,predict only
+early_learning_predictors-90d92cf6004c,1.0921905713567908,12839.0,False,1,KumoTabular-Small,predict only
+early_stage_diabetes_risk_prediction-51d4ebef5816,1.0802017396113979,167.0,False,4,KumoTabular-Small,predict only
+ecoli_proteins-88ead48fb030,1.4114423283095752,218.0,False,8,KumoTabular-Small,predict only
+ecommerce_shipping-db33e797abb9,1.3837930353015535,7333.0,False,8,KumoTabular-Small,predict only
+electric_motor_temperature_prediction-a13b29b9e53d,1.1296663723509246,968996.0,True,1,KumoTabular-Small,predict only
+emscad-1790bb44ad91,1.0234249068137387,11640.0,False,2,KumoTabular-Small,predict only
+eryhemato_squamous_disease-a64cf6ea937e,1.1781292643083432,244.0,False,2,KumoTabular-Small,predict only
+fiat_500-b26e24c630ed,1.1678704402599578,1025.0,False,2,KumoTabular-Small,predict only
+fitness_club-95daf6614f7a,1.2131744325237979,1000.0,False,2,KumoTabular-Small,predict only
+food_delivery_time-c2db6ce03f6d,1.301083383322465,30300.0,False,1,KumoTabular-Small,predict only
+forensic_glass_identification-e304196b0ccc,1.4476076168116714,142.5,False,2,KumoTabular-Small,predict only
+forest_fires-7dc3af8601af,1.1003760063551504,345.0,False,6,KumoTabular-Small,predict only
+gallstone_disease-63982cfe3e7c,1.0976917281008203,212.5,False,4,KumoTabular-Small,predict only
+garments_worker_productivity-7b6a94e87c93,0.9587121047702172,995.0,False,18,KumoTabular-Small,predict only
+ghanas_indigenous_intel-ecbbda50d44e,1.2090805638630748,7150.5,False,6,KumoTabular-Small,predict only
+give_me_some_credit-51f4a5f15bd6,1.4301620151002878,100000.0,False,1,KumoTabular-Small,predict only
+hazelnut_spread_contaminant_detection-2e831ed5986d,1.0215636039244123,1600.0,False,1,KumoTabular-Small,predict only
+healthcare_insurance_expenses-ad067e29f4ae,1.1852837962486995,892.0,False,2,KumoTabular-Small,predict only
+heart_disease_cleveland-1e633334e0ef,1.2017654186765092,202.0,False,14,KumoTabular-Small,predict only
+heart_disease_hungary-f5ca5cfb8352,1.0719328600486038,196.0,False,6,KumoTabular-Small,predict only
+heart_disease_va_long_beach-062b5d1dcb90,1.2266357299962622,133.0,False,12,KumoTabular-Small,predict only
+heart_failure_followup_survival-25d12c8bf5bb,1.2657575096734863,199.0,False,6,KumoTabular-Small,predict only
+heloc-d2ac12c6b994,1.4964503972934227,6972.0,False,1,KumoTabular-Small,predict only
+hepatitis_c_prediction-d17a9e02b43b,1.2509326600262585,405.0,False,4,KumoTabular-Small,predict only
+hepatitis_survival_prediction-d1673748bbbe,1.3119726525427837,103.0,False,17,KumoTabular-Small,predict only
+hiva_agnostic-c4b35582c204,1.0252954975202109,2563.0,False,6,KumoTabular-Small,predict only
+home_credit_default_risk-1b1ae7eb0542,1.0875369701418978,205004.0,True,1,KumoTabular-Small,predict only
+home_credit_default_stability_1m-e56e2cf55fa2,1.0381013279957412,1000000.0,True,1,KumoTabular-Small,predict only
+homeq_default_prediction-6da1464558b9,1.7159360737466391,3805.0,False,1,KumoTabular-Small,predict only
+homesite_quote_conversion-f57214c4e0ab,1.192861383037771,173835.0,False,1,KumoTabular-Small,predict only
+horse_colic_survival-e1beb13d0b4e,1.201555040946623,229.0,False,5,KumoTabular-Small,predict only
+hotel_booking_demand-9541da6f5a2b,1.246254995584191,62419.0,False,2,KumoTabular-Small,predict only
+houses-ca1697d5c050,1.3008599420552434,13116.0,False,1,KumoTabular-Small,predict only
+hr_analytics-9f0cb22a2cd4,1.2431001378541964,12772.0,False,2,KumoTabular-Small,predict only
+ieee_fraud_detection-5e0af5cbbb73,1.0700032775514374,417559.0,True,1,KumoTabular-Small,predict only
+immoscout_german_house_prices-58b4f389c67d,1.0530757287142503,6878.0,False,1,KumoTabular-Small,predict only
+in_vehicle_coupon_recommendation-102e68b480bd,1.36109433444517,8456.0,False,1,KumoTabular-Small,predict only
+indian_liver_patient_dataset-0216cd985bcf,1.2347090158301681,389.0,False,6,KumoTabular-Small,predict only
+iranian_churn-87d6fa636729,1.1592791901938306,1900.0,False,1,KumoTabular-Small,predict only
+jm1-c8cfe392b650,1.47981587114156,7256.0,False,1,KumoTabular-Small,predict only
+kdd_cup_09_appetency-72d0143e7c3d,1.132674716057078,33333.0,False,1,KumoTabular-Small,predict only
+kick-57821d387256,1.2363827645049354,62684.0,False,3,KumoTabular-Small,predict only
+kickstarter-fc5123d788a6,1.012900597962104,131836.0,False,1,KumoTabular-Small,predict only
+labour_inspection_compliance-17b501f52bd1,1.0852416226775552,42422.0,False,1,KumoTabular-Small,predict only
+lending_club_1m-f6bf13e264e4,1.1232805626651228,814751.0,True,1,KumoTabular-Small,predict only
+ljubljana_breast_cancer-28c8b88c6b23,1.1996940554371083,191.0,False,8,KumoTabular-Small,predict only
+ljubljana_primary_tumor-b1acf2d83b0d,1.082385513988596,201.0,False,3,KumoTabular-Small,predict only
+lung_cancer-48c9b1f8934d,1.5615105746818119,131.0,False,3,KumoTabular-Small,predict only
+lung_cancer_epithelial_genexp-ff6233558b2e,1.290948361913692,125.0,False,12,KumoTabular-Small,predict only
+maps_router_eta_1m-8072a09ffab6,1.1219897524631754,1000000.0,True,1,KumoTabular-Small,predict only
+marketing_campaign-45b76b0f0de6,1.0300741453892404,1493.0,False,2,KumoTabular-Small,predict only
+maternal_health_risk-002da4815804,1.2969479413562321,676.0,False,1,KumoTabular-Small,predict only
+mercari_price_suggestion_1m-12cff1856413,1.25570601931931,1000000.0,True,1,KumoTabular-Small,predict only
+mercedes_benz_greener_manufacturing-da8ac0e00317,1.3154654010760807,1804.0,False,4,KumoTabular-Small,predict only
+miami_housing-77ada7242bed,1.4299383848199578,9184.0,False,1,KumoTabular-Small,predict only
+mic-ba10980b94f8,1.60469764121811,1132.0,False,1,KumoTabular-Small,predict only
+mice_protein_trisomy_discriminant-14c7a0eb99a0,1.8803495111663422,720.0,False,3,KumoTabular-Small,predict only
+micro_mass-5deb16d4fa0e,1.0693803753445545,380.0,False,1,KumoTabular-Small,predict only
+musk-16dca0dbddf5,0.862043851872903,4468.0,False,19,KumoTabular-Small,predict only
+mutual_funds_india-5fbf8efc1836,1.6986345996543366,528.5,False,2,KumoTabular-Small,predict only
+naticusdroid_android_permissions_dataset-c7f072cebb01,0.239217170169893,4994.0,False,1,KumoTabular-Small,predict only
+obesity_estimation-37bb57808420,1.1486546609959714,332.0,False,5,KumoTabular-Small,predict only
+online_shoppers_purchasing_intention_dat-7c9d5262e1c0,1.2867927044279786,8220.0,False,1,KumoTabular-Small,predict only
+otto_group_product_classification_challe-08decc7aebcb,1.1664956969235754,41252.0,False,1,KumoTabular-Small,predict only
+pancreatic_cancer_mouse_detection-bebbbfb72cb4,1.6495046712287922,118.5,False,10,KumoTabular-Small,predict only
+parkinsons_biomedical_voice_measurements-44c2da69ace1,1.228079110475704,128.0,False,19,KumoTabular-Small,predict only
+physiochemical_protein-d68ec1dd11a4,1.3002908739933234,30486.0,False,1,KumoTabular-Small,predict only
+polish_companies_bankruptcy-c6e7be38cb09,1.6924417293105507,3860.0,False,1,KumoTabular-Small,predict only
+porto_seguro-7894967113f3,1.4761937778741399,396804.0,True,1,KumoTabular-Small,predict only
+predict_students_dropout_and_academic_su-60806510bdda,1.6570589970666827,2949.0,False,1,KumoTabular-Small,predict only
+prostate_cancer_detection-d59b58af2363,1.3060534359898475,215.0,False,8,KumoTabular-Small,predict only
+pva_revenue_prediction_kddcup98-94a4b79d0042,1.117247462556219,96063.0,False,1,KumoTabular-Small,predict only
+qsar_aquatic_toxicity-96e503f00d74,1.3628304424456619,364.0,False,1,KumoTabular-Small,predict only
+qsar_biodeg-99edbe20f66b,1.1601808229266508,703.0,False,5,KumoTabular-Small,predict only
+qsar_fish_toxicity-7d92081eed10,1.361553091720633,605.0,False,2,KumoTabular-Small,predict only
+qsar_tid_11-34170685abe8,1.0678568370253754,3827.0,False,1,KumoTabular-Small,predict only
+regensburg_pediatric_appendicitis-e7c24901d0c7,1.772337005891587,509.0,False,8,KumoTabular-Small,predict only
+rossmann_store_sales-7f007635f770,1.509428007745847,784259.5,True,2,KumoTabular-Small,predict only
+santander_customer_satisfaction-504299481d76,1.1336506141689344,47386.0,False,1,KumoTabular-Small,predict only
+santander_customer_transaction_predictio-23a97d4b68f1,1.1304053588333447,133333.0,False,1,KumoTabular-Small,predict only
+santander_transaction_value-46443292502e,1.0825347799747465,2964.0,False,1,KumoTabular-Small,predict only
+sat11_hand_algo_runtime-cda3af888024,1.591890702456936,1970.0,False,3,KumoTabular-Small,predict only
+sberbank_housing_market_forecasting-54316cfd1a18,0.9844763227607386,18508.0,False,3,KumoTabular-Small,predict only
+sdss_17-3d9b16fdea21,1.3137460960071508,52035.0,False,1,KumoTabular-Small,predict only
+seismic_bumps-9636045db12f,1.087209924532243,1723.0,False,7,KumoTabular-Small,predict only
+sepsis_prediction_1m-77a236a7d8eb,1.477281592749859,970175.0,True,1,KumoTabular-Small,predict only
+sepsis_survival_minimal_clinical_records-225532acc0df,1.461497526790249,73469.0,False,2,KumoTabular-Small,predict only
+sf_permit_time-a3faf4c318ef,1.1143174877783117,76377.5,False,4,KumoTabular-Small,predict only
+south_africa_coronary_heart_disease-0e8d7cd42b03,1.15296330467305,308.0,False,4,KumoTabular-Small,predict only
+splice-0b61e96684a9,1.745657647483096,2126.0,False,1,KumoTabular-Small,predict only
+student_portuguese_performance-3bb888dc8310,1.1694371927625635,433.0,False,7,KumoTabular-Small,predict only
+superconductivity-f6f2e1d679cc,0.5109932566227514,14175.0,False,1,KumoTabular-Small,predict only
+taiwanese_bankruptcy_prediction-e1d1c0962bcb,1.0498477440851173,4546.0,False,7,KumoTabular-Small,predict only
+telemonitoring_parkinsons_biomedical_voi-c608f1a3d898,1.2991678088778258,334.5,False,24,KumoTabular-Small,predict only
+thyroid_discordant-1111dc4e4f7d,1.76552549598044,2474.0,False,5,KumoTabular-Small,predict only
+tour_travels_churn-638a10e1adbe,1.167569227096437,636.0,False,2,KumoTabular-Small,predict only
+video_game_fps_prediction-af230e95b2ad,1.2630178101942708,8184.0,False,1,KumoTabular-Small,predict only
+video_transcoding_time_prediction-1aa8b8149615,1.294714793148862,44898.0,False,3,KumoTabular-Small,predict only
+website_phishing-e1ffdd9e6d3a,1.2974126958035193,902.0,False,1,KumoTabular-Small,predict only
+wids_diabetes_mellitus-d05f898265f2,1.1687847475156214,84905.0,False,1,KumoTabular-Small,predict only
+wine_quality-6ad3969edbaa,0.25570255938204706,4331.0,False,1,KumoTabular-Small,predict only
+wine_world_cost-59804d5f92e6,1.4953414409445192,852.0,False,1,KumoTabular-Small,predict only
+5g_energy_consumption-10eca1f7da02,1.1453251285076946,61740.5,False,2,TabFM,predict only
+acquire_valued_shoppers_challenge-f519aa482bb5,1.1745418607599574,105052.0,True,5,TabFM,predict only
+airfoil_self_noise-6278f0ada559,1.1365428563292979,1002.0,False,1,TabFM,predict only
+allstate_claims_severity-ac12f04f54e8,1.092909571076855,125544.0,True,1,TabFM,predict only
+amazon_employee_access-4417c4c952bc,1.143731764681689,21846.0,False,1,TabFM,predict only
+amex_non_iid_1m-e2e64ee8b42e,1.156403219943942,1000350.0,True,1,TabFM,predict only
+anes_voting_2026-58a0e941922e,1.1953893383010707,39912.0,False,2,TabFM,predict only
+aps_failure-b63fc6330117,1.1547116019509596,50667.0,False,5,TabFM,predict only
+audiology_diagnosis-90d4820bace0,1.0223703333930556,132.5,False,4,TabFM,predict only
+bad_customer_detection-7b2ea3462dce,1.1972804547964562,1149.0,False,8,TabFM,predict only
+bank_customer_churn-b1fc11f3ea36,1.0779215772160364,6666.0,False,1,TabFM,predict only
+bank_marketing-ba2b45409a51,1.1780192923189095,30140.0,False,1,TabFM,predict only
+biogeographical_ancestry_prediction-a940a550ed40,1.1618869540625318,423.0,False,1,TabFM,predict only
+biomechanical_orthopaedic_prediction-c744da7b0d83,0.9999327652729886,207.0,False,5,TabFM,predict only
+bioresponse-63f85b558d70,1.1719863797336965,2501.0,False,3,TabFM,predict only
+blood_tests_drink_prediction-aeec267edab7,1.0481390589156803,230.0,False,12,TabFM,predict only
+blood_transfusion-c0b8fbb104f3,1.0590408319435745,499.0,False,3,TabFM,predict only
+body_density_prediction-19548b7220c1,1.0477364723602216,168.0,False,4,TabFM,predict only
+california_house_prices_2020-08905ffc576b,1.2061360185139738,10382.0,False,1,TabFM,predict only
+cardiotocography-172ef52f9a1b,1.2146940573966503,1454.0,False,3,TabFM,predict only
+churn-4ae7db677764,1.0887709527978184,3333.0,False,3,TabFM,predict only
+cirrhosis_patient_survival_prediction-c8851fd8162a,0.9973697460093776,107.0,False,6,TabFM,predict only
+climate_model_weather_forecasting_1m-88f9bd87b0e4,1.124386509216836,1000000.0,True,1,TabFM,predict only
+clock_protein_toxicity-f1eed69eb784,1.4627438749197577,114.0,False,9,TabFM,predict only
+coffee_rating_prediction-5ff37781e0a3,1.1164978013973152,1868.0,False,3,TabFM,predict only
+coil_2000-d498c6d7849f,1.1835603660067326,6548.0,False,2,TabFM,predict only
+concrete_compressive_strength-4c0702dec5d1,1.138597360895267,686.0,False,1,TabFM,predict only
+consumer_complaints_1m-853af219eb5a,1.120425910144821,1000000.0,True,1,TabFM,predict only
+cooking_time_1m-835a54525572,1.1527813827365208,1000000.0,True,1,TabFM,predict only
+covertype-1ed1c3d23864,1.1680806244505653,286899.0,True,3,TabFM,predict only
+credit_approval-a37d9105992b,1.045708010426675,460.0,False,4,TabFM,predict only
+credit_card_clients_default-9470ea90c86d,1.1489360864751677,20000.0,False,1,TabFM,predict only
+credit_g-6ced9fa4ef3f,1.0808558385605445,667.0,False,9,TabFM,predict only
+customer_satisfaction_in_airline-717af216790d,1.1433139396277339,86586.0,False,1,TabFM,predict only
+delivery_eta_1m-2a88c3ab9376,1.1620249815312826,1000000.0,True,1,TabFM,predict only
+dementia_prediction-d8ce15bd8d63,1.046478118604696,250.0,False,5,TabFM,predict only
+diabetes_130_us-a06cb03600f0,1.1736840093866785,47678.0,False,1,TabFM,predict only
+diamonds-910d3c5757be,1.1577494962374912,35960.0,False,1,TabFM,predict only
+drug_induced_autoimmunity_prediction-752f934a6ee0,1.1443714860326126,398.0,False,3,TabFM,predict only
+early_learning_predictors-90d92cf6004c,1.2005624294555448,12839.0,False,1,TabFM,predict only
+early_stage_diabetes_risk_prediction-51d4ebef5816,0.9929281181523262,167.0,False,4,TabFM,predict only
+ecoli_proteins-88ead48fb030,1.0398715122026085,218.0,False,8,TabFM,predict only
+ecommerce_shipping-db33e797abb9,1.0800717073809263,7333.0,False,8,TabFM,predict only
+electric_motor_temperature_prediction-a13b29b9e53d,1.1275879175855696,968996.0,True,1,TabFM,predict only
+emscad-1790bb44ad91,1.177967432083659,11640.0,False,2,TabFM,predict only
+eryhemato_squamous_disease-a64cf6ea937e,1.0700338933919202,244.0,False,2,TabFM,predict only
+fiat_500-b26e24c630ed,1.1866313525485699,1025.0,False,2,TabFM,predict only
+fitness_club-95daf6614f7a,1.1590778315390686,1000.0,False,2,TabFM,predict only
+food_delivery_time-c2db6ce03f6d,1.1680541426215882,30300.0,False,1,TabFM,predict only
+forensic_glass_identification-e304196b0ccc,0.9935250837646761,142.5,False,2,TabFM,predict only
+forest_fires-7dc3af8601af,1.0684707872382218,345.0,False,6,TabFM,predict only
+gallstone_disease-63982cfe3e7c,1.0295644127071768,212.5,False,4,TabFM,predict only
+garments_worker_productivity-7b6a94e87c93,1.0196764368199573,995.0,False,18,TabFM,predict only
+ghanas_indigenous_intel-ecbbda50d44e,1.098634383013297,7150.5,False,6,TabFM,predict only
+give_me_some_credit-51f4a5f15bd6,1.1817060663651506,100000.0,False,1,TabFM,predict only
+hazelnut_spread_contaminant_detection-2e831ed5986d,1.2176208607521608,1600.0,False,1,TabFM,predict only
+healthcare_insurance_expenses-ad067e29f4ae,1.1594470034598148,892.0,False,2,TabFM,predict only
+heart_disease_cleveland-1e633334e0ef,1.010788655733577,202.0,False,14,TabFM,predict only
+heart_disease_hungary-f5ca5cfb8352,1.0306632402019262,196.0,False,6,TabFM,predict only
+heart_disease_va_long_beach-062b5d1dcb90,1.0198343929287126,133.0,False,12,TabFM,predict only
+heart_failure_followup_survival-25d12c8bf5bb,0.9977263418053112,199.0,False,6,TabFM,predict only
+heloc-d2ac12c6b994,1.1239531716452038,6972.0,False,1,TabFM,predict only
+hepatitis_c_prediction-d17a9e02b43b,1.0564954413948568,405.0,False,4,TabFM,predict only
+hepatitis_survival_prediction-d1673748bbbe,0.9541020266655164,103.0,False,17,TabFM,predict only
+hiva_agnostic-c4b35582c204,1.167984685017806,2563.0,False,6,TabFM,predict only
+home_credit_default_risk-1b1ae7eb0542,1.205871508353889,205004.0,True,1,TabFM,predict only
+home_credit_default_stability_1m-e56e2cf55fa2,1.1920590412639775,1000000.0,True,1,TabFM,predict only
+homeq_default_prediction-6da1464558b9,1.1263706844263568,3805.0,False,1,TabFM,predict only
+homesite_quote_conversion-f57214c4e0ab,1.1297740089349537,173835.0,True,1,TabFM,predict only
+horse_colic_survival-e1beb13d0b4e,1.0325115606740418,229.0,False,5,TabFM,predict only
+hotel_booking_demand-9541da6f5a2b,1.1131378113827424,62419.0,False,2,TabFM,predict only
+houses-ca1697d5c050,1.1525506821479616,13116.0,False,1,TabFM,predict only
+hr_analytics-9f0cb22a2cd4,1.088282838840569,12772.0,False,2,TabFM,predict only
+ieee_fraud_detection-5e0af5cbbb73,1.2071387117508279,417559.0,True,1,TabFM,predict only
+immoscout_german_house_prices-58b4f389c67d,1.2007568586337045,6878.0,False,1,TabFM,predict only
+in_vehicle_coupon_recommendation-102e68b480bd,1.0748688283123597,8456.0,False,1,TabFM,predict only
+indian_liver_patient_dataset-0216cd985bcf,1.046960566894371,389.0,False,6,TabFM,predict only
+iranian_churn-87d6fa636729,1.197441219169761,1900.0,False,1,TabFM,predict only
+jm1-c8cfe392b650,1.1229345012994427,7256.0,False,1,TabFM,predict only
+kdd_cup_09_appetency-72d0143e7c3d,1.2064702568596655,33333.0,False,1,TabFM,predict only
+kick-57821d387256,1.0835076170248235,62684.0,False,3,TabFM,predict only
+kickstarter-fc5123d788a6,1.1908345379430434,131836.0,True,1,TabFM,predict only
+labour_inspection_compliance-17b501f52bd1,1.1719651043098014,42422.0,True,1,TabFM,predict only
+lending_club_1m-f6bf13e264e4,1.1593985855734925,814751.0,True,1,TabFM,predict only
+ljubljana_breast_cancer-28c8b88c6b23,1.0198090348215425,191.0,False,8,TabFM,predict only
+lung_cancer-48c9b1f8934d,1.2373409248711762,131.0,False,3,TabFM,predict only
+lung_cancer_epithelial_genexp-ff6233558b2e,1.2311395209432405,125.0,False,12,TabFM,predict only
+maps_router_eta_1m-8072a09ffab6,1.1996439839875348,1000000.0,True,1,TabFM,predict only
+marketing_campaign-45b76b0f0de6,1.2135012433681596,1493.0,False,2,TabFM,predict only
+maternal_health_risk-002da4815804,1.1078696825713001,676.0,False,1,TabFM,predict only
+mercedes_benz_greener_manufacturing-da8ac0e00317,1.0914474784258676,1804.0,False,4,TabFM,predict only
+miami_housing-77ada7242bed,1.1594554374946504,9184.0,False,1,TabFM,predict only
+mic-ba10980b94f8,1.0543805325504505,1132.0,False,1,TabFM,predict only
+mice_protein_trisomy_discriminant-14c7a0eb99a0,1.0618066912332655,720.0,False,3,TabFM,predict only
+musk-16dca0dbddf5,1.1787447819642078,4468.0,False,19,TabFM,predict only
+mutual_funds_india-5fbf8efc1836,1.5156292540788103,528.5,False,2,TabFM,predict only
+naticusdroid_android_permissions_dataset-c7f072cebb01,1.1507527440487995,4994.0,False,1,TabFM,predict only
+obesity_estimation-37bb57808420,1.0410622675959151,332.0,False,5,TabFM,predict only
+online_shoppers_purchasing_intention_dat-7c9d5262e1c0,1.0823870646562352,8220.0,False,1,TabFM,predict only
+otto_group_product_classification_challe-08decc7aebcb,1.1408986200796882,41252.0,False,1,TabFM,predict only
+pancreatic_cancer_mouse_detection-bebbbfb72cb4,1.4451526171022202,118.5,False,10,TabFM,predict only
+parkinsons_biomedical_voice_measurements-44c2da69ace1,1.0591629783656484,128.0,False,19,TabFM,predict only
+physiochemical_protein-d68ec1dd11a4,1.1572954264600483,30486.0,False,1,TabFM,predict only
+polish_companies_bankruptcy-c6e7be38cb09,1.091986997704896,3860.0,False,1,TabFM,predict only
+predict_students_dropout_and_academic_su-60806510bdda,1.1032491740874577,2949.0,False,1,TabFM,predict only
+prostate_cancer_detection-d59b58af2363,1.084944918902103,215.0,False,8,TabFM,predict only
+pva_revenue_prediction_kddcup98-94a4b79d0042,1.195326772678561,96063.0,True,1,TabFM,predict only
+qsar_aquatic_toxicity-96e503f00d74,1.1045714030169074,364.0,False,1,TabFM,predict only
+qsar_biodeg-99edbe20f66b,1.157561136863919,703.0,False,5,TabFM,predict only
+qsar_fish_toxicity-7d92081eed10,1.0823527456960487,605.0,False,2,TabFM,predict only
+qsar_tid_11-34170685abe8,1.205966448422841,3827.0,False,1,TabFM,predict only
+regensburg_pediatric_appendicitis-e7c24901d0c7,1.2981887804674537,509.0,False,8,TabFM,predict only
+santander_customer_satisfaction-504299481d76,1.2081863031689877,47386.0,False,1,TabFM,predict only
+santander_customer_transaction_predictio-23a97d4b68f1,1.1815506245144431,133333.0,True,1,TabFM,predict only
+santander_transaction_value-46443292502e,1.1908629297284234,2964.0,False,1,TabFM,predict only
+sat11_hand_algo_runtime-cda3af888024,1.1701322502536302,1970.0,False,3,TabFM,predict only
+sberbank_housing_market_forecasting-54316cfd1a18,1.1853422877342326,18508.0,False,3,TabFM,predict only
+sdss_17-3d9b16fdea21,1.10878963305385,52035.0,False,1,TabFM,predict only
+seismic_bumps-9636045db12f,1.1894650260083612,1723.0,False,7,TabFM,predict only
+sepsis_survival_minimal_clinical_records-225532acc0df,1.1684491838314943,73469.0,False,2,TabFM,predict only
+sf_permit_time-a3faf4c318ef,1.2002431984952615,76377.5,True,4,TabFM,predict only
+south_africa_coronary_heart_disease-0e8d7cd42b03,1.0347322159563583,308.0,False,4,TabFM,predict only
+splice-0b61e96684a9,1.073103860620074,2126.0,False,1,TabFM,predict only
+student_portuguese_performance-3bb888dc8310,1.0913725549021374,433.0,False,7,TabFM,predict only
+superconductivity-f6f2e1d679cc,1.108513728583429,14175.0,False,1,TabFM,predict only
+taiwanese_bankruptcy_prediction-e1d1c0962bcb,1.143391495707629,4546.0,False,7,TabFM,predict only
+telemonitoring_parkinsons_biomedical_voi-c608f1a3d898,1.0343903977824482,334.5,False,24,TabFM,predict only
+thyroid_discordant-1111dc4e4f7d,1.1013128705207962,2474.0,False,5,TabFM,predict only
+tour_travels_churn-638a10e1adbe,1.0786492022318976,636.0,False,2,TabFM,predict only
+video_game_fps_prediction-af230e95b2ad,1.1402459448942326,8184.0,False,1,TabFM,predict only
+video_transcoding_time_prediction-1aa8b8149615,1.1019615755111212,44898.0,False,3,TabFM,predict only
+website_phishing-e1ffdd9e6d3a,1.153701645991068,902.0,False,1,TabFM,predict only
+wids_diabetes_mellitus-d05f898265f2,1.0903981071250535,84905.0,True,1,TabFM,predict only
+wine_quality-6ad3969edbaa,1.1209870940199202,4331.0,False,1,TabFM,predict only
+wine_world_cost-59804d5f92e6,1.1191704939773603,852.0,False,1,TabFM,predict only
+5g_energy_consumption-10eca1f7da02,1.5785535091923666,61740.5,False,2,TabICLv2,predict only
+acquire_valued_shoppers_challenge-f519aa482bb5,1.473867893970051,105052.0,False,5,TabICLv2,predict only
+airfoil_self_noise-6278f0ada559,1.1573783348984568,1002.0,False,1,TabICLv2,predict only
+allstate_claims_severity-ac12f04f54e8,1.6919158362768105,125544.0,False,1,TabICLv2,predict only
+amazon_employee_access-4417c4c952bc,1.32265107688063,21846.0,False,1,TabICLv2,predict only
+amex_non_iid_1m-e2e64ee8b42e,1.2198529549326702,1000350.0,False,1,TabICLv2,predict only
+anes_voting_2026-58a0e941922e,1.699350424984278,39912.0,False,2,TabICLv2,predict only
+aps_failure-b63fc6330117,1.799028003871887,50667.0,False,5,TabICLv2,predict only
+asp_potassco_classification-6cbac33e4d1f,0.9996633410080907,809.5,False,4,TabICLv2,predict only
+audiology_diagnosis-90d4820bace0,1.1935699254639591,132.5,False,4,TabICLv2,predict only
+bad_customer_detection-7b2ea3462dce,1.1274198669513307,1149.0,False,8,TabICLv2,predict only
+bank_customer_churn-b1fc11f3ea36,1.1180476863170838,6666.0,False,1,TabICLv2,predict only
+bank_marketing-ba2b45409a51,1.4167524206903472,30140.0,False,1,TabICLv2,predict only
+biogeographical_ancestry_prediction-a940a550ed40,0.9681041186264172,423.0,False,1,TabICLv2,predict only
+biomechanical_orthopaedic_prediction-c744da7b0d83,1.2073196193630233,207.0,False,5,TabICLv2,predict only
+bioresponse-63f85b558d70,1.567104093851282,2501.0,False,3,TabICLv2,predict only
+blood_tests_drink_prediction-aeec267edab7,1.2998066213646018,230.0,False,12,TabICLv2,predict only
+blood_transfusion-c0b8fbb104f3,1.241337315003204,499.0,False,3,TabICLv2,predict only
+body_density_prediction-19548b7220c1,1.0785232371498257,168.0,False,4,TabICLv2,predict only
+california_house_prices_2020-08905ffc576b,1.57974371549601,10382.0,False,1,TabICLv2,predict only
+cardiotocography-172ef52f9a1b,1.0864157917360657,1454.0,False,3,TabICLv2,predict only
+churn-4ae7db677764,1.5165872004991126,3333.0,False,3,TabICLv2,predict only
+cirrhosis_patient_survival_prediction-c8851fd8162a,1.1456836442501703,107.0,False,6,TabICLv2,predict only
+climate_model_weather_forecasting_1m-88f9bd87b0e4,1.255207094985197,1000000.0,False,1,TabICLv2,predict only
+clock_protein_toxicity-f1eed69eb784,1.6901139147799251,114.0,False,9,TabICLv2,predict only
+coffee_rating_prediction-5ff37781e0a3,1.369518219092214,1868.0,False,3,TabICLv2,predict only
+coil_2000-d498c6d7849f,1.5600396860986712,6548.0,False,2,TabICLv2,predict only
+concrete_compressive_strength-4c0702dec5d1,1.2311587383561542,686.0,False,1,TabICLv2,predict only
+consumer_complaints_1m-853af219eb5a,1.5377203431649427,1000000.0,False,1,TabICLv2,predict only
+cooking_time_1m-835a54525572,1.2764666688445203,1000000.0,False,1,TabICLv2,predict only
+covertype-1ed1c3d23864,1.5654918527012482,286899.0,False,3,TabICLv2,predict only
+credit_approval-a37d9105992b,1.1344758015018463,460.0,False,4,TabICLv2,predict only
+credit_card_clients_default-9470ea90c86d,1.5721995421239807,20000.0,False,1,TabICLv2,predict only
+credit_g-6ced9fa4ef3f,1.0466638545331572,667.0,False,9,TabICLv2,predict only
+customer_satisfaction_in_airline-717af216790d,1.5922074533888673,86586.0,False,1,TabICLv2,predict only
+delivery_eta_1m-2a88c3ab9376,1.2968217862180327,1000000.0,False,1,TabICLv2,predict only
+dementia_prediction-d8ce15bd8d63,1.213627735214316,250.0,False,5,TabICLv2,predict only
+diabetes_130_us-a06cb03600f0,1.0254113501544022,47678.0,False,1,TabICLv2,predict only
+diamonds-910d3c5757be,1.4480663995070377,35960.0,False,1,TabICLv2,predict only
+drug_induced_autoimmunity_prediction-752f934a6ee0,1.4868376558641896,398.0,False,3,TabICLv2,predict only
+early_learning_predictors-90d92cf6004c,1.7546763223414519,12839.0,False,1,TabICLv2,predict only
+early_stage_diabetes_risk_prediction-51d4ebef5816,1.181717602537882,167.0,False,4,TabICLv2,predict only
+ecoli_proteins-88ead48fb030,1.349195238718565,218.0,False,8,TabICLv2,predict only
+ecommerce_shipping-db33e797abb9,1.3198768958984295,7333.0,False,8,TabICLv2,predict only
+electric_motor_temperature_prediction-a13b29b9e53d,1.1537206943383498,968996.0,False,1,TabICLv2,predict only
+emscad-1790bb44ad91,1.3079054252889264,11640.0,False,2,TabICLv2,predict only
+eryhemato_squamous_disease-a64cf6ea937e,1.0267703021015016,244.0,False,2,TabICLv2,predict only
+fiat_500-b26e24c630ed,1.1407155023681248,1025.0,False,2,TabICLv2,predict only
+fitness_club-95daf6614f7a,1.0737996314967038,1000.0,False,2,TabICLv2,predict only
+food_delivery_time-c2db6ce03f6d,1.397440926370598,30300.0,False,1,TabICLv2,predict only
+forensic_glass_identification-e304196b0ccc,1.1339170956287874,142.5,False,2,TabICLv2,predict only
+forest_fires-7dc3af8601af,1.0360076174340649,345.0,False,6,TabICLv2,predict only
+gallstone_disease-63982cfe3e7c,1.1877481520358824,212.5,False,4,TabICLv2,predict only
+garments_worker_productivity-7b6a94e87c93,1.1916587670649776,995.0,False,18,TabICLv2,predict only
+ghanas_indigenous_intel-ecbbda50d44e,0.4178469193934391,7150.5,False,6,TabICLv2,predict only
+give_me_some_credit-51f4a5f15bd6,1.5247396509805462,100000.0,False,1,TabICLv2,predict only
+hazelnut_spread_contaminant_detection-2e831ed5986d,1.2334596706817478,1600.0,False,1,TabICLv2,predict only
+healthcare_insurance_expenses-ad067e29f4ae,1.0447065181210984,892.0,False,2,TabICLv2,predict only
+heart_disease_cleveland-1e633334e0ef,1.174927316112279,202.0,False,14,TabICLv2,predict only
+heart_disease_hungary-f5ca5cfb8352,1.0507499284384796,196.0,False,6,TabICLv2,predict only
+heart_disease_va_long_beach-062b5d1dcb90,1.1392787522557053,133.0,False,12,TabICLv2,predict only
+heart_failure_followup_survival-25d12c8bf5bb,1.2135124537157536,199.0,False,6,TabICLv2,predict only
+heloc-d2ac12c6b994,1.1969517001169447,6972.0,False,1,TabICLv2,predict only
+hepatitis_c_prediction-d17a9e02b43b,1.2145375498165114,405.0,False,4,TabICLv2,predict only
+hepatitis_survival_prediction-d1673748bbbe,1.267276944418218,103.0,False,17,TabICLv2,predict only
+hiva_agnostic-c4b35582c204,1.5180137905842863,2563.0,False,6,TabICLv2,predict only
+home_credit_default_risk-1b1ae7eb0542,1.564100565149968,205004.0,False,1,TabICLv2,predict only
+home_credit_default_stability_1m-e56e2cf55fa2,1.5677084993038857,1000000.0,True,1,TabICLv2,predict only
+homeq_default_prediction-6da1464558b9,1.5520254126693962,3805.0,False,1,TabICLv2,predict only
+homesite_quote_conversion-f57214c4e0ab,1.7849016641906774,173835.0,False,1,TabICLv2,predict only
+horse_colic_survival-e1beb13d0b4e,1.1620675437973533,229.0,False,5,TabICLv2,predict only
+hotel_booking_demand-9541da6f5a2b,1.5234362136958635,62419.0,False,2,TabICLv2,predict only
+houses-ca1697d5c050,1.38815461712738,13116.0,False,1,TabICLv2,predict only
+hr_analytics-9f0cb22a2cd4,1.309957685766745,12772.0,False,2,TabICLv2,predict only
+ieee_fraud_detection-5e0af5cbbb73,1.4079525230862242,417559.0,False,1,TabICLv2,predict only
+immoscout_german_house_prices-58b4f389c67d,1.6901790335100375,6878.0,False,1,TabICLv2,predict only
+in_vehicle_coupon_recommendation-102e68b480bd,1.2899301599480177,8456.0,False,1,TabICLv2,predict only
+indian_liver_patient_dataset-0216cd985bcf,1.3527898372645457,389.0,False,6,TabICLv2,predict only
+iranian_churn-87d6fa636729,1.0789929195276269,1900.0,False,1,TabICLv2,predict only
+jm1-c8cfe392b650,1.279275212064956,7256.0,False,1,TabICLv2,predict only
+kdd_cup_09_appetency-72d0143e7c3d,1.8279853327816327,33333.0,False,1,TabICLv2,predict only
+kick-57821d387256,1.4396744513221404,62684.0,False,3,TabICLv2,predict only
+kickstarter-fc5123d788a6,1.6075894298726763,131836.0,False,1,TabICLv2,predict only
+labour_inspection_compliance-17b501f52bd1,1.77937940381238,42422.0,False,1,TabICLv2,predict only
+lending_club_1m-f6bf13e264e4,1.259200045687862,814751.0,False,1,TabICLv2,predict only
+ljubljana_breast_cancer-28c8b88c6b23,1.2678440044168267,191.0,False,8,TabICLv2,predict only
+ljubljana_primary_tumor-b1acf2d83b0d,1.0637034621834558,201.0,False,3,TabICLv2,predict only
+lung_cancer-48c9b1f8934d,1.3053458274635408,131.0,False,3,TabICLv2,predict only
+lung_cancer_epithelial_genexp-ff6233558b2e,1.1984656233278619,125.0,False,12,TabICLv2,predict only
+maps_router_eta_1m-8072a09ffab6,1.8022866941073752,1000000.0,True,1,TabICLv2,predict only
+marketing_campaign-45b76b0f0de6,1.0824728054277044,1493.0,False,2,TabICLv2,predict only
+maternal_health_risk-002da4815804,1.329279792352052,676.0,False,1,TabICLv2,predict only
+mercari_price_suggestion_1m-12cff1856413,1.232114819618445,1000000.0,False,1,TabICLv2,predict only
+mercedes_benz_greener_manufacturing-da8ac0e00317,1.2805254942238067,1804.0,False,4,TabICLv2,predict only
+miami_housing-77ada7242bed,1.342256069139769,9184.0,False,1,TabICLv2,predict only
+mic-ba10980b94f8,1.413819786796885,1132.0,False,1,TabICLv2,predict only
+mice_protein_trisomy_discriminant-14c7a0eb99a0,1.489663040844057,720.0,False,3,TabICLv2,predict only
+micro_mass-5deb16d4fa0e,1.0002659103222253,380.0,False,1,TabICLv2,predict only
+musk-16dca0dbddf5,1.3605353394625186,4468.0,False,19,TabICLv2,predict only
+mutual_funds_india-5fbf8efc1836,1.3882418192396164,528.5,False,2,TabICLv2,predict only
+naticusdroid_android_permissions_dataset-c7f072cebb01,0.21945327497311537,4994.0,False,1,TabICLv2,predict only
+obesity_estimation-37bb57808420,1.1242008065527067,332.0,False,5,TabICLv2,predict only
+online_shoppers_purchasing_intention_dat-7c9d5262e1c0,1.3124877899114062,8220.0,False,1,TabICLv2,predict only
+otto_group_product_classification_challe-08decc7aebcb,1.7610333142140036,41252.0,False,1,TabICLv2,predict only
+pancreatic_cancer_mouse_detection-bebbbfb72cb4,1.3269245712306164,118.5,False,10,TabICLv2,predict only
+parkinsons_biomedical_voice_measurements-44c2da69ace1,1.009136989468654,128.0,False,19,TabICLv2,predict only
+physiochemical_protein-d68ec1dd11a4,1.4534581983419936,30486.0,False,1,TabICLv2,predict only
+polish_companies_bankruptcy-c6e7be38cb09,1.3112798799113783,3860.0,False,1,TabICLv2,predict only
+porto_seguro-7894967113f3,1.5862180767043528,396804.0,False,1,TabICLv2,predict only
+predict_students_dropout_and_academic_su-60806510bdda,1.510043019899025,2949.0,False,1,TabICLv2,predict only
+prostate_cancer_detection-d59b58af2363,1.2530696691985739,215.0,False,8,TabICLv2,predict only
+pva_revenue_prediction_kddcup98-94a4b79d0042,1.6763626681942914,96063.0,False,1,TabICLv2,predict only
+qsar_aquatic_toxicity-96e503f00d74,1.1590651475577591,364.0,False,1,TabICLv2,predict only
+qsar_biodeg-99edbe20f66b,1.1087595560917543,703.0,False,5,TabICLv2,predict only
+qsar_fish_toxicity-7d92081eed10,1.1742778792844848,605.0,False,2,TabICLv2,predict only
+qsar_tid_11-34170685abe8,1.5886794741009542,3827.0,False,1,TabICLv2,predict only
+regensburg_pediatric_appendicitis-e7c24901d0c7,1.495871592594284,509.0,False,8,TabICLv2,predict only
+rossmann_store_sales-7f007635f770,1.5768836162418602,784259.5,False,2,TabICLv2,predict only
+santander_customer_satisfaction-504299481d76,1.878595846656544,47386.0,False,1,TabICLv2,predict only
+santander_customer_transaction_predictio-23a97d4b68f1,1.8322557894274125,133333.0,False,1,TabICLv2,predict only
+santander_transaction_value-46443292502e,1.8709890708949153,2964.0,False,1,TabICLv2,predict only
+sat11_hand_algo_runtime-cda3af888024,1.4668458744708182,1970.0,False,3,TabICLv2,predict only
+sberbank_housing_market_forecasting-54316cfd1a18,1.6618521876502634,18508.0,False,3,TabICLv2,predict only
+sdss_17-3d9b16fdea21,1.5381735557738332,52035.0,False,1,TabICLv2,predict only
+seismic_bumps-9636045db12f,1.0738003505987177,1723.0,False,7,TabICLv2,predict only
+sepsis_prediction_1m-77a236a7d8eb,1.5547461654137449,970175.0,False,1,TabICLv2,predict only
+sepsis_survival_minimal_clinical_records-225532acc0df,1.4884979290648064,73469.0,False,2,TabICLv2,predict only
+sf_permit_time-a3faf4c318ef,1.7443420955033155,76377.5,False,4,TabICLv2,predict only
+south_africa_coronary_heart_disease-0e8d7cd42b03,1.3512395038001992,308.0,False,4,TabICLv2,predict only
+splice-0b61e96684a9,1.4244207540258618,2126.0,False,1,TabICLv2,predict only
+student_portuguese_performance-3bb888dc8310,1.2312371276028429,433.0,False,7,TabICLv2,predict only
+superconductivity-f6f2e1d679cc,0.6620792051619063,14175.0,False,1,TabICLv2,predict only
+taiwanese_bankruptcy_prediction-e1d1c0962bcb,1.4753273955095376,4546.0,False,7,TabICLv2,predict only
+telemonitoring_parkinsons_biomedical_voi-c608f1a3d898,1.3063439435748114,334.5,False,24,TabICLv2,predict only
+thyroid_discordant-1111dc4e4f7d,1.5724381425202143,2474.0,False,5,TabICLv2,predict only
+tour_travels_churn-638a10e1adbe,1.0712046161329665,636.0,False,2,TabICLv2,predict only
+video_game_fps_prediction-af230e95b2ad,1.3597211050498803,8184.0,False,1,TabICLv2,predict only
+video_transcoding_time_prediction-1aa8b8149615,1.5066398122035944,44898.0,False,3,TabICLv2,predict only
+website_phishing-e1ffdd9e6d3a,1.0675950760373376,902.0,False,1,TabICLv2,predict only
+wids_diabetes_mellitus-d05f898265f2,1.8083079281564132,84905.0,False,1,TabICLv2,predict only
+wine_quality-6ad3969edbaa,0.17144032826118874,4331.0,False,1,TabICLv2,predict only
+wine_world_cost-59804d5f92e6,1.2951610986895827,852.0,False,1,TabICLv2,predict only
