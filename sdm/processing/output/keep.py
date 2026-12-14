@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import torch
-from torch import Tensor
 
 from sdm import EnsembleTable, Stype, TableTensor
 from sdm.processing import TargetAwareEnsembleProcessor
@@ -27,7 +26,14 @@ class KeepFirstEstimatorAtZeroMinimum(TargetAwareEnsembleProcessor):
         if len(ensemble_table) == 1:
             return ensemble_table
 
-        keep_first = _keep_first(self._target)  # [..., Y]
+        zeros, negatives = [], []
+        for target in self._target._iter_groups():
+            numerical = target.numerical  # [B, ..., R_context, Y]
+            zeros.append((numerical == 0).any(dim=(0, -2)))
+            negatives.append((numerical < 0).any(dim=(0, -2)))
+
+        keep_first = torch.stack(zeros).any(dim=0)  # [..., Y]
+        keep_first &= ~torch.stack(negatives).any(dim=0)
         num_targets = keep_first.size(-1)
         keep_first = keep_first[..., None, :, None]  # [..., 1, Y, 1]
 
@@ -55,16 +61,3 @@ class KeepFirstEstimatorAtZeroMinimum(TargetAwareEnsembleProcessor):
             locations=tuple((0, i) for i in range(table.size(0))),
         )
         return self._transform_ensemble(ensemble_table).expanded_group(0)
-
-
-def _keep_first(target: EnsembleTable) -> Tensor:  # [..., Y]
-    r"""Whether the observed minimum of each target is zero."""
-    zeros, negatives = [], []
-    for group in target._iter_groups():
-        numerical = group.numerical  # [B, ..., R_context, Y]
-        zeros.append((numerical == 0).any(dim=(0, -2)))
-        negatives.append((numerical < 0).any(dim=(0, -2)))
-
-    keep_first = torch.stack(zeros).any(dim=0)
-    keep_first &= ~torch.stack(negatives).any(dim=0)
-    return keep_first
