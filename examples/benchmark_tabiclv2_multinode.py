@@ -67,6 +67,7 @@ from torch.nn.attention import SDPBackend, sdpa_kernel
 import sdm
 from benchmark_tabiclv2 import (
     ROW_BUCKETS,
+    compile_backbone,
     cudnn_varlen_available,
     cudnn_varlen_stats,
     make_table,
@@ -212,7 +213,9 @@ def prepare_model(
     # Whole-model compilation, matching the measured single-node serving
     # configs (regional per-block compilation is benchmarked as c17-c20
     # in benchmark_tabiclv2.py).
-    model.models["classification"].compile(fullgraph=True, dynamic=True)
+    compile_backbone(
+        model.models["classification"], fullgraph=True, dynamic=True
+    )
     x, y = make_table("large", "cls", seed=0, device=device)
     with torch.inference_mode():
         call(model, x.to(torch.bfloat16), y)
