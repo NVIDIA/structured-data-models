@@ -11,11 +11,48 @@ from sdm.cache import KVCacheEntry
 from sdm.models._offload import (
     _ColumnStep,
     _HostWorkspace,
+    _OffloadedTensor,
     _RowStep,
     run_passes,
 )
 from sdm.nn import InducedTransformerBlock, RMSNorm, TransformerBlock
-from sdm.testing import withCUDA
+from sdm.testing import onlyCUDA, withCUDA
+
+
+@onlyCUDA
+def test_offloaded_tensor_delayed_compute() -> None:
+    device = torch.device("cuda", torch.cuda.current_device())
+    values = torch.randint(-100, 100, (50, 8), device=device).float()
+    out = torch.empty_like(values)
+
+    workspace = _HostWorkspace(device)
+    with _OffloadedTensor(
+        rows=50,
+        row_shape=(8,),
+        dtype=torch.float32,
+        device=device,
+        workspace=workspace,
+        rows_per_chunk=2,
+    ) as offloaded:
+        sync_debug_mode = torch.cuda.get_sync_debug_mode()
+        torch.cuda.set_sync_debug_mode("error")
+        try:
+            for rows, chunk in offloaded.chunks(load=False, store=True):
+                torch.cuda._sleep(1_000_000)
+                chunk.copy_(values[rows])
+            for _ in range(3):
+                for _, chunk in offloaded.chunks(load=True, store=True):
+                    torch.cuda._sleep(1_000_000)
+                    chunk.add_(1)
+            for rows, chunk in offloaded.chunks(load=True, store=False):
+                torch.cuda._sleep(1_000_000)
+                out[rows] = 2 * chunk
+                chunk.zero_()
+        finally:
+            torch.cuda.set_sync_debug_mode(sync_debug_mode)
+    workspace.close()
+
+    assert torch.equal(out, 2 * (values + 3))
 
 
 def _induced_block(device: torch.device) -> InducedTransformerBlock:

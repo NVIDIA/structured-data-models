@@ -28,8 +28,12 @@ class _HostWorkspace:
     def __init__(self, device: torch.device) -> None:
         self._pin_memory = device.type == "cuda"
         self._buffer: Tensor | None = None
+        self._load_stream: torch.cuda.Stream | None = None
+        self._store_stream: torch.cuda.Stream | None = None
         if self._pin_memory:
             set_pinned_max_round_threshold(mb=1)
+            self._load_stream = torch.cuda.Stream(device)
+            self._store_stream = torch.cuda.Stream(device)
 
     def close(self) -> None:
         r"""Free the host memory."""
@@ -52,6 +56,9 @@ class _HostWorkspace:
         return self._buffer[:nbytes].view(dtype)
 
 
+_NUM_SLOTS = 3
+
+
 class _OffloadedTensor:
     def __init__(
         self,
@@ -63,13 +70,25 @@ class _OffloadedTensor:
         workspace: _HostWorkspace,
         rows_per_chunk: int,
     ) -> None:
+        num_chunks = -(-rows // rows_per_chunk)
+        num_slots = min(num_chunks, _NUM_SLOTS)
+
         self._rows = rows
         self._rows_per_chunk = rows_per_chunk
-        self._chunk = torch.empty(
-            size=(min(rows, rows_per_chunk), *row_shape),
+        self._slots = torch.empty(
+            size=(num_slots, min(rows, rows_per_chunk), *row_shape),
             dtype=dtype,
             device=device,
         )
+
+        self._load_stream = workspace._load_stream
+        self._store_stream = workspace._store_stream
+        self._loaded: list[torch.cuda.Event] = []
+        self._freed: list[torch.cuda.Event] = []
+        if self._load_stream is not None:
+            self._loaded = [torch.cuda.Event() for _ in range(num_slots)]
+            self._freed = [torch.cuda.Event() for _ in range(num_slots)]
+
         self._host = workspace._borrow(rows * math.prod(row_shape), dtype)
         self._host = self._host.view(rows, *row_shape)
 
@@ -79,23 +98,73 @@ class _OffloadedTensor:
         load: bool,
         store: bool,
     ) -> Iterator[tuple[slice, Tensor]]:
-        for start in range(0, self._rows, self._rows_per_chunk):
-            rows = slice(start, min(start + self._rows_per_chunk, self._rows))
-            chunk = self._chunk[: rows.stop - rows.start]
-            if load:
-                chunk.copy_(self._host[rows])
-            yield rows, chunk
+        num_chunks = -(-self._rows // self._rows_per_chunk)
+
+        compute: torch.cuda.Stream | None = None
+        if self._load_stream is not None and self._store_stream is not None:
+            compute = torch.cuda.current_stream(self._slots.device)
+            compute.wait_stream(self._load_stream)
+            self._load_stream.wait_stream(compute)
+            self._load_stream.wait_stream(self._store_stream)
+
+        if load and num_chunks > 0:
+            self._load(0)
+
+        for i in range(num_chunks):
+            slot = i % len(self._slots)
+            if load and i + 1 < num_chunks:
+                self._load(i + 1)
+            if compute is not None:
+                ready = self._loaded[slot] if load else self._freed[slot]
+                compute.wait_event(ready)
+
+            rows = self._chunk_rows(i)
+            yield rows, self._slots[slot, : rows.stop - rows.start]
+
             if store:
-                self._host[rows].copy_(chunk)
+                self._store(i, compute)
+            elif compute is not None:
+                self._freed[slot].record(compute)
 
     def close(self) -> None:
-        del self._host, self._chunk
+        if self._load_stream is not None and self._store_stream is not None:
+            self._load_stream.synchronize()
+            self._store_stream.synchronize()
+        del self._host, self._slots
 
     def __enter__(self) -> Self:
         return self
 
     def __exit__(self, *args: object) -> None:
         self.close()
+
+    def _chunk_rows(self, chunk: int) -> slice:
+        start = chunk * self._rows_per_chunk
+        return slice(start, min(start + self._rows_per_chunk, self._rows))
+
+    def _load(self, chunk: int) -> None:
+        rows, slot = self._chunk_rows(chunk), chunk % len(self._slots)
+        target = self._slots[slot, : rows.stop - rows.start]
+        if self._load_stream is None:
+            target.copy_(self._host[rows])
+            return
+
+        with torch.cuda.stream(self._load_stream):
+            self._load_stream.wait_event(self._freed[slot])
+            target.copy_(self._host[rows], non_blocking=True)
+            self._loaded[slot].record(self._load_stream)
+
+    def _store(self, chunk: int, compute: torch.cuda.Stream | None) -> None:
+        rows, slot = self._chunk_rows(chunk), chunk % len(self._slots)
+        source = self._slots[slot, : rows.stop - rows.start]
+        if self._store_stream is None or compute is None:
+            self._host[rows].copy_(source)
+            return
+
+        self._store_stream.wait_stream(compute)
+        with torch.cuda.stream(self._store_stream):
+            self._host[rows].copy_(source, non_blocking=True)
+            self._freed[slot].record(self._store_stream)
 
 
 #: Per-row work on one chunk of rows, in place.
