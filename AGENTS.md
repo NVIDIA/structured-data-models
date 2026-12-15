@@ -81,7 +81,7 @@ In particular, you the agent MUST obey these rules while interacting on GitHub:
 - Add an explicit runtime check only when a bad value could otherwise be silently accepted with wrong semantics (e.g. a count mismatch that remaps members incorrectly). Do not add positivity, finiteness, range, or shape checks that fail on first use anyway.
 - Do not re-validate established invariants in hot paths.
 - Use keyword arguments in multi-line calls.
-- Group the integer digits of numeric literals with five or more such digits by thousands with underscores, e.g., `10_000` or `32_768`; write shorter literals and identifiers such as dataset IDs without underscores, e.g., `8192`.
+- Use _ thousands separators in numeric literals with ≥5 integer digits; leave shorter literals and identifiers ungrouped.
 - Avoid `else` after `return`, `raise`, `break`, or `continue`.
 - When behavior is unchanged, prefer the faster clear formulation: fewer passes, allocations, and temporary collections.
 - Prefer tensor methods over functions, e.g., `tensor.log()` over `torch.log(tensor)`.
