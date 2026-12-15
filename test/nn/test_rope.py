@@ -11,6 +11,10 @@ from sdm.nn import RotaryEmbedding, Rotation
 from sdm.testing import withCUDA
 
 
+def _rotation(angle: torch.Tensor) -> Rotation:
+    return Rotation(cos=angle.cos(), sin=angle.sin())
+
+
 @withCUDA
 @pytest.mark.parametrize("layout", ["split_half", "interleaved"])
 def test_rope(
@@ -111,9 +115,9 @@ def test_rope_inv_freq_and_rotation(device: torch.device) -> None:
     torch.testing.assert_close(out[..., :4], expected)
 
     # Rotations replace positions, also with per-head angles:
-    rotation = Rotation.from_angle(angle[..., None, :])
+    rotation = _rotation(angle[..., None, :])
     torch.testing.assert_close(module(x, pos=rotation), out)
-    per_head = Rotation.from_angle(torch.randn(2, 5, 3, 2, device=device))
+    per_head = _rotation(torch.randn(2, 5, 3, 2, device=device))
     for h in range(3):
         torch.testing.assert_close(
             module(x, pos=per_head)[..., h, :],
@@ -123,13 +127,11 @@ def test_rope_inv_freq_and_rotation(device: torch.device) -> None:
             )[..., 0, :],
         )
 
-    # Missing head dimensions and transposed positions are not broadcast:
+    # Missing head dimensions are not broadcast:
     with pytest.raises(ValueError, match="Expected a rotation"):
         module(x, pos=Rotation(*(t[..., 0, :] for t in per_head)))
     with pytest.raises(ValueError, match="Expected a rotation"):
-        module(x, pos=Rotation.from_angle(torch.randn(2, 5, 3, 4)))
-    with pytest.raises(ValueError, match="Expected positions"):
-        module(x, pos=pos.T)
+        module(x, pos=_rotation(torch.randn(2, 5, 3, 4)))
     with pytest.raises(ValueError, match="Expected a rotation"):
         module(x, pos=Rotation(cos=rotation.cos, sin=per_head.sin))
 

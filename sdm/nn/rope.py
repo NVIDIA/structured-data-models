@@ -3,7 +3,6 @@
 
 # ruff: noqa: D205
 
-from collections.abc import Callable
 from typing import Any, Literal, NamedTuple
 
 import torch
@@ -17,7 +16,7 @@ class Rotation(NamedTuple):
     Both tensors have shape ``[..., S, H or 1, R]``, with the same number of
     dimensions as the rotated heads ``[..., S, H, C]``, where ``R`` is the
     number of rotated channel pairs. Per-head and data-dependent angles are
-    expressed directly, *e.g.*, via :meth:`from_angle`.
+    expressed directly.
 
     :class:`RotaryEmbedding` applies a rotation with fused multiply-adds, so
     results can differ from passing the positions it was computed from in
@@ -26,25 +25,6 @@ class Rotation(NamedTuple):
 
     cos: Tensor
     sin: Tensor
-
-    @classmethod
-    def from_angle(
-        cls,
-        angle: Tensor,  # [..., S, H or 1, R]
-        dtype: torch.dtype | None = None,
-    ) -> "Rotation":
-        """Creates a rotation from angles in radians.
-
-        Args:
-            angle: Angles with shape ``[..., S, H or 1, R]``.
-            dtype: The dtype of the result. Defaults to the dtype of
-                ``angle``.
-        """
-        return cls(cos=angle.cos().to(dtype), sin=angle.sin().to(dtype))
-
-    def apply(self, fn: Callable[[Tensor], Tensor]) -> "Rotation":
-        """Applies ``fn`` to the cosines and sines, *e.g.*, to slice them."""
-        return Rotation(cos=fn(self.cos), sin=fn(self.sin))
 
     def check(
         self,
@@ -183,12 +163,6 @@ class RotaryEmbedding(torch.nn.Module):
         if pos is None:
             pos = torch.arange(x.size(-3), device=x.device)
         if isinstance(pos, Tensor):
-            if pos.dim() > x.dim() - 2 or pos.size(-1) != x.size(-3):
-                raise ValueError(
-                    f"Expected positions with shape [..., {x.size(-3)}] and "
-                    f"at most {x.dim() - 2} dimensions (got "
-                    f"{list(pos.size())})"
-                )
             rotation = self.rotation(pos)
         else:
             if not torch.compiler.is_compiling():
@@ -214,13 +188,12 @@ class RotaryEmbedding(torch.nn.Module):
             out1 = x1 * cos - x2 * sin
             out2 = x2 * cos + x1 * sin
 
-        rest = (
-            []
-            if self.rotary_channels == self.channels
-            else [x[..., self.rotary_channels :]]
-        )
         if self.layout == "interleaved":
             rotary = torch.stack((out1, out2), dim=-1).flatten(-2)
-            return torch.cat([rotary, *rest], dim=-1) if rest else rotary
-        assert self.layout == "split_half"
-        return torch.cat([out1, out2, *rest], dim=-1)
+        else:
+            assert self.layout == "split_half"
+            rotary = torch.cat((out1, out2), dim=-1)
+
+        if self.rotary_channels == self.channels:
+            return rotary
+        return torch.cat((rotary, x[..., self.rotary_channels :]), dim=-1)

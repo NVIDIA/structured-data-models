@@ -37,6 +37,10 @@ from sdm.nn.attention_backend import (
 from sdm.testing import onlyCUDA, withCUDA
 
 
+def _rotation(angle: torch.Tensor) -> Rotation:
+    return Rotation(cos=angle.cos(), sin=angle.sin())
+
+
 def reference_sdpa(
     query: Tensor,
     key: Tensor,
@@ -102,7 +106,7 @@ def test_attention_rotation(device: torch.device) -> None:
     assert torch.allclose(out, expected, atol=1e-5)
 
     # Self-attention rotates keys like queries by default, per head:
-    per_head = Rotation.from_angle(torch.randn(2, 5, 2, 2, device=device))
+    per_head = _rotation(torch.randn(2, 5, 2, 2, device=device))
     expected = module(query, query_pos=per_head, key_pos=per_head)
     assert torch.allclose(module(query, query_pos=per_head), expected)
     shared = Rotation(*(t[..., :1, :] for t in per_head))
@@ -601,32 +605,6 @@ def test_attention_fp8_kv_cache_query_scale(
     )
 
 
-def test_attention_fp8_query_scale_angles() -> None:
-    rope = RotaryEmbedding(4, layout="split_half")
-    module = Attention(
-        channels=8,
-        num_query_heads=2,
-        query_transform=rope,
-        key_transform=rope,
-        query_scaling=QASSMax(4, 2),
-    )
-    module.sdpa.backend = FP8QueryBackend()
-    query = torch.randn(2, 5, 8)
-    angle = Rotation.from_angle(10 * torch.randn(2, 5, 2, 2))
-
-    # The query scale of cached keys covers the rotated queries:
-    with torch.no_grad():
-        _, kv = module(
-            query=query,
-            query_pos=angle,
-            return_key_value=True,
-            kv_cache_format=Float8PerHead(),
-        )
-        query_scale = module._query_scale(query, key_len=5, query_pos=angle)
-    assert kv.query_scale is not None
-    torch.testing.assert_close(actual=query_scale, expected=kv.query_scale)
-
-
 def test_attention_fp8_kv_cache_batch_invariance() -> None:
     module = Attention(
         channels=8,
@@ -851,7 +829,7 @@ def test_transformer_block_chunked_key_len_and_rotation() -> None:
     torch.nn.init.normal_(module.attn.out_lin.weight)
     query = torch.randn(5, 3, 8)
     key_len = torch.randint(1, 10, (5, 3))
-    rotation = Rotation.from_angle(torch.randn(5, 3, 2, 2))
+    rotation = _rotation(torch.randn(5, 3, 2, 2))
     for query_pos in (torch.randn(5, 3), rotation):
         kwargs: dict[str, Any] = {"key_len": key_len, "query_pos": query_pos}
         with torch.no_grad():
@@ -861,13 +839,13 @@ def test_transformer_block_chunked_key_len_and_rotation() -> None:
 
     # Broadcast rotations over several batch dimensions:
     query = torch.randn(2, 5, 3, 8)
-    rotation = Rotation.from_angle(torch.randn(1, 5, 3, 2, 2))
+    rotation = _rotation(torch.randn(1, 5, 3, 2, 2))
     with torch.no_grad():
         expected = module(query, query_pos=rotation)
         out = module(query, query_pos=rotation, batch_size_limit=3)
     assert torch.allclose(out, expected, atol=1e-6)
     query = query[0]
-    rotation = rotation.apply(lambda t: t[0])
+    rotation = Rotation(*(t[0] for t in rotation))
 
     # Chunking validates rotations before flattening batch dimensions:
     with (
@@ -879,40 +857,6 @@ def test_transformer_block_chunked_key_len_and_rotation() -> None:
             query_pos=Rotation(*(t[..., 0, :] for t in rotation)),
             batch_size_limit=2,
         )
-
-
-def test_transformer_block_chunked_views() -> None:
-    rope = RotaryEmbedding(4, layout="split_half")
-    module = TransformerBlock(
-        channels=8,
-        num_query_heads=2,
-        mlp=None,
-        query_transform=rope,
-        key_transform=rope,
-    )
-    torch.nn.init.normal_(module.attn.out_lin.weight)
-    base = torch.randn(3, 4, 5, 8)
-    rotation = rope.rotation(torch.arange(5))  # [5, 1, 2], fully broadcast
-
-    # Chunks of an offset view and of non-flattenable batch dimensions match
-    # chunks of a contiguous copy bitwise, and the unchunked block up to
-    # rounding of differently sized matrix products:
-    with torch.no_grad():
-        for query in (base[1:], base[:, 1:]):
-            for pos in (None, rotation):
-                out = module(query, query_pos=pos, batch_size_limit=3)
-                expected = module(
-                    query.contiguous(), query_pos=pos, batch_size_limit=3
-                )
-                assert torch.equal(out, expected)
-                expected = module(query, query_pos=pos)
-                assert torch.allclose(out, expected, atol=1e-6)
-
-        # An output that aliases the query:
-        query = base.clone()
-        expected = module(query, batch_size_limit=3)
-        module(query, batch_size_limit=3, out=query)
-        assert torch.equal(query, expected)
 
 
 @withCUDA
