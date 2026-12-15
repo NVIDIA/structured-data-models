@@ -33,11 +33,12 @@ def _load_input(
         table += c % (channels // 2)
         cos = tl.load(cos_ptr + table, mask=mask, other=0).to(tl.float32)
         sin = tl.load(sin_ptr + table, mask=mask, other=0).to(tl.float32)
-        # Eager RoPE rounds both products and their sum in the input dtype.
+        # As `Rotary`: the first product rounds in the input dtype, the
+        # second product adds to it in one fused multiply-add.
         dtype = x_ptr.dtype.element_ty
         a = (value * cos).to(dtype).to(tl.float32)
-        b = (other * sin).to(dtype).to(tl.float32)
-        value = tl.where(first, a - b, a + b).to(dtype).to(tl.float32)
+        other = tl.where(first, -other, other)
+        value = tl.fma(other, sin, a).to(dtype).to(tl.float32)
     return value
 
 

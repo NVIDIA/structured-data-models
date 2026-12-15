@@ -43,7 +43,8 @@ def rms_norm_cast(
         rope: Optional cosine and sine tables with shape ``[S, C // 2]``
             for split-half rotary embeddings. The input then has shape
             ``[..., S, H, C]``, where ``S`` is the sequence length and ``H``
-            is the number of heads. Rotation rounds in the input dtype.
+            is the number of heads. Rotation rounds as
+            :class:`~sdm.nn.Rotary`.
     """
     out_dtype = (
         torch.get_autocast_dtype(x.device.type)
@@ -92,5 +93,11 @@ def rms_norm_cast(
     if rope is not None:
         cos, sin = (table.unsqueeze(-2) for table in rope)
         x1, x2 = x.chunk(2, dim=-1)
-        x = torch.cat((x1 * cos - x2 * sin, x2 * cos + x1 * sin), dim=-1)
+        x = torch.cat(
+            (
+                torch.addcmul(x1 * cos, x2, sin.neg()),
+                torch.addcmul(x2 * cos, x1, sin),
+            ),
+            dim=-1,
+        )
     return F.rms_norm(x, (x.size(-1),), weight, eps).to(out_dtype)

@@ -19,6 +19,7 @@ from sdm.nn import (
     LogScale,
     RMSNorm,
     RotaryEmbedding,
+    Rotation,
 )
 from sdm.nn.attention_backend import AttentionBackend
 
@@ -61,9 +62,8 @@ class RowEmbedding(torch.nn.Module):
         )
         torch.nn.init.trunc_normal_(self.readout_token, std=0.02)
 
-        rope = RotaryEmbedding(
+        self.rope = RotaryEmbedding(
             channels=channels // num_heads,
-            layout="split_half",
             theta=100_000,
             requires_grad=False,
             **factory_kwargs,
@@ -104,7 +104,6 @@ class RowEmbedding(torch.nn.Module):
                     hidden_channels=64,
                     **factory_kwargs,
                 ),
-                rope=rope,
                 attention_backend=attention_backend,
                 **factory_kwargs,
             )
@@ -195,6 +194,10 @@ class RowEmbedding(torch.nn.Module):
         if buffer is not None:
             x = x.transpose(-2, -3)  # [..., C, R, D]
 
+        # Rotations of the readout tokens and cells in each row:
+        rotation = self.rope(K + C)  # [K + C, 1, D // H // 2]
+        readout_rotation = Rotation(*(t[:K] for t in rotation))
+
         for i, (col_block, row_block) in enumerate(
             zip(self.col_blocks, self.row_blocks)
         ):
@@ -236,21 +239,23 @@ class RowEmbedding(torch.nn.Module):
                     [readout_token.to(x.dtype), x.transpose(-2, -3)],
                     dim=-2,
                 )
+                last = i == len(self.row_blocks) - 1
                 x = row_block(
-                    query=x[..., :K, :]
-                    if i == len(self.row_blocks) - 1
-                    else x,
+                    query=x[..., :K, :] if last else x,
                     key_value=x,
                     seqused_key_value=row_key_lengths,
+                    query_rotation=readout_rotation if last else rotation,
+                    key_rotation=rotation,
                     batch_size_limit="auto",
                 )
             else:
+                last = i == len(self.row_blocks) - 1
                 buffer = row_block(
-                    query=buffer[..., :K, :]
-                    if i == len(self.row_blocks) - 1
-                    else buffer,
+                    query=buffer[..., :K, :] if last else buffer,
                     key_value=buffer,
                     seqused_key_value=row_key_lengths,
+                    query_rotation=readout_rotation if last else rotation,
+                    key_rotation=rotation,
                     batch_size_limit="auto",
                     out=buffer[..., :K, :]
                     if i == len(self.row_blocks) - 1
@@ -319,6 +324,8 @@ class RowEmbedding(torch.nn.Module):
         # gives `L + 1` passes in total.
         L = len(self.row_blocks)
         col_blocks = cast(list[InducedTransformerBlock], self.col_blocks)
+        rotation = self.rope(K + C)  # [K + C, 1, D // H // 2]
+        readout_rotation = Rotation(*(t[:K] for t in rotation))
         recording = cache is not None and cache.is_recording
         with buffer:
             readout = buffer.readout(K)  # [..., R, K, D]
@@ -347,6 +354,10 @@ class RowEmbedding(torch.nn.Module):
                             query=tokens[..., :K, :] if i == L else tokens,
                             key_value=tokens,
                             seqused_key_value=row_key_lengths,
+                            query_rotation=readout_rotation
+                            if i == L
+                            else rotation,
+                            key_rotation=rotation,
                             batch_size_limit="auto",
                             out=readout[..., rows, :, :] if i == L else tokens,
                         )

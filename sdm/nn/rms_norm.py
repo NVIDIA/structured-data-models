@@ -5,7 +5,7 @@ import torch
 from torch import Tensor
 
 from sdm._kernels import rms_norm_cast
-from sdm.nn.rope import RotaryEmbedding
+from sdm.nn.rope import Rotation, _rotate
 
 
 class RMSNorm(torch.nn.RMSNorm):
@@ -23,15 +23,16 @@ class RMSNorm(torch.nn.RMSNorm):
     def forward(
         self,
         x: Tensor,
-        rope: RotaryEmbedding | None = None,
+        rotation: Rotation | None = None,
     ) -> Tensor:
-        """Apply optional rotary embeddings before normalization.
+        """Apply an optional split-half rotation before normalization.
 
         Args:
-            x: Input with shape ``[..., C]``, or ``[..., S, H, C]`` with
-                rotary embeddings, where ``S`` is the sequence length,
-                ``H`` is the number of heads, and ``C`` is channels per head.
-            rope: Optional rotary embedding applied to the input.
+            x: Input with shape ``[..., C]``, or ``[..., S, H, C]`` with a
+                rotation, where ``S`` is the sequence length, ``H`` is the
+                number of heads, and ``C`` is channels per head.
+            rotation: Optional :class:`~sdm.nn.Rotation` applied to the input
+                with the ``"split_half"`` layout of :class:`~sdm.nn.Rotary`.
         """
         if (
             self.casts_to_autocast(x)
@@ -44,23 +45,27 @@ class RMSNorm(torch.nn.RMSNorm):
             )
         ):
             cos_sin: tuple[Tensor, Tensor] | None = None
-            if rope is not None:
+            if rotation is not None:
+                cos = rotation.cos  # [S, 1, C // 2] for the fused kernel
                 if (
                     not torch.compiler.is_compiling()
-                    and rope.layout == "split_half"
-                    and rope.rotary_channels == rope.channels == x.size(-1)
+                    and cos.dim() == 3
+                    and cos.size(-2) == 1
+                    and cos.size(0) == x.size(-3)
+                    and 2 * cos.size(-1) == x.size(-1)
                 ):
-                    seq = torch.arange(
-                        x.size(-3), device=x.device, dtype=torch.float32
+                    cos_sin = (
+                        cos.squeeze(-2).to(x.dtype),
+                        rotation.sin.squeeze(-2).to(x.dtype),
                     )
-                    freq = seq.view(-1, 1) * rope.inv_freq.view(1, -1)
-                    cos_sin = (freq.cos().to(x.dtype), freq.sin().to(x.dtype))
                 else:
-                    x = rope(x)
+                    x = _rotate(x, rotation, layout="split_half")
             eps = (
                 self.eps
                 if self.eps is not None
                 else torch.finfo(torch.float32).eps
             )
             return rms_norm_cast(x, self.weight, eps, rope=cos_sin)
-        return super().forward(x if rope is None else rope(x))
+        if rotation is not None:
+            x = _rotate(x, rotation, layout="split_half")
+        return super().forward(x)
