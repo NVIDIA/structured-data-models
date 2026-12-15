@@ -26,7 +26,6 @@ from sdm.nn import (
     SoftplusScale,
     TransformerBlock,
 )
-from sdm.nn.attention import _chunk
 from sdm.nn.attention_backend import (
     AttentionBackend,
     FP8QueryScaleAttentionBackend,
