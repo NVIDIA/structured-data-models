@@ -34,7 +34,12 @@ from sdm.cache import Cache, KVCacheEntry
 from sdm.models._token_buffer import TokenBuffer, run_column_layers
 from sdm.models.tabfm.block import TabFMTransformerBlock
 from sdm.models.tabfm.cell_embedding import CellEmbedding
-from sdm.nn import InducedTransformerBlock, RMSNorm, RotaryEmbedding
+from sdm.nn import (
+    InducedTransformerBlock,
+    PlanarRotation,
+    RMSNorm,
+    RotaryEmbedding,
+)
 from sdm.nn.attention_backend import AttentionBackend
 
 
@@ -77,9 +82,8 @@ class RowEmbedding(torch.nn.Module):
                 Linear(6, channels, **factory_kwargs),
             )
 
-        rope = RotaryEmbedding(
+        self.rope = RotaryEmbedding(
             channels=channels // num_row_heads,
-            layout="interleaved",
             theta=100_000,
             requires_grad=False,
             **factory_kwargs,
@@ -114,7 +118,7 @@ class RowEmbedding(torch.nn.Module):
                 TabFMTransformerBlock(
                     channels=channels,
                     num_heads=num_row_heads,
-                    rope=rope,
+                    rotary=PlanarRotation("interleaved"),
                     attention_backend=attention_backend,
                     **factory_kwargs,
                 )
@@ -196,6 +200,10 @@ class RowEmbedding(torch.nn.Module):
             if y_emb is not None:
                 cells[..., :R_train, :] += y_emb.unsqueeze(-3).to(cells.dtype)
 
+        # Rotations of the readout tokens and cells in each row:
+        rotation = self.rope(K + C)  # [K + C, 1, D // H // 2]
+        readout_rotation = (rotation[0][:K], rotation[1][:K])
+
         with buffer:
             readout = buffer.readout(K)  # [..., R, K, D]
             for i, (col_layers, col_proj, row_layers, row_norm) in enumerate(
@@ -244,6 +252,8 @@ class RowEmbedding(torch.nn.Module):
                             x = row_layer(
                                 query=x[..., :K, :],
                                 key_value=x,
+                                query_rotation=readout_rotation,
+                                key_rotation=rotation,
                                 batch_size_limit="auto",
                                 out=readout[..., rows, :, :],
                             )
@@ -251,6 +261,8 @@ class RowEmbedding(torch.nn.Module):
                             x = row_layer(
                                 query=x,
                                 key_value=x,
+                                query_rotation=rotation,
+                                key_rotation=rotation,
                                 batch_size_limit="auto",
                                 out=x,
                             )
@@ -280,6 +292,10 @@ class RowEmbedding(torch.nn.Module):
         x = self.cell_embedding(x, categorical_mask)  # [..., R, C, D]
         if y_emb is not None:
             x[..., :R_train, :, :] += y_emb.unsqueeze(-2).to(x.dtype)
+
+        # Rotations of the readout tokens and cells in each row:
+        rotation = self.rope(K + x.size(-2))  # [K + C, 1, D // H // 2]
+        readout_rotation = (rotation[0][:K], rotation[1][:K])
 
         for i, (col_layers, col_proj, row_layers, row_norm) in enumerate(
             zip(
@@ -325,13 +341,15 @@ class RowEmbedding(torch.nn.Module):
 
             # Row-wise attention (B * R as the batch axis).
             for j, row_layer in enumerate(row_layers):
-                query = x
+                query, query_rotation = x, rotation
                 if i == len(self.row_blocks) - 1 and j == len(row_layers) - 1:
-                    query = x[..., :K, :]
+                    query, query_rotation = x[..., :K, :], readout_rotation
 
                 x = row_layer(
                     query=query,  # [..., R, K + C, D] or [..., R, K, D]
                     key_value=x,  # [..., R, K + C, D]
+                    query_rotation=query_rotation,
+                    key_rotation=rotation,
                     batch_size_limit="auto",
                 )  # [..., R, K + C, D] or [..., R, K, D]
 

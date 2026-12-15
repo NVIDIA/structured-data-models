@@ -45,8 +45,5 @@ def remap_ckpt(ckpt: dict[str, Tensor]) -> dict[str, Tensor]:  # noqa: D103
 
     freq = torch.arange(0, 64, 2, device=out["reg_token"].device).float()
     inv_freq = 1.0 / (10_000 ** (freq / 64))
-    for layer in range(12):
-        for transform in ("query_transform", "key_transform"):
-            key = f"icl_block.time_blocks.{layer}.attn.{transform}.inv_freq"
-            out[key] = inv_freq
+    out["icl_block.rope.inv_freq"] = inv_freq
     return out

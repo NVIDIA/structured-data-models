@@ -12,7 +12,7 @@ import torch
 from torch import Tensor
 
 from sdm.models.timestral.block import TimestralTransformerBlock
-from sdm.nn import RMSNorm, RotaryEmbedding
+from sdm.nn import PlanarRotation, RMSNorm, RotaryEmbedding
 
 
 class ICLBlock(torch.nn.Module):
@@ -30,11 +30,10 @@ class ICLBlock(torch.nn.Module):
         factory_kwargs: dict[str, Any] = {"device": device, "dtype": dtype}
         self.column_every = column_every
 
-        rope = RotaryEmbedding(
-            channels=channels // num_heads,
-            layout="split_half",
+        # Rotates half of the channels of each head:
+        self.rope = RotaryEmbedding(
+            channels=channels // num_heads // 2,
             theta=10_000,
-            partial_rotary_factor=0.5,
             requires_grad=False,
             **factory_kwargs,
         )
@@ -46,7 +45,7 @@ class ICLBlock(torch.nn.Module):
                 hidden_channels=None
                 if (i + 1) % column_every == 0
                 else hidden_channels,
-                rope=rope,
+                rotary=PlanarRotation("split_half"),
                 **factory_kwargs,
             )
             for i in range(num_layers)
@@ -71,11 +70,12 @@ class ICLBlock(torch.nn.Module):
         col_mask: Tensor | None,  # [..., R, H, C, C]
         pos: Tensor | None = None,  # [R] or [..., 1, R]
     ) -> Tensor:  # [..., C, R, D]
+        rotation = self.rope(x.size(-2) if pos is None else pos)
         for i, row_block in enumerate(self.row_blocks):
             x = row_block(
                 query=x,
                 attn_mask=row_mask,
-                query_pos=pos,
+                query_rotation=rotation,
                 is_causal=row_mask is None,
                 batch_size_limit="auto",
                 out=None if torch.is_grad_enabled() else x,
