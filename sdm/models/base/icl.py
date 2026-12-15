@@ -275,6 +275,8 @@ class ICLModel(Model):
             kwargs["seqused_cols"] = seqused_cols.to(x_query.device)
 
         self._validate_offload(offload, x_query.device)
+        if offload is not None:
+            kwargs["offload"] = offload
         callbacks = () if callbacks is None else callbacks
         inputs = [x_context, y_context, x_query]
         for tables in (related_context_tables, related_query_tables):
@@ -363,7 +365,6 @@ class ICLModel(Model):
                 callbacks=callbacks,
                 requires_grad=requires_grad,
                 generator=generator,
-                offload=offload,
                 **kwargs,
             )
         finally:
@@ -542,6 +543,9 @@ class ICLModel(Model):
             kwargs=kwargs,
             num_batches=len(batches),
         )
+        fit_kwargs = (
+            kwargs if offload is None else {**kwargs, "offload": offload}
+        )
         try:
             for i, batch in enumerate(batches):
                 with inference_mode("no_grad"):
@@ -573,8 +577,7 @@ class ICLModel(Model):
                         cache=batch_cache,
                         generator=generator,
                         categorical_mask=categorical_mask,
-                        offload=offload,
-                        **kwargs,
+                        **fit_kwargs,
                     )
 
                 if offload_cache:
