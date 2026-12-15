@@ -10,7 +10,7 @@ import torch
 from torch.nn import Linear, Sequential
 
 from sdm.models.kumo.tabular.block import KumoTabularTransformerBlock
-from sdm.nn import LogScale, RotaryEmbedding
+from sdm.nn import LogScale, PlanarRotation, RMSNorm, RotaryEmbedding
 from sdm.testing import withCUDA
 
 
@@ -30,6 +30,17 @@ def test_transformer_block(device: torch.device) -> None:
     torch.testing.assert_close(output, query, rtol=0, atol=0)
 
 
+class _Unfused(torch.nn.Module):
+    def __init__(self, norm: torch.nn.Module) -> None:
+        super().__init__()
+        self.norm = norm
+
+    def forward(
+        self, x: torch.Tensor, rotation: tuple[torch.Tensor, torch.Tensor]
+    ) -> torch.Tensor:
+        return self.norm(PlanarRotation("split_half")(x, rotation=rotation))
+
+
 @withCUDA
 @pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16])
 @pytest.mark.parametrize("channels", [128, 256])
@@ -42,28 +53,27 @@ def test_transformer_block_rope(
         channels=channels,
         num_heads=4,
         query_scaling=LogScale(num_heads=4, device=device),
-        rope=RotaryEmbedding(
-            channels=channels // 4,
-            layout="split_half",
-            requires_grad=False,
-            device=device,
-        ),
         device=device,
     )
     with torch.no_grad():
         block.attn.out_lin.weight.normal_(std=0.02)
         cast(Linear, cast(Sequential, block.mlp)[-1]).weight.normal_(std=0.02)
 
+    # Rotation and normalization in separate steps:
     reference = copy.deepcopy(block)
-    reference.attn.query_transform = Sequential(
-        *cast(Sequential, reference.attn.query_transform)
+    reference.attn.query_transform = _Unfused(
+        cast(RMSNorm, reference.attn.query_transform)
     )
-    reference.attn.key_transform = Sequential(
-        *cast(Sequential, reference.attn.key_transform)
+    reference.attn.key_transform = _Unfused(
+        cast(RMSNorm, reference.attn.key_transform)
     )
-    block.load_state_dict(reference.state_dict(), strict=True)
+    rope = RotaryEmbedding(channels=channels // 4, device=device)
     query = torch.randn(2, 17, channels, device=device, dtype=dtype)
     key_value = torch.randn(2, 13, channels, device=device, dtype=dtype)
+    kwargs = {
+        "query_rotation": rope(17),
+        "key_rotation": rope(13),
+    }
 
     with (
         warnings.catch_warnings(),
@@ -76,7 +86,7 @@ def test_transformer_block_rope(
                 message=".*Cannot dispatch to fused implementation.*",
                 category=UserWarning,
             )
-        actual = block(query=query, key_value=key_value)
-        expected = reference(query=query, key_value=key_value)
+        actual = block(query=query, key_value=key_value, **kwargs)
+        expected = reference(query=query, key_value=key_value, **kwargs)
 
     torch.testing.assert_close(actual, expected, rtol=0, atol=0)
