@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import cast
 
 import pytest
@@ -12,6 +12,26 @@ from sdm.models.tabiclv2.icl import ICLBlock
 from sdm.models.tabiclv2.model import _TabICLv2
 from sdm.nn.attention_backend import TorchAttentionBackend
 from sdm.testing import withCUDA
+
+
+class _StubICLBlock(ICLBlock):
+    def __init__(
+        self,
+        num_classes: int,
+        predictor: Callable[[torch.Tensor, torch.Tensor], torch.Tensor],
+    ) -> None:
+        super().__init__(
+            num_classes=num_classes,
+            out_channels=max(num_classes, 1),
+            channels=4,
+            num_layers=0,
+            num_heads=1,
+            norm_bias=True,
+        )
+        self.predictor = predictor
+
+    def _forward(self, x: torch.Tensor, y: torch.Tensor, **_: object) -> torch.Tensor:
+        return self.predictor(x, y)
 
 
 @pytest.fixture(autouse=True)
@@ -78,6 +98,30 @@ def test_icl_block_hierarchical_log_probs(
         torch.testing.assert_close(
             compiled(x, y, num_classes=num_classes), expected
         )
+
+
+def test_icl_block_hierarchical_preserves_gradients() -> None:
+    logits = torch.nn.Parameter(torch.tensor([0.2, -0.1]))
+
+    def predictor(rows: torch.Tensor, labels: torch.Tensor) -> torch.Tensor:
+        return logits + rows[labels.size(0) :, :2]
+
+    block = _StubICLBlock(
+        num_classes=2,
+        predictor=predictor,
+    )
+    row_embeddings = torch.randn(5, 4, requires_grad=True)
+    log_probs = block(
+        row_embeddings,
+        torch.arange(3),
+        num_classes=3,
+    )
+    log_probs[:, 0].sum().backward()
+
+    assert logits.grad is not None
+    assert logits.grad.abs().sum() > 0
+    assert row_embeddings.grad is not None
+    assert row_embeddings.grad.abs().sum() > 0
 
 
 @withCUDA

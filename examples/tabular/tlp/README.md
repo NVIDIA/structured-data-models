@@ -28,7 +28,7 @@ python storm_outages.py
 
 ## Options
 
-- `--k`: Context size; repeat to run several (default: `4` to `8_192`).
+- `--k`: Context size; repeat to run several (default: `4` to `8192`).
 - `--seed`: Seed; repeat to run several (default: `0`, `1` and `2`).
 - `--batch-size`: Number of query rows [`KumoLabsTLP`](https://nvidia.github.io/structured-data-models/api/generated/sdm.models.KumoLabsTLP) predicts at once (default: `256`).
 - `--data`: Directory of the built dataset (default: `data`).

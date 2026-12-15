@@ -1,0 +1,84 @@
+{% macro chart(name, title, metrics, filters={}, setup="") -%}
+{% set rows = benchmark("offload_memory" if name == "offload" else name) %}
+{% set gpus = benchmark("gpus") %}
+{% autoescape true %}
+{% macro selectors(fields) -%}
+    {% for field in fields %}
+    <label>{{ field }}
+      <select name="{{ field }}">
+        {% for value in rows|map(attribute=field)|unique %}
+        {% if field == "GPU" %}
+        {% set gpu = gpus|selectattr("GPU", "equalto", value)|first %}
+        <option value="{{ value }}" data-capacity="{{ gpu['Capacity (GiB)'] }}"{% if value == "RTX PRO 6000" %} selected{% endif %}>{{ gpu.Name|replace("NVIDIA ", "") }}</option>
+        {% else %}
+        <option>{{ value }}</option>
+        {% endif %}
+        {% endfor %}
+      </select>
+    </label>
+    {% endfor %}
+{%- endmacro %}
+<figure class="benchmark" data-benchmark="{{ name }}" data-metric="{{ metrics[0] }}" aria-labelledby="{{ name }}-title">
+  <figcaption>
+    <div class="filters">
+      <div class="controls">
+        {% if name == "offload" %}
+        {{ selectors(["GPU", "Model"]) }}
+        {% else %}
+        {{ selectors(["Model", "GPU"]) }}
+        <label class="metric">Metric
+          <select name="metric">
+            {% for metric in metrics %}<option>{{ metric }}</option>{% endfor %}
+          </select>
+        </label>
+        {% endif %}
+      </div>
+      {% if filters %}
+      <div class="controls">
+        <label class="config">Baseline
+          <select name="Baseline"></select>
+        </label>
+        <label class="config">Compare
+          <select name="Compare"></select>
+        </label>
+        <label>X-axis
+          <select name="axis">
+            <option>Query rows</option>
+            <option>Context rows</option>
+            <option>Columns</option>
+          </select>
+        </label>
+        {% for field, default in filters.items() %}
+        <label>{{ field }}
+          <select name="{{ field }}">
+            {% for value in rows|map(attribute=field)|unique|map('int')|sort %}
+            <option value="{{ value }}"{% if value == default %} selected{% endif %}>{{ "{:,}".format(value) }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        {% endfor %}
+      </div>
+      {% endif %}
+    </div>
+    <div><strong id="{{ name }}-title">{{ title }}</strong><span class="setup">{{ setup }}</span></div>
+    <div class="views" role="group" aria-label="{{ title }} view">
+      <button type="button" aria-pressed="true" data-view="chart">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2v12h12 M4 10l3-4 3 2 4-6"/></svg>Chart
+      </button>
+      <button type="button" aria-pressed="false" data-view="table">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2" width="13" height="12" rx="1"/><path d="M2 6h12M2 10h12M6 6v8"/></svg>Table
+      </button>
+    </div>
+  </figcaption>
+  {% if name == "offload" %}
+  <div class="offload-key"><span>GPU</span><span>GPU with CPU offloading</span></div>
+  {% endif %}
+  <div class="plot" aria-label="{{ title }}"></div>
+  <div class="numbers" tabindex="0" role="region" aria-label="{{ title }} table" hidden></div>
+  <small class="chart-help"></small>
+  <small role="status"></small>
+  <noscript>Enable JavaScript to explore the chart.</noscript>
+  <script type="application/json" id="{{ name }}-data">{{ rows|tojson }}</script>
+</figure>
+{% endautoescape %}
+{%- endmacro %}

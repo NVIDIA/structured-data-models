@@ -101,7 +101,7 @@ def test_long_context_accumulation() -> None:
     # weighted values; each one must still count.
     with torch.inference_mode():
         q = torch.zeros(1, 1, 128, 64, device="cuda", dtype=torch.float16)
-        k = torch.randn(1, 1, 32768, 64, device="cuda", dtype=torch.float16)
+        k = torch.randn(1, 1, 32_768, 64, device="cuda", dtype=torch.float16)
         v = 1 + 0.1 * torch.randn_like(k)
         actual, expected = attention(q=q, k=k, v=v)
 
@@ -118,7 +118,7 @@ def test_few_rows_do_not_depend_on_their_call() -> None:
     # must get the same output whatever else is in such a call.
     with torch.inference_mode():
         q = torch.randn(1, 8, 20, 64, device="cuda", dtype=torch.float16)
-        k = torch.randn(1, 2, 30001, 64, device="cuda", dtype=torch.float16)
+        k = torch.randn(1, 2, 30_001, 64, device="cuda", dtype=torch.float16)
         k8, ks, v8, vs, _, _ = quantize(k=k, v=torch.randn_like(k))
 
         def attend(q: Tensor) -> Tensor:
