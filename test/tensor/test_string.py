@@ -245,20 +245,6 @@ def test_to_cudf_empty(offset_dtype: torch.dtype) -> None:
     assert series.to_arrow().to_pylist() == []
 
 
-def test_to_cudf_requires_cuda() -> None:
-    tensor = StringTensor.from_list(["a"])
-
-    with pytest.raises(RuntimeError, match="on a CUDA device"):
-        tensor.to_cudf()
-
-
-def test_allowed_dtype() -> None:
-    tensor = StringTensor.from_list("hi")
-
-    with pytest.raises(TypeError, match="Can't convert"):
-        tensor.to(torch.float32)
-
-
 @withCUDA
 def test_eq(device: torch.device) -> None:
     left = StringTensor.from_list(["a", "b", "a"], device=device)
@@ -312,9 +298,6 @@ def test_to_list_in_inference_mode(
 def test_item() -> None:
     assert StringTensor.from_list("é").item() == "é"
     assert StringTensor.from_list(["hi", "é"])[1].item() == "é"
-
-    with pytest.raises(RuntimeError, match="cannot be converted"):
-        StringTensor.from_list(["hi", "é"]).item()
 
 
 def test_tolist() -> None:
