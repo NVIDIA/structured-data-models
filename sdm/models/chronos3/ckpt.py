@@ -69,8 +69,8 @@ def remap_ckpt(ckpt: dict[str, Tensor]) -> dict[str, Tensor]:  # noqa: D103
             ]
             for side, key in (("query", "q"), ("key", "k")):
                 weight = ckpt[f"{attention}.{key}_norm.weight"][order]
-                out[f"{target}.attn.{side}_head_norm.weight"] = weight
-                out[f"{target}.attn.{side}_transform.inv_freq"] = speeds[
+                out[f"{target}.attn.{side}_transform.0.weight"] = weight
+                out[f"{target}.attn.{side}_transform.1.inv_freq"] = speeds[
                     int(block == "group") :: 2
                 ]
             # log(n) / log(ref) scaling with a learned gain per head:
