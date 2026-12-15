@@ -445,7 +445,7 @@ When a recipe contains stochastic processors, such as <a class="reference intern
 <p>Beyond stochastic processors, ensembling can also provide distinct in-context examples per estimator.
 By default, the leading dimension of higher-rank inputs is interpreted as the estimator dimension, which allows callers to customize the data seen by each estimator (<em>e.g.</em>, to scale to larger datasets):</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="n">num_estimators</span> <span class="o">=</span> <span class="mi">4</span>
-</span><span data-line="2"><span class="n">rows_per_estimator</span> <span class="o">=</span> <span class="mi">1_000</span>
+</span><span data-line="2"><span class="n">rows_per_estimator</span> <span class="o">=</span> <span class="mi">1000</span>
 </span><span data-line="3">
 </span><span data-line="4"><span class="n">row_index</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">randperm</span><span class="p">(</span><span class="n">x</span><span class="o">.</span><span class="n">size</span><span class="p">(</span><span class="mi">0</span><span class="p">),</span> <span class="n">device</span><span class="o">=</span><span class="n">x</span><span class="o">.</span><span class="n">device</span><span class="p">)</span>
 </span><span data-line="5"><span class="n">row_index</span> <span class="o">=</span> <span class="n">row_index</span><span class="p">[:</span><span class="n">num_estimators</span> <span class="o">*</span> <span class="n">rows_per_estimator</span><span class="p">]</span>
@@ -644,7 +644,7 @@ Given rows from <code class="docutils literal notranslate"><span class="pre">x_c
   </main>
 </div>
 
-      <script src="_static/documentation_options.js?v=0963ccdd"></script>
+      <script src="_static/documentation_options.js?v=cde1702e"></script>
       <script src="_static/doctools.js?v=fd6eb6e6"></script>
       <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
       <script src="_static/clipboard.min.js?v=a7894cd8"></script>
