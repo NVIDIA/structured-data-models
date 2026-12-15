@@ -24,7 +24,7 @@ from torch import Tensor
 from torch.nn import Linear, ModuleList, ReLU, RMSNorm, Sequential
 
 from sdm.models.timesfm3.block import TimesFM3TransformerBlock
-from sdm.nn import RotaryEmbedding
+from sdm.nn import Rotary, RotaryEmbedding
 
 
 class ICLBlock(torch.nn.Module):
@@ -40,9 +40,8 @@ class ICLBlock(torch.nn.Module):
         super().__init__()
         factory_kwargs: dict[str, Any] = {"device": device, "dtype": dtype}
 
-        rope = RotaryEmbedding(
+        self.rope = RotaryEmbedding(
             channels=channels // num_heads,
-            layout="split_half",
             theta=10_000,
             requires_grad=False,
             **factory_kwargs,
@@ -53,7 +52,7 @@ class ICLBlock(torch.nn.Module):
                 channels=channels,
                 num_heads=num_heads,
                 mlp=None,
-                rope=rope,
+                rotary=Rotary("split_half"),
                 **factory_kwargs,
             )
             for _ in range(num_layers)
@@ -91,10 +90,12 @@ class ICLBlock(torch.nn.Module):
             time_attn_mask = time_attn_mask.unsqueeze(-3)
             var_attn_mask = ~patch_mask.transpose(-2, -1)[..., None, None, :]
 
+        rotation = self.rope(x.size(-2))  # [N, 1, D // H // 2]
         for time_block, var_block in zip(self.time_blocks, self.var_blocks):
             x = time_block(
                 query=x,
                 attn_mask=time_attn_mask,
+                query_rotation=rotation,
                 is_causal=patch_mask is None,
                 batch_size_limit="auto",
                 out=None if torch.is_grad_enabled() else x,

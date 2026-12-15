@@ -73,10 +73,6 @@ def remap_ckpt(ckpt: dict[str, Tensor]) -> dict[str, Tensor]:  # noqa: D103
             out[target + f"attn.query_transform.{index + 1}.weight"] = ckpt[
                 attn + "per_dim_scale.per_dim_scale"
             ]
-            if side == "seq":
-                for name in ("query", "key"):
-                    out[target + f"attn.{name}_transform.0.inv_freq"] = (
-                        inv_freq
-                    )
 
+    out["icl_block.rope.inv_freq"] = inv_freq
     return out

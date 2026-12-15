@@ -11,7 +11,7 @@ from typing import Any
 import torch
 from torch.nn import Linear, ReLU, Sequential
 
-from sdm.nn import RMSNorm, RotaryEmbedding, TransformerBlock
+from sdm.nn import RMSNorm, Rotary, TransformerBlock
 
 
 class Chronos2TransformerBlock(TransformerBlock):
@@ -20,7 +20,7 @@ class Chronos2TransformerBlock(TransformerBlock):
         channels: int,
         num_heads: int,
         mlp: torch.nn.Module | None,
-        rope: RotaryEmbedding | None = None,
+        rotary: Rotary | None = None,
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:
@@ -31,8 +31,8 @@ class Chronos2TransformerBlock(TransformerBlock):
             num_query_heads=num_heads,
             query_norm=norm,
             key_value_norm=norm,
-            query_transform=rope,
-            key_transform=rope,
+            query_transform=rotary,
+            key_transform=rotary,
             mlp=mlp,
             scale=1.0,
             bias=False,
