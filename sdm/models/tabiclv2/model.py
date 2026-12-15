@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from typing import Any, ClassVar, cast
+from typing import Any, ClassVar, Literal, cast
 
 import torch
 from torch import Tensor
@@ -135,6 +135,7 @@ class TabICLv2(ICLModel):
     supports_multi_target: ClassVar[bool] = False
     supports_context_only_columns: ClassVar[bool] = False
     supports_related_tables: ClassVar[bool] = False
+    _supports_offload: ClassVar[bool] = True
     attention_groups: ClassVar[tuple[str, ...]] = ("icl", "row_embedding")
     supports_seqused: ClassVar[bool] = True
 
@@ -229,6 +230,7 @@ class TabICLv2(ICLModel):
         seqused_train: Tensor | None = None,  # [...]
         seqused_cols: Tensor | None = None,  # []
         batch_size_limit: int | None = None,
+        offload: Literal["cpu"] | None = None,
         **kwargs: Any,
     ) -> TableTensor:  # [..., R_query, num_classes or 999]
 
@@ -265,6 +267,7 @@ class TabICLv2(ICLModel):
                 seqused_train=seqused_train,
                 seqused_cols=seqused_cols,
                 batch_size_limit=batch_size_limit,
+                offload=offload,
             )
             return TableTensor(
                 columns={
@@ -286,6 +289,7 @@ class TabICLv2(ICLModel):
                 seqused_train=seqused_train,
                 seqused_cols=seqused_cols,
                 batch_size_limit=batch_size_limit,
+                offload=offload,
             )
         else:
             out = self._call_model(
@@ -297,6 +301,7 @@ class TabICLv2(ICLModel):
                 seqused_train=seqused_train,
                 seqused_cols=seqused_cols,
                 batch_size_limit=batch_size_limit,
+                offload=offload,
             )
         return TableTensor(
             columns={Stype.numerical: [str(i) for i in classes.tolist()]},
@@ -366,6 +371,7 @@ class _TabICLv2(torch.nn.Module):
         batch_size_limit: int | None = None,
         cache: Cache | None = None,
         num_classes: int | None = None,
+        offload: Literal["cpu"] | None = None,
     ) -> Tensor:  # [..., R_test, out_channels or num_classes]
         if not y.is_floating_point():
             assert num_classes is not None
@@ -403,6 +409,7 @@ class _TabICLv2(torch.nn.Module):
             y,
             num_classes=num_classes,
             cache=cache,
+            offload=offload,
             **row_kwargs,
         )
         return self.icl_block(

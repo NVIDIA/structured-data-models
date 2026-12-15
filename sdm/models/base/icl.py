@@ -4,7 +4,7 @@
 import abc
 import copy
 from collections.abc import Hashable, Iterable, Iterator, Mapping, Sequence
-from typing import Any, ClassVar, cast
+from typing import Any, ClassVar, Literal, cast
 
 import torch
 from torch import Tensor
@@ -81,6 +81,8 @@ class ICLModel(Model):
     #: Whether this model supports additional related context.
     supports_related_tables: ClassVar[bool]
 
+    _supports_offload: ClassVar[bool] = False
+
     attention_groups: ClassVar[tuple[str, ...]] = ()
 
     # The model of each task.
@@ -136,6 +138,7 @@ class ICLModel(Model):
         generator: torch.Generator | None = None,
         seqused_train: Tensor | None = None,  # [...]
         seqused_cols: Tensor | None = None,  # []
+        offload: Literal["cpu"] | None = None,
         **kwargs: Any,
     ) -> TableTensor:  # Recipe-defined output shape.
         r"""The in-context learning forward pass.
@@ -225,6 +228,19 @@ class ICLModel(Model):
                 ``num_estimators`` so their leading dimension keeps its
                 batch interpretation instead of being consumed as the
                 estimator dimension.
+            offload: Where to store the largest intermediate activations,
+                such as the per-cell embeddings of row embedding layers.
+                ``None`` stores them on the device of the inputs. ``"cpu"``
+                stores them in pinned host memory and streams them through
+                the device in chunks. This lowers peak device memory at the
+                cost of host-device transfers, which overlap with compute.
+                Offloading requires CUDA inputs, disabled gradients,
+                ``estimator_batch_size=1``, and no more target classes than
+                the model predicts natively.
+                Offloading also requires ``cuda-bindings``, which PyTorch's
+                CUDA wheels install on Linux with Python 3.14 or older.
+                See :ref:`cpu-offloading` for supported models and pinned
+                memory settings.
             kwargs: Additional keyword arguments passed to the model.
 
         Returns:
@@ -258,6 +274,7 @@ class ICLModel(Model):
         if seqused_cols is not None:
             kwargs["seqused_cols"] = seqused_cols.to(x_query.device)
 
+        self._validate_offload(offload, x_query.device)
         callbacks = () if callbacks is None else callbacks
         inputs = [x_context, y_context, x_query]
         for tables in (related_context_tables, related_query_tables):
@@ -338,15 +355,20 @@ class ICLModel(Model):
                 related_tables=related_query_tables,
             )
 
-        outs = self._forward_members(
-            contexts=contexts,
-            queries=queries,
-            estimator_batch_size=estimator_batch_size,
-            callbacks=callbacks,
-            requires_grad=requires_grad,
-            generator=generator,
-            **kwargs,
-        )
+        try:
+            outs = self._forward_members(
+                contexts=contexts,
+                queries=queries,
+                estimator_batch_size=estimator_batch_size,
+                callbacks=callbacks,
+                requires_grad=requires_grad,
+                generator=generator,
+                offload=offload,
+                **kwargs,
+            )
+        finally:
+            if offload == "cpu":
+                torch._C._host_emptyCache()
 
         # Regression: invert target before stacking estimator outputs.
         if contexts[0].y.numerical.size(-1) > 0:
@@ -376,6 +398,7 @@ class ICLModel(Model):
         generator: torch.Generator | None = None,
         seqused_train: Tensor | None = None,  # [...]
         seqused_cols: Tensor | None = None,  # []
+        offload: Literal["cpu"] | None = None,
         **kwargs: Any,
     ) -> None:
         r"""Fit and cache in-context examples.
@@ -426,9 +449,23 @@ class ICLModel(Model):
                 :meth:`predict` calls reuse the count and must pass ``x``
                 padded to the same number of columns. See :meth:`forward`
                 for the padding contract.
+            offload: Where to store the largest intermediate activations
+                while fitting, such as the per-cell embeddings of row
+                embedding layers. ``None`` stores them on the device of the
+                inputs. ``"cpu"`` stores them in pinned host memory and
+                streams them through the device in chunks. This lowers peak
+                device memory at the cost of host-device transfers, which
+                overlap with compute. :meth:`predict` does not offload.
+                Offloading requires CUDA inputs, ``estimator_batch_size=1``,
+                and no more target classes than the model predicts natively.
+                Offloading also requires ``cuda-bindings``, which PyTorch's
+                CUDA wheels install on Linux with Python 3.14 or older.
+                See :ref:`cpu-offloading` for supported models and pinned
+                memory settings.
             kwargs: Additional keyword arguments passed to the model. They
                 are cached and re-applied by :meth:`predict`.
         """
+        self._validate_offload(offload, x.device)
         if context_only_columns and not self.supports_context_only_columns:
             raise ValueError(
                 f"{self.__class__.__name__!r} does not support context-only "
@@ -505,56 +542,62 @@ class ICLModel(Model):
             kwargs=kwargs,
             num_batches=len(batches),
         )
-        for i, batch in enumerate(batches):
-            with inference_mode("no_grad"):
-                context = _stack_context(contexts[batch])
-                categorical_mask = _categorical_mask(contexts[batch])
-                batch_cache = Cache(
-                    x_schemas=tuple(
-                        context.x.schema for context in contexts[batch]
-                    ),
-                    y_schema=context.y.schema,
-                    related_tables_schema=context.related_tables.schema
-                    if context.related_tables is not None
-                    else None,
-                    classes=(
-                        context.y.categorical.categories[0]
-                        if context.y.categorical.size(-1) > 0
-                        else None
-                    ),
-                    class_values=class_values[batch],
-                    categorical_mask=categorical_mask,
-                )
-                self._forward(
-                    x_context=context.x,
-                    y_context=context.y,
-                    x_query=None,
-                    x_context_only=context.x_context_only,
-                    related_context_tables=context.related_tables,
-                    related_query_tables=None,
-                    cache=batch_cache,
-                    generator=generator,
-                    categorical_mask=categorical_mask,
-                    **kwargs,
-                )
-
-            if offload_cache:
-                # Keep class labels on GPU for compiled prediction.
-                classes = batch_cache.pop("classes")
-                try:  # Copy to pinned CPU memory:
-                    batch_cache = batch_cache._apply_tensor(
-                        lambda tensor: torch.ops.aten._to_copy.default(
-                            tensor,
-                            device="cpu",
-                            pin_memory=True,
-                            non_blocking=True,  # Required for `pin_memory`.
-                        )
+        try:
+            for i, batch in enumerate(batches):
+                with inference_mode("no_grad"):
+                    context = _stack_context(contexts[batch])
+                    categorical_mask = _categorical_mask(contexts[batch])
+                    batch_cache = Cache(
+                        x_schemas=tuple(
+                            context.x.schema for context in contexts[batch]
+                        ),
+                        y_schema=context.y.schema,
+                        related_tables_schema=context.related_tables.schema
+                        if context.related_tables is not None
+                        else None,
+                        classes=(
+                            context.y.categorical.categories[0]
+                            if context.y.categorical.size(-1) > 0
+                            else None
+                        ),
+                        class_values=class_values[batch],
+                        categorical_mask=categorical_mask,
                     )
-                finally:
-                    batch_cache["classes"] = classes
-                    torch.cuda.current_stream(x.device).synchronize()
+                    self._forward(
+                        x_context=context.x,
+                        y_context=context.y,
+                        x_query=None,
+                        x_context_only=context.x_context_only,
+                        related_context_tables=context.related_tables,
+                        related_query_tables=None,
+                        cache=batch_cache,
+                        generator=generator,
+                        categorical_mask=categorical_mask,
+                        offload=offload,
+                        **kwargs,
+                    )
 
-            cache[i] = batch_cache
+                if offload_cache:
+                    # Keep class labels on GPU for compiled prediction.
+                    classes = batch_cache.pop("classes")
+                    try:  # Copy to pinned CPU memory:
+                        batch_cache = batch_cache._apply_tensor(
+                            lambda tensor: torch.ops.aten._to_copy.default(
+                                tensor,
+                                device="cpu",
+                                pin_memory=True,
+                                # Required for `pin_memory`:
+                                non_blocking=True,
+                            )
+                        )
+                    finally:
+                        batch_cache["classes"] = classes
+                        torch.cuda.current_stream(x.device).synchronize()
+
+                cache[i] = batch_cache
+        finally:
+            if offload == "cpu":
+                torch._C._host_emptyCache()
 
         self._cache = cache.freeze()
 
@@ -771,9 +814,14 @@ class ICLModel(Model):
         generator: torch.Generator | None,
         *,
         categorical_mask: Tensor,
+        offload: Literal["cpu"] | None = None,
         **kwargs: Any,
     ) -> TableTensor:  # [..., R_query, *]
         r"""Run the model on preprocessed tables of one estimator batch.
+
+        :meth:`forward` calls this without a cache, :meth:`fit` records the
+        context into a cache, and :meth:`predict` replays that cache with
+        new queries.
 
         Tables carry shape ``[E, ..., R, D]`` when ``E > 1`` estimators run
         together and ``[..., R, D]`` otherwise. Column names and category
@@ -800,6 +848,10 @@ class ICLModel(Model):
                 numerical feature columns that were categorical before
                 preprocessing. Passed on recording, replaying and uncached
                 calls alike.
+            offload: Where to store the largest intermediate activations, as
+                in :meth:`forward` and :meth:`fit`. Always ``None`` for
+                models that do not support offloading and when replaying
+                a cache in :meth:`predict`.
             kwargs: Additional keyword arguments passed by the caller.
 
         Returns:
@@ -811,6 +863,22 @@ class ICLModel(Model):
         """
 
     # Helpers #################################################################
+
+    def _validate_offload(
+        self,
+        offload: Literal["cpu"] | None,
+        device: torch.device,
+    ) -> None:
+        if offload is None:
+            return
+        if not self._supports_offload:
+            raise ValueError(
+                f"{self.__class__.__name__!r} does not support 'offload'"
+            )
+        if device.type != "cuda":
+            raise ValueError(
+                f"'offload' requires inputs on a CUDA device (got {device})"
+            )
 
     def _forward_members(
         self,

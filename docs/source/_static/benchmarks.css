@@ -1,0 +1,180 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#cheat-sheet :is(th, td) { padding-inline: .625rem; }
+#cheat-sheet th { text-align: center; }
+#cheat-sheet abbr[title] { color: var(--sy-c-light); cursor: help; }
+
+:root {
+  --benchmark-default: #707070;
+  --benchmark-accent: #76B900;
+  --benchmark-accent-text: #497500;
+  --benchmark-ink: #263344;
+  --benchmark-muted: #536275;
+  --benchmark-grid: #dfe5eb;
+  --benchmark-hover: #fff;
+}
+
+.dark {
+  --benchmark-default: #b4b4b4;
+  --benchmark-accent-text: #a0dc41;
+  --benchmark-ink: #e4e8ef;
+  --benchmark-muted: #bbc5d3;
+  --benchmark-grid: #373d46;
+  --benchmark-hover: #1d232d;
+}
+
+figure.benchmark {
+  --inset: 1.125rem;
+  margin: 1.5rem 0;
+  padding: 0 var(--inset) .875rem;
+  border: 1px solid var(--sy-c-border);
+  border-radius: .65rem;
+  container-type: inline-size;
+  font-variant-numeric: tabular-nums;
+}
+
+.benchmark figcaption, .benchmark .controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .8rem;
+  align-items: center;
+  color: var(--sy-c-light);
+}
+
+.benchmark figcaption { justify-content: space-between; margin: 0 0 .75rem; }
+.benchmark figcaption strong {
+  display: block;
+  font-size: 1.075rem;
+  letter-spacing: -.02em;
+  margin-bottom: .15rem;
+}
+
+.benchmark .views {
+  display: flex;
+  padding: 2px;
+  border: 1px solid var(--sy-c-border);
+  border-radius: .45rem;
+}
+
+.benchmark .views button, .benchmark select {
+  cursor: pointer;
+  font-size: .83rem;
+  font-weight: 500;
+  line-height: 1.5;
+  border-radius: .3rem;
+  padding: .35rem .55rem;
+}
+
+.benchmark .views button {
+  display: flex;
+  align-items: center;
+  gap: .35rem;
+}
+
+.benchmark .views svg {
+  width: 14px;
+  height: 14px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.5;
+}
+
+.benchmark .views button:hover { background: var(--sy-c-surface); }
+.benchmark .views [aria-pressed="true"] { color: var(--accent-11); background: var(--accent-3); }
+.benchmark :focus-visible { outline: 2px solid var(--accent-9); }
+
+.benchmark .filters {
+  margin-inline: calc(-1 * var(--inset));
+  padding: .875rem var(--inset) 1rem;
+  flex-basis: calc(100% + 2 * var(--inset));
+  background: var(--sy-c-surface);
+  border-bottom: 1px solid var(--sy-c-border);
+  border-radius: .65rem .65rem 0 0;
+}
+.benchmark .controls + .controls { margin-top: .8rem; }
+.benchmark label { flex: 1; min-width: 0; font-weight: 500; font-size: .775rem; }
+.benchmark[data-benchmark="offload"] label:first-child { flex-grow: 1.15; }
+.benchmark label.config { flex: 1.35; min-width: min(9.5rem, 100%); }
+.benchmark label:has([name="Model"]) { min-width: min(12rem, 100%); }
+.benchmark .metric { min-width: min(11rem, 100%); }
+.benchmark label:has([name="axis"]) { min-width: min(8rem, 100%); }
+.benchmark label:has([name="GPU"]) { min-width: min(21rem, 100%); }
+.benchmark select {
+  display: block;
+  width: 100%;
+  margin-top: .25rem;
+  color: var(--sy-c-text);
+  background-color: var(--sy-c-background);
+  border: 1px solid var(--sy-c-border);
+}
+.benchmark select:disabled { opacity: .5; cursor: default; }
+.benchmark :is(.setup, small) { font-size: .8rem; }
+.benchmark small { display: block; color: var(--sy-c-light); }
+.benchmark .numbers { overflow: auto; max-height: 25rem; }
+.benchmark .numbers thead { position: sticky; top: 0; z-index: 1; background: var(--sy-c-background); }
+.benchmark .numbers th:first-child { position: sticky; left: 0; background: var(--sy-c-background); }
+.benchmark .numbers caption { text-align: left; }
+.benchmark table { margin: .65rem 0; }
+.benchmark :is(td, th) { padding: .5rem; text-align: right; border-bottom: 1px solid var(--sy-c-divider); }
+.benchmark th:first-child { text-align: left; }
+
+.benchmark .offload-key {
+  display: flex;
+  gap: .4rem 1rem;
+  flex-wrap: wrap;
+  font-size: .82rem;
+  font-weight: 500;
+}
+.benchmark .offload-key span::before {
+  content: "";
+  display: inline-block;
+  width: .68rem;
+  height: .68rem;
+  background: var(--benchmark-default);
+  margin-right: .425rem;
+  border-radius: 2px;
+}
+.benchmark .offload-key span + span::before {
+  background: var(--benchmark-accent);
+  box-shadow: inset 0 0 0 1px var(--benchmark-accent-text);
+  border-radius: 50%;
+}
+.benchmark .offload-key:has(+ .plot[hidden]),
+.benchmark .plot[hidden] ~ .chart-help,
+.benchmark [hidden] { display: none; }
+
+@container (max-width: 44rem) {
+  .benchmark[data-benchmark="offload"] label:has([name="GPU"]) { flex-basis: 100%; }
+  .benchmark label.config { flex: 1 0 calc(50% - .4rem); }
+}
+
+@container (max-width: 32rem) {
+  .benchmark .controls { gap: .5rem; }
+  .benchmark label.config { min-width: min(9rem, 100%); }
+  .benchmark .metric,
+  .benchmark label:has([name="axis"]) { flex: 1 0 100%; }
+  .benchmark figcaption { gap: .5rem; }
+  .benchmark .views { margin-top: .25rem; }
+}
+
+@container (max-width: 21rem) {
+  .benchmark .offload-key { font-size: .775rem; column-gap: .65rem; }
+  .benchmark[data-benchmark="offload"] :is(td, th) { padding: .375rem .15rem; font-size: .8rem; }
+  .benchmark select[name="GPU"] {
+    appearance: base-select;
+    display: flex;
+    align-items: center;
+    font-size: .8rem;
+    padding-inline: .25rem;
+    white-space: normal;
+    text-wrap: balance;
+    text-overflow: ellipsis;
+  }
+}
+
+@media (max-width: 36rem) {
+  figure.benchmark { --inset: .7rem; }
+}
