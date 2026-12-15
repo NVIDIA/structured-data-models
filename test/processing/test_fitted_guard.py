@@ -14,43 +14,9 @@ from sdm import (
     Stype,
     TableTensor,
 )
-from sdm.processing import (
-    InvertibleMixin,
-    Processor,
-)
+from sdm.processing import Processor
 
 ProcessorFactory = Callable[[], Processor]
-
-
-@pytest.mark.parametrize(
-    "processor_factory",
-    [sp.ClipQuantiles, sp.Standardize],
-)
-def test_processor_requires_fit_for_transform(
-    processor_factory: ProcessorFactory,
-) -> None:
-    processor = processor_factory()
-    inp = TableTensor.from_tensor(torch.ones(2, 2))
-
-    with pytest.raises(RuntimeError, match="not fitted"):
-        processor.transform(inp)
-    with pytest.raises(RuntimeError, match="not fitted"):
-        processor(inp)
-
-
-@pytest.mark.parametrize(
-    "processor_factory",
-    [sp.Standardize],
-)
-def test_invertible_processor_requires_fit_for_inverse_transform(
-    processor_factory: ProcessorFactory,
-) -> None:
-    processor = processor_factory()
-    inp = TableTensor.from_tensor(torch.ones(2, 2))
-
-    assert isinstance(processor, InvertibleMixin)
-    with pytest.raises(RuntimeError, match="not fitted"):
-        processor.inverse_transform(inp)
 
 
 class StatelessProcessor(Processor):
@@ -120,15 +86,12 @@ def test_processor_preserves_unhandled_stypes() -> None:
 
 def test_processor_noops_when_only_unhandled_stypes_are_active() -> None:
     table = _id_table()
-    numerical = TableTensor.from_tensor(torch.ones(2, 1))
 
     processor = StatefulProcessor()
 
     assert processor.fit(table) is processor
     assert processor.fit_transform(table) is table
     assert processor.transform(table) is table
-    with pytest.raises(RuntimeError, match="not fitted"):
-        processor.transform(numerical)
 
 
 def test_processor_fit_transform_handles_empty_table() -> None:

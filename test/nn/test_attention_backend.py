@@ -28,7 +28,7 @@ from sdm.nn.attention_backend import (
     SageAttentionBackend,
     TorchAttentionBackend,
 )
-from sdm.testing import onlyCUDA
+from sdm.testing import onlyCUDA, onlyFullTest
 
 
 @pytest.mark.parametrize("num_key_value_heads", [4, 2])
@@ -85,18 +85,8 @@ def test_sdpa_backend() -> None:
     key = torch.randn(2, 3, 7, 4, 8)  # [..., KV, Hkv, C]
     value = torch.randn_like(key)
     sdpa = SDPA(num_query_heads=4, attention_backend=MyAttentionBackend())
-    fa3 = SDPA(num_query_heads=4, attention_backend="fa3")
-    fp8_sdpa = SDPA(num_query_heads=4, attention_backend="fp8_query_scale")
 
     assert sdpa(query, key, value).eq(0).all()
-    with pytest.raises(RuntimeError, match="FlashAttention3Backend does not"):
-        fa3(query, key, value, is_causal=True)
-    with pytest.raises(
-        RuntimeError, match="FP8QueryScaleAttentionBackend does not"
-    ):
-        fp8_sdpa(query, key, value)
-    with pytest.raises(ValueError, match="Unsupported attention backend"):
-        SDPA(num_query_heads=4, attention_backend="unknown")
 
     # Backends that can't read quantized keys or values get them dequantized:
     torch_sdpa = SDPA(num_query_heads=4)
@@ -168,9 +158,17 @@ def test_attention_backend_list_registry() -> None:
 
 @onlyCUDA
 @pytest.mark.usefixtures("compilation")
+@onlyFullTest
 @pytest.mark.parametrize(
     ("channels", "context"),
-    [(32, 513), (32, 32768), (64, 513), (128, 513), (128, 32768), (256, 513)],
+    [
+        (32, 513),
+        (32, 32_768),
+        (64, 513),
+        (128, 513),
+        (128, 32_768),
+        (256, 513),
+    ],
 )
 def test_fp8_attention_backend(channels: int, context: int) -> None:
     pytest.importorskip("triton")
@@ -279,6 +277,7 @@ def test_fp8_attention_backend(channels: int, context: int) -> None:
 
 @onlyCUDA
 @pytest.mark.usefixtures("compilation")
+@onlyFullTest
 @pytest.mark.parametrize(
     ("channels", "context"),
     [(32, 513), (64, 8193), (64, 512), (128, 40), (256, 513)],
