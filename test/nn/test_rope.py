@@ -7,7 +7,7 @@ from typing import Literal
 import pytest
 import torch
 
-from sdm.nn import RotaryEmbedding
+from sdm.nn import RotaryEmbedding, Rotation
 from sdm.testing import withCUDA
 
 
@@ -86,3 +86,74 @@ def test_partial_rope(
     assert torch.equal(output[..., 4:], x[..., 4:])
     expected_prefix = reference(x[..., :4])
     torch.testing.assert_close(output[..., :4], expected_prefix)
+
+
+@withCUDA
+def test_rope_inv_freq_and_rotation(device: torch.device) -> None:
+    ladder = 1.0 / (10_000 ** (torch.arange(0, 8, 2, device=device) / 8))
+    module = RotaryEmbedding(
+        channels=8,
+        layout="split_half",
+        inv_freq=ladder[1::2],
+        device=device,
+    )
+    assert module.rotary_channels == 4
+    x = torch.randn(2, 5, 3, 8, device=device)
+    pos = torch.randint(0, 10, (2, 5), device=device)
+
+    # Explicit inverse frequencies rotate the leading channel pairs:
+    out = module(x, pos=pos)
+    assert torch.equal(out[..., 4:], x[..., 4:])
+    angle = pos[..., None].float() * ladder[1::2]  # [2, 5, 2]
+    cos, sin = angle.cos()[..., None, :], angle.sin()[..., None, :]
+    x1, x2 = x[..., :2], x[..., 2:4]
+    expected = torch.cat([x1 * cos - x2 * sin, x2 * cos + x1 * sin], -1)
+    torch.testing.assert_close(out[..., :4], expected)
+
+    # Rotations replace positions, also with per-head angles:
+    rotation = Rotation.from_angle(angle[..., None, :])
+    torch.testing.assert_close(module(x, pos=rotation), out)
+    per_head = Rotation.from_angle(torch.randn(2, 5, 3, 2, device=device))
+    for h in range(3):
+        torch.testing.assert_close(
+            module(x, pos=per_head)[..., h, :],
+            module(
+                x[..., h : h + 1, :],
+                pos=Rotation(*(t[..., h : h + 1, :] for t in per_head)),
+            )[..., 0, :],
+        )
+
+    # Missing head dimensions and transposed positions are not broadcast:
+    with pytest.raises(ValueError, match="Expected a rotation"):
+        module(x, pos=Rotation(*(t[..., 0, :] for t in per_head)))
+    with pytest.raises(ValueError, match="Expected a rotation"):
+        module(x, pos=Rotation.from_angle(torch.randn(2, 5, 3, 4)))
+    with pytest.raises(ValueError, match="Expected positions"):
+        module(x, pos=pos.T)
+    with pytest.raises(ValueError, match="Expected a rotation"):
+        module(x, pos=Rotation(cos=rotation.cos, sin=per_head.sin))
+
+
+@withCUDA
+def test_rope_rounding(device: torch.device) -> None:
+    module = RotaryEmbedding(channels=8, layout="split_half", device=device)
+    x = torch.randn(2, 5, 3, 8, device=device)
+    pos = torch.randint(0, 100, (2, 5), device=device)
+    rotation = module.rotation(pos)
+    cos, sin = rotation
+    x1, x2 = x.split(4, dim=-1)
+
+    # Positions keep the rounding of `x1 * cos - x2 * sin`, rotations use
+    # fused multiply-adds:
+    expected = torch.cat([x1 * cos - x2 * sin, x2 * cos + x1 * sin], -1)
+    torch.testing.assert_close(module(x, pos=pos), expected, rtol=0, atol=0)
+    expected = torch.cat(
+        [
+            torch.addcmul(x1 * cos, x2, sin, value=-1),
+            torch.addcmul(x2 * cos, x1, sin),
+        ],
+        dim=-1,
+    )
+    torch.testing.assert_close(
+        module(x, pos=rotation), expected, rtol=0, atol=0
+    )

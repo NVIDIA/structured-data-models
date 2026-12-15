@@ -69,7 +69,10 @@ def remap_ckpt(ckpt: dict[str, Tensor]) -> dict[str, Tensor]:  # noqa: D103
             ]
             for side, key in (("query", "q"), ("key", "k")):
                 weight = ckpt[f"{attention}.{key}_norm.weight"][order]
-                out[f"{target}.attn.{side}_transform.weight"] = weight
+                out[f"{target}.attn.{side}_head_norm.weight"] = weight
+                out[f"{target}.attn.{side}_transform.inv_freq"] = speeds[
+                    int(block == "group") :: 2
+                ]
             # log(n) / log(ref) scaling with a learned gain per head:
             out[f"{target}.attn.query_scaling.head_scale"] = ckpt[
                 f"{attention}.logn_gain"
@@ -78,12 +81,12 @@ def remap_ckpt(ckpt: dict[str, Tensor]) -> dict[str, Tensor]:  # noqa: D103
         out[f"icl_block.series_phases.{layer}.signal"] = ckpt[
             f"{prefix}.1.series_rope.signal"
         ]
-        out[f"icl_block.series_phases.{layer}.speeds"] = speeds[1::2]
         target = f"icl_block.group_blocks.{layer}"
         out[f"{target}.mlp.0.weight"] = ckpt[f"{prefix}.2.layer_norm.weight"]
         out[f"{target}.mlp.1.weight"] = ckpt[f"{prefix}.2.mlp.wi.weight"]
         out[f"{target}.mlp.3.weight"] = ckpt[f"{prefix}.2.mlp.wo.weight"]
 
-    out["icl_block.speeds"] = speeds[0::2]
+    out["icl_block.time_rope.inv_freq"] = speeds[0::2]
+    out["icl_block.group_rope.inv_freq"] = speeds[1::2]
     out["head.increments"] = _quantile_increments().to(device)
     return out
