@@ -14,7 +14,7 @@ import torch.nn.functional as F
 from torch import Tensor
 from torch.nn import Linear, Sequential, Sigmoid
 
-from sdm.nn import RMSNorm, Rotary, SwiGLU, TransformerBlock
+from sdm.nn import PlanarRotation, RMSNorm, SwiGLU, TransformerBlock
 
 
 class MonotoneQuantiles(torch.nn.Module):
@@ -62,7 +62,7 @@ class TimestralTransformerBlock(TransformerBlock):
         channels: int,
         num_heads: int,
         hidden_channels: int | None,
-        rotary: Rotary | None = None,
+        rotary: PlanarRotation | None = None,
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:

@@ -22,10 +22,9 @@ from sdm.cache import (
 from sdm.nn import (
     SDPA,
     Attention,
+    PlanarRotation,
     QASSMax,
-    Rotary,
     RotaryEmbedding,
-    Rotation,
     SoftplusScale,
     TransformerBlock,
 )
@@ -38,17 +37,17 @@ from sdm.nn.attention_backend import (
 from sdm.testing import onlyCUDA, withCUDA
 
 
-def _rotation(angle: torch.Tensor) -> Rotation:
-    return Rotation(cos=angle.cos(), sin=angle.sin())
+def _rotation(angle: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    return (angle.cos(), angle.sin())
 
 
 class _Rotate(torch.nn.Module):
-    def __init__(self, rotation: Rotation) -> None:
+    def __init__(self, rotation: tuple[torch.Tensor, torch.Tensor]) -> None:
         super().__init__()
         self.rotation = rotation
 
     def forward(self, x: Tensor) -> Tensor:
-        return Rotary("split_half")(x, rotation=self.rotation)
+        return PlanarRotation("split_half")(x, rotation=self.rotation)
 
 
 def reference_sdpa(
@@ -91,7 +90,7 @@ def test_attention_transforms(device: torch.device) -> None:
 
 @withCUDA
 def test_attention_rotation(device: torch.device) -> None:
-    rotary = Rotary("split_half")
+    rotary = PlanarRotation("split_half")
     module = Attention(
         channels=8,
         num_query_heads=2,
@@ -125,14 +124,14 @@ def test_attention_rotation(device: torch.device) -> None:
     per_head = _rotation(torch.randn(2, 5, 2, 2, device=device))
     expected = module(query, query_rotation=per_head, key_rotation=per_head)
     assert torch.allclose(module(query, query_rotation=per_head), expected)
-    shared = Rotation(*(t[..., :1, :] for t in per_head))
+    shared = tuple(t[..., :1, :] for t in per_head)
     assert not torch.allclose(module(query, query_rotation=shared), expected)
 
     # A missing head dimension is not broadcast over another axis:
     with pytest.raises(ValueError, match="Expected a rotation"):
         module(
             query,
-            query_rotation=Rotation(*(t[..., 0, :] for t in per_head)),
+            query_rotation=tuple(t[..., 0, :] for t in per_head),
         )
 
 
@@ -790,8 +789,8 @@ def test_transformer_block_chunked_rotation() -> None:
         channels=8,
         num_query_heads=2,
         mlp=None,
-        query_transform=Rotary("split_half"),
-        key_transform=Rotary("split_half"),
+        query_transform=PlanarRotation("split_half"),
+        key_transform=PlanarRotation("split_half"),
     )
     torch.nn.init.normal_(module.attn.out_lin.weight)
     query = torch.randn(5, 3, 8)
@@ -813,7 +812,7 @@ def test_transformer_block_chunked_rotation() -> None:
         out = module(query, query_rotation=rotation, batch_size_limit=3)
     assert torch.allclose(out, expected, atol=1e-6)
     query = query[0]
-    rotation = Rotation(*(t[0] for t in rotation))
+    rotation = tuple(t[0] for t in rotation)
 
     # Chunking validates rotations before flattening batch dimensions:
     with (
@@ -822,7 +821,7 @@ def test_transformer_block_chunked_rotation() -> None:
     ):
         module(
             query,
-            query_rotation=Rotation(*(t[..., 0, :] for t in rotation)),
+            query_rotation=tuple(t[..., 0, :] for t in rotation),
             batch_size_limit=2,
         )
 

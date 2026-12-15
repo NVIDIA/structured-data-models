@@ -7,7 +7,7 @@ from collections.abc import Callable
 import pytest
 import torch
 
-from sdm.nn import RMSNorm, Rotary, RotaryEmbedding
+from sdm.nn import PlanarRotation, RMSNorm, RotaryEmbedding
 from sdm.testing import withCUDA
 
 
@@ -107,7 +107,7 @@ def test_rms_norm_rotation(
         channels=int(channels * partial_rotary_factor),
         device=device,
     )
-    rotary = Rotary("split_half")
+    rotary = PlanarRotation("split_half")
     norm = RMSNorm(channels, eps=1e-6, elementwise_affine=False, device=device)
     x = torch.randn(2, 17, 3, channels, device=device, dtype=dtype)
     autocast_dtype = dtype if dtype != torch.float32 else torch.float16
@@ -126,7 +126,7 @@ def test_rms_norm_rotation(
 @withCUDA
 def test_rms_norm_rotation_grad(device: torch.device) -> None:
     rope = RotaryEmbedding(channels=32, device=device)
-    rotary = Rotary("split_half")
+    rotary = PlanarRotation("split_half")
     norm = RMSNorm(32, eps=1e-6, device=device)
     x = torch.randn(2, 5, 3, 32, device=device, requires_grad=True)
 
@@ -150,7 +150,7 @@ def test_rms_norm_rotation_empty(device: torch.device) -> None:
 
     with torch.inference_mode(), torch.autocast(device.type):
         actual = norm(x, rotation=rotation)
-        expected = norm(Rotary("split_half")(x, rotation=rotation))
+        expected = norm(PlanarRotation("split_half")(x, rotation=rotation))
 
     torch.testing.assert_close(actual, expected, rtol=0, atol=0)
 
