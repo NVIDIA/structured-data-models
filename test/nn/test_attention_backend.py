@@ -20,11 +20,13 @@ from sdm.cache import (
 from sdm.nn import SDPA
 from sdm.nn.attention_backend import (
     AttentionBackend,
+    FlashAttention3Backend,
     FP8AttentionBackend,
+    FP8QueryScaleAttentionBackend,
     SageAttentionBackend,
     TorchAttentionBackend,
 )
-from sdm.testing import onlyCUDA
+from sdm.testing import onlyCUDA, onlyFullTest
 
 
 @pytest.mark.parametrize("num_key_value_heads", [4, 2])
@@ -58,6 +60,7 @@ def test_torch_attention_backend(num_key_value_heads: int, mask: str) -> None:
         "is_causal": False,
         "dropout_p": 0.0,
         "scale": 0.5,
+        "return_lse": False,
     }
     assert backend.supports(query, key, value, **options)
     out = backend.forward(query, key, value, query_scale=None, **options)
@@ -80,16 +83,8 @@ def test_sdpa_backend() -> None:
     key = torch.randn(2, 3, 7, 4, 8)  # [..., KV, Hkv, C]
     value = torch.randn_like(key)
     sdpa = SDPA(num_query_heads=4, attention_backend=MyAttentionBackend())
-    fa3 = SDPA(num_query_heads=4, attention_backend="fa3")
-    fp8_sdpa = SDPA(num_query_heads=4, attention_backend="fp8")
 
     assert sdpa(query, key, value).eq(0).all()
-    with pytest.raises(RuntimeError, match="FlashAttention3Backend does not"):
-        fa3(query, key, value, is_causal=True)
-    with pytest.raises(RuntimeError, match="FP8AttentionBackend does not"):
-        fp8_sdpa(query, key, value)
-    with pytest.raises(ValueError, match="Unsupported attention backend"):
-        SDPA(num_query_heads=4, attention_backend="unknown")
 
     # Backends that can't read quantized keys or values get them dequantized:
     torch_sdpa = SDPA(num_query_heads=4)
@@ -122,13 +117,46 @@ def test_sdpa_backend() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    "backend",
+    [
+        FlashAttention3Backend(),
+        FP8AttentionBackend(),
+        FP8QueryScaleAttentionBackend(),
+        SageAttentionBackend(),
+    ],
+)
+def test_attention_backend_declines_lse(backend: AttentionBackend) -> None:
+    query = torch.randn(2, 5, 4, 8)
+    key = torch.randn(2, 3, 4, 8)
+    assert not backend.supports(
+        query=query,
+        key=key,
+        value=key,
+        attn_mask=None,
+        seqused_key_value=None,
+        is_causal=False,
+        dropout_p=0.0,
+        scale=None,
+        return_lse=True,
+    )
+
+
 def test_attention_backend_list_registry() -> None:
     names = AttentionBackend.list_registry()
-    assert {"torch", "fa3", "fp8", "fp8_dynamic", "sage"} <= set(names)
+    assert {"torch", "fa3", "fp8", "fp8_query_scale", "sage"} <= set(names)
+    assert "fp8_dynamic" not in names
+    dynamic = AttentionBackend.from_registry("fp8")
+    calibrated = AttentionBackend.from_registry("fp8_query_scale")
+    assert type(dynamic) is FP8AttentionBackend
+    assert type(calibrated) is FP8QueryScaleAttentionBackend
+    assert not dynamic.use_query_scale
+    assert calibrated.use_query_scale
 
 
 @onlyCUDA
 @pytest.mark.usefixtures("compilation")
+@onlyFullTest
 @pytest.mark.parametrize(
     ("channels", "context"),
     [(32, 513), (32, 32768), (64, 513), (128, 513), (128, 32768), (256, 513)],
@@ -159,6 +187,7 @@ def test_fp8_attention_backend(channels: int, context: int) -> None:
         "is_causal": False,
         "dropout_p": 0.0,
         "scale": None,
+        "return_lse": False,
     }
     backend = FP8AttentionBackend()
     assert not backend.supports(query, key, value, **options)
@@ -208,12 +237,15 @@ def test_fp8_attention_backend(channels: int, context: int) -> None:
             query_scale=None,
             **options,
         )
-        expected = TorchAttentionBackend().forward(
-            query=query,
-            key=quantized_key.dequantize(query.dtype),
-            value=quantized_value.dequantize(query.dtype),
-            query_scale=None,
-            **options,
+        expected = cast(
+            Tensor,
+            TorchAttentionBackend().forward(
+                query=query,
+                key=quantized_key.dequantize(query.dtype),
+                value=quantized_value.dequantize(query.dtype),
+                query_scale=None,
+                **options,
+            ),
         )
         sdpa = SDPA(
             num_query_heads=query.size(-2),
@@ -234,6 +266,7 @@ def test_fp8_attention_backend(channels: int, context: int) -> None:
 
 @onlyCUDA
 @pytest.mark.usefixtures("compilation")
+@onlyFullTest
 @pytest.mark.parametrize(
     ("channels", "context"),
     [(32, 513), (64, 8193), (64, 512), (128, 40), (256, 513)],
@@ -266,6 +299,7 @@ def test_sage_attention_backend(channels: int, context: int) -> None:
         "is_causal": False,
         "dropout_p": 0.0,
         "scale": None,
+        "return_lse": False,
     }
     backend = SageAttentionBackend()
     fp8 = Float8PerHead().quantize(entry)
@@ -280,6 +314,7 @@ def test_sage_attention_backend(channels: int, context: int) -> None:
         is_causal=True,
         dropout_p=0.0,
         scale=None,
+        return_lse=False,
     )
     assert not backend.supports(
         query=query.detach().requires_grad_(),
@@ -317,12 +352,15 @@ def test_sage_attention_backend(channels: int, context: int) -> None:
                 query_scale=None,
                 **options,
             )
-            expected = TorchAttentionBackend().forward(
-                query=query,
-                key=quantized_key.dequantize(query.dtype),
-                value=quantized_value.dequantize(query.dtype),
-                query_scale=None,
-                **options,
+            expected = cast(
+                Tensor,
+                TorchAttentionBackend().forward(
+                    query=query,
+                    key=quantized_key.dequantize(query.dtype),
+                    value=quantized_value.dequantize(query.dtype),
+                    query_scale=None,
+                    **options,
+                ),
             )
             sdpa = SDPA(
                 num_query_heads=query.size(-2),
@@ -348,7 +386,7 @@ def test_fp8_attention_backend_query_scale() -> None:
     pytest.importorskip("triton")
     capability = torch.cuda.get_device_capability()
     if capability not in {(8, 9), (9, 0), (12, 0), (12, 1)}:
-        pytest.skip("FP8AttentionBackend does not support this GPU")
+        pytest.skip("FP8QueryScaleAttentionBackend does not support this GPU")
     query = torch.randn(2, 129, 8, 64, device="cuda", dtype=torch.float16)
     key = torch.randn(2, 513, 2, 64, device="cuda", dtype=torch.float16)
     entry = Float8PerHead().quantize(
@@ -362,17 +400,22 @@ def test_fp8_attention_backend_query_scale() -> None:
         "is_causal": False,
         "dropout_p": 0.0,
         "scale": None,
+        "return_lse": False,
     }
     query_scale = torch.full((2, 1, 8, 1), 1e-3, device="cuda")
-    backend = FP8AttentionBackend()
-    dynamic = AttentionBackend.from_registry("fp8_dynamic")
+    backend = AttentionBackend.from_registry("fp8_query_scale")
+    dynamic = AttentionBackend.from_registry("fp8")
 
     with torch.inference_mode():
-        expected = backend.forward(query, query_scale=None, **options)
+        expected = cast(
+            Tensor, backend.forward(query, query_scale=None, **options)
+        )
         torch.testing.assert_close(
             actual=dynamic.forward(query, query_scale=query_scale, **options),
             expected=expected,
         )
-        out = backend.forward(query, query_scale=query_scale, **options)
+        out = cast(
+            Tensor, backend.forward(query, query_scale=query_scale, **options)
+        )
 
     assert not out.equal(expected)

@@ -6,7 +6,7 @@
 
 ```bash
 # The Muon optimizer requires PyTorch >=2.9.
-pip install -e ".[prior]" "torch>=2.9"
+pip install -e . "torch>=2.9" scikit-learn
 export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
 export TORCHINDUCTOR_CACHE_DIR=/tmp/sdm-inductor-cache
 export PYTORCH_ALLOC_CONF=expandable_segments:True

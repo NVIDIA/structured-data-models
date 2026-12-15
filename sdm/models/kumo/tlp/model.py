@@ -5,10 +5,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from typing import Any, ClassVar, cast
 
 import numpy as np
+import pyarrow as pa
+import pyarrow.compute as pc
 import torch
 from safetensors.torch import load_file
 from torch import Tensor
@@ -90,6 +92,10 @@ class KumoLabsTLP(ICLModel):
     Both models are fine-tuned on classification tasks where semantic context
     is provided alongside the tabular data.
 
+    Text feature columns describe their query row, such as an event it belongs
+    to, and are read as that row's description. Their values in context rows
+    are not used. Several text columns are joined into one description.
+
     Args:
         pretrained: Whether to load the pretrained checkpoint.
         device: The device for model parameters. If ``None``, uses PyTorch's
@@ -102,12 +108,10 @@ class KumoLabsTLP(ICLModel):
             means, by column name. (default: ``None``)
         class_descriptions (Mapping[str, str] | None): What each class of the
             target means, by class. (default: ``None``)
-        query_descriptions (Sequence[str | None] | None): Text about each
-            query row, such as an event it belongs to. (default: ``None``)
     """
 
     supported_feature_stypes: ClassVar[frozenset[Stype]] = frozenset(
-        {Stype.numerical, Stype.categorical}
+        {Stype.numerical, Stype.categorical, Stype.text}
     )
     supported_target_stypes: ClassVar[frozenset[Stype]] = frozenset(
         {Stype.categorical}
@@ -261,7 +265,6 @@ class KumoLabsTLP(ICLModel):
         description: str | None = None,
         column_descriptions: Mapping[str, str] | None = None,
         class_descriptions: dict[str, str] | None = None,
-        query_descriptions: Sequence[str | None] | None = None,
         **kwargs: Any,
     ) -> TableTensor:  # [R_query, num_classes]
         if cache is not None and cache.is_replaying:
@@ -269,6 +272,7 @@ class KumoLabsTLP(ICLModel):
         else:
             assert x_context is not None
             assert y_context is not None
+            x_context = x_context.drop_stypes(Stype.text)
             prompt = self._prepare_prompt(
                 x_context,
                 y_context,
@@ -295,6 +299,16 @@ class KumoLabsTLP(ICLModel):
                     ),
                 )
         assert x_query is not None
+
+        query_descriptions: list[str | None] = [None] * x_query.size(0)
+        if len(x_query.text_columns) > 0:
+            text = x_query.select_stypes(Stype.text).to_arrow()
+            query_descriptions = pc.binary_join_element_wise(  # type: ignore
+                *text.columns,
+                pa.scalar(" ", text.column(0).type),
+                null_handling="replace",
+            ).to_pylist()
+            x_query = x_query.drop_stypes(Stype.text)
 
         # The views' hidden states of query rows, read at the class head:
         with _captured_inputs(self._table_verdict_layer) as verdict:
@@ -326,8 +340,6 @@ class KumoLabsTLP(ICLModel):
             context=prompt["context"],
             columns=[c["name"] for c in summary["columns"][:-1]],
         )
-        if query_descriptions is None:
-            query_descriptions = [None] * len(rows)
         suffixes = [
             _PROMPT_SUFFIX_TEMPLATE.encode(
                 self.lm.embed,

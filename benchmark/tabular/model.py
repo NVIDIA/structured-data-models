@@ -39,7 +39,6 @@ from benchmark.tabular.finetune import (
     kumo_small_binary_epochs,
 )
 from benchmark.tabular.fp8 import (
-    KV_CACHE_FORMATS,
     MIN_CONTEXT_ROWS,
     set_attention_backend,
     use_8bit_attention,
@@ -267,7 +266,6 @@ class SDMModel(AbstractTorchModel, abc.ABC):
                     num_estimators=num_estimators,
                     estimator_batch_size=self._estimator_batch_size(x_context),
                     generator=generator,
-                    kv_cache_format=KV_CACHE_FORMATS.get(self._backend),
                 )
             return
 
@@ -470,13 +468,10 @@ class SDMTabICLv2Model(SDMModel):
         device: torch.device,
         compile: bool = False,
     ) -> sdm.models.TabICLv2:
-        return sdm.models.TabICLv2(
-            task=task,
-            device=device,
-            compilation_config=sdm.models.CompilationConfig()
-            if compile
-            else None,
-        )
+        model = sdm.models.TabICLv2(task=task, device=device)
+        if compile:
+            model.compile()
+        return model
 
 
 def _load_kumo_network(
@@ -536,15 +531,14 @@ class SDMKumoTabularModel(SDMModel):
             size=cls.size,
             pretrained=False,
             device="meta",
-            compilation_config=sdm.models.CompilationConfig()
-            if compile
-            else None,
         )
         model.models[task] = _load_kumo_network(
             task=task,
             size=cls.size,
             device=device,
         )
+        if compile:
+            model.compile()
         return model
 
     # Placeholder-and-reload pickle trick for the shared network; skipped
@@ -639,14 +633,14 @@ class SDMTabFMModel(SDMModel):
         device: torch.device,
         compile: bool = False,
     ) -> sdm.models.TabFM:
-        return sdm.models.TabFM(
+        model = sdm.models.TabFM(
             task=task,
             accept_license=True,
             device=device,
-            compilation_config=sdm.models.CompilationConfig()
-            if compile
-            else None,
         )
+        if compile:
+            model.compile()
+        return model
 
 
 class SDMTabFMFinetunedModel(_FinetunedMixin, SDMTabFMModel):
