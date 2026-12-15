@@ -3,9 +3,8 @@
 
 import abc
 import copy
-from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
-from functools import partial
-from typing import Any, ClassVar, cast
+from collections.abc import Hashable, Iterable, Mapping, Sequence
+from typing import Any, ClassVar, Literal, cast
 
 import torch
 from torch import Tensor
@@ -22,14 +21,9 @@ from sdm import (
 )
 from sdm._inference import inference_mode
 from sdm._memory import set_pinned_max_round_threshold
-from sdm.cache import Cache, KVCacheFormat
+from sdm.cache import Cache
 from sdm.models.base import Callback, Model
-from sdm.models.base.compile import (
-    CompilationConfig,
-    _call_compiled_model,
-    compile_model,
-)
-from sdm.nn.attention_backend import _per_group
+from sdm.models.base.compile import _call_compiled_model, _compile_kwargs
 from sdm.processing.execution import (
     MemberContext,
     MemberQuery,
@@ -48,10 +42,6 @@ class ICLModel(Model):
     Args:
         task: The tasks to initialize. If ``None``, all tasks supported by this
             model are initialized.
-        compilation_config: The settings to compile the model of each task
-            with, for models that support it. If ``None``, nothing is
-            compiled. Experimental, see
-            :class:`~sdm.models.CompilationConfig`.
     """
 
     #: Semantic types supported for target columns in this model.
@@ -69,18 +59,11 @@ class ICLModel(Model):
     #: Whether this model supports additional related context.
     supports_related_tables: ClassVar[bool]
 
-    #: The groups of attention layers in this model.
+    _supports_offload: ClassVar[bool] = False
+
     attention_groups: ClassVar[tuple[str, ...]] = ()
 
-    #: The dimensions whose sizes compiled predictions may keep dynamic, by
-    #: name, and their index in the query, see
-    #: :class:`~sdm.models.CompilationConfig`.
-    supported_dynamic_dims: ClassVar[Mapping[str, int]] = {
-        "rows": -2,
-        "columns": -1,
-    }
-
-    # The model of each task, which compiled predictions run compiled.
+    # The model of each task.
     models: "torch.nn.ModuleDict[TaskLike, torch.nn.Module]"
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
@@ -94,28 +77,9 @@ class ICLModel(Model):
     def __init__(
         self,
         task: TaskLike | Iterable[TaskLike] | None = None,
-        compilation_config: CompilationConfig | None = None,
     ) -> None:
         super().__init__()
-
-        if (
-            compilation_config is not None
-            and compilation_config.dynamic_dims is not None
-        ):
-            unknown = set(compilation_config.dynamic_dims) - set(
-                self.supported_dynamic_dims
-            )
-            if unknown:
-                raise ValueError(
-                    f"Unknown dynamic dimensions {sorted(unknown)}. Valid "
-                    f"dimensions are {list(self.supported_dynamic_dims)}."
-                )
-        self._compilation_config = compilation_config
-        # The compiled model of each task, built on the first prediction, see
-        # `_models_to_run`.
-        self._compiled_models: dict[TaskLike, Callable[..., Tensor]] | None = (
-            None
-        )
+        self._compiled = False
 
         if task is None:
             self.tasks = self.supported_tasks
@@ -146,6 +110,7 @@ class ICLModel(Model):
         estimator_batch_size: int | None = 1,
         callbacks: Sequence[Callback] | None = None,
         generator: torch.Generator | None = None,
+        offload: Literal["cpu"] | None = None,
         **kwargs: Any,
     ) -> TableTensor:  # Recipe-defined output shape.
         r"""The in-context learning forward pass.
@@ -176,12 +141,26 @@ class ICLModel(Model):
             callbacks: Callbacks applied in sequence to this model call.
             generator: Pseudorandom number generator used for sampling during
                 pre-processing and model execution.
+            offload: Where to store the largest intermediate activations,
+                such as the per-cell embeddings of row embedding layers.
+                ``None`` stores them on the device of the inputs. ``"cpu"``
+                stores them in pinned host memory and streams them through
+                the device in chunks. This lowers peak device memory at the
+                cost of host-device transfers, which overlap with compute.
+                Offloading requires CUDA inputs, disabled gradients,
+                ``estimator_batch_size=1``, and no more target classes than
+                the model predicts natively.
+                Offloading also requires ``cuda-bindings``, which PyTorch's
+                CUDA wheels install on Linux with Python 3.14 or older.
+                See :ref:`cpu-offloading` for supported models and pinned
+                memory settings.
             kwargs: Additional keyword arguments passed to the model.
 
         Returns:
             The processed prediction after applying ``recipe.output`` to the
             stacked estimator outputs with shape ``[E, ..., R_query, *]``.
         """
+        self._validate_offload(offload, x_query.device)
         callbacks = () if callbacks is None else callbacks
         inputs = [x_context, y_context, x_query]
         for tables in (related_context_tables, related_query_tables):
@@ -262,15 +241,20 @@ class ICLModel(Model):
                 related_tables=related_query_tables,
             )
 
-        outs = self._forward_members(
-            contexts=contexts,
-            queries=queries,
-            estimator_batch_size=estimator_batch_size,
-            callbacks=callbacks,
-            requires_grad=requires_grad,
-            generator=generator,
-            **kwargs,
-        )
+        try:
+            outs = self._forward_members(
+                contexts=contexts,
+                queries=queries,
+                estimator_batch_size=estimator_batch_size,
+                callbacks=callbacks,
+                requires_grad=requires_grad,
+                generator=generator,
+                offload=offload,
+                **kwargs,
+            )
+        finally:
+            if offload == "cpu":
+                torch._C._host_emptyCache()
 
         # Regression: invert target before stacking estimator outputs.
         if contexts[0].y.numerical.size(-1) > 0:
@@ -298,7 +282,7 @@ class ICLModel(Model):
         estimator_batch_size: int | None = 1,
         callbacks: Sequence[Callback] | None = None,
         generator: torch.Generator | None = None,
-        kv_cache_format: str | Mapping[str, str] | None = None,
+        offload: Literal["cpu"] | None = None,
         **kwargs: Any,
     ) -> None:
         r"""Fit and cache in-context examples.
@@ -331,38 +315,28 @@ class ICLModel(Model):
             callbacks: Callbacks applied in sequence to this model call.
             generator: Pseudorandom number generator used for sampling during
                 pre-processing and model execution.
-            kv_cache_format: The format name for keys and values cached
-                for :meth:`predict`, or ``None`` to keep them as computed.
-                To list the supported formats, call
-                ``KVCacheFormat.list_registry()``. Pass a mapping keyed by
-                :attr:`attention_groups` to set per-group formats. Omitted
-                groups keep keys and values as computed. Unknown groups
-                raise a :class:`ValueError`. Models without attention groups
-                accept ``None`` only.
+            offload: Where to store the largest intermediate activations
+                while fitting, such as the per-cell embeddings of row
+                embedding layers. ``None`` stores them on the device of the
+                inputs. ``"cpu"`` stores them in pinned host memory and
+                streams them through the device in chunks. This lowers peak
+                device memory at the cost of host-device transfers, which
+                overlap with compute. :meth:`predict` does not offload.
+                Offloading requires CUDA inputs, ``estimator_batch_size=1``,
+                and no more target classes than the model predicts natively.
+                Offloading also requires ``cuda-bindings``, which PyTorch's
+                CUDA wheels install on Linux with Python 3.14 or older.
+                See :ref:`cpu-offloading` for supported models and pinned
+                memory settings.
             kwargs: Additional keyword arguments passed to the model.
         """
+        self._validate_offload(offload, x.device)
         if context_only_columns and not self.supports_context_only_columns:
             raise ValueError(
                 f"{self.__class__.__name__!r} does not support context-only "
                 "columns"
             )
-        if kv_cache_format is not None and not self.attention_groups:
-            raise ValueError(
-                f"{self.__class__.__name__!r} does not support K/V cache "
-                "formats"
-            )
-
         callbacks = () if callbacks is None else callbacks
-        names: dict[str, str | None] = _per_group(
-            value=kv_cache_format,
-            groups=self.attention_groups,
-            default=None,
-        )
-        kv_cache_formats = {
-            group: KVCacheFormat.from_registry(name)
-            for group, name in names.items()
-        }
-
         self.clear()
 
         recipe_execution = RecipeExecution(
@@ -407,57 +381,62 @@ class ICLModel(Model):
             kwargs=kwargs,
             num_batches=len(batches),
         )
-        for i, batch in enumerate(batches):
-            with inference_mode("no_grad"):
-                context = _stack_context(contexts[batch])
-                categorical_mask = _categorical_mask(contexts[batch])
-                batch_cache = Cache(
-                    x_schemas=tuple(
-                        context.x.schema for context in contexts[batch]
-                    ),
-                    y_schema=context.y.schema,
-                    related_tables_schema=context.related_tables.schema
-                    if context.related_tables is not None
-                    else None,
-                    classes=(
-                        context.y.categorical.categories[0]
-                        if context.y.categorical.size(-1) > 0
-                        else None
-                    ),
-                    class_values=class_values[batch],
-                    categorical_mask=categorical_mask,
-                    kv_cache_format=kv_cache_formats,
-                )
-                self._forward(
-                    x_context=context.x,
-                    y_context=context.y,
-                    x_query=None,
-                    x_context_only=context.x_context_only,
-                    related_context_tables=context.related_tables,
-                    related_query_tables=None,
-                    cache=batch_cache,
-                    generator=generator,
-                    categorical_mask=categorical_mask,
-                    **kwargs,
-                )
-
-            if offload_cache:
-                # Keep class labels on GPU for compiled prediction.
-                classes = batch_cache.pop("classes")
-                try:  # Copy to pinned CPU memory:
-                    batch_cache = batch_cache._apply_tensor(
-                        lambda tensor: torch.ops.aten._to_copy.default(
-                            tensor,
-                            device="cpu",
-                            pin_memory=True,
-                            non_blocking=True,  # Required for `pin_memory`.
-                        )
+        try:
+            for i, batch in enumerate(batches):
+                with inference_mode("no_grad"):
+                    context = _stack_context(contexts[batch])
+                    categorical_mask = _categorical_mask(contexts[batch])
+                    batch_cache = Cache(
+                        x_schemas=tuple(
+                            context.x.schema for context in contexts[batch]
+                        ),
+                        y_schema=context.y.schema,
+                        related_tables_schema=context.related_tables.schema
+                        if context.related_tables is not None
+                        else None,
+                        classes=(
+                            context.y.categorical.categories[0]
+                            if context.y.categorical.size(-1) > 0
+                            else None
+                        ),
+                        class_values=class_values[batch],
+                        categorical_mask=categorical_mask,
                     )
-                finally:
-                    batch_cache["classes"] = classes
-                    torch.cuda.current_stream(x.device).synchronize()
+                    self._forward(
+                        x_context=context.x,
+                        y_context=context.y,
+                        x_query=None,
+                        x_context_only=context.x_context_only,
+                        related_context_tables=context.related_tables,
+                        related_query_tables=None,
+                        cache=batch_cache,
+                        generator=generator,
+                        categorical_mask=categorical_mask,
+                        offload=offload,
+                        **kwargs,
+                    )
 
-            cache[i] = batch_cache
+                if offload_cache:
+                    # Keep class labels on GPU for compiled prediction.
+                    classes = batch_cache.pop("classes")
+                    try:  # Copy to pinned CPU memory:
+                        batch_cache = batch_cache._apply_tensor(
+                            lambda tensor: torch.ops.aten._to_copy.default(
+                                tensor,
+                                device="cpu",
+                                pin_memory=True,
+                                # Required for `pin_memory`:
+                                non_blocking=True,
+                            )
+                        )
+                    finally:
+                        batch_cache["classes"] = classes
+                        torch.cuda.current_stream(x.device).synchronize()
+
+                cache[i] = batch_cache
+        finally:
+            if offload == "cpu":
+                torch._C._host_emptyCache()
 
         self._cache = cache.freeze()
 
@@ -471,7 +450,6 @@ class ICLModel(Model):
         r"""Predict unseen query examples.
 
         .. note::
-
             This method requires a prior call to :meth:`fit`.
 
         Args:
@@ -527,10 +505,6 @@ class ICLModel(Model):
                 ).tables,
             )
 
-        recipe_execution = cast(
-            RecipeExecution,
-            self._cache["recipe_execution"],
-        )
         with self._prefetch(
             items=[
                 cast(Cache, self._cache[i])
@@ -548,7 +522,7 @@ class ICLModel(Model):
                     else "inference"
                 ),
             ):
-                queries = recipe_execution.transform(x, related_tables)
+                queries = self._recipe_execution.transform(x, related_tables)
 
             outs: list[TableTensor] = []
             start = 0
@@ -593,71 +567,60 @@ class ICLModel(Model):
                 torch.amp.autocast(x.device.type, enabled=False),
                 inference_mode("grad" if requires_grad else "inference"),
             ):
-                outs = list(recipe_execution.inverse_transform_target(outs))
+                outs = list(
+                    self._recipe_execution.inverse_transform_target(outs)
+                )
 
         with (
             torch.amp.autocast(x.device.type, enabled=False),
             inference_mode("grad" if requires_grad else "inference"),
         ):
-            return recipe_execution.transform_output(outs)
+            return self._recipe_execution.transform_output(outs)
+
+    @property
+    def _recipe_execution(self) -> RecipeExecution:
+        if self._cache is None:
+            raise RuntimeError(
+                f"{self.__class__.__name__!r} not yet fitted. Make sure to "
+                f"call '{self.__class__.__name__}.fit()' before."
+            )
+        return cast(RecipeExecution, self._cache["recipe_execution"])
+
+    @property
+    def recipe(self) -> Recipe:
+        r"""The fitted recipe.
+
+        .. note::
+            This property requires a prior call to :meth:`fit`.
+        """
+        return self._recipe_execution.recipe
 
     # Compiled Predictions ####################################################
 
-    def _models_to_run(
-        self,
-        cache: Cache | None,
-    ) -> Mapping[TaskLike, Callable[..., Tensor]]:
-        config = self._compilation_config
-        if (
-            config is None
-            or cache is None
-            or not cache.is_replaying
-            or torch.is_grad_enabled()
-        ):
-            return self.models
-        if self._compiled_models is None:
-            names = config.dynamic_dims
-            if names is None:
-                names = self.supported_dynamic_dims
-            self._compiled_models = self._compile_models(
-                dynamic_dims=tuple(
-                    self.supported_dynamic_dims[name] for name in names
-                ),
-                **(config.torch_compile_kwargs or {}),
-            )
-        return self._compiled_models
+    def compile(self, **torch_compile_kwargs: Any) -> None:
+        """"""  # noqa: D419
+        for model in self.models.values():
+            model.compile(**_compile_kwargs(**torch_compile_kwargs))
+        self._compiled = True
 
-    def _compile_models(
+    def _call_model(
         self,
-        dynamic_dims: tuple[int, ...] = (-2, -1),
+        task: TaskLike,
+        x: Tensor,  # [..., R, C]
+        y: Tensor,  # [..., R_context]
+        cache: Cache | None = None,
         **kwargs: Any,
-    ) -> dict[TaskLike, Callable[..., Tensor]]:
-        # `dynamic_dims` are dimensions of the query, `[R, D]`. The model also
-        # sees the estimators of a batch in front, `[E, R, D]`, whose number
-        # is the estimator batch size, so it is dynamic whenever anything is.
-        dims = (-3, *dynamic_dims) if dynamic_dims else ()
-        return {
-            task: partial(
-                _call_compiled_model,
-                model,
-                compile_model(model, **kwargs),
-                dims,
-            )
-            for task, model in self.models.items()
-        }
-
-    def __getstate__(self) -> dict[str, object]:
-        # Like `torch.nn.Module.compile`, compiling is a runtime choice:
-        # copies and loaded models predict uncompiled.
-        state = super().__getstate__()
-        state.pop("_compilation_config", None)
-        state.pop("_compiled_models", None)
-        return state
-
-    def __setstate__(self, state: dict[str, object]) -> None:
-        super().__setstate__(state)
-        self._compilation_config = None
-        self._compiled_models = None
+    ) -> Tensor:  # [..., R, *]
+        model = self.models[task]
+        if (
+            self._compiled
+            and cache is not None
+            and cache.is_replaying
+            and not torch.is_grad_enabled()
+        ):
+            return _call_compiled_model(model, x, y, cache, **kwargs)
+        # Compiled in place: `model(...)` would compile fits and grad calls.
+        return model.forward(x=x, y=y, cache=cache, **kwargs)
 
     # Abstract Methods ########################################################
 
@@ -674,9 +637,14 @@ class ICLModel(Model):
         generator: torch.Generator | None,
         *,
         categorical_mask: Tensor,
+        offload: Literal["cpu"] | None = None,
         **kwargs: Any,
     ) -> TableTensor:  # [..., R_query, *]
         r"""Run the model on preprocessed tables of one estimator batch.
+
+        :meth:`forward` calls this without a cache, :meth:`fit` records the
+        context into a cache, and :meth:`predict` replays that cache with
+        new queries.
 
         Tables carry shape ``[E, ..., R, D]`` when ``E > 1`` estimators run
         together and ``[..., R, D]`` otherwise. Column names and category
@@ -703,6 +671,10 @@ class ICLModel(Model):
                 numerical feature columns that were categorical before
                 preprocessing. Passed on recording, replaying and uncached
                 calls alike.
+            offload: Where to store the largest intermediate activations, as
+                in :meth:`forward` and :meth:`fit`. Always ``None`` for
+                models that do not support offloading and when replaying
+                a cache in :meth:`predict`.
             kwargs: Additional keyword arguments passed by the caller.
 
         Returns:
@@ -714,6 +686,22 @@ class ICLModel(Model):
         """
 
     # Helpers #################################################################
+
+    def _validate_offload(
+        self,
+        offload: Literal["cpu"] | None,
+        device: torch.device,
+    ) -> None:
+        if offload is None:
+            return
+        if not self._supports_offload:
+            raise ValueError(
+                f"{self.__class__.__name__!r} does not support 'offload'"
+            )
+        if device.type != "cuda":
+            raise ValueError(
+                f"'offload' requires inputs on a CUDA device (got {device})"
+            )
 
     def _forward_members(
         self,
@@ -1003,6 +991,9 @@ def _batch_slices(
     class_values: Sequence[tuple[Any, ...] | None],
     estimator_batch_size: int | None,
 ) -> list[slice]:
+    if estimator_batch_size == 1 or len(contexts) <= 1:
+        return [slice(i, i + 1) for i in range(len(contexts))]
+
     # Consecutive estimators that can go through one `_forward` together,
     # split when shapes/dtypes or the target class set change, or the
     # batch is full.

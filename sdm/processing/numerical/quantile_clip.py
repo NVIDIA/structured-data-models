@@ -48,8 +48,10 @@ class ClipQuantiles(Processor):
     ) -> None:
         numerical = table.numerical
         quantiles = numerical.new_tensor([self.q_low, self.q_high])
-        q_low, q_high = torch.quantile(
-            numerical,
+        finite_or_nan = numerical.nan_to_num(
+            nan=torch.nan, posinf=torch.nan, neginf=torch.nan
+        )
+        q_low, q_high = finite_or_nan.nanquantile(
             quantiles,
             dim=-2,
             keepdim=True,

@@ -2981,11 +2981,6 @@ dependencies = [
     { name = "typing-extensions" },
 ]
 
-[package.optional-dependencies]
-prior = [
-    { name = "scikit-learn" },
-]
-
 [package.dev-dependencies]
 dev = [
     { name = "accelerate" },
@@ -2996,6 +2991,7 @@ dev = [
     { name = "pylibcugraph-cu13", marker = "sys_platform == 'linux'" },
     { name = "pytest" },
     { name = "pytest-cov" },
+    { name = "scikit-learn" },
     { name = "sentence-transformers" },
     { name = "shapiq", marker = "python_full_version >= '3.12'" },
     { name = "shibuya" },
@@ -3022,6 +3018,7 @@ test = [
     { name = "pylibcugraph-cu13", marker = "sys_platform == 'linux'" },
     { name = "pytest" },
     { name = "pytest-cov" },
+    { name = "scikit-learn" },
     { name = "sentence-transformers" },
     { name = "shapiq", marker = "python_full_version >= '3.12'" },
     { name = "transformers" },
@@ -3032,6 +3029,7 @@ test-cpu = [
     { name = "pyg-lib", marker = "sys_platform == 'linux'" },
     { name = "pytest" },
     { name = "pytest-cov" },
+    { name = "scikit-learn" },
     { name = "sentence-transformers" },
     { name = "shapiq", marker = "python_full_version >= '3.12'" },
     { name = "transformers" },
@@ -3044,11 +3042,9 @@ requires-dist = [
     { name = "numpy" },
     { name = "pyarrow" },
     { name = "safetensors" },
-    { name = "scikit-learn", marker = "extra == 'prior'" },
     { name = "torch", specifier = ">=2.7" },
     { name = "typing-extensions" },
 ]
-provides-extras = ["prior"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -3060,6 +3056,7 @@ dev = [
     { name = "pylibcugraph-cu13", marker = "sys_platform == 'linux'", specifier = ">=26.8" },
     { name = "pytest" },
     { name = "pytest-cov" },
+    { name = "scikit-learn" },
     { name = "sentence-transformers", specifier = ">=5.4" },
     { name = "shapiq", marker = "python_full_version >= '3.12'", specifier = ">=1.8" },
     { name = "shibuya" },
@@ -3082,6 +3079,7 @@ test = [
     { name = "pylibcugraph-cu13", marker = "sys_platform == 'linux'", specifier = ">=26.8" },
     { name = "pytest" },
     { name = "pytest-cov" },
+    { name = "scikit-learn" },
     { name = "sentence-transformers", specifier = ">=5.4" },
     { name = "shapiq", marker = "python_full_version >= '3.12'", specifier = ">=1.8" },
     { name = "transformers", specifier = ">=5.15" },
@@ -3092,6 +3090,7 @@ test-cpu = [
     { name = "pyg-lib", marker = "sys_platform == 'linux'" },
     { name = "pytest" },
     { name = "pytest-cov" },
+    { name = "scikit-learn" },
     { name = "sentence-transformers", specifier = ">=5.4" },
     { name = "shapiq", marker = "python_full_version >= '3.12'", specifier = ">=1.8" },
     { name = "transformers", specifier = ">=5.15" },
