@@ -137,7 +137,9 @@ def test_row_embedding_offload(
 
 
 @onlyCUDA
-def test_tabiclv2_offload_with_padding(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_tabiclv2_offload_with_padding(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.setenv("SDM_CHUNK_MEMORY_FRACTION", "1e-9")
     device = torch.device("cuda")
     embedding = _tabiclv2(device)
@@ -155,7 +157,9 @@ def test_tabiclv2_offload_with_padding(monkeypatch: pytest.MonkeyPatch) -> None:
 
         padded = Cache()
         embedding(x[:, :30], y, cache=padded, offload="cpu", **counts)
-        actual = embedding(x[:, 30:], y[:, :0], cache=padded.freeze(), **counts)
+        actual = embedding(
+            x[:, 30:], y[:, :0], cache=padded.freeze(), **counts
+        )
 
     torch.testing.assert_close(actual, expected)
 
