@@ -23,6 +23,8 @@ from sdm.nn import (
     SDPA,
     Attention,
     QASSMax,
+    RotaryEmbedding,
+    Rotation,
     SoftplusScale,
     TransformerBlock,
 )
@@ -33,6 +35,10 @@ from sdm.nn.attention_backend import (
     TorchAttentionBackend,
 )
 from sdm.testing import onlyCUDA, withCUDA
+
+
+def _rotation(angle: torch.Tensor) -> Rotation:
+    return Rotation(cos=angle.cos(), sin=angle.sin())
 
 
 def reference_sdpa(
@@ -71,6 +77,44 @@ def test_attention_transforms(device: torch.device) -> None:
     query = torch.randn(2, 3, 4, device=device)
 
     assert module(query).shape == query.shape
+
+
+@withCUDA
+def test_attention_rotation(device: torch.device) -> None:
+    rope = RotaryEmbedding(4, layout="split_half", theta=10.0, device=device)
+    module = Attention(
+        channels=8,
+        num_query_heads=2,
+        query_transform=rope,
+        key_transform=rope,
+        device=device,
+    )
+    torch.nn.init.normal_(module.out_lin.weight)
+    query = torch.randn(2, 5, 8, device=device)
+    key_value = torch.randn(2, 7, 8, device=device)
+    query_pos = torch.randint(0, 10, (2, 5), device=device)
+    key_pos = torch.randint(0, 10, (2, 7), device=device)
+
+    # Rotations are equivalent to the positions they derive from:
+    expected = module(query, key_value, query_pos=query_pos, key_pos=key_pos)
+    out = module(
+        query,
+        key_value,
+        query_pos=rope.rotation(query_pos),
+        key_pos=rope.rotation(key_pos),
+    )
+    assert torch.allclose(out, expected, atol=1e-5)
+
+    # Self-attention rotates keys like queries by default, per head:
+    per_head = _rotation(torch.randn(2, 5, 2, 2, device=device))
+    expected = module(query, query_pos=per_head, key_pos=per_head)
+    assert torch.allclose(module(query, query_pos=per_head), expected)
+    shared = Rotation(*(t[..., :1, :] for t in per_head))
+    assert not torch.allclose(module(query, query_pos=shared), expected)
+
+    # A missing head dimension is not broadcast over another axis:
+    with pytest.raises(ValueError, match="Expected a rotation"):
+        module(query, query_pos=Rotation(*(t[..., 0, :] for t in per_head)))
 
 
 @withCUDA
@@ -720,6 +764,45 @@ def test_transformer_block_batch_size_limit(
     handle.remove()
 
     assert batch_sizes == ([5] if requires_grad else [2, 2, 1])
+
+
+def test_transformer_block_chunked_rotation() -> None:
+    module = TransformerBlock(
+        channels=8,
+        num_query_heads=2,
+        mlp=None,
+        query_transform=RotaryEmbedding(4, layout="split_half"),
+        key_transform=RotaryEmbedding(4, layout="split_half"),
+    )
+    torch.nn.init.normal_(module.attn.out_lin.weight)
+    query = torch.randn(5, 3, 8)
+    rotation = _rotation(torch.randn(5, 3, 2, 2))
+    for query_pos in (torch.randn(5, 3), rotation):
+        with torch.no_grad():
+            expected = module(query, query_pos=query_pos)
+            out = module(query, query_pos=query_pos, batch_size_limit=2)
+        assert torch.allclose(out, expected, atol=1e-6)
+
+    # Broadcast rotations over several batch dimensions:
+    query = torch.randn(2, 5, 3, 8)
+    rotation = _rotation(torch.randn(1, 5, 3, 2, 2))
+    with torch.no_grad():
+        expected = module(query, query_pos=rotation)
+        out = module(query, query_pos=rotation, batch_size_limit=3)
+    assert torch.allclose(out, expected, atol=1e-6)
+    query = query[0]
+    rotation = Rotation(*(t[0] for t in rotation))
+
+    # Chunking validates rotations before flattening batch dimensions:
+    with (
+        torch.no_grad(),
+        pytest.raises(ValueError, match="Expected a rotation"),
+    ):
+        module(
+            query,
+            query_pos=Rotation(*(t[..., 0, :] for t in rotation)),
+            batch_size_limit=2,
+        )
 
 
 @withCUDA
