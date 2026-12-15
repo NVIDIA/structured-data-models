@@ -22,7 +22,9 @@ from sdm.cache import (
     Cache,
     Float8PerHead,
     Float8PerHeadPacked,
+    Float8Tensor,
     KVCacheEntry,
+    QuantizedTensor,
 )
 from sdm.models import ECOC, Callback, KumoTabular
 from sdm.models.base import model as base_model
@@ -488,6 +490,50 @@ def test_estimator_batching_many_classes(
     torch.testing.assert_close(actual.numerical, expected.numerical)
 
 
+class _ExplicitDequantTorch(TorchAttentionBackend):
+    def supports(
+        self,
+        query: Tensor,
+        key: Tensor | QuantizedTensor,
+        value: Tensor | QuantizedTensor,
+        **kwargs: Any,
+    ) -> bool:
+        if isinstance(key, Float8Tensor) and isinstance(value, Float8Tensor):
+            return not kwargs["return_lse"]
+        return super().supports(query, key, value, **kwargs)
+
+    def forward(
+        self,
+        query: Tensor,
+        key: Tensor | QuantizedTensor,
+        value: Tensor | QuantizedTensor,
+        **kwargs: Any,
+    ) -> Tensor | tuple[Tensor, Tensor]:
+        if isinstance(key, Float8Tensor) and isinstance(value, Float8Tensor):
+            device = query.device.type
+            dtype = (
+                torch.get_autocast_dtype(device)
+                if torch.is_autocast_enabled(device)
+                else query.dtype
+            )
+            key, value = key.dequantize(dtype), value.dequantize(dtype)
+        return super().forward(query, key, value, **kwargs)
+
+
+def _quantized_cache_backend(
+    cache_format: Float8PerHead, monkeypatch: pytest.MonkeyPatch
+) -> TorchAttentionBackend:
+    # Isolate transfer and staging from GPU-specific native FP8 attention.
+    monkeypatch.setattr(
+        tabular_model,
+        "_BUILTIN_ATTENTION_BACKENDS",
+        tabular_model._BUILTIN_ATTENTION_BACKENDS | {_ExplicitDequantTorch},
+    )
+    backend = _ExplicitDequantTorch()
+    backend.kv_cache_format = cache_format
+    return backend
+
+
 @onlyCUDA
 @pytest.mark.usefixtures("compilation")
 @pytest.mark.parametrize("cache_format", [Float8PerHead, Float8PerHeadPacked])
@@ -496,8 +542,7 @@ def test_compile_predict_offloaded_fp8_cache(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     counter = CompileCounter()
-    backend = TorchAttentionBackend()
-    backend.kv_cache_format = cache_format()
+    backend = _quantized_cache_backend(cache_format(), monkeypatch)
     model = _build("regression", "small", attention_backend=backend).cuda()
     model.compile(backend=counter, fullgraph=True)
     x = torch.randn(88, 4, device="cuda")
@@ -547,8 +592,7 @@ def test_predict_query_batches_reuse_offloaded_cache(
 ) -> None:
     if torch.cuda.get_device_properties().is_integrated:
         pytest.skip("This GPU keeps the cache on-device")
-    backend = TorchAttentionBackend()
-    backend.kv_cache_format = Float8PerHead()
+    backend = _quantized_cache_backend(Float8PerHead(), monkeypatch)
     model = _build(
         "regression", "small", attention_backend={"icl": backend}
     ).cuda()
@@ -772,8 +816,7 @@ def test_predict_query_batches_stage_packed_layers(
 ) -> None:
     if torch.cuda.get_device_capability() not in {(10, 3), (10, 7)}:
         pytest.skip("Layer staging is enabled on GB300 and Rubin")
-    backend = TorchAttentionBackend()
-    backend.kv_cache_format = Float8PerHeadPacked()
+    backend = _quantized_cache_backend(Float8PerHeadPacked(), monkeypatch)
     model = _build(task, size, attention_backend={"icl": backend}).cuda()
     x = torch.randn(84, 4, device="cuda")
     y = (
@@ -820,8 +863,7 @@ def test_predict_query_batches_stage_only_supported_caches(
 ) -> None:
     if torch.cuda.get_device_capability() not in {(10, 3), (10, 7)}:
         pytest.skip("Layer staging is enabled on GB300 and Rubin")
-    backend = TorchAttentionBackend()
-    backend.kv_cache_format = Float8PerHeadPacked()
+    backend = _quantized_cache_backend(Float8PerHeadPacked(), monkeypatch)
     model = _build(
         "classification", "small", attention_backend={"icl": backend}
     ).cuda()
@@ -860,8 +902,7 @@ def test_predict_query_batches_respect_custom_forwards(
 ) -> None:
     if torch.cuda.get_device_capability() not in {(10, 3), (10, 7)}:
         pytest.skip("Layer staging is enabled on GB300 and Rubin")
-    backend = TorchAttentionBackend()
-    backend.kv_cache_format = Float8PerHeadPacked()
+    backend = _quantized_cache_backend(Float8PerHeadPacked(), monkeypatch)
     model = _build(
         "classification", "small", attention_backend={"icl": backend}
     ).cuda()
