@@ -61,7 +61,6 @@ from sdm.processing.output import (
     SortQuantiles,
     ClipNonnegative,
     RoundIntegers,
-    KeepFirstEstimatorAtZeroMinimum,
     ZeroUnobserved,
 )
 from sdm.processing.recipe import Recipe
@@ -119,7 +118,6 @@ __all__ = [
     "SortQuantiles",
     "ClipNonnegative",
     "RoundIntegers",
-    "KeepFirstEstimatorAtZeroMinimum",
     "ZeroUnobserved",
     "Recipe",
 ]
