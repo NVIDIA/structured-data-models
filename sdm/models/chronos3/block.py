@@ -16,6 +16,7 @@ from torch.nn import Linear, Sequential, SiLU
 from sdm.nn import (
     LogScale,
     RMSNorm,
+    Rotary,
     RotaryEmbedding,
     Rotation,
     TransformerBlock,
@@ -89,10 +90,11 @@ class _NormRoPE(Sequential):
     def forward(
         self,
         input: Tensor,  # noqa: A002
-        pos: Tensor | Rotation | None = None,
+        rotation: Rotation | None = None,
     ) -> Tensor:
-        norm, rope = self
-        return rope(norm(input), pos=pos)
+        norm, rotary = self
+        x = norm(input)
+        return x if rotation is None else rotary(x, rotation=rotation)
 
 
 class Chronos3TransformerBlock(TransformerBlock):
@@ -101,7 +103,6 @@ class Chronos3TransformerBlock(TransformerBlock):
         channels: int,
         num_heads: int,
         mlp: torch.nn.Module | None,
-        rope: RotaryEmbedding,
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:
@@ -116,11 +117,11 @@ class Chronos3TransformerBlock(TransformerBlock):
             key_value_norm=norm,
             query_transform=_NormRoPE(
                 RMSNorm(head_channels, eps=1e-6, **factory_kwargs),
-                rope,
+                Rotary("split_half"),
             ),
             key_transform=_NormRoPE(
                 RMSNorm(head_channels, eps=1e-6, **factory_kwargs),
-                rope,
+                Rotary("split_half"),
             ),
             query_scaling=LogScale(num_heads, **factory_kwargs),
             scale=1.0,
@@ -167,8 +168,7 @@ def _rotary_embedding(
     # even pairs by time and the odd pairs by series phase. The checkpoint
     # permutes channels so that these pairs lead (see ``remap_ckpt``):
     return RotaryEmbedding(
-        channels=channels,
-        layout="split_half",
+        channels=channels // 2,
         requires_grad=False,
         inv_freq=_pair_speeds(channels, theta=10_000)[parity::2],
         device=device,
@@ -183,7 +183,6 @@ if __name__ == "__main__":
             channels=channels,
             num_heads=num_heads,
             mlp=None,
-            rope=_rotary_embedding(channels // num_heads, parity=0),
         ),
         channels_and_heads=[(768, 12)],
     )
@@ -197,7 +196,6 @@ if __name__ == "__main__":
                 SiLU(),
                 Linear(4 * channels, channels, bias=False),
             ),
-            rope=_rotary_embedding(channels // num_heads, parity=1),
         ),
         channels_and_heads=[(768, 12)],
     )

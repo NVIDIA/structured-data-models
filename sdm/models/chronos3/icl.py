@@ -33,10 +33,10 @@ class ICLBlock(torch.nn.Module):
         super().__init__()
         factory_kwargs: dict[str, Any] = {"device": device, "dtype": dtype}
 
-        self.time_rope = time_rope = _rotary_embedding(
+        self.time_rope = _rotary_embedding(
             channels // num_heads, parity=0, device=device
         )
-        self.group_rope = group_rope = _rotary_embedding(
+        self.group_rope = _rotary_embedding(
             channels // num_heads, parity=1, device=device
         )
         self.time_blocks = ModuleList(
@@ -44,7 +44,6 @@ class ICLBlock(torch.nn.Module):
                 channels=channels,
                 num_heads=num_heads,
                 mlp=None,
-                rope=time_rope,
                 **factory_kwargs,
             )
             for _ in range(num_layers)
@@ -59,7 +58,6 @@ class ICLBlock(torch.nn.Module):
                     SiLU(),
                     Linear(hidden_channels, channels, False, **factory_kwargs),
                 ),
-                rope=group_rope,
                 **factory_kwargs,
             )
             for _ in range(num_layers)
@@ -92,7 +90,7 @@ class ICLBlock(torch.nn.Module):
             dtype = torch.float32
             if RMSNorm.casts_to_autocast(x):
                 dtype = torch.get_autocast_dtype(device)
-        time_rotation = self.time_rope.rotation(pos, dtype=dtype)
+        time_rotation = self.time_rope(pos, dtype=dtype)
 
         for i, (time_block, group_block, series_phase) in enumerate(
             zip(
@@ -107,7 +105,7 @@ class ICLBlock(torch.nn.Module):
                 x = time_block(
                     query=x,
                     attn_mask=time_attn_mask,
-                    query_pos=time_rotation,
+                    query_rotation=time_rotation,
                     key_len=key_len,
                     batch_size_limit="auto",
                     out=out,
@@ -119,11 +117,11 @@ class ICLBlock(torch.nn.Module):
                     query=x[..., -num_output_patches:, :],
                     key_value=x,
                     attn_mask=time_attn_mask,
-                    query_pos=Rotation(
+                    query_rotation=Rotation(
                         cos=time_rotation.cos[..., -num_output_patches:, :, :],
                         sin=time_rotation.sin[..., -num_output_patches:, :, :],
                     ),
-                    key_pos=time_rotation,
+                    key_rotation=time_rotation,
                     key_len=key_len,
                     batch_size_limit="auto",
                 )
@@ -143,7 +141,7 @@ class ICLBlock(torch.nn.Module):
             x = group_block(
                 query=x.transpose(-3, -2),  # [..., S, C, D]
                 attn_mask=group_attn_mask[..., None, None, :],
-                query_pos=rotation,  # [..., S or 1, C, H, R]
+                query_rotation=rotation,  # [..., S or 1, C, H, R]
                 batch_size_limit="auto",
                 out=None if torch.is_grad_enabled() else x.transpose(-3, -2),
             ).transpose(-3, -2)
