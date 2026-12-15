@@ -42,7 +42,7 @@ def fp8_attention(
 
     # Launch settings measured to avoid register spills:
     channels, context = query.size(-1), key.size(-3)
-    wide = channels == 256 or (channels == 128 and context >= 32768)
+    wide = channels == 256 or (channels == 128 and context >= 32_768)
     capability = torch.cuda.get_device_capability(query.device)
     blackwell = capability in {(12, 0), (12, 1)}
     blackwell_64 = channels == 64 and blackwell
@@ -66,7 +66,7 @@ def fp8_attention(
         dtype=dtype,
         query_tile=32 if blackwell_256 else 64 if channels == 256 else 128,
         scale=scale,
-        context_tile=64 if wide or blackwell_64 or context < 32768 else 128,
+        context_tile=64 if wide or blackwell_64 or context < 32_768 else 128,
         warps=8 if wide and not blackwell_256 else 4,
         stages=4 if blackwell_64 else 3 if blackwell_256 else 2,
         accumulation_chunk=0 if blackwell_64 else 16,

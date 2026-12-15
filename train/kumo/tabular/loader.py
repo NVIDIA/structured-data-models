@@ -93,9 +93,9 @@ class PriorDataset(IterableDataset[list[SamplingGroup]]):
             if self.replay_small:
                 probability = rng.random()
                 if probability < 0.05:
-                    low = high = min(int(rng.integers(200, 1_000)), high)
+                    low = high = min(int(rng.integers(200, 1000)), high)
                 elif probability < 0.3:
-                    low, high = min(1_000, high), min(10_000, high)
+                    low, high = min(1000, high), min(10_000, high)
             if low == high:
                 num_rows = low
             else:
