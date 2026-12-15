@@ -3,52 +3,10 @@
 
 # ruff: noqa: D205
 
-from typing import Any, Literal, NamedTuple
+from typing import Any, Literal
 
 import torch
 from torch import Tensor
-
-
-class Rotation(NamedTuple):
-    r"""Cosines and sines of rotary angles, computed by
-    :class:`RotaryEmbedding` or directly, and applied by :class:`Rotary`.
-
-    Both tensors have shape ``[..., S, H or 1, R]``, with the same number of
-    dimensions as the rotated heads ``[..., S, H, C]``, where ``R`` is the
-    number of rotated channel pairs. Per-head and data-dependent angles are
-    expressed directly.
-    """
-
-    cos: Tensor
-    sin: Tensor
-
-    def check(
-        self,
-        size: torch.Size,  # [..., S, H, C]
-        pairs: int | None = None,
-    ) -> None:
-        """Raises a :class:`ValueError` unless the rotation fits heads of
-        shape ``size`` and ``pairs`` rotated channel pairs.
-
-        Per-head rotations need the number of dimensions of the heads, so that
-        a missing head dimension cannot broadcast over the sequence when
-        ``H == S``.
-        """
-        cos = self.cos
-        if (
-            cos.size() != self.sin.size()
-            or cos.dim() > len(size)
-            or (cos.size(-2) != 1 and cos.dim() != len(size))
-            or cos.size(-2) not in (1, size[-2])
-            or cos.size(-3) not in (1, size[-3])
-            or (pairs is not None and cos.size(-1) != pairs)
-        ):
-            raise ValueError(
-                f"Expected a rotation with shape [..., {size[-3]} or 1, "
-                f"{size[-2]} or 1, {pairs or 'R'}] for heads of shape "
-                f"{list(size)} (got {list(cos.size())} and "
-                f"{list(self.sin.size())})"
-            )
 
 
 class RotaryEmbedding(torch.nn.Module):
@@ -56,9 +14,9 @@ class RotaryEmbedding(torch.nn.Module):
     Transformer with Rotary Position Embedding"
     <https://arxiv.org/abs/2104.09864>`_ paper.
 
-    Maps positions to the :class:`Rotation` that :class:`Rotary` applies to
-    attention heads, so that one rotation can be shared by queries, keys and
-    layers.
+    Maps positions to the cosines and sines (unit phasors) of their rotation
+    angles, which :class:`PlanarRotation` applies to attention heads, so that
+    one rotation can be shared by queries, keys and layers.
 
     Args:
         channels: The number of rotated channels per attention head. Rotating
@@ -109,8 +67,8 @@ class RotaryEmbedding(torch.nn.Module):
         self,
         pos: Tensor | int,  # [..., S]
         dtype: torch.dtype | None = None,
-    ) -> Rotation:  # [..., S, 1, R]
-        """The rotation of positions.
+    ) -> tuple[Tensor, Tensor]:  # [..., S, 1, R]
+        """The cosines and sines of the rotation angles of positions.
 
         Args:
             pos: Position indices with shape ``[..., S]``, or the sequence
@@ -119,23 +77,25 @@ class RotaryEmbedding(torch.nn.Module):
                 heads. Defaults to :obj:`torch.float32`.
 
         Returns:
-            A :class:`Rotation` with shape ``[..., S, 1, R]``, where
+            Cosines and sines, each with shape ``[..., S, 1, R]``, where
             ``R = channels // 2``.
         """
         if isinstance(pos, int):
             pos = torch.arange(pos, device=self.inv_freq.device)
         freq = pos.float().unsqueeze(-1) * self.inv_freq  # [..., S, R]
         freq = freq.unsqueeze(-2)  # [..., S, 1, R]
-        return Rotation(cos=freq.cos().to(dtype), sin=freq.sin().to(dtype))
+        return freq.cos().to(dtype), freq.sin().to(dtype)
 
 
-class Rotary(torch.nn.Module):
-    r"""Applies a :class:`Rotation` to attention heads, *e.g.*, as
-    ``query_transform`` and ``key_transform`` of
-    :class:`~sdm.nn.Attention`.
+class PlanarRotation(torch.nn.Module):
+    r"""Rotates pairs of channels of attention heads in their planes, *e.g.*,
+    as ``query_transform`` and ``key_transform`` of
+    :class:`~sdm.nn.Attention` with rotary embeddings.
 
-    Rotates the leading ``2 * R`` channels of each head, where ``R`` is the
-    number of rotated channel pairs of the rotation, and passes the remaining
+    The rotation is given by the cosines and sines (unit phasors) of its
+    angles, *e.g.*, from :class:`RotaryEmbedding` for positions, or per head
+    and computed from data. It rotates the leading ``2 * R`` channels of each
+    head, where ``R`` is the number of angles, and passes the remaining
     channels through.
 
     Args:
@@ -144,14 +104,17 @@ class Rotary(torch.nn.Module):
             ``"interleaved"`` pairs adjacent even and odd channels.
     """
 
-    def __init__(self, layout: Literal["split_half", "interleaved"]) -> None:
+    def __init__(
+        self,
+        layout: Literal["split_half", "interleaved"] = "split_half",
+    ) -> None:
         super().__init__()
         self.layout = layout
 
     def forward(
         self,
         x: Tensor,  # [..., S, H, C]
-        rotation: Rotation,  # [..., S, H or 1, R]
+        rotation: tuple[Tensor, Tensor],  # [..., S, H or 1, R]
     ) -> Tensor:  # [..., S, H, C]
         """The forward pass.
 
@@ -159,28 +122,28 @@ class Rotary(torch.nn.Module):
             x: Tensor with shape ``[..., S, H, C]``.
                 ``S`` is the sequence length, ``H`` is the number of
                 attention heads, and ``C`` is the channels per head.
-            rotation: The :class:`Rotation` with shape
-                ``[..., S, H or 1, R]``, where ``2 * R <= C``.
+            rotation: Cosines and sines of the rotation angles, each with
+                shape ``[..., S, H or 1, R]``, where ``2 * R <= C``.
 
         Returns:
             Tensor with shape ``[..., S, H, C]``.
         """
         if not torch.compiler.is_compiling():
-            rotation.check(x.size())
-            if 2 * rotation.cos.size(-1) > x.size(-1):
+            _check_rotation(rotation, x.size())
+            if 2 * rotation[0].size(-1) > x.size(-1):
                 raise ValueError(
                     f"Expected at most {x.size(-1) // 2} rotated channel "
-                    f"pairs (got {rotation.cos.size(-1)})"
+                    f"pairs (got {rotation[0].size(-1)})"
                 )
         return _rotate(x, rotation, layout=self.layout)
 
 
 def _rotate(
     x: Tensor,  # [..., S, H, C]
-    rotation: Rotation,  # [..., S, H or 1, R]
+    rotation: tuple[Tensor, Tensor],  # [..., S, H or 1, R]
     layout: Literal["split_half", "interleaved"],
 ) -> Tensor:  # [..., S, H, C]
-    cos, sin = rotation.cos.to(x.dtype), rotation.sin.to(x.dtype)
+    cos, sin = (t.to(x.dtype) for t in rotation)
     pairs = cos.size(-1)
 
     rotary, rest = x[..., : 2 * pairs], x[..., 2 * pairs :]
@@ -201,3 +164,24 @@ def _rotate(
             return rotary
         return torch.cat((rotary, rest), dim=-1)
     return torch.cat((out1, out2, rest), dim=-1)
+
+
+def _check_rotation(
+    rotation: tuple[Tensor, Tensor],  # [..., S, H or 1, R]
+    size: torch.Size,  # [..., S, H, C]
+) -> None:
+    # Per-head rotations need the number of dimensions of the heads, so that a
+    # missing head dimension cannot broadcast over the sequence when H == S:
+    cos, sin = rotation
+    if (
+        cos.size() != sin.size()
+        or cos.dim() > len(size)
+        or (cos.size(-2) != 1 and cos.dim() != len(size))
+        or cos.size(-2) not in (1, size[-2])
+        or cos.size(-3) not in (1, size[-3])
+    ):
+        raise ValueError(
+            f"Expected a rotation with shape [..., {size[-3]} or 1, "
+            f"{size[-2]} or 1, R] for heads of shape {list(size)} (got "
+            f"{list(cos.size())} and {list(sin.size())})"
+        )

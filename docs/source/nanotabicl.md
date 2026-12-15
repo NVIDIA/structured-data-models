@@ -142,7 +142,7 @@ The `[CLS]` tokens are initialized from a truncated normal distribution and refi
 Using multiple `[CLS]` tokens allows more information to pass through this bottleneck.
 Their four output vectors are flattened into a `4*D`-dimensional row embedding, which becomes a single token in the ICL stage.
 
-Furthermore, TabICLv2 applies rotary positional embeddings (RoPE) in row-wise attention to distinguish features by their column positions: {py:class}`sdm.nn.RotaryEmbedding` computes the rotation of the token positions once, and {py:class}`sdm.nn.Rotary` applies it to query and key heads.
+Furthermore, TabICLv2 applies rotary positional embeddings (RoPE) in row-wise attention to distinguish features by their column positions: {py:class}`sdm.nn.RotaryEmbedding` computes the rotation of the token positions once, and {py:class}`sdm.nn.PlanarRotation` applies it to query and key heads.
 This helps resolve ambiguity between features with similar representations.
 
 ```python
@@ -158,7 +158,7 @@ class RowTransformer(torch.nn.Module):
         torch.nn.init.trunc_normal_(self.cls_tokens, std=0.02)
 
         self.rope = sdm.nn.RotaryEmbedding(channels=channels // num_heads)
-        rotary = sdm.nn.Rotary(layout="split_half")
+        rotary = sdm.nn.PlanarRotation(layout="split_half")
         self.blocks = torch.nn.ModuleList([
             sdm.nn.TransformerBlock(
                 channels=channels,

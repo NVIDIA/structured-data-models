@@ -11,7 +11,7 @@ from typing import Any, cast
 import torch
 from torch.nn import GELU, LayerNorm, Linear, Sequential
 
-from sdm.nn import QASSMax, Rotary, TransformerBlock
+from sdm.nn import PlanarRotation, QASSMax, TransformerBlock
 from sdm.nn.attention_backend import AttentionBackend
 
 
@@ -22,7 +22,7 @@ class TabICLv2TransformerBlock(TransformerBlock):
         num_heads: int,
         norm_bias: bool,
         qassmax: bool,
-        rotary: Rotary | None = None,
+        rotary: PlanarRotation | None = None,
         attention_backend: str | AttentionBackend = "torch",
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,

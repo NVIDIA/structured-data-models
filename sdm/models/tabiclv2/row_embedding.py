@@ -16,7 +16,7 @@ from torch.nn import Embedding, LayerNorm, ModuleList, Parameter
 from sdm.cache import Cache, KVCacheEntry
 from sdm.models._token_buffer import TokenBuffer, run_column_layers
 from sdm.models.tabiclv2.block import TabICLv2TransformerBlock
-from sdm.nn import InducedTransformerBlock, Rotary, RotaryEmbedding, Rotation
+from sdm.nn import InducedTransformerBlock, PlanarRotation, RotaryEmbedding
 from sdm.nn.attention_backend import AttentionBackend
 from sdm.nn.linear import Linear
 
@@ -90,7 +90,7 @@ class RowEmbedding(torch.nn.Module):
                 num_heads=num_heads,
                 norm_bias=norm_bias,
                 qassmax=False,
-                rotary=Rotary("split_half"),
+                rotary=PlanarRotation("split_half"),
                 attention_backend=attention_backend,
                 **factory_kwargs,
             )
@@ -221,7 +221,7 @@ class RowEmbedding(torch.nn.Module):
 
         # Rotations of the readout tokens and cells in each row:
         rotation = self.rope(K + C)  # [K + C, 1, D // H // 2]
-        readout_rotation = Rotation(*(t[:K] for t in rotation))
+        readout_rotation = (rotation[0][:K], rotation[1][:K])
 
         with buffer:
             readout = buffer.readout(K)  # [..., R, K, D]
@@ -306,7 +306,7 @@ class RowEmbedding(torch.nn.Module):
         # Row-wise attention (B * R as the batch axis), with rotations of the
         # readout tokens and cells in each row:
         rotation = self.rope(x.size(-2))  # [K + C, 1, D // H // 2]
-        readout_rotation = Rotation(*(t[:K] for t in rotation))
+        readout_rotation = (rotation[0][:K], rotation[1][:K])
         for i, row_layer in enumerate(self.row_layers):
             last = i == len(self.row_layers) - 1
             x = row_layer(

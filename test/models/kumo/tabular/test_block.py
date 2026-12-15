@@ -10,7 +10,7 @@ import torch
 from torch.nn import Linear, Sequential
 
 from sdm.models.kumo.tabular.block import KumoTabularTransformerBlock
-from sdm.nn import LogScale, RMSNorm, Rotary, RotaryEmbedding, Rotation
+from sdm.nn import LogScale, PlanarRotation, RMSNorm, RotaryEmbedding
 from sdm.testing import withCUDA
 
 
@@ -35,8 +35,10 @@ class _Unfused(torch.nn.Module):
         super().__init__()
         self.norm = norm
 
-    def forward(self, x: torch.Tensor, rotation: Rotation) -> torch.Tensor:
-        return self.norm(Rotary("split_half")(x, rotation=rotation))
+    def forward(
+        self, x: torch.Tensor, rotation: tuple[torch.Tensor, torch.Tensor]
+    ) -> torch.Tensor:
+        return self.norm(PlanarRotation("split_half")(x, rotation=rotation))
 
 
 @withCUDA

@@ -19,7 +19,6 @@ from sdm.nn import (
     LogScale,
     RMSNorm,
     RotaryEmbedding,
-    Rotation,
 )
 from sdm.nn.attention_backend import AttentionBackend
 
@@ -196,7 +195,7 @@ class RowEmbedding(torch.nn.Module):
 
         # Rotations of the readout tokens and cells in each row:
         rotation = self.rope(K + C)  # [K + C, 1, D // H // 2]
-        readout_rotation = Rotation(*(t[:K] for t in rotation))
+        readout_rotation = (rotation[0][:K], rotation[1][:K])
 
         for i, (col_block, row_block) in enumerate(
             zip(self.col_blocks, self.row_blocks)
@@ -325,7 +324,7 @@ class RowEmbedding(torch.nn.Module):
         L = len(self.row_blocks)
         col_blocks = cast(list[InducedTransformerBlock], self.col_blocks)
         rotation = self.rope(K + C)  # [K + C, 1, D // H // 2]
-        readout_rotation = Rotation(*(t[:K] for t in rotation))
+        readout_rotation = (rotation[0][:K], rotation[1][:K])
         recording = cache is not None and cache.is_recording
         with buffer:
             readout = buffer.readout(K)  # [..., R, K, D]

@@ -9,7 +9,7 @@ import torch
 import torch.nn.functional as F
 
 from sdm._kernels import rms_norm_cast
-from sdm.nn import Rotary, RotaryEmbedding
+from sdm.nn import PlanarRotation, RotaryEmbedding
 from sdm.testing import onlyCUDA, withCUDA
 
 
@@ -153,8 +153,8 @@ def test_rms_norm_cast_rope(
         x = x[..., ::2]
     weight = torch.randn(channels, device=x.device)
     rotation = rope(x.size(-3), dtype=dtype)
-    tables = (rotation.cos.squeeze(-2), rotation.sin.squeeze(-2))
-    rotated = Rotary("split_half")(x, rotation=rotation)
+    tables = (rotation[0].squeeze(-2), rotation[1].squeeze(-2))
+    rotated = PlanarRotation("split_half")(x, rotation=rotation)
 
     with torch.inference_mode(), torch.autocast("cuda", dtype=torch.float16):
         actual = rms_norm_cast(x, weight, 1e-6, rope=tables)
@@ -188,8 +188,8 @@ def test_rms_norm_cast_without_autocast(
     if rope_enabled:
         rope = RotaryEmbedding(channels=64, device=x.device)
         rotation = rope(x.size(-3), dtype=dtype)
-        tables = (rotation.cos.squeeze(-2), rotation.sin.squeeze(-2))
-        rotated = Rotary("split_half")(x, rotation=rotation)
+        tables = (rotation[0].squeeze(-2), rotation[1].squeeze(-2))
+        rotated = PlanarRotation("split_half")(x, rotation=rotation)
     # A disabled autocast context still configures a dtype. The output keeps
     # the input dtype instead.
     with (

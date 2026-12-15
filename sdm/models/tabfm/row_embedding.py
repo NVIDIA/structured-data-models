@@ -36,10 +36,9 @@ from sdm.models.tabfm.block import TabFMTransformerBlock
 from sdm.models.tabfm.cell_embedding import CellEmbedding
 from sdm.nn import (
     InducedTransformerBlock,
+    PlanarRotation,
     RMSNorm,
-    Rotary,
     RotaryEmbedding,
-    Rotation,
 )
 from sdm.nn.attention_backend import AttentionBackend
 
@@ -119,7 +118,7 @@ class RowEmbedding(torch.nn.Module):
                 TabFMTransformerBlock(
                     channels=channels,
                     num_heads=num_row_heads,
-                    rotary=Rotary("interleaved"),
+                    rotary=PlanarRotation("interleaved"),
                     attention_backend=attention_backend,
                     **factory_kwargs,
                 )
@@ -203,7 +202,7 @@ class RowEmbedding(torch.nn.Module):
 
         # Rotations of the readout tokens and cells in each row:
         rotation = self.rope(K + C)  # [K + C, 1, D // H // 2]
-        readout_rotation = Rotation(*(t[:K] for t in rotation))
+        readout_rotation = (rotation[0][:K], rotation[1][:K])
 
         with buffer:
             readout = buffer.readout(K)  # [..., R, K, D]
@@ -296,7 +295,7 @@ class RowEmbedding(torch.nn.Module):
 
         # Rotations of the readout tokens and cells in each row:
         rotation = self.rope(K + x.size(-2))  # [K + C, 1, D // H // 2]
-        readout_rotation = Rotation(*(t[:K] for t in rotation))
+        readout_rotation = (rotation[0][:K], rotation[1][:K])
 
         for i, (col_layers, col_proj, row_layers, row_norm) in enumerate(
             zip(
