@@ -570,11 +570,9 @@ These attribution methods explain the row-level output of a <a class="reference 
 </span><span data-line="10">    <span class="n">table</span> <span class="o">=</span> <span class="n">sdm</span><span class="o">.</span><span class="n">TableTensor</span><span class="o">.</span><span class="n">from_tensor</span><span class="p">(</span><span class="n">values</span><span class="p">,</span> <span class="n">columns</span><span class="o">=</span><span class="n">x</span><span class="o">.</span><span class="n">numerical_columns</span><span class="p">)</span>
 </span><span data-line="11">    <span class="k">return</span> <span class="n">model</span><span class="o">.</span><span class="n">predict</span><span class="p">(</span><span class="n">table</span><span class="p">)[</span><span class="s2">"True"</span><span class="p">]</span><span class="o">.</span><span class="n">numerical</span><span class="o">.</span><span class="n">squeeze</span><span class="p">(</span><span class="o">-</span><span class="mi">1</span><span class="p">)</span>
 </span><span data-line="12">
-</span><span data-line="13"><span class="k">try</span><span class="p">:</span>
-</span><span data-line="14">    <span class="n">model</span><span class="o">.</span><span class="n">recipe</span><span class="o">.</span><span class="n">features</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span data-line="15">    <span class="n">attr</span> <span class="o">=</span> <span class="n">IntegratedGradients</span><span class="p">(</span><span class="n">forward</span><span class="p">)</span><span class="o">.</span><span class="n">attribute</span><span class="p">(</span><span class="n">x</span><span class="o">.</span><span class="n">numerical</span><span class="p">,</span> <span class="n">baselines</span><span class="o">=</span><span class="mf">0.0</span><span class="p">)</span>
-</span><span data-line="16"><span class="k">finally</span><span class="p">:</span>
-</span><span data-line="17">    <span class="n">model</span><span class="o">.</span><span class="n">recipe</span><span class="o">.</span><span class="n">features</span> <span class="o">=</span> <span class="n">processor</span>
+</span><span data-line="13"><span class="n">model</span><span class="o">.</span><span class="n">recipe</span><span class="o">.</span><span class="n">features</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span data-line="14"><span class="n">attr</span> <span class="o">=</span> <span class="n">IntegratedGradients</span><span class="p">(</span><span class="n">forward</span><span class="p">)</span><span class="o">.</span><span class="n">attribute</span><span class="p">(</span><span class="n">x</span><span class="o">.</span><span class="n">numerical</span><span class="p">,</span> <span class="n">baselines</span><span class="o">=</span><span class="mf">0.0</span><span class="p">)</span>
+</span><span data-line="15"><span class="n">model</span><span class="o">.</span><span class="n">recipe</span><span class="o">.</span><span class="n">features</span> <span class="o">=</span> <span class="n">processor</span>
 </span></pre></div>
 </div>
 <p>The attributions refer to the preprocessed features in <code class="docutils literal notranslate"><span class="pre">x.numerical_columns</span></code>.</p>
@@ -605,7 +603,7 @@ These attribution methods explain the row-level output of a <a class="reference 
   </main>
 </div>
 
-      <script src="_static/documentation_options.js?v=20a3c181"></script>
+      <script src="_static/documentation_options.js?v=6c46c265"></script>
       <script src="_static/doctools.js?v=fd6eb6e6"></script>
       <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
       <script src="_static/clipboard.min.js?v=a7894cd8"></script>
