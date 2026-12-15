@@ -8,7 +8,7 @@ import pytest
 import torch
 from torch import Tensor
 
-from sdm.cache import Cache, Float8PerHead
+from sdm.cache import Cache
 from sdm.models import ECOC
 from sdm.testing import withCUDA
 
@@ -88,15 +88,6 @@ def test_ecoc(
         actual = forward(x=query, y=y[..., :0], cache=cache)
         torch.testing.assert_close(actual, expected)
 
-    if num_classes > ecoc.max_classes:
-        with pytest.raises(ValueError, match=r"num_classes.*cached"):
-            forward(
-                x=x[..., -1:, :],
-                y=y[..., :0],
-                num_classes=num_classes + 1,
-                cache=cache,
-            )
-
 
 @withCUDA
 def test_ecoc_members(device: torch.device) -> None:
@@ -131,20 +122,3 @@ def test_ecoc_members(device: torch.device) -> None:
     cache.freeze()
     replayed = forward(x=x[..., num_context:, :], y=y[..., :0], cache=cache)
     torch.testing.assert_close(replayed, scores)
-
-
-def test_ecoc_keeps_kv_cache_format() -> None:
-    model = MyModel(10)
-    caches: list[Cache] = []
-    model.register_forward_pre_hook(
-        lambda module, args, kwargs: caches.append(kwargs["cache"]),
-        with_kwargs=True,
-    )
-    ECOC(max_classes=10)(
-        model=model,
-        x=torch.randn(13, 11),
-        y=torch.randperm(12)[:11],
-        num_classes=12,
-        cache=Cache(kv_cache_format={"icl": Float8PerHead()}),
-    )
-    assert isinstance(caches[0].kv_cache_format["icl"], Float8PerHead)

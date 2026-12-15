@@ -15,7 +15,6 @@ from sdm.models.base import (
     Callback,
     Model,
     ICLModel,
-    CompilationConfig,
     ECOC,
 )
 from sdm.models.tabiclv2 import TabICLv2
@@ -35,7 +34,6 @@ __all__ = [
     "Callback",
     "Model",
     "ICLModel",
-    "CompilationConfig",
     "ECOC",
     "TabICLv2",
     "TabFM",
