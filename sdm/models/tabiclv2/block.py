@@ -11,7 +11,7 @@ from typing import Any, cast
 import torch
 from torch.nn import GELU, LayerNorm, Linear, Sequential
 
-from sdm.nn import QASSMax, RotaryEmbedding, TransformerBlock
+from sdm.nn import QASSMax, Rotary, TransformerBlock
 from sdm.nn.attention_backend import AttentionBackend
 
 
@@ -22,7 +22,7 @@ class TabICLv2TransformerBlock(TransformerBlock):
         num_heads: int,
         norm_bias: bool,
         qassmax: bool,
-        rope: RotaryEmbedding | None = None,
+        rotary: Rotary | None = None,
         attention_backend: str | AttentionBackend = "torch",
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
@@ -52,8 +52,8 @@ class TabICLv2TransformerBlock(TransformerBlock):
             )
             if qassmax
             else None,
-            query_transform=rope,
-            key_transform=rope,
+            query_transform=rotary,
+            key_transform=rotary,
             attention_backend=attention_backend,
             **factory_kwargs,
         )

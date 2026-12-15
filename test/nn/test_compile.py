@@ -14,6 +14,7 @@ from sdm.nn import (
     Attention,
     InducedTransformerBlock,
     QASSMax,
+    Rotary,
     RotaryEmbedding,
     TransformerBlock,
 )
@@ -61,21 +62,16 @@ def test_qassmax_compile(
 
 
 @withCUDA
-@pytest.mark.parametrize("partial_rotary_factor", [1.0, 0.25])
-def test_rotary_embedding_compile(
-    device: torch.device,
-    partial_rotary_factor: float,
-) -> None:
-    module = RotaryEmbedding(
-        channels=16,
-        layout="split_half",
-        partial_rotary_factor=partial_rotary_factor,
-        device=device,
-    )
+@pytest.mark.parametrize("rotary_channels", [16, 4])
+def test_rotary_compile(device: torch.device, rotary_channels: int) -> None:
+    rope = RotaryEmbedding(channels=rotary_channels, device=device)
+    module = Rotary("split_half")
     x = torch.randn(2, 5, 3, 16, device=device)
 
-    expected = module(x)
-    out = fullgraph(module)(x)
+    rotation = fullgraph(rope)(torch.arange(5, device=device))
+    torch.testing.assert_close(rotation, rope(5))
+    expected = module(x, rotation=rotation)
+    out = fullgraph(module)(x, rotation=rotation)
     torch.testing.assert_close(out, expected)
 
 

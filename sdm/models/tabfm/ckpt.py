@@ -17,7 +17,6 @@
 
 import re
 from collections import defaultdict
-from itertools import product
 
 import torch
 from torch import Tensor
@@ -150,11 +149,9 @@ def remap_ckpt(  # noqa: D103
         class_bias = ckpt["icl_predictor.y_encoder.projection.bias"]
         out["icl_block.y_emb.weight"] = class_weight.t() + class_bias
 
-    for repeat, layer, side in product(range(2), range(3), ("query", "key")):
-        out[
-            f"row_embedding.row_blocks.{repeat}.{layer}.attn."
-            f"{side}_transform.0.inv_freq"
-        ] = ckpt["row_interactor.tf_row.rope.freqs"]
+    out["row_embedding.rope.inv_freq"] = ckpt[
+        "row_interactor.tf_row.rope.freqs"
+    ]
 
     for key, value in ckpt.items():
         if key == "cell_embedder.fourier_frequencies":

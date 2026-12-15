@@ -9,7 +9,7 @@ import torch
 import torch.nn.functional as F
 
 from sdm._kernels import rms_norm_cast
-from sdm.nn import RotaryEmbedding
+from sdm.nn import Rotary, RotaryEmbedding
 from sdm.testing import onlyCUDA, withCUDA
 
 
@@ -139,12 +139,7 @@ def test_rms_norm_cast_rope(
     strided: bool,
     assert_close_ulp: Callable[[torch.Tensor, torch.Tensor], None],
 ) -> None:
-    rope = RotaryEmbedding(
-        channels=channels,
-        layout="split_half",
-        requires_grad=False,
-        device="cuda",
-    )
+    rope = RotaryEmbedding(channels=channels, device="cuda")
     x = torch.randn(
         2,
         3,
@@ -157,13 +152,13 @@ def test_rms_norm_cast_rope(
     if strided:
         x = x[..., ::2]
     weight = torch.randn(channels, device=x.device)
-    seq = torch.arange(x.size(-3), device=x.device, dtype=torch.float32)
-    freq = seq[:, None] * rope.inv_freq[None, :]
-    tables = (freq.cos().to(dtype), freq.sin().to(dtype))
+    rotation = rope(x.size(-3), dtype=dtype)
+    tables = (rotation.cos.squeeze(-2), rotation.sin.squeeze(-2))
+    rotated = Rotary("split_half")(x, rotation=rotation)
 
     with torch.inference_mode(), torch.autocast("cuda", dtype=torch.float16):
         actual = rms_norm_cast(x, weight, 1e-6, rope=tables)
-        expected = F.rms_norm(rope(x), (channels,), weight, 1e-6).to(
+        expected = F.rms_norm(rotated, (channels,), weight, 1e-6).to(
             torch.float16
         )
 
@@ -188,18 +183,13 @@ def test_rms_norm_cast_without_autocast(
     if strided:
         x = x[..., ::2]
     weight = torch.randn(64, device=x.device)
-    rope = None
+    rotated = x
     tables = None
     if rope_enabled:
-        rope = RotaryEmbedding(
-            channels=64,
-            layout="split_half",
-            requires_grad=False,
-            device=x.device,
-        )
-        seq = torch.arange(x.size(-3), device=x.device, dtype=torch.float32)
-        freq = seq[:, None] * rope.inv_freq[None, :]
-        tables = (freq.cos().to(dtype), freq.sin().to(dtype))
+        rope = RotaryEmbedding(channels=64, device=x.device)
+        rotation = rope(x.size(-3), dtype=dtype)
+        tables = (rotation.cos.squeeze(-2), rotation.sin.squeeze(-2))
+        rotated = Rotary("split_half")(x, rotation=rotation)
     # A disabled autocast context still configures a dtype. The output keeps
     # the input dtype instead.
     with (
@@ -211,9 +201,7 @@ def test_rms_norm_cast_without_autocast(
         ),
     ):
         actual = rms_norm_cast(x, weight, 1e-6, rope=tables)
-        expected = F.rms_norm(
-            x if rope is None else rope(x), (64,), weight, 1e-6
-        )
+        expected = F.rms_norm(rotated, (64,), weight, 1e-6)
     if dtype == torch.float32:
         torch.testing.assert_close(actual, expected)
     else:
@@ -229,7 +217,13 @@ def test_rms_norm_cast_rope_grad_fallback(device: torch.device) -> None:
         actual = rms_norm_cast(x, None, 1e-6, rope=tables)
         cos, sin = (table.unsqueeze(-2) for table in tables)
         x1, x2 = x.chunk(2, dim=-1)
-        rotated = torch.cat((x1 * cos - x2 * sin, x2 * cos + x1 * sin), -1)
+        rotated = torch.cat(
+            (
+                torch.addcmul(x1 * cos, x2, sin.neg()),
+                torch.addcmul(x2 * cos, x1, sin),
+            ),
+            dim=-1,
+        )
         expected = F.rms_norm(rotated, (64,), None, 1e-6).to(torch.bfloat16)
 
     torch.testing.assert_close(actual, expected, rtol=0, atol=0)
