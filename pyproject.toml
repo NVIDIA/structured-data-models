@@ -84,6 +84,7 @@ test = [
 doc = [
     "myst-parser",
     "pandas",
+    "plotly>=7.2.0",
     "shibuya",
     "sphinx",
     "sphinx-copybutton",
