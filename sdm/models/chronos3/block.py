@@ -85,6 +85,16 @@ class SeriesPhase(torch.nn.Module):
         return Rotation(cos=cos, sin=sin)
 
 
+class _NormRoPE(Sequential):
+    def forward(
+        self,
+        input: Tensor,  # noqa: A002
+        pos: Tensor | Rotation | None = None,
+    ) -> Tensor:
+        norm, rope = self
+        return rope(norm(input), pos=pos)
+
+
 class Chronos3TransformerBlock(TransformerBlock):
     def __init__(
         self,
@@ -104,10 +114,14 @@ class Chronos3TransformerBlock(TransformerBlock):
             mlp=mlp,
             query_norm=norm,
             key_value_norm=norm,
-            query_head_norm=RMSNorm(head_channels, eps=1e-6, **factory_kwargs),
-            key_head_norm=RMSNorm(head_channels, eps=1e-6, **factory_kwargs),
-            query_transform=rope,
-            key_transform=rope,
+            query_transform=_NormRoPE(
+                RMSNorm(head_channels, eps=1e-6, **factory_kwargs),
+                rope,
+            ),
+            key_transform=_NormRoPE(
+                RMSNorm(head_channels, eps=1e-6, **factory_kwargs),
+                rope,
+            ),
             query_scaling=LogScale(num_heads, **factory_kwargs),
             scale=1.0,
             bias=False,
