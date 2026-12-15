@@ -67,6 +67,20 @@ The Shapley values of a row and its reference prediction sum to its prediction.
 They are exact when `budget` covers all {math}`2^D` subsets of the {math}`D` columns, and approximated from sampled subsets otherwise.
 The `output` names one column of the {py:meth}`~sdm.models.ICLModel.predict` output, *e.g.*, a class for classification or the median `"q500"` for regression.
 
+The `space` argument decides which features the columns of a row are:
+
+| Space                      | Features                                     | Estimators | Prediction Explained                                |
+| -------------------------- | -------------------------------------------- | ---------- | --------------------------------------------------- |
+| `"preprocessed"` (default) | Preprocessed numerical features of the model | One        | The model on its preprocessed features              |
+| `"raw"`                    | Numerical and categorical input columns      | All        | {py:meth}`~sdm.models.ICLModel.predict` on raw rows |
+
+```python
+sdm.explain.ShapleyExplainer(space="raw", imputer="baseline")
+```
+
+With `space="raw"`, the values use the input column names and sum to the prediction of the full ensemble, at the cost of running every estimator for each evaluated subset.
+The query rows and `background` must share their categories, *e.g.*, by slicing both from the same table.
+
 Passing `max_order=2` returns k-Shapley interaction values (k-SII) instead, which split the prediction into main effects and pairwise interactions:
 
 ```python
