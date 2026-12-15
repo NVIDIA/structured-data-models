@@ -3,6 +3,7 @@
 
 """Attention modules for structured tensor models."""
 
+import itertools
 import math
 from typing import Any, Literal, overload
 
@@ -21,6 +22,7 @@ from sdm.cache import (
 )
 from sdm.nn import QueryScaling
 from sdm.nn.attention_backend import AttentionBackend
+from sdm.nn.rope import Rotation
 
 
 class SDPA(torch.nn.Module):
@@ -235,10 +237,18 @@ class Attention(torch.nn.Module):
             attention (GQA); setting it to ``1`` enables multi-query attention
             (MQA). Must divide ``num_query_heads``. Defaults to
             ``num_query_heads`` (standard multi-head attention).
+        query_head_norm: Normalization applied to each projected query head
+            before ``query_transform``, *e.g.*, an :class:`~sdm.nn.RMSNorm`
+            QK-norm that precedes rotary embeddings. Normalizations after
+            rotary embeddings belong in ``query_transform``.
+        key_head_norm: Normalization applied to each projected key head before
+            ``key_transform``.
         query_transform: Transformation applied to projected query heads before
-            scaled dot-product attention.
+            scaled dot-product attention. It receives ``query_pos`` as ``pos``
+            if given, *e.g.*, :class:`~sdm.nn.RotaryEmbedding`.
         key_transform: Transformation applied to projected key heads before
-            scaled dot-product attention.
+            scaled dot-product attention. It receives ``key_pos`` as ``pos``
+            if given.
         query_scaling: Query scaling module to scale projected query heads
             before scaled dot-product attention, *e.g.*, :class:`QASSMax`.
         gate: Multiplicative output gate computed from unprojected queries.
@@ -257,6 +267,8 @@ class Attention(torch.nn.Module):
         channels: int,
         num_query_heads: int,
         num_key_value_heads: int | None = None,
+        query_head_norm: torch.nn.Module | None = None,
+        key_head_norm: torch.nn.Module | None = None,
         query_transform: torch.nn.Module | None = None,
         key_transform: torch.nn.Module | None = None,
         query_scaling: QueryScaling | None = None,
@@ -289,6 +301,8 @@ class Attention(torch.nn.Module):
         self.qkv_lin = Linear(
             channels, self.q_dim + 2 * self.kv_dim, bias=bias, **factory_kwargs
         )
+        self.query_head_norm = query_head_norm
+        self.key_head_norm = key_head_norm
         self.query_transform = query_transform
         self.key_transform = key_transform
         self.query_scaling = query_scaling
@@ -313,11 +327,9 @@ class Attention(torch.nn.Module):
         key_value: Tensor | KVCacheEntry | None = None,
         seqused_key_value: Tensor | None = None,
         attn_mask: Tensor | None = None,
-        query_pos: Tensor | None = None,
-        key_pos: Tensor | None = None,
+        query_pos: Tensor | Rotation | None = None,
+        key_pos: Tensor | Rotation | None = None,
         key_len: Tensor | None = None,
-        query_rotation: tuple[Tensor, Tensor] | None = None,
-        key_rotation: tuple[Tensor, Tensor] | None = None,
         *,
         is_causal: bool = False,
         return_key_value: Literal[False] = False,
@@ -331,11 +343,9 @@ class Attention(torch.nn.Module):
         key_value: Tensor | KVCacheEntry | None = None,
         seqused_key_value: Tensor | None = None,
         attn_mask: Tensor | None = None,
-        query_pos: Tensor | None = None,
-        key_pos: Tensor | None = None,
+        query_pos: Tensor | Rotation | None = None,
+        key_pos: Tensor | Rotation | None = None,
         key_len: Tensor | None = None,
-        query_rotation: tuple[Tensor, Tensor] | None = None,
-        key_rotation: tuple[Tensor, Tensor] | None = None,
         *,
         is_causal: bool = False,
         return_key_value: Literal[True],
@@ -349,11 +359,9 @@ class Attention(torch.nn.Module):
         key_value: Tensor | KVCacheEntry | None = None,
         seqused_key_value: Tensor | None = None,
         attn_mask: Tensor | None = None,
-        query_pos: Tensor | None = None,
-        key_pos: Tensor | None = None,
+        query_pos: Tensor | Rotation | None = None,
+        key_pos: Tensor | Rotation | None = None,
         key_len: Tensor | None = None,
-        query_rotation: tuple[Tensor, Tensor] | None = None,
-        key_rotation: tuple[Tensor, Tensor] | None = None,
         *,
         is_causal: bool = False,
         return_key_value: bool,
@@ -366,11 +374,9 @@ class Attention(torch.nn.Module):
         key_value: Tensor | KVCacheEntry | None = None,  # [..., KV, C]
         seqused_key_value: Tensor | None = None,  # [...]
         attn_mask: Tensor | None = None,  # [..., Hq, Q, KV]
-        query_pos: Tensor | None = None,
-        key_pos: Tensor | None = None,
+        query_pos: Tensor | Rotation | None = None,
+        key_pos: Tensor | Rotation | None = None,
         key_len: Tensor | None = None,
-        query_rotation: tuple[Tensor, Tensor] | None = None,
-        key_rotation: tuple[Tensor, Tensor] | None = None,
         *,
         is_causal: bool = False,
         return_key_value: bool = False,
@@ -393,22 +399,18 @@ class Attention(torch.nn.Module):
                 ``Hq`` is the number of query heads.
                 For boolean masks, entries set to ``True`` participate in
                 attention. Floating-point masks act as additive bias.
-            query_pos: Query positions with shape ``[..., Q]`` passed to
-                ``query_transform``.
-            key_pos: Key positions with shape ``[..., KV]`` passed to
-                ``key_transform``.
+            query_pos: Query positions with shape ``[..., Q]``, or a
+                :class:`~sdm.nn.Rotation` with shape ``[..., Q, Hq or 1, R]``,
+                passed to ``query_transform``, *e.g.*,
+                :class:`~sdm.nn.RotaryEmbedding`.
+            key_pos: Key positions with shape ``[..., KV]``, or a
+                :class:`~sdm.nn.Rotation` with shape
+                ``[..., KV, Hkv or 1, R]``, passed to ``key_transform``. If
+                ``key_value`` is omitted, defaults to ``query_pos``. Ignored
+                for cached keys.
             key_len: Key lengths passed to ``query_scaling`` with shape
                 ``[..., Q]`` or ``[..., 1]``. Defaults to the number of
                 attended keys.
-            query_rotation: Cosine and sine tables with shape
-                ``[..., Q, Hq or 1, R]`` that rotate the channel pairs
-                ``(i, i + R)`` of the query heads after ``query_transform``,
-                for ``R <= C // Hq // 2``. Channels from ``2 * R`` on are
-                not rotated.
-            key_rotation: Cosine and sine tables with shape
-                ``[..., KV, Hkv or 1, R]`` that rotate the key heads after
-                ``key_transform``. If ``key_value`` is omitted, defaults to
-                ``query_rotation``.
             is_causal: Apply an upper-left causal attention mask.
             return_key_value: Whether to return the key and value projections
                 alongside the attention output. A
@@ -428,8 +430,8 @@ class Attention(torch.nn.Module):
 
         if key_value is None and key_pos is None:
             key_pos = query_pos
-        if key_value is None and key_rotation is None:
-            key_rotation = query_rotation
+        if isinstance(key_value, KVCacheEntry):
+            key_pos = None
 
         if isinstance(key_value, KVCacheEntry):
             query = self._project_query(query)
@@ -456,27 +458,17 @@ class Attention(torch.nn.Module):
 
         # [..., S, C] -> [..., S, H, C // H], with separate query/kv heads.
         query = self._transform_query(query, query_pos=query_pos)
-        if query_rotation is not None:
-            query = _rotate(query, *query_rotation)
         if not isinstance(key_value, KVCacheEntry):
             key = key.unflatten(-1, [self.num_key_value_heads, self.head_dim])
             value = value.unflatten(
                 -1, [self.num_key_value_heads, self.head_dim]
             )
-
-        if (
-            not isinstance(key_value, KVCacheEntry)
-            and self.key_transform is not None
-        ):
-            if key_pos is None:
-                key = self.key_transform(key)
-            else:
-                key = self.key_transform(key, pos=key_pos)
-        if (
-            not isinstance(key_value, KVCacheEntry)
-            and key_rotation is not None
-        ):
-            key = _rotate(key, *key_rotation)
+            key = _transform(
+                key,
+                norm=self.key_head_norm,
+                transform=self.key_transform,
+                pos=key_pos,
+            )
 
         if isinstance(key_value, KVCacheEntry):
             entry = key_value
@@ -544,9 +536,12 @@ class Attention(torch.nn.Module):
         self,
         query: Tensor,  # [..., Q, C]
         key_len: Tensor | int,
+        query_pos: Tensor | Rotation | None = None,
     ) -> Tensor:  # [..., 1, Hq, 1]
+        # `query_pos` must match the positions of the attention calls the
+        # scale is used for; without it, scales assume default positions.
         query = self._project_query(query)
-        query = self._transform_query(query, query_pos=None)
+        query = self._transform_query(query, query_pos=query_pos)
         if self.query_scaling is not None:
             query = self.query_scaling(query, key_len=key_len)
         return _fp8_scale(query, dim=(-3, -1)).float()
@@ -563,14 +558,15 @@ class Attention(torch.nn.Module):
     def _transform_query(
         self,
         query: Tensor,  # [..., Q, C]
-        query_pos: Tensor | None,
+        query_pos: Tensor | Rotation | None,
     ) -> Tensor:  # [..., Q, Hq, C // Hq]
         query = query.unflatten(-1, [self.num_query_heads, self.head_dim])
-        if self.query_transform is None:
-            return query
-        if query_pos is None:
-            return self.query_transform(query)
-        return self.query_transform(query, pos=query_pos)
+        return _transform(
+            query,
+            norm=self.query_head_norm,
+            transform=self.query_transform,
+            pos=query_pos,
+        )
 
 
 class TransformerBlock(torch.nn.Module):
@@ -588,10 +584,18 @@ class TransformerBlock(torch.nn.Module):
             attention.
         post_attn_norm: Normalization applied to the attention output before
             its residual addition.
+        query_head_norm: Normalization applied to each projected query head
+            before ``query_transform``, *e.g.*, an :class:`~sdm.nn.RMSNorm`
+            QK-norm that precedes rotary embeddings. Normalizations after
+            rotary embeddings belong in ``query_transform``.
+        key_head_norm: Normalization applied to each projected key head before
+            ``key_transform``.
         query_transform: Transformation applied to projected query heads before
-            scaled dot-product attention.
+            scaled dot-product attention. It receives ``query_pos`` as ``pos``
+            if given, *e.g.*, :class:`~sdm.nn.RotaryEmbedding`.
         key_transform: Transformation applied to projected key heads before
-            scaled dot-product attention.
+            scaled dot-product attention. It receives ``key_pos`` as ``pos``
+            if given.
         query_scaling: Query scaling module to scale projected query heads
             before scaled dot-product attention, *e.g.*, :class:`QASSMax`.
         gate: Multiplicative output gate computed from unprojected queries.
@@ -614,6 +618,8 @@ class TransformerBlock(torch.nn.Module):
         query_norm: torch.nn.Module | None = None,
         key_value_norm: torch.nn.Module | None = None,
         post_attn_norm: torch.nn.Module | None = None,
+        query_head_norm: torch.nn.Module | None = None,
+        key_head_norm: torch.nn.Module | None = None,
         query_transform: torch.nn.Module | None = None,
         key_transform: torch.nn.Module | None = None,
         query_scaling: QueryScaling | None = None,
@@ -637,6 +643,8 @@ class TransformerBlock(torch.nn.Module):
             channels=channels,
             num_query_heads=num_query_heads,
             num_key_value_heads=num_key_value_heads,
+            query_head_norm=query_head_norm,
+            key_head_norm=key_head_norm,
             query_transform=query_transform,
             key_transform=key_transform,
             query_scaling=query_scaling,
@@ -655,11 +663,9 @@ class TransformerBlock(torch.nn.Module):
         key_value: Tensor | KVCacheEntry | None = None,
         seqused_key_value: Tensor | None = None,
         attn_mask: Tensor | None = None,
-        query_pos: Tensor | None = None,
-        key_pos: Tensor | None = None,
+        query_pos: Tensor | Rotation | None = None,
+        key_pos: Tensor | Rotation | None = None,
         key_len: Tensor | None = None,
-        query_rotation: tuple[Tensor, Tensor] | None = None,
-        key_rotation: tuple[Tensor, Tensor] | None = None,
         *,
         is_causal: bool = False,
         return_key_value: Literal[False] = False,
@@ -675,11 +681,9 @@ class TransformerBlock(torch.nn.Module):
         key_value: Tensor | KVCacheEntry | None = None,
         seqused_key_value: Tensor | None = None,
         attn_mask: Tensor | None = None,
-        query_pos: Tensor | None = None,
-        key_pos: Tensor | None = None,
+        query_pos: Tensor | Rotation | None = None,
+        key_pos: Tensor | Rotation | None = None,
         key_len: Tensor | None = None,
-        query_rotation: tuple[Tensor, Tensor] | None = None,
-        key_rotation: tuple[Tensor, Tensor] | None = None,
         *,
         is_causal: bool = False,
         return_key_value: Literal[True],
@@ -695,11 +699,9 @@ class TransformerBlock(torch.nn.Module):
         key_value: Tensor | KVCacheEntry | None = None,
         seqused_key_value: Tensor | None = None,
         attn_mask: Tensor | None = None,
-        query_pos: Tensor | None = None,
-        key_pos: Tensor | None = None,
+        query_pos: Tensor | Rotation | None = None,
+        key_pos: Tensor | Rotation | None = None,
         key_len: Tensor | None = None,
-        query_rotation: tuple[Tensor, Tensor] | None = None,
-        key_rotation: tuple[Tensor, Tensor] | None = None,
         *,
         is_causal: bool = False,
         return_key_value: bool,
@@ -714,11 +716,9 @@ class TransformerBlock(torch.nn.Module):
         key_value: Tensor | KVCacheEntry | None = None,  # [..., KV, C]
         seqused_key_value: Tensor | None = None,  # [...]
         attn_mask: Tensor | None = None,  # [..., Hq, Q, KV]
-        query_pos: Tensor | None = None,
-        key_pos: Tensor | None = None,
+        query_pos: Tensor | Rotation | None = None,
+        key_pos: Tensor | Rotation | None = None,
         key_len: Tensor | None = None,
-        query_rotation: tuple[Tensor, Tensor] | None = None,
-        key_rotation: tuple[Tensor, Tensor] | None = None,
         *,
         is_causal: bool = False,
         return_key_value: bool = False,
@@ -743,22 +743,18 @@ class TransformerBlock(torch.nn.Module):
                 ``Hq`` is the number of query heads.
                 For boolean masks, entries set to ``True`` participate in
                 attention. Floating-point masks act as additive bias.
-            query_pos: Query positions with shape ``[..., Q]`` passed to
-                ``query_transform``.
-            key_pos: Key positions with shape ``[..., KV]`` passed to
-                ``key_transform``.
+            query_pos: Query positions with shape ``[..., Q]``, or a
+                :class:`~sdm.nn.Rotation` with shape ``[..., Q, Hq or 1, R]``,
+                passed to ``query_transform``, *e.g.*,
+                :class:`~sdm.nn.RotaryEmbedding`.
+            key_pos: Key positions with shape ``[..., KV]``, or a
+                :class:`~sdm.nn.Rotation` with shape
+                ``[..., KV, Hkv or 1, R]``, passed to ``key_transform``. If
+                ``key_value`` is omitted, defaults to ``query_pos``. Ignored
+                for cached keys.
             key_len: Key lengths passed to ``query_scaling`` with shape
                 ``[..., Q]`` or ``[..., 1]``. Defaults to the number of
                 attended keys.
-            query_rotation: Cosine and sine tables with shape
-                ``[..., Q, Hq or 1, R]`` that rotate the channel pairs
-                ``(i, i + R)`` of the query heads after ``query_transform``,
-                for ``R <= C // Hq // 2``. Channels from ``2 * R`` on are
-                not rotated.
-            key_rotation: Cosine and sine tables with shape
-                ``[..., KV, Hkv or 1, R]`` that rotate the key heads after
-                ``key_transform``. If ``key_value`` is omitted, defaults to
-                ``query_rotation``.
             is_causal: Apply an upper-left causal attention mask.
             return_key_value: Whether to return the computed key and value
                 projections alongside the block output.
@@ -777,7 +773,7 @@ class TransformerBlock(torch.nn.Module):
             :class:`~sdm.cache.KVCacheEntry`.
         """
         if isinstance(key_value, KVCacheEntry):
-            key_pos = key_rotation = None
+            key_pos = None
 
         if out is not None and torch.is_grad_enabled():
             raise RuntimeError(
@@ -801,8 +797,6 @@ class TransformerBlock(torch.nn.Module):
                 query_pos=query_pos,
                 key_pos=key_pos,
                 key_len=key_len,
-                query_rotation=query_rotation,
-                key_rotation=key_rotation,
                 is_causal=is_causal,
                 return_key_value=return_key_value,
                 kv_cache_format=kv_cache_format,
@@ -835,8 +829,6 @@ class TransformerBlock(torch.nn.Module):
             query_pos=query_pos,
             key_pos=key_pos,
             key_len=key_len,
-            query_rotation=query_rotation,
-            key_rotation=key_rotation,
         )
         batch_size = math.prod(batch_shape)
         batch_size_limit = batch_size_limit or batch_size
@@ -862,17 +854,26 @@ class TransformerBlock(torch.nn.Module):
                 query_pos=query_pos,
                 key_pos=key_pos,
                 key_len=key_len,
-                query_rotation=query_rotation,
-                key_rotation=key_rotation,
                 is_causal=is_causal,
                 return_key_value=return_key_value,
                 kv_cache_format=kv_cache_format,
                 out=out,
             )
 
+        # Validate rotations before flattening batch dimensions, which would
+        # hide a missing head dimension. RotaryEmbedding checks each chunk
+        # again: a few integer comparisons that keep direct and unchunked
+        # callers safe.
+        key_source = key_value if isinstance(key_value, Tensor) else query
+        for pos, source, heads in (
+            (query_pos, query, self.attn.num_query_heads),
+            (key_pos, key_source, self.attn.num_key_value_heads),
+        ):
+            if isinstance(pos, Rotation) and not torch.compiler.is_compiling():
+                pos.check(torch.Size((*source.size()[:-1], heads, 1)))
+
         flat_out: Tensor | None = None
         flat_kv: KVCacheEntry | None = None
-
         if out is not None and (out.dim() <= 3 or out.is_contiguous()):
             flat_out = out.view(batch_size, *query.size()[-2:])
 
@@ -890,15 +891,9 @@ class TransformerBlock(torch.nn.Module):
                     end=end,
                 ),
                 attn_mask=_chunk(attn_mask, batch_shape, 3, start, end),
-                query_pos=_chunk(query_pos, batch_shape, 1, start, end),
-                key_pos=_chunk(key_pos, batch_shape, 1, start, end),
+                query_pos=_chunk_pos(query_pos, batch_shape, start, end),
+                key_pos=_chunk_pos(key_pos, batch_shape, start, end),
                 key_len=_chunk(key_len, batch_shape, 1, start, end),
-                query_rotation=_chunk_rotation(
-                    query_rotation, batch_shape, start, end
-                ),
-                key_rotation=_chunk_rotation(
-                    key_rotation, batch_shape, start, end
-                ),
                 is_causal=is_causal,
                 return_key_value=return_key_value,
                 kv_cache_format=kv_cache_format,
@@ -953,11 +948,9 @@ class TransformerBlock(torch.nn.Module):
         key_value: Tensor | KVCacheEntry | None = None,  # [..., KV, C]
         seqused_key_value: Tensor | None = None,  # [...]
         attn_mask: Tensor | None = None,  # [..., Hq, Q, KV]
-        query_pos: Tensor | None = None,
-        key_pos: Tensor | None = None,
+        query_pos: Tensor | Rotation | None = None,
+        key_pos: Tensor | Rotation | None = None,
         key_len: Tensor | None = None,
-        query_rotation: tuple[Tensor, Tensor] | None = None,
-        key_rotation: tuple[Tensor, Tensor] | None = None,
         *,
         is_causal: bool = False,
         return_key_value: bool = False,
@@ -983,8 +976,6 @@ class TransformerBlock(torch.nn.Module):
             query_pos=query_pos,
             key_pos=key_pos,
             key_len=key_len,
-            query_rotation=query_rotation,
-            key_rotation=key_rotation,
             is_causal=is_causal,
             return_key_value=return_key_value,
             kv_cache_format=kv_cache_format,
@@ -1018,12 +1009,15 @@ class TransformerBlock(torch.nn.Module):
         self,
         query: Tensor,  # [..., Q, C]
         key_len: Tensor | int,
+        query_pos: Tensor | Rotation | None = None,
     ) -> Tensor | None:  # [..., 1, Hq, 1]
         if not self.attn.sdpa.backend.use_query_scale:
             return None
         if self.query_norm is not None:
             query = self.query_norm(query)
-        return self.attn._query_scale(query, key_len=key_len)
+        return self.attn._query_scale(
+            query, key_len=key_len, query_pos=query_pos
+        )
 
     def peak_bytes_per_example(
         self,
@@ -1080,11 +1074,9 @@ def _batch_shape(
     key_value: Tensor | KVCacheEntry | None,
     seqused_key_value: Tensor | None,
     attn_mask: Tensor | None,
-    query_pos: Tensor | None,
-    key_pos: Tensor | None,
+    query_pos: Tensor | Rotation | None,
+    key_pos: Tensor | Rotation | None,
     key_len: Tensor | None,
-    query_rotation: tuple[Tensor, Tensor] | None,
-    key_rotation: tuple[Tensor, Tensor] | None,
 ) -> torch.Size:
     shapes = [query.size()[:-2]]
     if isinstance(key_value, Tensor):
@@ -1095,12 +1087,13 @@ def _batch_shape(
         shapes.append(seqused_key_value.size())
     if attn_mask is not None:
         shapes.append(attn_mask.size()[:-3])
-    for pos in (query_pos, key_pos, key_len):
-        if pos is not None:
+    for pos in (query_pos, key_pos):
+        if isinstance(pos, Rotation):
+            shapes.append(pos.cos.size()[:-3])
+        elif pos is not None:
             shapes.append(pos.size()[:-1])
-    for rotation in (query_rotation, key_rotation):
-        if rotation is not None:
-            shapes += [table.size()[:-3] for table in rotation]
+    if key_len is not None:
+        shapes.append(key_len.size()[:-1])
     return torch.broadcast_shapes(*shapes)
 
 
@@ -1155,6 +1148,31 @@ def _chunk(
     if len(batch_shape) == 1:
         return tensor[start:end]
 
+    # Chunks may alias the input: leading broadcast batch dimensions are
+    # selected, the remaining ones flattened as a view when the chunk does not
+    # wrap around them.
+    n = len(batch_shape)
+    lead = 0
+    while lead < n and (batch_shape[lead] == 1 or tensor.stride(lead) == 0):
+        lead += 1
+    if lead == n:  # Fully broadcast:
+        return tensor[(0,) * n].expand(end - start, *tensor.size()[n:])
+    inner = math.prod(batch_shape[lead:])
+    dims = [
+        (size, stride)
+        for size, stride in zip(
+            batch_shape[lead:], tensor.stride()[lead:n], strict=True
+        )
+        if size != 1
+    ]
+    if start // inner == (end - 1) // inner and all(
+        stride == next_stride * next_size
+        for (_, stride), (next_size, next_stride) in itertools.pairwise(dims)
+    ):
+        for _ in range(lead):
+            tensor = tensor.select(0, 0)
+        tensor = tensor.flatten(0, n - lead - 1)  # [inner, ...]
+        return tensor.narrow(0, start % inner, end - start)
     flat_index = torch.arange(start, end, device=tensor.device)
     batch_indices: list[Tensor] = []
     for size in reversed(batch_shape):
@@ -1163,29 +1181,27 @@ def _chunk(
     return tensor[tuple(reversed(batch_indices))]
 
 
-def _chunk_rotation(
-    rotation: tuple[Tensor, Tensor] | None,
+def _chunk_pos(
+    pos: Tensor | Rotation | None,
     batch_shape: torch.Size,
     start: int,
     end: int,
-) -> tuple[Tensor, Tensor] | None:
-    if rotation is None:
-        return None
-    cos, sin = rotation
-    return (
-        _chunk(cos, batch_shape, 3, start, end),
-        _chunk(sin, batch_shape, 3, start, end),
-    )
+) -> Tensor | Rotation | None:
+    if isinstance(pos, Rotation):
+        return pos.apply(lambda t: _chunk(t, batch_shape, 3, start, end))
+    return _chunk(pos, batch_shape, 1, start, end)
 
 
-def _rotate(
+def _transform(
     x: Tensor,  # [..., S, H, C]
-    cos: Tensor,  # [..., S, H or 1, R]
-    sin: Tensor,  # [..., S, H or 1, R]
+    norm: torch.nn.Module | None,
+    transform: torch.nn.Module | None,
+    pos: Tensor | Rotation | None,
 ) -> Tensor:  # [..., S, H, C]
-    cos, sin = cos.to(x.dtype), sin.to(x.dtype)
-    width = cos.size(-1)
-    x1, x2, rest = x.split([width, width, x.size(-1) - 2 * width], dim=-1)
-    out1 = torch.addcmul(x1 * cos, x2, sin, value=-1)
-    out2 = torch.addcmul(x2 * cos, x1, sin)
-    return torch.cat([out1, out2, rest], dim=-1)
+    if norm is not None:
+        x = norm(x)
+    if transform is None:
+        return x
+    if pos is None:
+        return transform(x)
+    return transform(x, pos=pos)
