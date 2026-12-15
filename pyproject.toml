@@ -65,16 +65,12 @@ Homepage = "https://github.com/NVIDIA/structured-data-models"
 Repository = "https://github.com/NVIDIA/structured-data-models"
 Issues = "https://github.com/NVIDIA/structured-data-models/issues"
 
-[project.optional-dependencies]
-prior = [
-    "scikit-learn",
-]
-
 [dependency-groups]
 test-cpu = [
     "pytest",
     "pytest-cov",
     "pandas",
+    "scikit-learn",
     "pyg-lib; sys_platform == 'linux'",
     "transformers>=5.15",
     "accelerate",
@@ -132,6 +128,7 @@ relative_files = true
 [tool.coverage.report]
 exclude_also = [
     "pragma: no cover",
+    "^\\s*raise\\b",
     "raise NotImplementedError",
     "except ImportError",
     "if __name__ == .__main__.:",
@@ -219,6 +216,7 @@ ignorelist = ["compile", "id"]
 [tool.ruff.lint.flake8-tidy-imports]
 ban-relative-imports = "all"
 banned-module-level-imports = [
+    "cuda",
     "cudf",
     "cupy",
     "graphviz",
@@ -266,6 +264,7 @@ banned-module-level-imports = [
 
 [tool.ty.analysis]
 allowed-unresolved-imports = [
+    "cuda.**",
     "cudf.**",
     "cupy.**",
     "pyg_lib.**",

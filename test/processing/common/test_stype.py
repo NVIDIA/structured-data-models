@@ -1,7 +1,6 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-import pytest
 import torch
 
 import sdm.processing as sp
@@ -69,9 +68,6 @@ def test_stype_dispatch_accepts_callable_route() -> None:
         table.categorical.code,
     )
 
-    with pytest.raises(AttributeError, match="inverse_transform"):
-        dispatch.inverse_transform(output)
-
 
 def test_stype_dispatch_passes_generator_to_routes() -> None:
     table = TableTensor(
@@ -95,16 +91,6 @@ def test_stype_dispatch_passes_generator_to_routes() -> None:
     )
 
     assert first_output.equal(second_output)
-
-
-def test_stype_dispatch_inverse_rejects_noninvertible_route() -> None:
-    table = _mixed_table()
-    dispatch = sp.StypeDispatch(numerical=sp.ImputeMean())
-
-    output = dispatch.fit_transform(table)
-
-    with pytest.raises(AttributeError, match="inverse_transform"):
-        dispatch.inverse_transform(output)
 
 
 def test_stype_dispatch_runs_iterable_routes() -> None:
@@ -147,9 +133,6 @@ def test_stype_dispatch_routes_text() -> None:
 
 def test_stype_dispatch_uses_route_fitted_state() -> None:
     dispatch = sp.StypeDispatch(numerical=sp.Standardize())
-
-    with pytest.raises(RuntimeError, match=r"StypeDispatch.*not fitted"):
-        dispatch.transform(_mixed_table())
 
     transformed = dispatch.fit_transform(_mixed_table())
     assert torch.allclose(

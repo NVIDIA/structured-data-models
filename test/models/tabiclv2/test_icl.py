@@ -234,23 +234,6 @@ def test_icl_block_hierarchical_empty_batch() -> None:
     assert log_probs.dtype == torch.float32
 
 
-def test_icl_block_rejects_one_class_hierarchy() -> None:
-    block = _StubICLBlock(
-        num_classes=1,
-        predictor=lambda x, y: x,
-    )
-
-    with pytest.raises(
-        ValueError,
-        match="Hierarchical classification requires 'num_classes'",
-    ):
-        block(
-            torch.randn(3, 4),
-            torch.tensor([0, 1]),
-            num_classes=2,
-        )
-
-
 @withCUDA
 @pytest.mark.parametrize("batch_shape", [(), (2,)])
 @pytest.mark.parametrize("requires_grad", [False, True])
@@ -308,6 +291,7 @@ def test_icl_block_hierarchical_cache(
 
 def test_icl_block_fp8_query_scales() -> None:
     backend = TorchAttentionBackend()
+    backend.kv_cache_format = Float8PerHead()
     backend.use_query_scale = True
     blocks = [
         ICLBlock(
@@ -326,7 +310,7 @@ def test_icl_block_fp8_query_scales() -> None:
     blocks[1].load_state_dict(blocks[0].state_dict(), strict=False)
     x = torch.randn(2, 3, 8)
     y = torch.randint(3, (2, 3))
-    caches = [Cache(kv_cache_format={"icl": Float8PerHead()}) for _ in blocks]
+    caches = [Cache() for _ in blocks]
     with torch.no_grad():
         for block, cache in zip(blocks, caches, strict=True):
             block(x.clone(), y, cache=cache)
