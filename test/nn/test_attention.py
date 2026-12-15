@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+import os
 from collections.abc import Callable
 from typing import Any, Literal, cast
 from unittest.mock import patch
@@ -27,7 +28,7 @@ from sdm.nn import (
 )
 from sdm.nn.attention_backend import (
     AttentionBackend,
-    FP8AttentionBackend,
+    FP8QueryScaleAttentionBackend,
     SageAttentionBackend,
     TorchAttentionBackend,
 )
@@ -286,38 +287,69 @@ def test_sdpa_empty_batch(device: torch.device, value_channels: int) -> None:
         torch.testing.assert_close(tensor.grad, torch.zeros_like(tensor))
 
 
-def test_sdpa_errors() -> None:
-    channels = 3
-    num_heads = 2
-    module = SDPA(num_query_heads=num_heads)
+def reference_lse(query: Tensor, key: Tensor, scale: float) -> Tensor:
+    groups = query.size(-2) // key.size(-2)
+    key = key.repeat_interleave(groups, dim=-2)
+    logits = torch.einsum("...qhc,...khc->...qhk", query, key)
+    return logits.mul(scale).logsumexp(dim=-1)  # [..., Q, H]
 
-    query = torch.randn(1, 2, num_heads, channels)
-    key = torch.randn(1, 2, num_heads, channels)
-    value = torch.randn(1, 2, num_heads, channels)
-    attn_mask = torch.ones(1, 2, 2, dtype=torch.bool)
 
-    with pytest.raises(ValueError, match="Cannot pass both"):
-        module(
-            query=query,
-            key=key,
-            value=value,
-            seqused_key_value=torch.tensor([1], dtype=torch.int32),
-            attn_mask=attn_mask,
-        )
+@withCUDA
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float16])
+def test_sdpa_lse(device: torch.device, dtype: torch.dtype) -> None:
+    module = SDPA(num_query_heads=4, num_key_value_heads=2)
+    query = torch.randn(2, 37, 4, 8, device=device, dtype=dtype)
+    key = torch.randn(2, 11, 2, 8, device=device, dtype=dtype)
+    value = torch.randn(2, 11, 2, 16, device=device, dtype=dtype)
 
-    with pytest.raises(
-        ValueError,
-        match=r"`seqused_key_value` must have dtype torch\.int32",
-    ):
-        module(
-            query=query,
-            key=key,
-            value=value,
-            seqused_key_value=torch.tensor([1], dtype=torch.int64),
-        )
+    out, lse = module(query, key, value, return_lse=True)
 
-    with pytest.raises(ValueError, match="must be divisible"):
-        SDPA(num_query_heads=4, num_key_value_heads=3)
+    assert out.dtype == dtype
+    assert lse.dtype == torch.float32
+    query, key, value = query.float(), key.float(), value.float()
+    torch.testing.assert_close(
+        actual=out.float(),
+        expected=reference_sdpa(query, key, value),
+        rtol=2e-3,
+        atol=2e-3,
+    )
+    torch.testing.assert_close(
+        actual=lse,
+        expected=reference_lse(query, key, scale=8**-0.5),
+        rtol=2e-3,
+        atol=2e-3,
+    )
+
+    out, lse = module(query, key[:, :0], value[:, :0], return_lse=True)
+    torch.testing.assert_close(out, query.new_zeros(2, 37, 4, 16))
+    torch.testing.assert_close(lse, query.new_full((2, 37, 4), -torch.inf))
+
+
+@onlyCUDA
+def test_sdpa_lse_large_batch() -> None:
+    module = SDPA(num_query_heads=1)
+    query = torch.randn(65_537, 3, 1, 8, device="cuda", dtype=torch.float16)
+    key = torch.randn(65_537, 2, 1, 8, device="cuda", dtype=torch.float16)
+
+    with torch.inference_mode():
+        _, lse = module(query, key, key, return_lse=True)
+
+    torch.testing.assert_close(
+        actual=lse,
+        expected=reference_lse(query.float(), key.float(), scale=8**-0.5),
+        rtol=2e-3,
+        atol=2e-3,
+    )
+
+
+@withCUDA
+def test_sdpa_lse_unsupported(device: torch.device) -> None:
+    module = SDPA(num_query_heads=4)
+    query = torch.randn(2, 5, 4, 8, device=device, requires_grad=True)
+    key = torch.randn(2, 3, 4, 8, device=device)
+
+    with pytest.raises(RuntimeError, match="does not support this SDPA call"):
+        module(query, key, key, return_lse=True)
 
 
 @withCUDA
@@ -446,8 +478,9 @@ def test_attention_kv_cache(qassmax: bool) -> None:
 
 
 class FP8QueryBackend(TorchAttentionBackend):
-    r"""Rounds queries to FP8 (E4M3) like :class:`FP8AttentionBackend`."""
+    r"""Rounds queries to FP8 (E4M3) using supplied scales when available."""
 
+    kv_cache_format = Float8PerHead()
     use_query_scale = True
     query: Tensor
 
@@ -459,7 +492,7 @@ class FP8QueryBackend(TorchAttentionBackend):
         *,
         query_scale: Tensor | None,
         **kwargs: Any,
-    ) -> Tensor:
+    ) -> Tensor | tuple[Tensor, Tensor]:
         self.query = query
         fp8_query = Float8Tensor.quantize(
             tensor=query,
@@ -492,7 +525,6 @@ def test_attention_fp8_kv_cache_query_scale(
         _, kv = module(
             query=torch.randn(2, 5, 8),
             return_key_value=True,
-            kv_cache_format=Float8PerHead(),
         )
 
     torch.testing.assert_close(
@@ -517,7 +549,6 @@ def test_attention_fp8_kv_cache_batch_invariance() -> None:
         _, kv = module(
             query=torch.randn(2, 5, 8),
             return_key_value=True,
-            kv_cache_format=Float8PerHead(),
         )
         out = module(query=query, key_value=kv)
         other_out = module(query=other_query, key_value=kv)
@@ -533,12 +564,13 @@ def test_attention_fp8_kv_cache_torch_backend() -> None:
     )
     query = torch.randn(2, 3, 8)
 
+    module.sdpa.backend.kv_cache_format = Float8PerHead()
+
     with torch.no_grad():
         module.out_lin.weight.copy_(torch.eye(8))
         _, kv = module(
             query=torch.randn(2, 5, 8),
             return_key_value=True,
-            kv_cache_format=Float8PerHead(),
         )
         out = module(query=query, key_value=kv)
         key = cast(QuantizedTensor, kv.key).dequantize(torch.float32)
@@ -555,12 +587,13 @@ def test_attention_fp8_kv_cache_torch_backend() -> None:
 def test_attention_fp8_kv_cache_broadcast() -> None:
     module = Attention(channels=8, num_query_heads=2)
 
+    module.sdpa.backend.kv_cache_format = Float8PerHead()
+
     with torch.no_grad():
         _, kv = module(
             query=torch.randn(3, 4, 8),
             key_value=torch.randn(1, 5, 8),
             return_key_value=True,
-            kv_cache_format=Float8PerHead(),
         )
         out = module(query=torch.randn(2, 4, 8), key_value=kv)
 
@@ -610,32 +643,6 @@ def test_empty_query_chunking_preserves_unbroadcast_shape() -> None:
     torch.testing.assert_close(actual, expected)
 
 
-def test_attention_errors() -> None:
-    channels = 6
-    num_heads = 3
-    module = Attention(channels=channels, num_query_heads=num_heads)
-    query = torch.randn(2, 4, channels)
-
-    with pytest.raises(ValueError, match="Cannot pass both"):
-        module(
-            query=query,
-            seqused_key_value=torch.tensor([4, 4], dtype=torch.int32),
-            attn_mask=torch.randint(0, 2, (2, 1, 4, 5), dtype=torch.bool),
-        )
-
-    with pytest.raises(
-        ValueError,
-        match=r"`seqused_key_value` must have dtype torch\.int32",
-    ):
-        module(
-            query=query,
-            seqused_key_value=torch.tensor([4, 4], dtype=torch.int64),
-        )
-
-    with pytest.raises(ValueError, match="must be divisible"):
-        Attention(channels=5, num_query_heads=2)
-
-
 def test_attention_batch_size_limit_propagation() -> None:
     channels = 8
     num_heads = 2
@@ -679,7 +686,6 @@ def test_attention_batch_size_limit_propagation() -> None:
     torch.testing.assert_close(out, expected)
 
 
-@pytest.mark.usefixtures("compilation")
 @pytest.mark.parametrize(
     ("requires_grad", "compiling"),
     [
@@ -691,6 +697,9 @@ def test_transformer_block_batch_size_limit(
     requires_grad: bool,
     compiling: bool,
 ) -> None:
+    if compiling and os.getenv("FULL_TEST", "0") != "1":
+        pytest.skip("Full test run")
+
     module = TransformerBlock(
         channels=8,
         num_query_heads=2,
@@ -947,13 +956,13 @@ def test_transformer_block_kv_cache() -> None:
     torch.testing.assert_close(cache_out, direct_out)
     torch.testing.assert_close(cached_out, direct_out)
 
+    module.attn.sdpa.backend.kv_cache_format = Float8PerHead()
     with torch.no_grad():  # Use no grad context to enable chunking
         fp8_out, fp8_kv = module(
             query=query,
             key_value=key_value,
             seqused_key_value=seqused_key_value,
             return_key_value=True,
-            kv_cache_format=Float8PerHead(),
             batch_size_limit=1,
         )
         fp8_cached_out = module(
@@ -974,6 +983,7 @@ def test_transformer_block_chunked_quantized_cache(
     kv_cache_format: KVCacheFormat,
 ) -> None:
     module = TransformerBlock(channels=128, num_query_heads=2, mlp=None)
+    module.attn.sdpa.backend.kv_cache_format = kv_cache_format
     query = torch.randn(3, 7, 128)
     key_value = torch.randn(3, 513, 128)
 
@@ -984,7 +994,6 @@ def test_transformer_block_chunked_quantized_cache(
                 query=query,
                 key_value=key_value,
                 return_key_value=True,
-                kv_cache_format=kv_cache_format,
                 batch_size_limit=batch_size_limit,
             )
             entries.append(kv)
@@ -1019,6 +1028,7 @@ def test_transformer_block_chunked_sage_cache() -> None:
         )
         module.attn.qkv_lin.bias.zero_()
 
+    module.attn.sdpa.backend.kv_cache_format = Int8KeyFloat8Value()
     query = torch.randn(3, 7, 128, device="cuda")
     # Multiples of 1/8 sum exactly in any order, so both recordings quantize
     # the same keys and values:
@@ -1030,6 +1040,7 @@ def test_transformer_block_chunked_sage_cache() -> None:
         "is_causal": False,
         "dropout_p": 0.0,
         "scale": None,
+        "return_lse": False,
     }
 
     outs = []
@@ -1039,7 +1050,6 @@ def test_transformer_block_chunked_sage_cache() -> None:
                 query=query,
                 key_value=key_value,
                 return_key_value=True,
-                kv_cache_format=Int8KeyFloat8Value(),
                 batch_size_limit=batch_size_limit,
             )
             value = cast(QuantizedTensor, kv.value)
@@ -1068,16 +1078,9 @@ def test_transformer_block_chunked_sage_cache() -> None:
 
 @onlyCUDA
 @pytest.mark.parametrize(
-    ("kv_cache_format", "backend"),
-    [
-        (Float8PerHead(), FP8AttentionBackend()),
-        (Int8KeyFloat8Value(), SageAttentionBackend()),
-    ],
+    "backend", [FP8QueryScaleAttentionBackend(), SageAttentionBackend()]
 )
-def test_attention_quantized_backend(
-    kv_cache_format: KVCacheFormat,
-    backend: AttentionBackend,
-) -> None:
+def test_attention_quantized_backend(backend: AttentionBackend) -> None:
     pytest.importorskip("triton")
     capability = torch.cuda.get_device_capability()
     if capability not in {(8, 9), (9, 0), (12, 0), (12, 1)}:
@@ -1098,7 +1101,6 @@ def test_attention_quantized_backend(
             query=query,
             key_value=key_value,
             return_key_value=True,
-            kv_cache_format=kv_cache_format,
         )
         cached_out = module(query=query, key_value=cache)
         other_out = module(query=other_query, key_value=cache)

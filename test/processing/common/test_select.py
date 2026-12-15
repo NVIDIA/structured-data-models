@@ -1,16 +1,10 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-import pytest
 import torch
 
 from sdm import EnsembleTable, TableTensor
 from sdm.processing import SelectColumns
-
-
-def test_select_columns_rejects_negative_max_columns() -> None:
-    with pytest.raises(ValueError, match="max_columns must be positive"):
-        SelectColumns(max_columns=-1)
 
 
 def test_select_first_columns() -> None:

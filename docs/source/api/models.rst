@@ -47,7 +47,6 @@ Model API
 
    ~sdm.models.Model
    ~sdm.models.ICLModel
-   ~sdm.models.CompilationConfig
    ~sdm.models.Callback
    ~sdm.models.ECOC
 
