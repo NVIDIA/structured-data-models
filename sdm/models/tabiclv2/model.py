@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from typing import Any, ClassVar, cast
+from typing import Any, ClassVar, Literal, cast
 
 import torch
 from torch import Tensor
@@ -17,7 +17,7 @@ from torch.nn import ModuleDict
 
 from sdm import Recipe, RelatedTables, Stype, TableTensor, Task, TaskLike
 from sdm.cache import Cache
-from sdm.models import CompilationConfig, ICLModel
+from sdm.models import ICLModel
 from sdm.models._huggingface import download_checkpoint
 from sdm.models.tabiclv2.ckpt import remap_ckpt
 from sdm.models.tabiclv2.icl import ICLBlock
@@ -115,19 +115,15 @@ class TabICLv2(ICLModel):
         task: The tasks to initialize. If ``None``, all tasks supported by this
             model are initialized.
         pretrained: Whether to load the pretrained checkpoint.
-        attention_backend: The name of the attention backend of all
-            attention layers. To list available attention backends, call
+        attention_backend: The backend or its name for all attention layers.
+            The backend also selects the storage format for fitted keys and
+            values. To list available backend names, call
             ``AttentionBackend.list_registry()``. A mapping sets it per layer
             group, ``"icl"`` (in-context learning) or ``"row_embedding"``;
             groups left out use ``"torch"``, and unknown groups raise a
             :class:`ValueError`. A call that the backend can't run raises a
             :class:`RuntimeError`.
         device: The device.
-        compilation_config: The settings to compile the model of each task
-            with. If ``None``, nothing is compiled. Experimental, see
-            :class:`~sdm.models.CompilationConfig`.
-            Hierarchical classification of more than 10 classes runs
-            uncompiled.
     """
 
     supported_feature_stypes: ClassVar[frozenset[Stype]] = frozenset(
@@ -139,6 +135,7 @@ class TabICLv2(ICLModel):
     supports_multi_target: ClassVar[bool] = False
     supports_context_only_columns: ClassVar[bool] = False
     supports_related_tables: ClassVar[bool] = False
+    _supports_offload: ClassVar[bool] = True
     attention_groups: ClassVar[tuple[str, ...]] = ("icl", "row_embedding")
 
     paper: ClassVar[str] = "https://arxiv.org/abs/2602.11139"
@@ -169,11 +166,12 @@ class TabICLv2(ICLModel):
         self,
         task: TaskLike | Iterable[TaskLike] | None = None,
         pretrained: bool = True,
-        attention_backend: str | Mapping[str, str] = "torch",
+        attention_backend: str
+        | AttentionBackend
+        | Mapping[str, str | AttentionBackend] = "torch",
         device: torch.device | str | None = None,
-        compilation_config: CompilationConfig | None = None,
     ) -> None:
-        super().__init__(task=task, compilation_config=compilation_config)
+        super().__init__(task=task)
 
         self.models: ModuleDict[TaskLike, torch.nn.Module] = ModuleDict()
         for task in self.tasks:
@@ -227,6 +225,8 @@ class TabICLv2(ICLModel):
         related_query_tables: RelatedTables[TableTensor] | None,
         cache: Cache | None,
         generator: torch.Generator | None,
+        *,
+        offload: Literal["cpu"] | None = None,
         **kwargs: Any,
     ) -> TableTensor:  # [..., R_query, num_classes or 999]
 
@@ -254,10 +254,10 @@ class TabICLv2(ICLModel):
                 dtype=torch.int64 if classes is not None else x.dtype,
             )
 
-        models = self._models_to_run(cache)
-
         if classes is None:
-            out = models[Task.regression](x, y, cache=cache)
+            out = self._call_model(
+                Task.regression, x, y, cache=cache, offload=offload
+            )
             return TableTensor(
                 columns={
                     Stype.numerical: [f"q{i:03d}" for i in range(1, 1000)]
@@ -268,12 +268,24 @@ class TabICLv2(ICLModel):
         # Up to 10 classes, the model does not depend on their number, so one
         # compiled model serves all of them. The tree of hierarchical
         # classification of more classes depends on the fitted table, so it
-        # runs uncompiled.
+        # calls the eager `forward`, which compiling in place leaves as is.
         if len(classes) > 10:
-            models = self.models
-        out = models[Task.classification](
-            x, y, cache=cache, num_classes=max(len(classes), 10)
-        )
+            out = self.models[Task.classification].forward(
+                x,
+                y,
+                cache=cache,
+                num_classes=len(classes),
+                offload=offload,
+            )
+        else:
+            out = self._call_model(
+                Task.classification,
+                x,
+                y,
+                cache=cache,
+                num_classes=10,
+                offload=offload,
+            )
         return TableTensor(
             columns={Stype.numerical: [str(i) for i in classes.tolist()]},
             numerical=out[..., : len(classes)],
@@ -339,11 +351,18 @@ class _TabICLv2(torch.nn.Module):
         *,
         cache: Cache | None = None,
         num_classes: int | None = None,
+        offload: Literal["cpu"] | None = None,
     ) -> Tensor:  # [..., R_test, out_channels or num_classes]
         if not y.is_floating_point():
             assert num_classes is not None
 
-        x = self.row_embedding(x, y, num_classes=num_classes, cache=cache)
+        x = self.row_embedding(
+            x,
+            y,
+            num_classes=num_classes,
+            cache=cache,
+            offload=offload,
+        )
         return self.icl_block(
             x=x,
             y=y,

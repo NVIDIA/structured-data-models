@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from functools import partial
 from typing import Any, ClassVar, Literal, cast
 
 import torch
@@ -14,7 +15,7 @@ from torch.nn import Identity, Linear, ModuleDict
 
 from sdm import Recipe, RelatedTables, Stype, TableTensor, Task, TaskLike
 from sdm.cache import Cache
-from sdm.models import ECOC, CompilationConfig, ICLModel
+from sdm.models import ECOC, ICLModel
 from sdm.models._huggingface import download_checkpoint
 from sdm.models.kumo.tabular.icl import ICLBlock
 from sdm.models.kumo.tabular.recipe import default_recipe
@@ -100,8 +101,9 @@ class KumoTabular(ICLModel):
         size: The model size, one of ``"small"``, ``"medium"``, or
             ``"large"``. Defaults to ``"large"``.
         pretrained: Whether to load pretrained checkpoints.
-        attention_backend: The name of the attention backend of all
-            attention layers. To list available attention backends, call
+        attention_backend: The backend or its name for all attention layers.
+            The backend also selects the storage format for fitted keys and
+            values. To list available backend names, call
             ``AttentionBackend.list_registry()``. A mapping sets it per layer
             group, ``"icl"`` (in-context learning) or ``"row_embedding"``;
             groups left out use ``"torch"``, and unknown groups raise a
@@ -109,9 +111,6 @@ class KumoTabular(ICLModel):
             :class:`RuntimeError`.
         device: The device for model parameters. If ``None``, uses PyTorch's
             default device.
-        compilation_config: The settings to compile the model of each task
-            with. If ``None``, nothing is compiled. Experimental, see
-            :class:`~sdm.models.CompilationConfig`.
     """
 
     supported_feature_stypes: ClassVar[frozenset[Stype]] = frozenset(
@@ -123,6 +122,7 @@ class KumoTabular(ICLModel):
     supports_multi_target: ClassVar[bool] = False
     supports_context_only_columns: ClassVar[bool] = False
     supports_related_tables: ClassVar[bool] = False
+    _supports_offload: ClassVar[bool] = True
     attention_groups: ClassVar[tuple[str, ...]] = ("icl", "row_embedding")
 
     paper: ClassVar[str] = "https://arxiv.org/abs/2611.23001"
@@ -155,11 +155,12 @@ class KumoTabular(ICLModel):
         task: TaskLike | Iterable[TaskLike] | None = None,
         size: Literal["small", "medium", "large"] = "large",
         pretrained: bool = True,
-        attention_backend: str | Mapping[str, str] = "torch",
+        attention_backend: str
+        | AttentionBackend
+        | Mapping[str, str | AttentionBackend] = "torch",
         device: torch.device | str | None = None,
-        compilation_config: CompilationConfig | None = None,
     ) -> None:
-        super().__init__(task=task, compilation_config=compilation_config)
+        super().__init__(task=task)
         self.size = size
 
         if Task.classification in self.tasks:
@@ -231,6 +232,7 @@ class KumoTabular(ICLModel):
         generator: torch.Generator | None,
         *,
         categorical_mask: Tensor,
+        offload: Literal["cpu"] | None = None,
         **kwargs: Any,
     ) -> TableTensor:  # [..., R_query, num_classes or 999]
 
@@ -258,14 +260,15 @@ class KumoTabular(ICLModel):
             )
 
         categorical_mask = categorical_mask.expand(*x.size()[:-2], -1)
-        models = self._models_to_run(cache)
 
         if classes is None:
-            out = models[Task.regression](
+            out = self._call_model(
+                Task.regression,
                 x=x,
                 y=y,
                 categorical_mask=categorical_mask,
                 cache=cache,
+                offload=offload,
             )
             return TableTensor(
                 columns={Stype.numerical: _QUANTILE_COLUMNS},
@@ -273,7 +276,7 @@ class KumoTabular(ICLModel):
             )
 
         out = self.ecoc(
-            model=models[Task.classification],
+            model=partial(self._call_model, Task.classification),
             x=x,
             y=y,
             num_classes=len(classes),
@@ -281,6 +284,7 @@ class KumoTabular(ICLModel):
             cache=cache,
             generator=generator,
             categorical_mask=categorical_mask,
+            offload=offload,
         )
         if cache is not None and cache.is_replaying:
             columns = cast(tuple[str, ...], cache["class_columns"])
@@ -367,8 +371,15 @@ class _KumoTabular(torch.nn.Module):
         categorical_mask: Tensor,  # [..., C]
         *,
         cache: Cache | None = None,
+        offload: Literal["cpu"] | None = None,
     ) -> Tensor:  # [..., R_test, num_classes or num_quantiles]
-        x = self.row_embedding(x, y, categorical_mask, cache=cache)
+        x = self.row_embedding(
+            x,
+            y,
+            categorical_mask,
+            cache=cache,
+            offload=offload,
+        )
         x = self.row_project(x)
         return self.icl_block(x=x, y=y, cache=cache)
 
