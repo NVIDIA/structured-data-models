@@ -88,35 +88,11 @@ def test_sdpa_backend() -> None:
 
     assert sdpa(query, key, value).eq(0).all()
 
-    # Backends that can't read quantized keys or values get them dequantized:
-    torch_sdpa = SDPA(num_query_heads=4)
     quantized = Float8PerHead().quantize(KVCacheEntry(key=key, value=value))
-    quantized_key = cast(QuantizedTensor, quantized.key)
-    quantized_value = cast(QuantizedTensor, quantized.value)
-    dequantized_key = quantized_key.dequantize(query.dtype)
-    dequantized_value = quantized_value.dequantize(query.dtype)
-    assert sdpa(query, quantized_key, quantized_value).eq(0).all()
-    with torch.autocast("cpu", dtype=torch.bfloat16):
-        out = sdpa(query, quantized_key, quantized_value)
-
-    assert out.dtype == torch.bfloat16
-    torch.testing.assert_close(
-        actual=torch_sdpa(query, quantized_key, quantized_value),
-        expected=torch_sdpa(query, dequantized_key, dequantized_value),
-    )
-    torch.testing.assert_close(
-        actual=torch_sdpa(query, key, quantized_value),
-        expected=torch_sdpa(query, key, dequantized_value),
-    )
-    int8_key = Int8Tensor(
-        qdata=key.round().clamp(-127, 127).to(torch.int8),
-        scale=torch.rand(2, 3, 2, 4, 1),  # One per 4 rows: [..., 2, H, 1]
-        block_size=4,
-    )
-    torch.testing.assert_close(
-        actual=torch_sdpa(query, int8_key, value),
-        expected=torch_sdpa(query, int8_key.dequantize(query.dtype), value),
-    )
+    with pytest.raises(
+        RuntimeError, match="TorchAttentionBackend does not support"
+    ):
+        SDPA(num_query_heads=4)(query, quantized.key, quantized.value)
 
 
 @pytest.mark.parametrize(

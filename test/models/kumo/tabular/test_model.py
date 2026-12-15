@@ -22,9 +22,7 @@ from sdm.cache import (
     Cache,
     Float8PerHead,
     Float8PerHeadPacked,
-    Int8KeyFloat8Value,
     KVCacheEntry,
-    KVCacheFormat,
 )
 from sdm.models import ECOC, Callback, KumoTabular
 from sdm.models.base import model as base_model
@@ -285,17 +283,9 @@ def test_estimator_batching(
     )
 
 
-@pytest.mark.parametrize(
-    "kv_cache_format", [None, Float8PerHead(), Int8KeyFloat8Value()]
-)
-def test_fit_predict(
-    size: Literal["small", "medium", "large"],
-    kv_cache_format: KVCacheFormat | None,
-) -> None:
-    backend = TorchAttentionBackend()
-    backend.kv_cache_format = kv_cache_format
-    cls_model = _build("classification", size, attention_backend=backend)
-    reg_model = _build("regression", size, attention_backend=backend)
+def test_fit_predict(size: Literal["small", "medium", "large"]) -> None:
+    cls_model = _build("classification", size)
+    reg_model = _build("regression", size)
     x_context, x_query = _features()
     for num_classes in (3, 11):
         target = _cls_target(num_classes)
@@ -317,7 +307,7 @@ def test_fit_predict(
         assert actual.size() == (2, num_classes)
         assert actual.allclose(
             expected,
-            atol=1e-5 if kv_cache_format is None else 0.05,
+            atol=1e-5,
         )
         assert actual.columns == expected.columns
 
@@ -336,30 +326,22 @@ def test_fit_predict(
         actual.numerical,
         expected.numerical,
         atol=1e-4,
-        rtol=1e-4 if kv_cache_format is None else 0.02,
+        rtol=1e-4,
     )
 
 
 @onlyCUDA
 @pytest.mark.parametrize("size", ["small", "medium"])
-@pytest.mark.parametrize(
-    ("kv_cache_format", "attention_backend"),
-    [(Float8PerHead(), "fp8_query_scale"), (Int8KeyFloat8Value(), "sage")],
-)
+@pytest.mark.parametrize("attention_backend", ["fp8_query_scale", "sage"])
 def test_fit_predict_quantized_attention_backend(
     size: Literal["small", "medium"],
-    kv_cache_format: KVCacheFormat,
     attention_backend: str,
 ) -> None:
     pytest.importorskip("triton")
     capability = torch.cuda.get_device_capability()
     if capability not in {(8, 9), (9, 0), (12, 0), (12, 1)}:
         pytest.skip(f"{attention_backend!r} does not support this GPU")
-    backend = TorchAttentionBackend()
-    backend.kv_cache_format = kv_cache_format
-    model = _build(
-        "regression", size, attention_backend={"icl": backend}
-    ).cuda()
+    model = _build("regression", size).cuda()
     quantized_model = KumoTabular(
         task="regression",
         size=size,
