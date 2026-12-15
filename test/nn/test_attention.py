@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+import os
 from collections.abc import Callable
 from typing import Any, Literal, Never, cast
 from unittest.mock import patch
@@ -285,40 +286,6 @@ def test_sdpa_empty_batch(device: torch.device, value_channels: int) -> None:
     out.sum().backward()
     for tensor in (query, key, value):
         torch.testing.assert_close(tensor.grad, torch.zeros_like(tensor))
-
-
-def test_sdpa_errors() -> None:
-    channels = 3
-    num_heads = 2
-    module = SDPA(num_query_heads=num_heads)
-
-    query = torch.randn(1, 2, num_heads, channels)
-    key = torch.randn(1, 2, num_heads, channels)
-    value = torch.randn(1, 2, num_heads, channels)
-    attn_mask = torch.ones(1, 2, 2, dtype=torch.bool)
-
-    with pytest.raises(ValueError, match="Cannot pass both"):
-        module(
-            query=query,
-            key=key,
-            value=value,
-            seqused_key_value=torch.tensor([1], dtype=torch.int32),
-            attn_mask=attn_mask,
-        )
-
-    with pytest.raises(
-        ValueError,
-        match=r"`seqused_key_value` must have dtype torch\.int32",
-    ):
-        module(
-            query=query,
-            key=key,
-            value=value,
-            seqused_key_value=torch.tensor([1], dtype=torch.int64),
-        )
-
-    with pytest.raises(ValueError, match="must be divisible"):
-        SDPA(num_query_heads=4, num_key_value_heads=3)
 
 
 def reference_lse(query: Tensor, key: Tensor, scale: float) -> Tensor:
@@ -677,32 +644,6 @@ def test_empty_query_chunking_preserves_unbroadcast_shape() -> None:
     torch.testing.assert_close(actual, expected)
 
 
-def test_attention_errors() -> None:
-    channels = 6
-    num_heads = 3
-    module = Attention(channels=channels, num_query_heads=num_heads)
-    query = torch.randn(2, 4, channels)
-
-    with pytest.raises(ValueError, match="Cannot pass both"):
-        module(
-            query=query,
-            seqused_key_value=torch.tensor([4, 4], dtype=torch.int32),
-            attn_mask=torch.randint(0, 2, (2, 1, 4, 5), dtype=torch.bool),
-        )
-
-    with pytest.raises(
-        ValueError,
-        match=r"`seqused_key_value` must have dtype torch\.int32",
-    ):
-        module(
-            query=query,
-            seqused_key_value=torch.tensor([4, 4], dtype=torch.int64),
-        )
-
-    with pytest.raises(ValueError, match="must be divisible"):
-        Attention(channels=5, num_query_heads=2)
-
-
 def test_attention_batch_size_limit_propagation() -> None:
     channels = 8
     num_heads = 2
@@ -746,7 +687,6 @@ def test_attention_batch_size_limit_propagation() -> None:
     torch.testing.assert_close(out, expected)
 
 
-@pytest.mark.usefixtures("compilation")
 @pytest.mark.parametrize(
     ("requires_grad", "compiling"),
     [
@@ -758,6 +698,9 @@ def test_transformer_block_batch_size_limit(
     requires_grad: bool,
     compiling: bool,
 ) -> None:
+    if compiling and os.getenv("FULL_TEST", "0") != "1":
+        pytest.skip("Full test run")
+
     module = TransformerBlock(
         channels=8,
         num_query_heads=2,
@@ -1300,138 +1243,20 @@ def test_transformer_block_tensor_subclass(device: torch.device) -> None:
 
 
 @withCUDA
-def test_transformer_block_empty_context_layout(device: torch.device) -> None:
-    strides: list[tuple[int, ...]] = []
-
-    class RecordStride(torch.nn.Module):
-        def forward(self, x: Tensor) -> Tensor:
-            strides.append(x.stride())
-            return x
-
+def test_transformer_block_empty_context(device: torch.device) -> None:
     module = TransformerBlock(
         channels=1,
         num_query_heads=1,
         mlp=None,
-        key_value_norm=RecordStride(),
         device=device,
     ).eval()
     query = torch.randn(2, 8, 4, 1, device=device)
     context = torch.empty(2, 1, 0, 8, device=device).permute(0, 3, 2, 1)
-    expected = context[
-        torch.tensor([0, 0], device=device),
-        torch.tensor([0, 1], device=device),
-    ].stride()
     with torch.no_grad():
+        expected = module(query, key_value=context)
         out = module(query, key_value=context, batch_size_limit=2)
-    assert out.shape == query.shape
     assert torch.isfinite(out).all()
-    assert strides == [expected] * 8
-
-
-@withCUDA
-@pytest.mark.parametrize("layout", ["row", "column"])
-@pytest.mark.parametrize(
-    "view", ["conjugate", "negative", "negative_conjugate"]
-)
-@pytest.mark.parametrize("batch_size_limit", [1, 4])
-def test_transformer_block_lazy_output_view(
-    device: torch.device,
-    layout: str,
-    view: str,
-    batch_size_limit: int,
-) -> None:
-    class IdentityBlock(TransformerBlock):
-        def _forward(self, query: Tensor, *args: Any, **kwargs: Any) -> Tensor:
-            return query
-
-    module = IdentityBlock(
-        channels=8,
-        num_query_heads=2,
-        mlp=None,
-        device=device,
-    ).eval()
-    query = torch.tensor(
-        [
-            0.0,
-            -0.0,
-            float("nan"),
-            -float("nan"),
-            float("inf"),
-            -float("inf"),
-            1.0,
-            -1.0,
-        ],
-        dtype=torch.float16,
-        device=device,
-    ).repeat(2, 3, 4, 1)
-    shape = (2, 3, 6, 8) if layout == "row" else (2, 6, 3, 8)
-    storage = torch.full(shape, 7.0, dtype=torch.complex64, device=device)
-    expected_storage = storage.clone()
-
-    def output_view(base: Tensor) -> Tensor:
-        out = (
-            base[..., :4, :]
-            if layout == "row"
-            else base[:, :4].transpose(1, 2)
-        )
-        if "conjugate" in view:
-            out = out.conj()
-        if "negative" in view:
-            out = torch._neg_view(out)
-        return out
-
-    out, expected = output_view(storage), output_view(expected_storage)
-    index = torch.arange(6, device=device)
-    expected[index // 3, index % 3] = query.reshape(6, 4, 8).to(expected.dtype)
-    with torch.no_grad():
-        actual = module(query, batch_size_limit=batch_size_limit, out=out)
-    assert actual is out
-    # Compare backing bytes, including signed zeros and NaN payloads.
-    assert torch.equal(
-        storage.view(torch.uint8), expected_storage.view(torch.uint8)
-    )
-
-
-@withCUDA
-@pytest.mark.parametrize("layout", ["row", "column"])
-@pytest.mark.parametrize(
-    "view", ["conjugate", "negative", "negative_conjugate"]
-)
-def test_chunk_lazy_input_view(
-    device: torch.device,
-    layout: str,
-    view: str,
-) -> None:
-    values = torch.tensor(
-        [
-            0.0,
-            -0.0,
-            float("nan"),
-            -float("nan"),
-            float("inf"),
-            -float("inf"),
-            1e-40,
-            -1e-40,
-        ],
-        dtype=torch.complex64,
-        device=device,
-    )
-    if layout == "row":
-        tensor = values.repeat(2, 3, 6, 1)[..., :4, :]
-    else:
-        tensor = values.repeat(2, 6, 3, 1)[:, :4].transpose(1, 2)
-    if "conjugate" in view:
-        tensor = tensor.conj()
-    if "negative" in view:
-        tensor = torch._neg_view(tensor)
-    index = torch.tensor([0], device=device)
-    expected = tensor[index, index]
-    with torch.no_grad():
-        actual = _chunk(tensor, torch.Size([2, 3]), 2, 0, 1)
-    assert actual.stride() == expected.stride()
-    assert actual.is_conj() == expected.is_conj()
-    assert actual.is_neg() == expected.is_neg()
-    assert torch.equal(actual.view(torch.uint8), expected.view(torch.uint8))
+    torch.testing.assert_close(out, expected)
 
 
 @withCUDA

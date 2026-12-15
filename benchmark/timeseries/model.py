@@ -26,7 +26,7 @@ MODEL_CONFIGS = {
         factory=lambda device: sdm.models.Chronos2(device=device),
         autocast_dtype=torch.float16,
         num_estimators=1,
-        max_context_size=8_192,
+        max_context_size=8192,
         max_variates=None,
         cross_learning=True,
     ),

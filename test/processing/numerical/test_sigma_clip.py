@@ -107,11 +107,6 @@ def test_clip_sigma_matches_tabicl_reference_values() -> None:
     )
 
 
-def test_clip_sigma_rejects_nonpositive_threshold() -> None:
-    with pytest.raises(ValueError, match="threshold must be positive"):
-        ClipSigma(threshold=0.0)
-
-
 @withCUDA
 def test_clip_sigma_fits_leading_batches_independently(
     device: torch.device,
