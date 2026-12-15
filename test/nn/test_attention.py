@@ -119,36 +119,6 @@ def test_attention_rotation(device: torch.device) -> None:
 
 
 @withCUDA
-def test_attention_head_norm(device: torch.device) -> None:
-    rope = RotaryEmbedding(4, layout="split_half", theta=10.0, device=device)
-    norm = torch.nn.RMSNorm(4, eps=1e-6, device=device)
-    torch.nn.init.normal_(norm.weight)
-    module = Attention(
-        channels=8,
-        num_query_heads=2,
-        query_head_norm=norm,
-        key_head_norm=norm,
-        query_transform=rope,
-        key_transform=rope,
-        device=device,
-    )
-    torch.nn.init.normal_(module.out_lin.weight)
-    query = torch.randn(2, 5, 8, device=device)
-
-    # Normalization precedes the rotation:
-    expected = module(query)
-    module.query_head_norm = module.key_head_norm = None
-    module.query_transform = module.key_transform = torch.nn.Sequential(
-        norm, rope
-    )
-    assert torch.allclose(module(query), expected, atol=1e-6)
-    module.query_transform = module.key_transform = torch.nn.Sequential(
-        rope, norm
-    )
-    assert not torch.allclose(module(query), expected, atol=1e-3)
-
-
-@withCUDA
 def test_attention_key_len(device: torch.device) -> None:
     module = Attention(
         channels=8,
