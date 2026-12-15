@@ -19,6 +19,17 @@ class ModelConfig:
     max_variates: int | None = None
     cross_learning: bool = False
     max_batch_series: int | None = None
+    # Run one estimator if all targets have context minimum zero, as upstream
+    # Chronos-3 skips its sign-flipped forecast then:
+    single_estimator_at_zero_minimum: bool = False
+
+    def num_estimators_for(self, y: torch.Tensor) -> int:  # [..., R, Y]
+        if self.single_estimator_at_zero_minimum:
+            zeros = (y == 0).any(dim=-2)
+            negatives = (y < 0).any(dim=-2)
+            if (zeros & ~negatives).all():
+                return 1
+        return self.num_estimators
 
 
 MODEL_CONFIGS = {
@@ -40,6 +51,7 @@ MODEL_CONFIGS = {
         max_variates=None,
         cross_learning=True,
         max_batch_series=128,
+        single_estimator_at_zero_minimum=True,
     ),
     "timesfm3": ModelConfig(
         name="TimesFM3",

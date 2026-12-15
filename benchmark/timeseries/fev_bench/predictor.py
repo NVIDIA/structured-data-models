@@ -152,7 +152,9 @@ class SDMPredictor(fev.ForecastingModel):
                                 x_context=TableTensor.from_tensor(x_context),
                                 y_context=TableTensor.from_tensor(y_i),
                                 x_query=TableTensor.from_tensor(x_query),
-                                num_estimators=self.config.num_estimators,
+                                num_estimators=self.config.num_estimators_for(
+                                    y_i
+                                ),
                                 cross_learning=self.config.cross_learning,
                             )
                         pred = out.numerical
