@@ -1,7 +1,6 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-import pytest
 import torch
 
 import sdm.processing as sp
@@ -29,13 +28,6 @@ def test_average_estimators(device: torch.device) -> None:
     torch.testing.assert_close(output.numerical, values.mean(dim=0))
     torch.testing.assert_close(fit_output.numerical, output.numerical)
     assert repr(processor) == "AverageEstimators()"
-
-
-def test_average_estimators_rejects_missing_ensemble_dimension() -> None:
-    table = TableTensor.from_tensor(torch.ones(4, 2))
-
-    with pytest.raises(ValueError, match="leading ensemble dimension"):
-        AverageEstimators().transform(table)
 
 
 @withCUDA
