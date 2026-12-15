@@ -30,7 +30,9 @@ class _StubICLBlock(ICLBlock):
         )
         self.predictor = predictor
 
-    def _forward(self, x: torch.Tensor, y: torch.Tensor, **_: object) -> torch.Tensor:
+    def _forward(
+        self, x: torch.Tensor, y: torch.Tensor, **_: object
+    ) -> torch.Tensor:
         return self.predictor(x, y)
 
 
