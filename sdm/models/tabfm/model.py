@@ -20,7 +20,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from typing import Any, ClassVar, cast
+from typing import Any, ClassVar, Literal, cast
 
 import torch
 from torch import Tensor
@@ -29,7 +29,7 @@ from torch.nn import ModuleDict
 from sdm import Recipe, RelatedTables, Stype, TableTensor, Task, TaskLike
 from sdm.cache import Cache
 from sdm.models._huggingface import download_checkpoint
-from sdm.models.base import CompilationConfig, ICLModel
+from sdm.models.base import ICLModel
 from sdm.models.tabfm.ckpt import remap_ckpt
 from sdm.models.tabfm.icl import ICLBlock
 from sdm.models.tabfm.recipe import default_recipe
@@ -71,17 +71,15 @@ class TabFM(ICLModel):
         accept_license: Whether to accept the `TabFM Non-Commercial License
             v1.0 <https://huggingface.co/google/tabfm-1.0.0-pytorch/blob/main/
             LICENSE>`__ without showing the interactive license prompt.
-        attention_backend: The name of the attention backend of all
-            attention layers. To list available attention backends, call
+        attention_backend: The backend or its name for all attention layers.
+            The backend also selects the storage format for fitted keys and
+            values. To list available backend names, call
             ``AttentionBackend.list_registry()``. A mapping sets it per layer
             group, ``"icl"`` (in-context learning) or ``"row_embedding"``;
             groups left out use ``"torch"``, and unknown groups raise a
             :class:`ValueError`. A call that the backend can't run raises a
             :class:`RuntimeError`.
         device: The device.
-        compilation_config: The settings to compile the model of each task
-            with. If ``None``, nothing is compiled. Experimental, see
-            :class:`~sdm.models.CompilationConfig`.
     """
 
     supported_feature_stypes: ClassVar[frozenset[Stype]] = frozenset(
@@ -93,6 +91,7 @@ class TabFM(ICLModel):
     supports_multi_target: ClassVar[bool] = False
     supports_context_only_columns: ClassVar[bool] = False
     supports_related_tables: ClassVar[bool] = False
+    _supports_offload: ClassVar[bool] = True
     attention_groups: ClassVar[tuple[str, ...]] = ("icl", "row_embedding")
 
     paper: ClassVar[str] = "https://arxiv.org/abs/2609.37959"
@@ -119,11 +118,12 @@ class TabFM(ICLModel):
         task: TaskLike | Iterable[TaskLike] | None,
         pretrained: bool = True,
         accept_license: bool = False,
-        attention_backend: str | Mapping[str, str] = "torch",
+        attention_backend: str
+        | AttentionBackend
+        | Mapping[str, str | AttentionBackend] = "torch",
         device: torch.device | str | None = None,
-        compilation_config: CompilationConfig | None = None,
     ) -> None:
-        super().__init__(task=task, compilation_config=compilation_config)
+        super().__init__(task=task)
 
         self.models: ModuleDict[TaskLike, torch.nn.Module] = ModuleDict()
         for task in self.tasks:
@@ -197,6 +197,7 @@ class TabFM(ICLModel):
         generator: torch.Generator | None,
         *,
         categorical_mask: Tensor,
+        offload: Literal["cpu"] | None = None,
         **kwargs: Any,
     ) -> TableTensor:  # [..., R_query, num_classes or 1]
 
@@ -231,10 +232,14 @@ class TabFM(ICLModel):
 
         categorical_mask = categorical_mask.expand(*x.size()[:-2], -1)
 
-        models = self._models_to_run(cache)
         task = Task.classification if classes is not None else Task.regression
-        out = models[task](
-            x=x, y=y, categorical_mask=categorical_mask, cache=cache
+        out = self._call_model(
+            task,
+            x=x,
+            y=y,
+            categorical_mask=categorical_mask,
+            cache=cache,
+            offload=offload,
         )
 
         if classes is None:
@@ -309,6 +314,13 @@ class _TabFM(torch.nn.Module):
         categorical_mask: Tensor,  # [..., C]
         *,
         cache: Cache | None = None,
+        offload: Literal["cpu"] | None = None,
     ) -> Tensor:  # [..., R_test, 1 or num_classes]
-        x = self.row_embedding(x, y, categorical_mask, cache=cache)
+        x = self.row_embedding(
+            x,
+            y,
+            categorical_mask,
+            cache=cache,
+            offload=offload,
+        )
         return self.icl_block(x, y, cache=cache)
