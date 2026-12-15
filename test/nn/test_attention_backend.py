@@ -159,7 +159,14 @@ def test_attention_backend_list_registry() -> None:
 @onlyFullTest
 @pytest.mark.parametrize(
     ("channels", "context"),
-    [(32, 513), (32, 32768), (64, 513), (128, 513), (128, 32768), (256, 513)],
+    [
+        (32, 513),
+        (32, 32_768),
+        (64, 513),
+        (128, 513),
+        (128, 32_768),
+        (256, 513),
+    ],
 )
 def test_fp8_attention_backend(channels: int, context: int) -> None:
     pytest.importorskip("triton")
