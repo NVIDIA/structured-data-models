@@ -494,6 +494,13 @@ def _ne(inp: StringTensor, other: Tensor | str) -> Tensor:
             if out.hasnans:
                 out = out.fillna(False)
             mask = torch.from_dlpack(out.to_cupy()).view(size)
+            if (valid := inp.valid) is not None:
+                mask &= valid
+            if (
+                isinstance(other, StringTensor)
+                and (valid := other.valid) is not None
+            ):
+                mask &= valid
 
     return mask.view(size)
 

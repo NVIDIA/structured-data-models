@@ -20,7 +20,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from typing import Any, ClassVar, cast
+from typing import Any, ClassVar, Literal, cast
 
 import torch
 from torch import Tensor
@@ -91,6 +91,7 @@ class TabFM(ICLModel):
     supports_multi_target: ClassVar[bool] = False
     supports_context_only_columns: ClassVar[bool] = False
     supports_related_tables: ClassVar[bool] = False
+    _supports_offload: ClassVar[bool] = True
     attention_groups: ClassVar[tuple[str, ...]] = ("icl", "row_embedding")
 
     paper: ClassVar[str] = "https://arxiv.org/abs/2609.37959"
@@ -196,6 +197,7 @@ class TabFM(ICLModel):
         generator: torch.Generator | None,
         *,
         categorical_mask: Tensor,
+        offload: Literal["cpu"] | None = None,
         **kwargs: Any,
     ) -> TableTensor:  # [..., R_query, num_classes or 1]
 
@@ -232,7 +234,12 @@ class TabFM(ICLModel):
 
         task = Task.classification if classes is not None else Task.regression
         out = self._call_model(
-            task, x=x, y=y, categorical_mask=categorical_mask, cache=cache
+            task,
+            x=x,
+            y=y,
+            categorical_mask=categorical_mask,
+            cache=cache,
+            offload=offload,
         )
 
         if classes is None:
@@ -307,6 +314,13 @@ class _TabFM(torch.nn.Module):
         categorical_mask: Tensor,  # [..., C]
         *,
         cache: Cache | None = None,
+        offload: Literal["cpu"] | None = None,
     ) -> Tensor:  # [..., R_test, 1 or num_classes]
-        x = self.row_embedding(x, y, categorical_mask, cache=cache)
+        x = self.row_embedding(
+            x,
+            y,
+            categorical_mask,
+            cache=cache,
+            offload=offload,
+        )
         return self.icl_block(x, y, cache=cache)
