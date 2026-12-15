@@ -48,14 +48,14 @@ def test_side_embedding(
         module = module.to(dtype=dtype)
     time = torch.arange(B * R, device=device).reshape(B, R)
     time = time.float().square() * 0.25 - 2.5
-    time[:, -1] = 100000
+    time[:, -1] = 100_000
     mask = torch.arange(B * D * R, device=device)
     mask = mask.reshape(shape).remainder(2).bool()
     actual = module(time, mask)
 
     # Upstream interleaves sin/cos, then normalizes time and feature channels.
     frequencies = 1 / torch.pow(
-        self=10000.0,
+        self=10_000.0,
         exponent=torch.arange(0, time_channels, 2, device=device)
         / time_channels,
     )

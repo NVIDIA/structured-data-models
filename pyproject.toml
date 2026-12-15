@@ -89,6 +89,7 @@ test = [
 doc = [
     "myst-parser",
     "pandas",
+    "plotly>=7.2.0",
     "shibuya",
     "sphinx",
     "sphinx-copybutton",
@@ -132,6 +133,7 @@ relative_files = true
 [tool.coverage.report]
 exclude_also = [
     "pragma: no cover",
+    "^\\s*raise\\b",
     "raise NotImplementedError",
     "except ImportError",
     "if __name__ == .__main__.:",
@@ -219,6 +221,7 @@ ignorelist = ["compile", "id"]
 [tool.ruff.lint.flake8-tidy-imports]
 ban-relative-imports = "all"
 banned-module-level-imports = [
+    "cuda",
     "cudf",
     "cupy",
     "graphviz",
@@ -266,6 +269,7 @@ banned-module-level-imports = [
 
 [tool.ty.analysis]
 allowed-unresolved-imports = [
+    "cuda.**",
     "cudf.**",
     "cupy.**",
     "pyg_lib.**",

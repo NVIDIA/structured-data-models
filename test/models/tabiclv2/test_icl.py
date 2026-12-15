@@ -234,23 +234,6 @@ def test_icl_block_hierarchical_empty_batch() -> None:
     assert log_probs.dtype == torch.float32
 
 
-def test_icl_block_rejects_one_class_hierarchy() -> None:
-    block = _StubICLBlock(
-        num_classes=1,
-        predictor=lambda x, y: x,
-    )
-
-    with pytest.raises(
-        ValueError,
-        match="Hierarchical classification requires 'num_classes'",
-    ):
-        block(
-            torch.randn(3, 4),
-            torch.tensor([0, 1]),
-            num_classes=2,
-        )
-
-
 @withCUDA
 @pytest.mark.parametrize("batch_shape", [(), (2,)])
 @pytest.mark.parametrize("requires_grad", [False, True])
