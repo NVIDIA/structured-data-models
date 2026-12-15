@@ -140,7 +140,7 @@ class SideEmbedding(torch.nn.Module):
         """
         batch, features, length = mask.shape
         frequencies = 1 / torch.pow(
-            self=10000.0,
+            self=10_000.0,
             exponent=torch.arange(
                 start=0,
                 end=self.time_channels,

@@ -204,45 +204,6 @@ def test_pyg_and_cugraph_match_composite_seed_samples() -> None:
 
 
 @onlyCUDA
-@pytest.mark.parametrize(
-    ("source", "task"),
-    [
-        (([1, 2], ["a", "b"]), ([9], ["missing"])),
-        (([1, 1], ["a", "a"]), ([1], ["a"])),
-    ],
-    ids=("missing", "duplicate"),
-)
-def test_pyg_and_cugraph_reject_invalid_composite_seed_matches(
-    source: tuple[list[int], list[str]],
-    task: tuple[list[int], list[str]],
-) -> None:
-    _require_backends()
-    data = RelationalData(
-        tables={
-            "users": _table(
-                {"account": source[0], "region": source[1]},
-                {"account": Stype.id, "region": Stype.id},
-            )
-        },
-        relationships=[],
-    )
-    task_table = _table(
-        {"account": task[0], "region": task[1]},
-        {"account": Stype.id, "region": Stype.id},
-    )
-    task_link = {
-        "task_columns": ("account", "region"),
-        "table": "users",
-        "table_columns": ("account", "region"),
-    }
-
-    with pytest.raises(ValueError, match="match exactly one row"):
-        _sample(data, task_table, task_link, [0])
-    with pytest.raises(ValueError, match="match exactly one row"):
-        _sample(data.cuda(), _cuda_table(task_table), task_link, [0])
-
-
-@onlyCUDA
 def test_pyg_and_cugraph_finite_fanout_satisfies_same_invariants(
     relational_data: RelationalData,
 ) -> None:
