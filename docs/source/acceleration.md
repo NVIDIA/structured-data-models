@@ -98,7 +98,8 @@ with torch.amp.autocast("cuda", dtype=torch.float16):
 On Blackwell GPUs, `"fp8"` speeds up end-to-end {py:class}`~sdm.models.KumoTabular` inference by up to 1.5–1.7× (and `"sage"` by up to 2×) on large contexts (100K+ rows) relative to 16-bit `"torch"` attention, with minimal accuracy loss, and automatically stores cached `"icl"` keys and values in 8-bit.
 On smaller tables (a few thousand context rows or fewer), `"torch"` (or `"fa3"` on Hopper) is faster due to quantization overhead.
 
-If a layer cannot run with its configured backend, it raises a `RuntimeError` rather than falling back silently.
+If the configured backend rejects the inputs or attention options, the layer raises a `RuntimeError`.
+For quantized keys and values, select a backend that supports their format or explicitly dequantize them before calling attention.
 To list registered backends or implement a custom kernel, see {py:class}`~sdm.nn.attention_backend.AttentionBackend`.
 
 ### Layer Groups
