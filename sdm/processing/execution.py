@@ -52,7 +52,6 @@ class RecipeExecution:
             Mapping[str, tuple[tuple[int, int], ...]] | None
         ) = None
         self._num_estimators: int | None = None
-        self._num_members_original: int | None = None
         self._y_locations: tuple[tuple[int, int], ...] | None = None
 
     @property
@@ -96,25 +95,6 @@ class RecipeExecution:
         generator: torch.Generator | None = None,
     ) -> tuple[MemberContext | MemberQuery, ...]:
         """Fit and transform context data."""
-        self._num_members_original = num_members
-        if (
-            y is not None
-            and num_members is not None
-            and num_members > 1
-            and not isinstance(x, EnsembleTable)
-            and not isinstance(y, EnsembleTable)
-            and related_tables is None
-            and any(
-                isinstance(module, sp.KeepFirstEstimatorAtZeroMinimum)
-                for module in _iter_modules(self.recipe.output)
-            )
-        ):
-            # Run only the first estimator if all others are replaced by it:
-            numerical = y.numerical if isinstance(y, TableTensor) else y
-            zeros = (numerical == 0).any(dim=-2)  # [..., Y]
-            negatives = (numerical < 0).any(dim=-2)  # [..., Y]
-            if (zeros & ~negatives).all():
-                num_members = 1
         self._num_estimators = num_members
 
         # Transform target first to be able to resolve task type. Inverse
@@ -370,8 +350,6 @@ class RecipeExecution:
         """Apply ``recipe.output`` to member outputs."""
         if len(outputs) == 1:
             out = outputs[0].unsqueeze(0)
-            if self._num_members_original is not None:
-                out = out.expand(self._num_members_original, *out.size()[1:])
         else:
             expected = set(outputs[0].numerical_columns)
             for output in outputs[1:]:
