@@ -15,9 +15,9 @@ from torch.nn import Linear, Sequential, SiLU
 
 from sdm.nn import (
     LogScale,
+    PlanarRotation,
     RMSNorm,
     RotaryEmbedding,
-    Rotation,
     TransformerBlock,
 )
 
@@ -50,8 +50,8 @@ class SeriesPhase(torch.nn.Module):
         speeds: Tensor,  # [D // H // 4]
         num_positions: int,
         start: int = 0,
-    ) -> Rotation:  # [..., S or 1, C, H, D // H // 4]
-        """The rotation for ``num_positions`` positions.
+    ) -> tuple[Tensor, Tensor]:  # [..., S or 1, C, H, D // H // 4]
+        """Cosines and sines of the rotation of ``num_positions`` positions.
 
         Positions before ``start`` are not rotated.
         """
@@ -82,17 +82,18 @@ class SeriesPhase(torch.nn.Module):
             pos = torch.arange(num_positions, device=x.device)
             rotated = (pos >= start)[:, None, None, None]  # [S, 1, 1, 1]
             cos, sin = cos.where(rotated, 1.0), sin.where(rotated, 0.0)
-        return Rotation(cos=cos, sin=sin)
+        return cos, sin
 
 
 class _NormRoPE(Sequential):
     def forward(
         self,
         input: Tensor,  # noqa: A002
-        pos: Tensor | Rotation | None = None,
+        rotation: tuple[Tensor, Tensor] | None = None,
     ) -> Tensor:
-        norm, rope = self
-        return rope(norm(input), pos=pos)
+        norm, rotary = self
+        x = norm(input)
+        return x if rotation is None else rotary(x, rotation=rotation)
 
 
 class Chronos3TransformerBlock(TransformerBlock):
@@ -101,7 +102,6 @@ class Chronos3TransformerBlock(TransformerBlock):
         channels: int,
         num_heads: int,
         mlp: torch.nn.Module | None,
-        rope: RotaryEmbedding,
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:
@@ -116,11 +116,11 @@ class Chronos3TransformerBlock(TransformerBlock):
             key_value_norm=norm,
             query_transform=_NormRoPE(
                 RMSNorm(head_channels, eps=1e-6, **factory_kwargs),
-                rope,
+                PlanarRotation("split_half"),
             ),
             key_transform=_NormRoPE(
                 RMSNorm(head_channels, eps=1e-6, **factory_kwargs),
-                rope,
+                PlanarRotation("split_half"),
             ),
             query_scaling=LogScale(num_heads, **factory_kwargs),
             scale=1.0,
@@ -167,8 +167,7 @@ def _rotary_embedding(
     # even pairs by time and the odd pairs by series phase. The checkpoint
     # permutes channels so that these pairs lead (see ``remap_ckpt``):
     return RotaryEmbedding(
-        channels=channels,
-        layout="split_half",
+        channels=channels // 2,
         requires_grad=False,
         inv_freq=_pair_speeds(channels, theta=10_000)[parity::2],
         device=device,
@@ -183,7 +182,6 @@ if __name__ == "__main__":
             channels=channels,
             num_heads=num_heads,
             mlp=None,
-            rope=_rotary_embedding(channels // num_heads, parity=0),
         ),
         channels_and_heads=[(768, 12)],
     )
@@ -197,7 +195,6 @@ if __name__ == "__main__":
                 SiLU(),
                 Linear(4 * channels, channels, bias=False),
             ),
-            rope=_rotary_embedding(channels // num_heads, parity=1),
         ),
         channels_and_heads=[(768, 12)],
     )
