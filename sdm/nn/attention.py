@@ -300,12 +300,6 @@ class Attention(torch.nn.Module):
             attention (GQA); setting it to ``1`` enables multi-query attention
             (MQA). Must divide ``num_query_heads``. Defaults to
             ``num_query_heads`` (standard multi-head attention).
-        query_head_norm: Normalization applied to each projected query head
-            before ``query_transform``, *e.g.*, an :class:`~sdm.nn.RMSNorm`
-            QK-norm that precedes rotary embeddings. Normalizations after
-            rotary embeddings belong in ``query_transform``.
-        key_head_norm: Normalization applied to each projected key head before
-            ``key_transform``.
         query_transform: Transformation applied to projected query heads before
             scaled dot-product attention. It receives ``query_pos`` as ``pos``
             if given, *e.g.*, :class:`~sdm.nn.RotaryEmbedding`.
@@ -330,8 +324,6 @@ class Attention(torch.nn.Module):
         channels: int,
         num_query_heads: int,
         num_key_value_heads: int | None = None,
-        query_head_norm: torch.nn.Module | None = None,
-        key_head_norm: torch.nn.Module | None = None,
         query_transform: torch.nn.Module | None = None,
         key_transform: torch.nn.Module | None = None,
         query_scaling: QueryScaling | None = None,
@@ -364,8 +356,6 @@ class Attention(torch.nn.Module):
         self.qkv_lin = Linear(
             channels, self.q_dim + 2 * self.kv_dim, bias=bias, **factory_kwargs
         )
-        self.query_head_norm = query_head_norm
-        self.key_head_norm = key_head_norm
         self.query_transform = query_transform
         self.key_transform = key_transform
         self.query_scaling = query_scaling
@@ -512,12 +502,15 @@ class Attention(torch.nn.Module):
             value = value.unflatten(
                 -1, [self.num_key_value_heads, self.head_dim]
             )
-            key = _transform(
-                key,
-                norm=self.key_head_norm,
-                transform=self.key_transform,
-                pos=key_pos,
-            )
+
+        if (
+            not isinstance(key_value, KVCacheEntry)
+            and self.key_transform is not None
+        ):
+            if key_pos is None:
+                key = self.key_transform(key)
+            else:
+                key = self.key_transform(key, pos=key_pos)
 
         if isinstance(key_value, KVCacheEntry):
             entry = key_value
@@ -661,12 +654,11 @@ class Attention(torch.nn.Module):
         query_pos: Tensor | Rotation | None,
     ) -> Tensor:  # [..., Q, Hq, C // Hq]
         query = query.unflatten(-1, [self.num_query_heads, self.head_dim])
-        return _transform(
-            query,
-            norm=self.query_head_norm,
-            transform=self.query_transform,
-            pos=query_pos,
-        )
+        if self.query_transform is None:
+            return query
+        if query_pos is None:
+            return self.query_transform(query)
+        return self.query_transform(query, pos=query_pos)
 
 
 class TransformerBlock(torch.nn.Module):
@@ -684,12 +676,6 @@ class TransformerBlock(torch.nn.Module):
             attention.
         post_attn_norm: Normalization applied to the attention output before
             its residual addition.
-        query_head_norm: Normalization applied to each projected query head
-            before ``query_transform``, *e.g.*, an :class:`~sdm.nn.RMSNorm`
-            QK-norm that precedes rotary embeddings. Normalizations after
-            rotary embeddings belong in ``query_transform``.
-        key_head_norm: Normalization applied to each projected key head before
-            ``key_transform``.
         query_transform: Transformation applied to projected query heads before
             scaled dot-product attention. It receives ``query_pos`` as ``pos``
             if given, *e.g.*, :class:`~sdm.nn.RotaryEmbedding`.
@@ -718,8 +704,6 @@ class TransformerBlock(torch.nn.Module):
         query_norm: torch.nn.Module | None = None,
         key_value_norm: torch.nn.Module | None = None,
         post_attn_norm: torch.nn.Module | None = None,
-        query_head_norm: torch.nn.Module | None = None,
-        key_head_norm: torch.nn.Module | None = None,
         query_transform: torch.nn.Module | None = None,
         key_transform: torch.nn.Module | None = None,
         query_scaling: QueryScaling | None = None,
@@ -743,8 +727,6 @@ class TransformerBlock(torch.nn.Module):
             channels=channels,
             num_query_heads=num_query_heads,
             num_key_value_heads=num_key_value_heads,
-            query_head_norm=query_head_norm,
-            key_head_norm=key_head_norm,
             query_transform=query_transform,
             key_transform=key_transform,
             query_scaling=query_scaling,
@@ -1331,18 +1313,3 @@ def _chunk_pos(
             sin=_chunk(pos.sin, batch_shape, 3, index),
         )
     return _chunk(pos, batch_shape, 1, index)
-
-
-def _transform(
-    x: Tensor,  # [..., S, H, C]
-    norm: torch.nn.Module | None,
-    transform: torch.nn.Module | None,
-    pos: Tensor | Rotation | None,
-) -> Tensor:  # [..., S, H, C]
-    if norm is not None:
-        x = norm(x)
-    if transform is None:
-        return x
-    if pos is None:
-        return transform(x)
-    return transform(x, pos=pos)
