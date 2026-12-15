@@ -15,14 +15,12 @@ from torch.nn import Linear, ModuleList, Sequential, SiLU
 from sdm.models.chronos3.block import (
     Chronos3TransformerBlock,
     SeriesPhase,
-    _pair_speeds,
+    _rotary_embedding,
 )
 from sdm.nn import RMSNorm
 
 
 class ICLBlock(torch.nn.Module):
-    speeds: Tensor
-
     def __init__(
         self,
         channels: int,
@@ -35,16 +33,18 @@ class ICLBlock(torch.nn.Module):
         super().__init__()
         factory_kwargs: dict[str, Any] = {"device": device, "dtype": dtype}
 
-        # Time attention rotates the first half of each head by position:
-        self.register_buffer(
-            "speeds",
-            _pair_speeds(channels // num_heads, theta=10_000)[0::2].to(device),
+        self.time_rope = time_rope = _rotary_embedding(
+            channels // num_heads, parity=0, device=device
+        )
+        self.group_rope = group_rope = _rotary_embedding(
+            channels // num_heads, parity=1, device=device
         )
         self.time_blocks = ModuleList(
             Chronos3TransformerBlock(
                 channels=channels,
                 num_heads=num_heads,
                 mlp=None,
+                rope=time_rope,
                 **factory_kwargs,
             )
             for _ in range(num_layers)
@@ -59,6 +59,7 @@ class ICLBlock(torch.nn.Module):
                     SiLU(),
                     Linear(hidden_channels, channels, False, **factory_kwargs),
                 ),
+                rope=group_rope,
                 **factory_kwargs,
             )
             for _ in range(num_layers)
@@ -83,8 +84,15 @@ class ICLBlock(torch.nn.Module):
         group_attn_mask = keep.transpose(-2, -1).contiguous()  # [..., S, C]
         key_len = time_len[..., None]  # [..., C, 1]
         context_keep = keep[..., context]
-        angle = pos.float()[..., None, None] * self.speeds  # [..., C, S, 1, R]
-        cos, sin = angle.cos(), angle.sin()
+        # One rotation of time positions for all layers, in the dtype of the
+        # normalized query and key heads; never narrower than them:
+        device = x.device.type
+        dtype = x.dtype
+        if torch.is_autocast_enabled(device):
+            dtype = torch.float32
+            if RMSNorm.casts_to_autocast(x):
+                dtype = torch.get_autocast_dtype(device)
+        time_rotation = self.time_rope.rotation(pos, dtype=dtype)
 
         for i, (time_block, group_block, series_phase) in enumerate(
             zip(
@@ -99,7 +107,7 @@ class ICLBlock(torch.nn.Module):
                 x = time_block(
                     query=x,
                     attn_mask=time_attn_mask,
-                    query_rotation=(cos, sin),
+                    query_pos=time_rotation,
                     key_len=key_len,
                     batch_size_limit="auto",
                     out=out,
@@ -111,11 +119,10 @@ class ICLBlock(torch.nn.Module):
                     query=x[..., -num_output_patches:, :],
                     key_value=x,
                     attn_mask=time_attn_mask,
-                    query_rotation=(
-                        cos[..., -num_output_patches:, :, :],
-                        sin[..., -num_output_patches:, :, :],
+                    query_pos=time_rotation.apply(
+                        lambda t: t[..., -num_output_patches:, :, :]
                     ),
-                    key_rotation=(cos, sin),
+                    key_pos=time_rotation,
                     key_len=key_len,
                     batch_size_limit="auto",
                 )
@@ -128,13 +135,14 @@ class ICLBlock(torch.nn.Module):
             rotation = series_phase(
                 source[..., context, :],
                 mask=context_keep,
+                speeds=self.group_rope.inv_freq,
                 num_positions=x.size(-2),
                 start=start,
             )
             x = group_block(
                 query=x.transpose(-3, -2),  # [..., S, C, D]
                 attn_mask=group_attn_mask[..., None, None, :],
-                query_rotation=rotation,
+                query_pos=rotation,  # [..., S or 1, C, H, R]
                 batch_size_limit="auto",
                 out=None if torch.is_grad_enabled() else x.transpose(-3, -2),
             ).transpose(-3, -2)
