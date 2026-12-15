@@ -18,6 +18,8 @@ The `structured-data-models` package groups and unifies such foundation models b
 :width: 100%
 ```
 
+(icl-interface)=
+
 ## The ICL Interface
 
 An in-context learning task is described by **context features**, **context targets**, and **query features**, while model-specific details are handled by the model implementation and its preprocessing and postprocessing {py:class}`~sdm.processing.recipe.Recipe`.
@@ -104,6 +106,8 @@ Since predictions are returned as a {py:class}`~sdm.tensor.TableTensor`, you can
 
 In order to simplify metric calculation (*e.g.*, via [`torchmetrics`](https://lightning.ai/docs/torchmetrics)), we provide helper functions in the [`sdm.evaluation`](api/evaluation) package to convert target columns to class indices and align prediction columns to them (see {py:func}`~sdm.evaluation.to_class_indices` and {py:func}`~sdm.evaluation.to_binary_class`).
 
+(icl-ensembling)=
+
 ## Ensembling
 
 The interface of an {py:class}`~sdm.models.ICLModel` additionally supports estimator ensembling through the `num_estimators` argument in {py:meth}`~sdm.models.ICLModel.forward` and {py:meth}`~sdm.models.ICLModel.fit`.
@@ -114,7 +118,7 @@ By default, the leading dimension of higher-rank inputs is interpreted as the es
 
 ```python
 num_estimators = 4
-rows_per_estimator = 1_000
+rows_per_estimator = 1000
 
 row_index = torch.randperm(x.size(0), device=x.device)
 row_index = row_index[:num_estimators * rows_per_estimator]

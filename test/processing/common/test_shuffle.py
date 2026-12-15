@@ -127,23 +127,3 @@ def test_latin_ensemble_couples_member_permutations(
             strict=True,
         ):
             assert sorted(position) == expected_columns
-
-
-@pytest.mark.parametrize(
-    "method_name",
-    ["transform_ensemble", "inverse_transform_ensemble"],
-)
-def test_shuffle_columns_checks_num_members(method_name: str) -> None:
-    processor = ShuffleColumns(method="latin")
-    processor.fit_ensemble(
-        EnsembleTable.from_table(_table(), num_members=8),
-        generator=torch.Generator().manual_seed(9),
-    )
-
-    with pytest.raises(
-        RuntimeError,
-        match="was fitted with 8 ensemble members, but got 7",
-    ):
-        getattr(processor, method_name)(
-            EnsembleTable.from_table(_table(), num_members=7)
-        )

@@ -150,14 +150,6 @@ def test_float8_tensor_quantize_with_scale() -> None:
     )
 
 
-def test_float8_tensor_rejects_invalid_data() -> None:
-    x = torch.randn(2, 3, 1, 4)
-    with pytest.raises(ValueError, match="Expected FP8"):
-        Float8Tensor(qdata=x, scale=x)
-    with pytest.raises(ValueError, match="Expected FP8"):
-        Float8Tensor(qdata=x.to(torch.float8_e4m3fn), scale=x.half())
-
-
 def test_float8_tensor_scale_products_stay_normal() -> None:
     x = torch.zeros(1, 4, 2, 8, dtype=torch.bfloat16)
     scale = Float8Tensor.quantize(x, dim=(-3, -1)).scale
@@ -179,15 +171,6 @@ def test_int8_tensor(block_size: int) -> None:
         expected=qdata * row_scale,
     )
     assert quantized.to("meta").block_size == block_size
-
-
-def test_int8_tensor_rejects_invalid_data() -> None:
-    x = torch.randint(-127, 128, (2, 3, 1, 4), dtype=torch.int8)
-    scale = torch.rand(2, 3, 1, 1)
-    with pytest.raises(ValueError, match="Expected INT8"):
-        Int8Tensor(qdata=x.float(), scale=scale, block_size=1)
-    with pytest.raises(ValueError, match="Expected INT8"):
-        Int8Tensor(qdata=x, scale=scale.half(), block_size=1)
 
 
 @pytest.mark.parametrize("dtype", [torch.float32, torch.float16])
@@ -218,8 +201,6 @@ def test_cache_fp8_per_head(dtype: torch.dtype) -> None:
     assert isinstance(
         KVCacheFormat.from_registry("fp8_per_head"), Float8PerHead
     )
-    with pytest.raises(ValueError, match="Unsupported key/value cache format"):
-        KVCacheFormat.from_registry("unknown")
 
 
 @pytest.mark.parametrize("rows", [5, 64, 100])

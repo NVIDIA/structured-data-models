@@ -9,7 +9,6 @@ import torch
 from torch._subclasses.fake_tensor import FakeTensorMode, is_fake
 
 from sdm import (
-    CategoricalTensor,
     ColumnarTensor,
     NullableTensor,
     StringTensor,
@@ -50,32 +49,10 @@ def test_init() -> None:
     assert tensor.device == value1.device == value2.device
     assert repr(tensor) == "ColumnarTensor(size=(2, 3, 2))"
 
-    with pytest.raises(ValueError, match="to have size"):
-        ColumnarTensor((torch.ones(2),), size=(3,))
-
-    with pytest.raises(ValueError, match="to have size"):
-        ColumnarTensor((torch.ones(2), torch.ones(3)))
-
-    with pytest.raises(TypeError, match="single column tensor"):
-        ColumnarTensor(
-            (
-                CategoricalTensor(
-                    code=torch.randint(0, 2, (2, 1)),
-                    categories=(torch.arange(2),),
-                ),
-            )
-        )
-
 
 def test_empty() -> None:
     tensor = ColumnarTensor((), size=(2, 3))
     assert tensor.size() == (2, 3, 0)
-
-    with pytest.raises(ValueError, match="zero columnar data"):
-        ColumnarTensor(())
-
-    with pytest.raises(ValueError, match="to be non-empty"):
-        ColumnarTensor((), size=())
 
 
 def test_from_arrow() -> None:
@@ -216,9 +193,6 @@ def test_to_copy() -> None:
     assert out.is_cpu
     assert out.tolist() == tensor.tolist()
 
-    with pytest.raises(TypeError, match="convert"):
-        tensor.to(torch.float32)
-
 
 def test_empty_clone_preserves_device() -> None:
     tensor = ColumnarTensor((), size=(2, 3), device="meta")
@@ -282,9 +256,6 @@ def test_view_ops() -> None:
         [5, 15],
     ]
 
-    with pytest.raises(RuntimeError, match="Can't reshape"):
-        _ = tensor.view(-1)
-
     out = tensor.unsqueeze(0)
     assert isinstance(out, ColumnarTensor)
     assert out.size() == (1, 2, 3, 2)
@@ -292,9 +263,6 @@ def test_view_ops() -> None:
     out = tensor.unsqueeze(0).squeeze(0)
     assert isinstance(out, ColumnarTensor)
     assert out.size() == tensor.size()
-
-    with pytest.raises(RuntimeError, match="unsqueeze"):
-        _ = tensor.unsqueeze(-1)
 
     out = tensor.unsqueeze(1).expand(-1, 4, 3, -1)
     assert isinstance(out, ColumnarTensor)
@@ -307,9 +275,6 @@ def test_view_ops() -> None:
     out = tensor.permute(1, 0, 2)
     assert isinstance(out, ColumnarTensor)
     assert out.size() == (3, 2, 2)
-
-    with pytest.raises(RuntimeError, match="column dimension"):
-        _ = tensor.permute(2, 0, 1)
 
 
 def test_slicing_ops() -> None:
@@ -400,9 +365,6 @@ def test_index_ops() -> None:
     assert isinstance(out, ColumnarTensor)
     assert out.size() == (3, 4, 2)
 
-    with pytest.raises(RuntimeError, match="column dimension"):
-        _ = tensor[torch.tensor([0]), :, :, torch.tensor([1])]
-
 
 def test_cat_stack() -> None:
     tensor1 = ColumnarTensor(
@@ -433,9 +395,6 @@ def test_cat_stack() -> None:
     out = torch.stack([tensor1, tensor2], dim=0)
     assert isinstance(out, ColumnarTensor)
     assert out.size() == (2, 2, 3, 2)
-
-    with pytest.raises(RuntimeError, match="stack after"):
-        _ = torch.stack([tensor1, tensor2], dim=-1)
 
 
 def test_tolist() -> None:

@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+import csv
 import importlib
 import inspect
 import sys
@@ -12,6 +13,7 @@ from typing import TypeVar
 
 from docutils import nodes
 from docutils.nodes import Node
+from plotly.offline import get_plotlyjs
 from sphinx.addnodes import pending_xref
 from sphinx.application import Sphinx
 from sphinx.environment import BuildEnvironment
@@ -70,9 +72,6 @@ suppress_warnings = ["config.cache"]
 nitpick_ignore = [
     ("py:class", "QuantizedTensor"),
     ("py:class", "sdm.cache.QuantizedTensor"),
-    ("py:class", "AttentionBackend"),
-    ("py:class", "sdm.nn.attention_backend.AttentionBackend"),
-    ("py:class", "sdm.nn.attention_backend.TorchAttentionBackend"),
 ]
 intersphinx_mapping = {
     "cudf": ("https://docs.rapids.ai/api/cudf/stable", None),
@@ -138,11 +137,31 @@ def api_names(module_name: str) -> list[str]:
     return importlib.import_module(module_name).__all__
 
 
+def _benchmark(name: str) -> list[dict[str, str]]:
+    path = Path(__file__).parent / "benchmarks" / f"{name}.csv"
+    with path.open(encoding="utf-8", newline="") as stream:
+        return list(csv.DictReader(stream))
+
+
+def _benchmark_assets(app: Sphinx, page: str, *_: object) -> None:
+    if page == "acceleration":
+        path = Path(app.outdir) / "_static" / "plotly.min.js"
+        path.write_text(get_plotlyjs(), encoding="utf-8")
+        app.add_js_file("plotly.min.js", loading_method="defer")
+        app.add_js_file("benchmarks.js", loading_method="defer")
+        app.add_css_file("benchmarks.css")
+
+
 def _render_jinja(app: Sphinx, docname: str, source: list[str]) -> None:
+    if docname == "acceleration":
+        app.env.note_dependency("_templates/benchmark.html.jinja")
+        for path in app.srcdir.glob("benchmarks/*.csv"):
+            app.env.note_dependency(path)
     renderer = generate.AutosummaryRenderer(app)
     source[0] = renderer.env.from_string(source[0]).render(
         **app.config.autosummary_context,
         api_names=api_names,
+        benchmark=_benchmark,
     )
 
 
@@ -161,6 +180,7 @@ def _patch_autosummary_jinja(app: Sphinx) -> None:
             source = renderer.env.from_string(source).render(
                 **app.config.autosummary_context,
                 api_names=api_names,
+                benchmark=_benchmark,
             )
             documented.extend(
                 generate.find_autosummary_in_lines(
@@ -252,5 +272,6 @@ def setup(app: Sphinx) -> None:
     """Register Jinja rendering for dynamic autosummary lists."""
     app.connect("builder-inited", _patch_autosummary_jinja, priority=400)
     app.connect("source-read", _render_jinja)
+    app.connect("html-page-context", _benchmark_assets)
     app.connect("doctree-read", _run_on_doctree_read)
     app.connect("missing-reference", _resolve_reference_alias, priority=400)
