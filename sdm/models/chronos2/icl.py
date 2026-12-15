@@ -13,7 +13,7 @@ from torch import Tensor
 from torch.nn import Linear, ModuleList, ReLU, Sequential
 
 from sdm.models.chronos2.block import Chronos2TransformerBlock
-from sdm.nn import RMSNorm, Rotary, RotaryEmbedding
+from sdm.nn import PlanarRotation, RMSNorm, RotaryEmbedding
 
 
 class ICLBlock(torch.nn.Module):
@@ -40,7 +40,7 @@ class ICLBlock(torch.nn.Module):
                 channels=channels,
                 num_heads=num_heads,
                 mlp=None,
-                rotary=Rotary("split_half"),
+                rotary=PlanarRotation("split_half"),
                 **factory_kwargs,
             )
             for _ in range(num_layers)

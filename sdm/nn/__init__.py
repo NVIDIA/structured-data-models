@@ -3,7 +3,7 @@
 
 """Neural network modules for structured data models."""
 
-from sdm.nn.rope import Rotation, RotaryEmbedding, Rotary
+from sdm.nn.rope import RotaryEmbedding, PlanarRotation
 from sdm.nn.sinusoidal import SinusoidalEmbedding
 from sdm.nn.mlp import ResidualMLP
 from sdm.nn.glu import SwiGLU
@@ -16,9 +16,8 @@ from sdm.nn.set_transformer import InducedTransformerBlock
 
 
 __all__ = [
-    "Rotation",
     "RotaryEmbedding",
-    "Rotary",
+    "PlanarRotation",
     "SinusoidalEmbedding",
     "ResidualMLP",
     "SwiGLU",

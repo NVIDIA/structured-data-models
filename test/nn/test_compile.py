@@ -13,8 +13,8 @@ from sdm.nn import (
     SDPA,
     Attention,
     InducedTransformerBlock,
+    PlanarRotation,
     QASSMax,
-    Rotary,
     RotaryEmbedding,
     TransformerBlock,
 )
@@ -65,7 +65,7 @@ def test_qassmax_compile(
 @pytest.mark.parametrize("rotary_channels", [16, 4])
 def test_rotary_compile(device: torch.device, rotary_channels: int) -> None:
     rope = RotaryEmbedding(channels=rotary_channels, device=device)
-    module = Rotary("split_half")
+    module = PlanarRotation("split_half")
     x = torch.randn(2, 5, 3, 16, device=device)
 
     rotation = fullgraph(rope)(torch.arange(5, device=device))

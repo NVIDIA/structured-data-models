@@ -25,9 +25,8 @@ from torch import Tensor
 from torch.nn import Linear, ReLU, Sequential
 
 from sdm.nn import (
+    PlanarRotation,
     RMSNorm,
-    Rotary,
-    Rotation,
     SoftplusScale,
     TransformerBlock,
 )
@@ -37,7 +36,7 @@ class _RotaryFirst(Sequential):
     def forward(
         self,
         input: Tensor,  # noqa: A002
-        rotation: Rotation | None = None,
+        rotation: tuple[Tensor, Tensor] | None = None,
     ) -> Tensor:
         rotary, *transforms = self
         x = input if rotation is None else rotary(input, rotation=rotation)
@@ -52,7 +51,7 @@ class TimesFM3TransformerBlock(TransformerBlock):
         channels: int,
         num_heads: int,
         mlp: torch.nn.Module | None,
-        rotary: Rotary | None = None,
+        rotary: PlanarRotation | None = None,
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:

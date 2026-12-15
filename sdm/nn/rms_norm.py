@@ -5,7 +5,7 @@ import torch
 from torch import Tensor
 
 from sdm._kernels import rms_norm_cast
-from sdm.nn.rope import Rotation, _rotate
+from sdm.nn.rope import _rotate
 
 
 class RMSNorm(torch.nn.RMSNorm):
@@ -23,7 +23,7 @@ class RMSNorm(torch.nn.RMSNorm):
     def forward(
         self,
         x: Tensor,
-        rotation: Rotation | None = None,
+        rotation: tuple[Tensor, Tensor] | None = None,
     ) -> Tensor:
         """Apply an optional split-half rotation before normalization.
 
@@ -31,8 +31,9 @@ class RMSNorm(torch.nn.RMSNorm):
             x: Input with shape ``[..., C]``, or ``[..., S, H, C]`` with a
                 rotation, where ``S`` is the sequence length, ``H`` is the
                 number of heads, and ``C`` is channels per head.
-            rotation: Optional :class:`~sdm.nn.Rotation` applied to the input
-                with the ``"split_half"`` layout of :class:`~sdm.nn.Rotary`.
+            rotation: Optional cosines and sines of rotation angles applied
+                to the input with the ``"split_half"`` layout of
+                :class:`~sdm.nn.PlanarRotation`.
         """
         if (
             self.casts_to_autocast(x)
@@ -46,7 +47,7 @@ class RMSNorm(torch.nn.RMSNorm):
         ):
             cos_sin: tuple[Tensor, Tensor] | None = None
             if rotation is not None:
-                cos = rotation.cos  # [S, 1, C // 2] for the fused kernel
+                cos, sin = rotation  # [S, 1, C // 2] for the fused kernel
                 if (
                     not torch.compiler.is_compiling()
                     and cos.dim() == 3
@@ -56,7 +57,7 @@ class RMSNorm(torch.nn.RMSNorm):
                 ):
                     cos_sin = (
                         cos.squeeze(-2).to(x.dtype),
-                        rotation.sin.squeeze(-2).to(x.dtype),
+                        sin.squeeze(-2).to(x.dtype),
                     )
                 else:
                     x = _rotate(x, rotation, layout="split_half")

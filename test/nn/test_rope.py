@@ -7,12 +7,12 @@ from typing import Literal
 import pytest
 import torch
 
-from sdm.nn import Rotary, RotaryEmbedding, Rotation
+from sdm.nn import PlanarRotation, RotaryEmbedding
 from sdm.testing import withCUDA
 
 
-def _rotation(angle: torch.Tensor) -> Rotation:
-    return Rotation(cos=angle.cos(), sin=angle.sin())
+def _rotation(angle: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    return (angle.cos(), angle.sin())
 
 
 @withCUDA
@@ -46,8 +46,8 @@ def test_rotary(
     x = torch.tensor([[[1.0, 2.0, 3.0, 4.0]]], device=device).expand(3, 1, 4)
 
     rotation = rope(3)
-    assert rotation.cos.size() == (3, 1, 2)
-    out = Rotary(layout)(x, rotation=rotation)
+    assert rotation[0].size() == (3, 1, 2)
+    out = PlanarRotation(layout)(x, rotation=rotation)
     torch.testing.assert_close(out, expected)
 
 
@@ -58,7 +58,7 @@ def test_rotary_partial(
     layout: Literal["split_half", "interleaved"],
 ) -> None:
     rope = RotaryEmbedding(channels=4, theta=100, device=device)
-    rotary = Rotary(layout)
+    rotary = PlanarRotation(layout)
     x = torch.randn(2, 5, 3, 16, device=device)
     rotation = rope(torch.arange(5, device=device))
 
@@ -72,14 +72,14 @@ def test_rotary_partial(
 def test_rotary_embedding(device: torch.device) -> None:
     ladder = 1.0 / (10_000 ** (torch.arange(0, 8, 2, device=device) / 8))
     rope = RotaryEmbedding(channels=4, inv_freq=ladder[1::2], device=device)
-    rotary = Rotary("split_half")
+    rotary = PlanarRotation("split_half")
     x = torch.randn(2, 5, 3, 8, device=device)
     pos = torch.randint(0, 10, (2, 5), device=device)
 
     # Explicit inverse frequencies rotate by the given angles:
     rotation = rope(pos, dtype=torch.float16)
-    assert rotation.cos.size() == (2, 5, 1, 2)
-    assert rotation.cos.dtype == torch.float16
+    assert rotation[0].size() == (2, 5, 1, 2)
+    assert rotation[0].dtype == torch.float16
     angle = pos[..., None].float() * ladder[1::2]  # [2, 5, 2]
     cos, sin = angle.cos()[..., None, :], angle.sin()[..., None, :]
     x1, x2 = x[..., :2], x[..., 2:4]
@@ -97,7 +97,7 @@ def test_rotary_embedding(device: torch.device) -> None:
 
 @withCUDA
 def test_rotary_per_head(device: torch.device) -> None:
-    rotary = Rotary("split_half")
+    rotary = PlanarRotation("split_half")
     x = torch.randn(2, 5, 3, 8, device=device)
     per_head = _rotation(torch.randn(2, 5, 3, 2, device=device))
 
@@ -107,17 +107,15 @@ def test_rotary_per_head(device: torch.device) -> None:
             out[..., h, :],
             rotary(
                 x[..., h : h + 1, :],
-                rotation=Rotation(*(t[..., h : h + 1, :] for t in per_head)),
+                rotation=tuple(t[..., h : h + 1, :] for t in per_head),
             )[..., 0, :],
         )
 
     # Missing head dimensions are not broadcast:
     with pytest.raises(ValueError, match="Expected a rotation"):
-        rotary(x, rotation=Rotation(*(t[..., 0, :] for t in per_head)))
+        rotary(x, rotation=tuple(t[..., 0, :] for t in per_head))
     with pytest.raises(ValueError, match="Expected a rotation"):
-        rotary(
-            x, rotation=Rotation(cos=per_head.cos, sin=per_head.sin[..., :1])
-        )
+        rotary(x, rotation=(per_head[0], per_head[1][..., :1]))
     with pytest.raises(ValueError, match="Expected at most 4"):
         rotary(x, rotation=_rotation(torch.randn(2, 5, 3, 5, device=device)))
 
@@ -137,5 +135,5 @@ def test_rotary_rounding(device: torch.device) -> None:
         ],
         dim=-1,
     )
-    out = Rotary("split_half")(x, rotation=rotation)
+    out = PlanarRotation("split_half")(x, rotation=rotation)
     torch.testing.assert_close(out, expected, rtol=0, atol=0)

@@ -11,7 +11,7 @@ from typing import Any
 import torch
 from torch.nn import Linear, ReLU, Sequential
 
-from sdm.nn import RMSNorm, Rotary, TransformerBlock
+from sdm.nn import PlanarRotation, RMSNorm, TransformerBlock
 
 
 class Chronos2TransformerBlock(TransformerBlock):
@@ -20,7 +20,7 @@ class Chronos2TransformerBlock(TransformerBlock):
         channels: int,
         num_heads: int,
         mlp: torch.nn.Module | None,
-        rotary: Rotary | None = None,
+        rotary: PlanarRotation | None = None,
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:
