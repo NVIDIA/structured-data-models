@@ -34,6 +34,7 @@ import pandas as pd
 import torch
 
 import sdm
+from sdm.models import KumoLabsTLP, KumoTabular
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--data", type=Path, default=Path("data"))
@@ -115,59 +116,60 @@ device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 frame = pd.read_csv(args.data / "table.csv")
 descriptions = json.loads((args.data / "descriptions.json").read_text())
 target = "outage_next_6h"
-columns = list(descriptions["columns"])  # The features and the target.
+frame["event_text"] = frame["event_id"].map(descriptions["events"])
+columns = [*descriptions["columns"], "event_text"]
 
 table = sdm.TableTensor.from_pandas(
     df=frame[columns],
-    stypes=sdm.infer_stypes(frame[columns]),
+    stypes=sdm.infer_stypes(frame[columns], overrides={"event_text": "text"}),
     device=device,
 )
 is_test = frame["split"].eq("test").to_numpy()
 train = table[torch.tensor(~is_test, device=device)]
 test = table[torch.tensor(is_test, device=device)]
-x_test, y_test = test.drop_columns(target), test[:, target]
+x_test = test.drop_columns(target)
+y_test = test[:, target]
 train_labels = frame.loc[~is_test, target].reset_index(drop=True)
 events = frame.loc[is_test, "event_id"].to_numpy()
-event_texts = [descriptions["events"][event] for event in events]
 described = {
     "description": descriptions["description"],
     "column_descriptions": descriptions["columns"],
     "class_descriptions": descriptions["classes"],
 }
-
-tlp = sdm.models.kumo.KumoLabsTLP(device=device)
-tfm = sdm.models.kumo.KumoTabular(task="classification", device=device)
+tlp = KumoLabsTLP(device=device)
+tfm = KumoTabular(task="classification", device=device)
 
 
 def predict_tlp(
-    context: sdm.TableTensor,
+    x_context: sdm.TableTensor,
+    y_context: sdm.TableTensor,
+    x_query: sdm.TableTensor,
     seed: int,
-    texts: list[str] | None = None,
     **descriptions: Any,
 ) -> sdm.TableTensor:
-    outs = []
-    for start in range(0, x_test.size(0), args.batch_size):
-        stop = start + args.batch_size
-        batch_texts = None if texts is None else texts[start:stop]
-        outs.append(
-            tlp(
-                x_context=context.drop_columns(target),
-                y_context=context[:, target],
-                x_query=x_test[start:stop],
-                # Every batch reads the context through the same views:
-                generator=torch.Generator(device).manual_seed(seed),
-                query_descriptions=batch_texts,
-                **descriptions,
-            )
-        )
+    tlp.fit(
+        x_context,
+        y_context,
+        generator=torch.Generator(device).manual_seed(seed),
+        **descriptions,
+    )
+    outs: list[torch.Tensor] = [
+        tlp.predict(x_query[start : start + args.batch_size])
+        for start in range(0, x_query.size(0), args.batch_size)
+    ]
     return cast(sdm.TableTensor, torch.cat(outs))
 
 
-def predict_tfm(context: sdm.TableTensor, seed: int) -> sdm.TableTensor:
+def predict_tfm(
+    x_context: sdm.TableTensor,
+    y_context: sdm.TableTensor,
+    x_query: sdm.TableTensor,
+    seed: int,
+) -> sdm.TableTensor:
     return tfm(
-        x_context=context.drop_columns(target),
-        y_context=context[:, target],
-        x_query=x_test,
+        x_context=x_context,
+        y_context=y_context,
+        x_query=x_query,
         num_estimators=8,
         generator=torch.Generator(device).manual_seed(seed),
     )
@@ -180,15 +182,35 @@ for seed in seeds:
     for k in sizes:
         sample = sample_context(train_labels, k, seed=seed)
         context = train[torch.tensor(sample, device=device)]
+        x_context = context.drop_columns(target)
+        y_context = context[:, target]
         outs = {
-            "TLP, no descriptions": predict_tlp(context, seed),
+            "TLP, no descriptions": predict_tlp(
+                x_context.drop_columns("event_text"),
+                y_context,
+                x_test.drop_columns("event_text"),
+                seed,
+            ),
             "TLP + descriptions, no event text": predict_tlp(
-                context, seed, **described
+                x_context.drop_columns("event_text"),
+                y_context,
+                x_test.drop_columns("event_text"),
+                seed,
+                **described,
             ),
             "TLP + descriptions": predict_tlp(
-                context, seed, texts=event_texts, **described
+                x_context,
+                y_context,
+                x_test,
+                seed,
+                **described,
             ),
-            "Kumo Tabular": predict_tfm(context, seed),
+            "Kumo Tabular": predict_tfm(
+                x_context.drop_columns("event_text"),
+                y_context,
+                x_test.drop_columns("event_text"),
+                seed,
+            ),
         }
         for name, out in outs.items():
             scores, _ = sdm.evaluation.to_class_indices(out, y_test)

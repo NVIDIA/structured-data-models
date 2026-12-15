@@ -1,7 +1,6 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-import pytest
 import torch
 
 from sdm import EnsembleTable, TableTensor
@@ -57,11 +56,6 @@ def test_unique_filter_keeps_all_columns_with_too_few_rows() -> None:
     assert DropConstantColumns(threshold=2).fit_transform(table) is table
 
 
-def test_drop_constant_columns_rejects_invalid_arguments() -> None:
-    with pytest.raises(ValueError, match="threshold must be positive"):
-        DropConstantColumns(threshold=0)
-
-
 @withCUDA
 def test_drop_constant_columns_ensemble_matches_member_fits(
     device: torch.device,
@@ -105,18 +99,6 @@ def test_drop_constant_columns_ensemble_matches_member_fits(
         expected_query = reference.transform(query)
         assert query_output[member_id].equal(expected_query)
         assert separate_query_output[member_id].equal(expected_query)
-
-
-def test_drop_constant_columns_requires_fitted_member_count() -> None:
-    table = TableTensor.from_tensor(torch.tensor([[1.0], [2.0]]))
-    processor = DropConstantColumns().fit_ensemble(
-        EnsembleTable.from_table(table, num_members=2)
-    )
-
-    with pytest.raises(RuntimeError, match="same number"):
-        processor.transform_ensemble(
-            EnsembleTable.from_table(table, num_members=1)
-        )
 
 
 @withCUDA

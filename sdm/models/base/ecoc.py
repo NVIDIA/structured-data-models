@@ -108,9 +108,7 @@ class ECOC(torch.nn.Module):
             )
         if cache is not None and not cache.is_replaying:
             cache["ecoc_codebook"] = codebook
-            kwargs["cache"] = cache["ecoc_model"] = Cache(
-                kv_cache_format=cache.kv_cache_format
-            )
+            kwargs["cache"] = cache["ecoc_model"] = Cache()
 
         T = codebook.size(-2)
         if codebook.dim() == 2:

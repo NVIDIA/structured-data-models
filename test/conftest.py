@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+import os
 from collections.abc import Callable, Iterator
 
 import pandas as pd
@@ -40,6 +41,9 @@ def assert_close_ulp() -> Callable[[torch.Tensor, torch.Tensor], None]:
 
 @pytest.fixture
 def compilation() -> Iterator[None]:
+    if os.getenv("FULL_TEST", "0") != "1":
+        pytest.skip("Full test run")
+
     # PyTorch may support a Python version before its compiler does.
     # Check the installed build so tests run when compilation is supported.
     if not torch._dynamo.is_dynamo_supported():

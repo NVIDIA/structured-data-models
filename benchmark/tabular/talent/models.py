@@ -43,7 +43,6 @@ from benchmark.tabular.finetune import (
     kumo_small_binary_epochs,
 )
 from benchmark.tabular.fp8 import (
-    KV_CACHE_FORMATS,
     MIN_CONTEXT_ROWS,
     set_attention_backend,
     use_8bit_attention,
@@ -76,11 +75,10 @@ def _create_tabiclv2(
     device: torch.device,
     compile: bool = False,
 ) -> sdm.models.TabICLv2:
-    return sdm.models.TabICLv2(
-        task=task,
-        device=device,
-        compilation_config=sdm.models.CompilationConfig() if compile else None,
-    )
+    model = sdm.models.TabICLv2(task=task, device=device)
+    if compile:
+        model.compile()
+    return model
 
 
 @lru_cache(maxsize=2)
@@ -91,12 +89,10 @@ def _create_kumo_tabular(
     size: Literal["small", "medium", "large"],
     compile: bool = False,
 ) -> sdm.models.KumoTabular:
-    return sdm.models.KumoTabular(
-        task=task,
-        size=size,
-        device=device,
-        compilation_config=sdm.models.CompilationConfig() if compile else None,
-    )
+    model = sdm.models.KumoTabular(task=task, size=size, device=device)
+    if compile:
+        model.compile()
+    return model
 
 
 @lru_cache(maxsize=1)
@@ -105,12 +101,14 @@ def _create_tabfm(
     device: torch.device,
     compile: bool = False,
 ) -> sdm.models.TabFM:
-    return sdm.models.TabFM(
+    model = sdm.models.TabFM(
         task=task,
         accept_license=True,
         device=device,
-        compilation_config=sdm.models.CompilationConfig() if compile else None,
     )
+    if compile:
+        model.compile()
+    return model
 
 
 MODEL_CONFIGS = {
@@ -423,7 +421,6 @@ class SDMMethod(Method):
                 y=y_train,
                 num_estimators=self._num_estimators,
                 generator=generator,
-                kv_cache_format=KV_CACHE_FORMATS.get(self.attention_backend),
             )
         if x_train.is_cuda:
             torch.cuda.synchronize(x_train.device)

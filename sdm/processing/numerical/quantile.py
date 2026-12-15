@@ -41,9 +41,9 @@ def _batched_interp(
     # values ``[F, N]`` with boundaries/references as ``[Q]`` or ``[F, Q]``.
     n = boundaries.shape[-1]
     if n == 1:
-        if references.dim() == 1:
-            return references[0].expand_as(values)
-        return references[:, :1].expand_as(values)
+        return torch.where(
+            boundaries.isnan(), torch.nan, references
+        ).expand_as(values)
 
     idx = torch.searchsorted(boundaries, values, right=True).clamp(1, n - 1)
 
@@ -176,8 +176,10 @@ class QuantileTransform(Processor, InvertibleMixin):
         sample_columns = (
             input_sample.movedim(-1, -2).reshape(-1, sample_size).contiguous()
         )
-        quantiles = torch.quantile(
-            sample_columns,
+        finite_or_nan = sample_columns.nan_to_num(
+            nan=torch.nan, posinf=torch.nan, neginf=torch.nan
+        )
+        quantiles = finite_or_nan.nanquantile(
             references,
             dim=-1,
         )
@@ -249,7 +251,9 @@ class QuantileTransform(Processor, InvertibleMixin):
                 clip_max = _ndtri(1.0 - eps)
                 output = output.clamp(clip_min, clip_max)
 
-            transformed_columns[start:end] = output
+            transformed_columns[start:end] = output.masked_fill_(
+                input_chunk.isnan(), torch.nan
+            )
 
         transformed = transformed_columns.reshape(
             *numerical.shape[:-2],
@@ -300,7 +304,9 @@ class QuantileTransform(Processor, InvertibleMixin):
             )
             output = torch.where(upper_bounds_idx, upper_bound_y, output)
             output = torch.where(lower_bounds_idx, lower_bound_y, output)
-            inverse_columns[start:end] = output
+            inverse_columns[start:end] = output.masked_fill_(
+                input_chunk.isnan(), torch.nan
+            )
 
         inverse = inverse_columns.reshape(
             *numerical.shape[:-2],
