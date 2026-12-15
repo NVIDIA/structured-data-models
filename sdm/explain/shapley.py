@@ -5,14 +5,15 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from functools import cache, partial
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple, cast
 
 import numpy as np
 import torch
 from torch import Tensor
 
-from sdm import Stype, TableTensor
+from sdm import CategoricalTensor, Stype, TableTensor
 from sdm.cache import Cache
 from sdm.models import ICLModel
 
@@ -21,14 +22,19 @@ if TYPE_CHECKING:
 
 
 class ShapleyExplainer:
-    r"""Compute Shapley values of preprocessed feature columns from the `"A
-    Unified Approach to Interpreting Model Predictions"
+    r"""Compute Shapley values of feature columns from the `"A Unified
+    Approach to Interpreting Model Predictions"
     <https://arxiv.org/abs/1705.07874>`_ paper.
 
     A fitted model is evaluated on subsets of the columns of each query row,
     and the columns outside a subset are removed by imputation.
     The resulting attributions describe each feature's contribution to the
     difference between the row's prediction and the baseline prediction.
+
+    The features are either the preprocessed numerical features of a model
+    with a single estimator (``space="preprocessed"``), or the raw numerical
+    and categorical input columns, whose predictions run through the full
+    recipe and all estimators (``space="raw"``).
 
     .. note::
         :class:`ShapleyExplainer` requires ``shapiq>=1.8``.
@@ -77,12 +83,21 @@ class ShapleyExplainer:
         out[0].plot_waterfall(out[0].feature_names)
 
     Args:
+        space: Whether to explain the preprocessed features of a single
+            estimator (``"preprocessed"``) or the raw input columns
+            (``"raw"``).
         kwargs: Additional keyword arguments passed to
             :class:`shapiq.explainer.TabularExplainer`, *e.g.*, ``imputer``,
             ``index`` or ``max_order``.
+            With ``space="raw"``, ``imputer="missing"`` removes columns by
+            setting them to missing values, which the recipe handles.
     """
 
-    def __init__(self, **kwargs: Any) -> None:
+    def __init__(
+        self,
+        space: Literal["preprocessed", "raw"] = "preprocessed",
+        **kwargs: Any,
+    ) -> None:
         if "model" in kwargs:
             raise ValueError(
                 "'model' should be supplied by 'explainer(model=...)'"
@@ -100,6 +115,7 @@ class ShapleyExplainer:
                 "'random_state' should be supplied by "
                 "'explainer(generator=...)'"
             )
+        self.space = space
         self.kwargs = kwargs
 
     def __call__(
@@ -108,11 +124,11 @@ class ShapleyExplainer:
         x: TableTensor,
         *,
         output: str,
-        background: TableTensor,
+        background: TableTensor | None = None,
         budget: int,
         generator: torch.Generator | None = None,
     ) -> list[InteractionValues]:
-        r"""Explain the contributions of preprocessed features.
+        r"""Explain the contributions of features.
 
         Args:
             model: The fitted model.
@@ -121,6 +137,7 @@ class ShapleyExplainer:
             output: The name of the predicted column to explain.
             background: The feature tensor of reference rows with shape
                 ``[R_background, D]``, *e.g.*, the in-context examples.
+                Not used by ``imputer="missing"``.
             budget: The budget to use for the approximation.
             generator: Pseudorandom number generator used for sampling column
                 subsets and reference rows.
@@ -131,58 +148,57 @@ class ShapleyExplainer:
         """
         from shapiq import TabularExplainer
 
-        if model._recipe_execution.num_members != 1:
-            raise RuntimeError(
-                f"{self.__class__.__name__!r} requires exactly one estimator "
-                f"in {model.__class__.__name__!r}"
+        kwargs: dict[str, Any] = dict(self.kwargs)
+        missing = kwargs.get("imputer") == "missing"
+        if missing:
+            if self.space != "raw":
+                raise ValueError("imputer='missing' requires space='raw'")
+            kwargs["imputer"] = "baseline"
+        elif background is None:
+            raise ValueError(
+                f"'background' is required for "
+                f"imputer={kwargs.get('imputer', 'marginal')!r}"
             )
 
-        x = model.recipe.features.transform(x)
-        background = model.recipe.features.transform(background)
-
-        data = background.numerical.cpu().numpy()
-        if len(data) == 1:
-            data = data.repeat(2, axis=0)
-
-        assert model._cache is not None
-        mask = cast(Tensor, cast(Cache, model._cache[0])["categorical_mask"])
         random_state: int | None = None
         if generator is not None:
             random_state = int(
                 torch.randint(2**31, (), generator=generator, device=x.device)
             )
 
-        def predict(values: np.ndarray) -> np.ndarray:
-            values = values.astype(data.dtype, copy=False)
-            table = TableTensor(
-                columns={Stype.numerical: x.columns[Stype.numerical]},
-                numerical=torch.from_numpy(values).to(x.device),
-            )
-            processor = model.recipe.features
-            try:
-                model.recipe.features = None
-                out = model.predict(table)
-            finally:
-                model.recipe.features = processor
-            return out[output].numerical.squeeze(-1).cpu().numpy()
+        if self.space == "preprocessed":
+            assert background is not None
+            features = _preprocessed(model, x, background, output)
+        elif self.space == "raw":
+            features = _raw(model, x, background, output)
+        else:
+            raise ValueError(f"Unknown space {self.space!r}")
+
+        if missing:
+            data = np.full((1, len(features.names)), np.nan)
+        else:
+            assert features.background is not None
+            data = features.background
+        if len(data) == 1:
+            # `shapiq` skips the empty prediction for a single row.
+            data = data.repeat(2, axis=0)
 
         explainer = TabularExplainer(
-            model=predict,
+            model=features.predict,
             data=data,
-            categorical_features=mask.nonzero().view(-1).tolist(),
+            categorical_features=features.categorical,
             random_state=random_state,
-            **self.kwargs,
+            **kwargs,
         )
-        inputs = x.numerical.cpu().numpy()
-        values = list(explainer.explain_X(inputs, budget=budget))
+        values = list(explainer.explain_X(features.inputs, budget=budget))
         for value in values:
-            value.feature_names = x.numerical_columns  # type: ignore
+            value.feature_names = features.names  # type: ignore
         return values
 
     def __repr__(self) -> str:
         args = ", ".join(
             f"{key}={value!r}" if isinstance(value, str) else f"{key}={value}"
-            for key, value in self.kwargs.items()
+            for key, value in {"space": self.space, **self.kwargs}.items()
         )
         return f"{self.__class__.__name__}({args})"
 
@@ -345,3 +361,130 @@ class RecontextualizedShapleyExplainer:
             for key, value in self.kwargs.items()
         )
         return f"{self.__class__.__name__}({args})"
+
+
+class _Features(NamedTuple):
+    inputs: np.ndarray  # [R, D]
+    background: np.ndarray | None  # [R_background, D]
+    categorical: list[int]
+    names: tuple[str, ...]
+    predict: Callable[[np.ndarray], np.ndarray]  # [N, D] -> [N]
+
+
+def _preprocessed(
+    model: ICLModel,
+    x: TableTensor,
+    background: TableTensor,
+    output: str,
+) -> _Features:
+    if model._recipe_execution.num_members != 1:
+        raise RuntimeError(
+            f"space='preprocessed' requires exactly one estimator in "
+            f"{model.__class__.__name__!r}; use space='raw' to explain all "
+            f"estimators"
+        )
+
+    x = model.recipe.features.transform(x)
+    background = model.recipe.features.transform(background)
+
+    assert model._cache is not None
+    mask = cast(Tensor, cast(Cache, model._cache[0])["categorical_mask"])
+
+    def predict(values: np.ndarray) -> np.ndarray:
+        table = TableTensor(
+            columns={Stype.numerical: x.columns[Stype.numerical]},
+            numerical=torch.from_numpy(values.astype(np.float64)).to(
+                device=x.device,
+                dtype=x.numerical.dtype,
+            ),
+        )
+        processor = model.recipe.features
+        try:
+            model.recipe.features = None
+            out = model.predict(table)
+        finally:
+            model.recipe.features = processor
+        return out[output].numerical.squeeze(-1).cpu().numpy()
+
+    return _Features(
+        inputs=x.numerical.detach().cpu().numpy(),
+        background=background.numerical.detach().cpu().numpy(),
+        categorical=mask.nonzero().view(-1).tolist(),
+        names=x.numerical_columns,
+        predict=predict,
+    )
+
+
+def _raw(
+    model: ICLModel,
+    x: TableTensor,
+    background: TableTensor | None,
+    output: str,
+) -> _Features:
+    unsupported = [
+        name
+        for stype, names in x.columns.items()
+        if stype not in (Stype.numerical, Stype.categorical)
+        for name in names
+    ]
+    if unsupported:
+        raise ValueError(
+            f"space='raw' supports numerical and categorical columns only "
+            f"(got {unsupported}); use space='preprocessed' instead"
+        )
+    if background is not None and not _same_categories(x, background):
+        raise ValueError(
+            "Expected 'x' and 'background' to share their categories, *e.g.*, "
+            "by slicing both from the same table"
+        )
+
+    num_numerical = len(x.columns[Stype.numerical])
+
+    def predict(values: np.ndarray) -> np.ndarray:
+        tensor = torch.from_numpy(values.astype(np.float64)).to(x.device)
+        numerical, code = tensor.tensor_split([num_numerical], dim=-1)
+        table = TableTensor(
+            columns={
+                Stype.numerical: x.columns[Stype.numerical],
+                Stype.categorical: x.columns[Stype.categorical],
+            },
+            numerical=numerical.to(x.numerical.dtype),
+            categorical=CategoricalTensor(
+                code=code.nan_to_num(-1).to(x.categorical.dtype),
+                categories=x.categorical.categories,
+            ),
+        )
+        out = model.predict(table)[output].numerical  # [..., N, 1]
+        if out.dim() != 2:
+            raise RuntimeError(
+                "space='raw' requires one prediction per row, but the recipe "
+                "returns one per estimator"
+            )
+        return out.squeeze(-1).cpu().numpy()
+
+    return _Features(
+        inputs=_to_numpy(x),
+        background=None if background is None else _to_numpy(background),
+        categorical=list(range(num_numerical, x.size(-1))),
+        names=x.columns[Stype.numerical] + x.columns[Stype.categorical],
+        predict=predict,
+    )
+
+
+def _to_numpy(x: TableTensor) -> np.ndarray:  # [R, D]
+    r"""Numerical values followed by category codes, with missing as NaN."""
+    code = x.categorical.code.double()  # [R, D_cat]
+    code[code < 0] = torch.nan
+    numerical = x.numerical.detach().double()
+    return torch.cat([numerical, code], dim=-1).cpu().numpy()
+
+
+def _same_categories(x: TableTensor, other: TableTensor) -> bool:
+    return all(
+        a is b or a.tolist() == b.tolist()
+        for a, b in zip(
+            x.categorical.categories,
+            other.categorical.categories,
+            strict=True,
+        )
+    )
