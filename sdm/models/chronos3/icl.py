@@ -17,7 +17,7 @@ from sdm.models.chronos3.block import (
     SeriesPhase,
     _rotary_embedding,
 )
-from sdm.nn import RMSNorm, Rotation
+from sdm.nn import RMSNorm
 
 
 class ICLBlock(torch.nn.Module):
@@ -117,9 +117,9 @@ class ICLBlock(torch.nn.Module):
                     query=x[..., -num_output_patches:, :],
                     key_value=x,
                     attn_mask=time_attn_mask,
-                    query_rotation=Rotation(
-                        cos=time_rotation.cos[..., -num_output_patches:, :, :],
-                        sin=time_rotation.sin[..., -num_output_patches:, :, :],
+                    query_rotation=(
+                        time_rotation[0][..., -num_output_patches:, :, :],
+                        time_rotation[1][..., -num_output_patches:, :, :],
                     ),
                     key_rotation=time_rotation,
                     key_len=key_len,

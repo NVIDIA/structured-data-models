@@ -15,10 +15,9 @@ from torch.nn import Linear, Sequential, SiLU
 
 from sdm.nn import (
     LogScale,
+    PlanarRotation,
     RMSNorm,
-    Rotary,
     RotaryEmbedding,
-    Rotation,
     TransformerBlock,
 )
 
@@ -51,8 +50,8 @@ class SeriesPhase(torch.nn.Module):
         speeds: Tensor,  # [D // H // 4]
         num_positions: int,
         start: int = 0,
-    ) -> Rotation:  # [..., S or 1, C, H, D // H // 4]
-        """The rotation for ``num_positions`` positions.
+    ) -> tuple[Tensor, Tensor]:  # [..., S or 1, C, H, D // H // 4]
+        """Cosines and sines of the rotation of ``num_positions`` positions.
 
         Positions before ``start`` are not rotated.
         """
@@ -83,14 +82,14 @@ class SeriesPhase(torch.nn.Module):
             pos = torch.arange(num_positions, device=x.device)
             rotated = (pos >= start)[:, None, None, None]  # [S, 1, 1, 1]
             cos, sin = cos.where(rotated, 1.0), sin.where(rotated, 0.0)
-        return Rotation(cos=cos, sin=sin)
+        return cos, sin
 
 
 class _NormRoPE(Sequential):
     def forward(
         self,
         input: Tensor,  # noqa: A002
-        rotation: Rotation | None = None,
+        rotation: tuple[Tensor, Tensor] | None = None,
     ) -> Tensor:
         norm, rotary = self
         x = norm(input)
@@ -117,11 +116,11 @@ class Chronos3TransformerBlock(TransformerBlock):
             key_value_norm=norm,
             query_transform=_NormRoPE(
                 RMSNorm(head_channels, eps=1e-6, **factory_kwargs),
-                Rotary("split_half"),
+                PlanarRotation("split_half"),
             ),
             key_transform=_NormRoPE(
                 RMSNorm(head_channels, eps=1e-6, **factory_kwargs),
-                Rotary("split_half"),
+                PlanarRotation("split_half"),
             ),
             query_scaling=LogScale(num_heads, **factory_kwargs),
             scale=1.0,
