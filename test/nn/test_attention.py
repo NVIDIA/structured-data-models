@@ -796,24 +796,38 @@ def test_transformer_block_batch_size_limit(
     assert batch_sizes == ([5] if requires_grad else [2, 2, 1])
 
 
-def test_transformer_block_chunked_key_len_and_rotation() -> None:
+def test_transformer_block_chunked_key_len() -> None:
+    module = TransformerBlock(
+        channels=8,
+        num_query_heads=2,
+        mlp=None,
+        query_scaling=LogScale(2),
+    )
+    torch.nn.init.normal_(module.attn.out_lin.weight)
+    query = torch.randn(5, 3, 8)
+    key_len = torch.randint(1, 10, (5, 3))
+    with torch.no_grad():
+        expected = module(query, key_len=key_len)
+        out = module(query, key_len=key_len, batch_size_limit=2)
+    assert torch.allclose(out, expected, atol=1e-6)
+    assert not torch.allclose(out, module(query), atol=1e-3)
+
+
+def test_transformer_block_chunked_rotation() -> None:
     module = TransformerBlock(
         channels=8,
         num_query_heads=2,
         mlp=None,
         query_transform=RotaryEmbedding(4, layout="split_half"),
         key_transform=RotaryEmbedding(4, layout="split_half"),
-        query_scaling=LogScale(2),
     )
     torch.nn.init.normal_(module.attn.out_lin.weight)
     query = torch.randn(5, 3, 8)
-    key_len = torch.randint(1, 10, (5, 3))
     rotation = _rotation(torch.randn(5, 3, 2, 2))
     for query_pos in (torch.randn(5, 3), rotation):
-        kwargs: dict[str, Any] = {"key_len": key_len, "query_pos": query_pos}
         with torch.no_grad():
-            expected = module(query, **kwargs)
-            out = module(query, batch_size_limit=2, **kwargs)
+            expected = module(query, query_pos=query_pos)
+            out = module(query, query_pos=query_pos, batch_size_limit=2)
         assert torch.allclose(out, expected, atol=1e-6)
 
     # Broadcast rotations over several batch dimensions:
