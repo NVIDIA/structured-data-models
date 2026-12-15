@@ -3,7 +3,6 @@
 
 """Attention modules for structured tensor models."""
 
-import itertools
 import math
 from typing import Any, Literal, overload
 
@@ -430,8 +429,6 @@ class Attention(torch.nn.Module):
 
         if key_value is None and key_pos is None:
             key_pos = query_pos
-        if isinstance(key_value, KVCacheEntry):
-            key_pos = None
 
         if isinstance(key_value, KVCacheEntry):
             query = self._project_query(query)
@@ -536,12 +533,9 @@ class Attention(torch.nn.Module):
         self,
         query: Tensor,  # [..., Q, C]
         key_len: Tensor | int,
-        query_pos: Tensor | Rotation | None = None,
     ) -> Tensor:  # [..., 1, Hq, 1]
-        # `query_pos` must match the positions of the attention calls the
-        # scale is used for; without it, scales assume default positions.
         query = self._project_query(query)
-        query = self._transform_query(query, query_pos=query_pos)
+        query = self._transform_query(query, query_pos=None)
         if self.query_scaling is not None:
             query = self.query_scaling(query, key_len=key_len)
         return _fp8_scale(query, dim=(-3, -1)).float()
@@ -1009,15 +1003,12 @@ class TransformerBlock(torch.nn.Module):
         self,
         query: Tensor,  # [..., Q, C]
         key_len: Tensor | int,
-        query_pos: Tensor | Rotation | None = None,
     ) -> Tensor | None:  # [..., 1, Hq, 1]
         if not self.attn.sdpa.backend.use_query_scale:
             return None
         if self.query_norm is not None:
             query = self.query_norm(query)
-        return self.attn._query_scale(
-            query, key_len=key_len, query_pos=query_pos
-        )
+        return self.attn._query_scale(query, key_len=key_len)
 
     def peak_bytes_per_example(
         self,
@@ -1148,31 +1139,6 @@ def _chunk(
     if len(batch_shape) == 1:
         return tensor[start:end]
 
-    # Chunks may alias the input: leading broadcast batch dimensions are
-    # selected, the remaining ones flattened as a view when the chunk does not
-    # wrap around them.
-    n = len(batch_shape)
-    lead = 0
-    while lead < n and (batch_shape[lead] == 1 or tensor.stride(lead) == 0):
-        lead += 1
-    if lead == n:  # Fully broadcast:
-        return tensor[(0,) * n].expand(end - start, *tensor.size()[n:])
-    inner = math.prod(batch_shape[lead:])
-    dims = [
-        (size, stride)
-        for size, stride in zip(
-            batch_shape[lead:], tensor.stride()[lead:n], strict=True
-        )
-        if size != 1
-    ]
-    if start // inner == (end - 1) // inner and all(
-        stride == next_stride * next_size
-        for (_, stride), (next_size, next_stride) in itertools.pairwise(dims)
-    ):
-        for _ in range(lead):
-            tensor = tensor.select(0, 0)
-        tensor = tensor.flatten(0, n - lead - 1)  # [inner, ...]
-        return tensor.narrow(0, start % inner, end - start)
     flat_index = torch.arange(start, end, device=tensor.device)
     batch_indices: list[Tensor] = []
     for size in reversed(batch_shape):
@@ -1188,7 +1154,10 @@ def _chunk_pos(
     end: int,
 ) -> Tensor | Rotation | None:
     if isinstance(pos, Rotation):
-        return pos.apply(lambda t: _chunk(t, batch_shape, 3, start, end))
+        return Rotation(
+            cos=_chunk(pos.cos, batch_shape, 3, start, end),
+            sin=_chunk(pos.sin, batch_shape, 3, start, end),
+        )
     return _chunk(pos, batch_shape, 1, start, end)
 
 
