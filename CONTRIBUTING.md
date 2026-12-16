@@ -20,6 +20,9 @@ into three categories:
 
 ## Code contributions
 
+Link the relevant GitHub issue in your pull request description. If no issue exists, open one before submitting the pull request.
+Maintainers may close pull requests without a linked issue without further explanation.
+
 ### Your first issue
 
 1. Read the project's [README.md](https://github.com/NVIDIA/structured-data-models/blob/main/README.md)
