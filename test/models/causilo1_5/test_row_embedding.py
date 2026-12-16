@@ -35,6 +35,7 @@ def test_row_embedding(device: torch.device) -> None:
 
     with torch.no_grad():
         expected = encoder(x, y)
+    torch.testing.assert_close(encoder(x, y), expected, atol=1e-5, rtol=1e-5)
     assert expected.size() == (2, 5, 32)
     assert expected.device == device
 
