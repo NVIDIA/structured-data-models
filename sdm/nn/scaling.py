@@ -2,10 +2,15 @@
 # Copyright (c) 2025, Soda team @ Inria
 # Licensed under the BSD 3-Clause License; see sdm/models/tabiclv2/LICENSE.
 
+# Portions derived from Causilo:
+# Copyright 2026 Nums AI Inc.
+# Licensed under the Apache License 2.0; see sdm/models/causilo1_5/LICENSE.
+
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
 import abc
+import math
 from typing import Any, cast
 
 import torch
@@ -128,6 +133,69 @@ class QASSMax(QueryScaling):
         scale = scale.unflatten(-1, (query.size(-2), query.size(-1)))
         gate = 1 + self.gate(query).tanh()
         return query * scale * gate
+
+
+class BoundedQASSMax(QASSMax):
+    r"""Query scaling with bounded scale and gate gains.
+
+    Each MLP output :math:`x` is transformed into a positive gain
+    :math:`\exp(\log L \tanh(x / \log L))` between :math:`1/L` and :math:`L`.
+
+    Args:
+        channels: The number of channels per attention head.
+        num_heads: The number of query attention heads.
+        hidden_channels: The hidden width of the scale and gate MLPs.
+        scale_limit: Maximum scale gain, greater than one.
+        gate_limit: Maximum gate gain, greater than one.
+        device: The device.
+        dtype: The dtype.
+    """
+
+    def __init__(
+        self,
+        channels: int,
+        num_heads: int,
+        hidden_channels: int = 64,
+        scale_limit: float = 8.0,
+        gate_limit: float = 2.0,
+        device: torch.device | str | None = None,
+        dtype: torch.dtype | None = None,
+    ) -> None:
+        super().__init__(
+            channels=channels,
+            num_heads=num_heads,
+            hidden_channels=hidden_channels,
+            device=device,
+            dtype=dtype,
+        )
+        self._scale_radius = math.log(scale_limit)
+        self._gate_radius = math.log(gate_limit)
+
+    def forward(
+        self,
+        query: Tensor,  # [..., S, H, C]
+        *,
+        key_len: Tensor | int,  # [..., 1] or [..., S] or scalar
+    ) -> Tensor:  # [..., S, H, C]
+        r""":meta private:"""  # noqa: D415
+        if isinstance(key_len, Tensor):
+            log_key_len = key_len.float().clamp(min=1.0).log().to(query.dtype)
+        else:
+            one = query.new_ones((), dtype=torch.float32)
+            log_key_len = (one * key_len).clamp(min=1.0).log().to(query.dtype)
+            log_key_len = log_key_len.view([1] * (query.dim() - 2))
+
+        scale = self.scale(log_key_len.unsqueeze(-1))  # [..., S or 1, H * C]
+        scale = scale.unflatten(-1, (query.size(-2), query.size(-1)))
+        scale = self._bounded_gain(scale, radius=self._scale_radius)
+        gate = self._bounded_gain(self.gate(query), radius=self._gate_radius)
+        return query * (scale * gate)
+
+    @staticmethod
+    def _bounded_gain(logits: Tensor, radius: float) -> Tensor:
+        return (
+            (radius * (logits.float() / radius).tanh()).exp().to(logits.dtype)
+        )
 
 
 class LogScale(QueryScaling):

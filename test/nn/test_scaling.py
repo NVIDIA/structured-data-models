@@ -7,7 +7,7 @@ import pytest
 import torch
 from torch import Tensor
 
-from sdm.nn import GatedLogScale, LogScale, QASSMax
+from sdm.nn import BoundedQASSMax, GatedLogScale, LogScale, QASSMax
 from sdm.testing import withCUDA
 
 
@@ -43,6 +43,31 @@ def test_qassmax(
     assert out.shape == query.shape
     assert out.dtype == query.dtype
     assert out.device == query.device
+
+
+@withCUDA
+def test_bounded_qassmax(device: torch.device) -> None:
+    module = BoundedQASSMax(
+        channels=2,
+        num_heads=1,
+        device=device,
+        scale_limit=4.0,
+        gate_limit=3.0,
+    )
+    logits = torch.tensor([100.0, -100.0], device=device)
+    with torch.no_grad():
+        for mlp in (module.scale, module.gate):
+            final = mlp[-1]
+            assert isinstance(final, torch.nn.Linear)
+            assert final.bias is not None
+            final.weight.zero_()
+            final.bias.copy_(logits)
+
+    query = torch.ones(1, 1, 2, device=device)
+    out = module(query, key_len=7)
+
+    expected = query.new_tensor([[[12.0, 1.0 / 12.0]]])
+    torch.testing.assert_close(out, expected)
 
 
 @withCUDA
