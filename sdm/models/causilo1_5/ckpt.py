@@ -122,10 +122,10 @@ def remap_ckpt(  # noqa: D103
             layer, name, tail = match.groups()
             block = {"gather": "inducing_block", "broadcast": "output_block"}
             out |= _remap_layer(
-                key,
-                f"row_embedding.col_blocks.{layer}.{block[name]}.",
-                tail,
-                value,
+                key=key,
+                prefix=f"row_embedding.col_blocks.{layer}.{block[name]}.",
+                tail=tail,
+                value=value,
             )
 
         elif match := re.fullmatch(
@@ -134,10 +134,10 @@ def remap_ckpt(  # noqa: D103
             # Attention without a feed-forward, named without `attention`.
             layer, name, norm, tail = match.groups()
             out |= _remap_layer(
-                key,
-                f"row_embedding.row_blocks.{layer}.{name}.",
-                f"attention{norm or ''}.{tail}",
-                value,
+                key=key,
+                prefix=f"row_embedding.row_blocks.{layer}.{name}.",
+                tail=f"attention{norm or ''}.{tail}",
+                value=value,
             )
 
         elif match := re.fullmatch(
@@ -146,10 +146,10 @@ def remap_ckpt(  # noqa: D103
             # The feed-forward of the readout tokens.
             layer, tail = match.groups()
             out |= _remap_layer(
-                key,
-                f"row_embedding.row_blocks.{layer}.",
-                tail,
-                value,
+                key=key,
+                prefix=f"row_embedding.row_blocks.{layer}.",
+                tail=tail,
+                value=value,
             )
 
         elif match := re.fullmatch(r"prediction\.layers\.(\d+)\.(.+)", key):
