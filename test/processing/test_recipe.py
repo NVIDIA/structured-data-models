@@ -4,8 +4,10 @@
 import torch
 
 import sdm.processing as sp
-from sdm import TableTensor
+from sdm import CategoricalTensor, StringTensor, TableTensor
 from sdm.models.kumo.tabular.recipe import default_recipe as kumo_recipe
+from sdm.models.tabiclv2.recipe import default_recipe as tabicl_recipe
+from sdm.testing import withCUDA
 
 
 def _table(numerical: torch.Tensor | None = None) -> TableTensor:
@@ -81,6 +83,51 @@ def test_recipe_role_fit_accepts_table() -> None:
         torch.zeros(2),
         atol=1e-6,
     )
+
+
+@withCUDA
+def test_tabiclv2_default_recipe_on_device(device: torch.device) -> None:
+    recipe = tabicl_recipe()
+
+    features = TableTensor(
+        numerical=torch.randn(8, 2, device=device),
+        categorical=CategoricalTensor(
+            code=torch.tensor(
+                [[1], [3]], dtype=torch.int32, device=device
+            ).repeat(4, 1),
+            categories=(
+                StringTensor.from_list(
+                    ["unused-a", "a", "unused-b", "b"],
+                    device=device,
+                ),
+            ),
+        ),
+    )
+    target = TableTensor.from_tensor(torch.randn(8, 1, device=device))
+
+    model_features = recipe.features.fit_transform(features)
+    model_target = recipe.target.fit_transform(target)
+
+    assert model_features.size() == features.size()
+    assert model_features.numerical.device == device
+    assert model_features.categorical.size(-1) == 0
+    assert set(model_features.numerical_columns) == {
+        "num_0",
+        "num_1",
+        "cat_0",
+    }
+    assert torch.isfinite(model_features.numerical).all()
+
+    assert model_target.numerical.device == device
+    assert isinstance(recipe.target, sp.InvertibleMixin)
+    restored = recipe.target.inverse_transform(model_target)
+    torch.testing.assert_close(restored.numerical, target.numerical)
+
+    # The original categorical column uses sparse codes 1 and 3.
+    transformed = tabicl_recipe().target.fit_transform(
+        features.select_columns("cat_0")
+    )
+    assert transformed.categorical.unique().sort().values.tolist() == [0, 1]
 
 
 def test_remove_from_features_drops_root_processor() -> None:
