@@ -54,7 +54,8 @@ class ContextParallelKumoTabular(KumoTabular):
             the minimum limit across the participating ranks.
         sharded_column_offload: Experimental, default-off pure-row storage of
             one column K/V shard per rank on CPU for GPU reconstruction.
-            Requires a pure-row mesh and session-local caches.
+            CUDA fits use pinned host memory for the local column and ICL
+            cache tensors. Requires a pure-row mesh and session-local caches.
     """
 
     _supports_offload: ClassVar[bool] = False

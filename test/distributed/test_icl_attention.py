@@ -108,9 +108,9 @@ def _worker(rank: int, world: int, rendezvous: str) -> None:
                 "batch_chunk_size": 1,
             },
         )
-        # Empty/uneven owners and a context longer than the old q512 tile.
-        # Reusing the model with changed contexts must rebuild fitted K/V.
-        for rows in (1, 7, 519):
+        # Refit with empty, uneven and equal owners. Both large contexts
+        # exceed the old 512-row tile and 520 uses the direct K/V gather.
+        for rows in (1, 7, 519, 520):
             _check_fit_and_replay(model, rows)
 
 

@@ -92,10 +92,21 @@ def _check_cache_descriptor_transport(mesh, device):
             "row_embedding.col_block0": KVCacheEntry(
                 torch.arange(12, device=device).view(3, 4).t(),
                 torch.ones(7, device=device),
-            )
+            ),
+            "icl_block.layer0": KVCacheEntry(
+                torch.arange(5, device=device) + local,
+                torch.ones(5, device=device),
+            ),
         }
     ).freeze()
     stored = owner.offload(cache, 0)
+    # Both the owned column slice and local ICL cache must be readable
+    # as soon as offload returns, before replay synchronizes the device.
+    assert stored.is_cpu
+    if device.type == "cuda":
+        assert stored.is_pinned()
+    icl = cast(KVCacheEntry, stored["icl_block.layer0"])
+    torch.testing.assert_close(icl.key, torch.arange(5) + local)
     restored = owner.restore(stored, 0, device)
     assert torch.equal(
         cast(

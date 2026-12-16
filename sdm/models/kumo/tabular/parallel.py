@@ -658,6 +658,9 @@ class _ContextParallelKumoTabular(torch.nn.Module):
             fit_options.update(
                 query_chunk_size=max(x.size(-2), 1),
                 key_chunk_size=max(context_rows, 1),
+                # Every rank owns the same number of rows when divisible.
+                # The last layer has zero queries on every rank.
+                uniform_shards=context_rows % self.mesh.world_size == 0,
             )
         if y.numel():
             if icl.y_emb is not None:

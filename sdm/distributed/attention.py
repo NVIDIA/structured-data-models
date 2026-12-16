@@ -47,6 +47,16 @@ def _gather_key_value_tile(
     batch = batch_end - batch_start
     keys = key.new_empty((batch, sum(lengths), *key.shape[-2:]))
     values = value.new_empty((batch, sum(lengths), *value.shape[-2:]))
+    if batch == 1 and min(lengths) == max(lengths):
+        # A single batch lets each rank write directly into its sequence
+        # interval. PyTorch versions before the rename use the older API.
+        gather = getattr(
+            dist, "all_gather_single", dist.all_gather_into_tensor
+        )
+        gather(keys[0], key[batch_start].contiguous(), group=group)
+        gather(values[0], value[batch_start].contiguous(), group=group)
+        return keys, values
+
     offset = 0
     for source, length in enumerate(lengths):
         if not length:
@@ -81,6 +91,7 @@ def sharded_attention(
     scale: float | None = None,
     seqused_key_value: Tensor | None = None,
     replicated_query: bool = False,
+    uniform_shards: bool = False,
     query_chunk_size: int = 128,
     key_chunk_size: int = 256,
     batch_chunk_size: int = 16,
@@ -106,6 +117,9 @@ def sharded_attention(
         seqused_key_value: Valid global key prefix lengths, shape ``[...]``.
         replicated_query: Queries are identical on every group member. Merge
             partial statistics with reductions instead of broadcasting KV.
+        uniform_shards: All ranks have the same local query length and the
+            same local key length. Skip exchanging lengths when the caller
+            can guarantee both conditions.
         query_chunk_size: Maximum queries in a score block.
         key_chunk_size: Maximum keys in a broadcast and score block.
         batch_chunk_size: Maximum flattened batch entries per broadcast.
@@ -119,7 +133,10 @@ def sharded_attention(
     rank = dist.get_rank(group) if distributed else 0
     lengths = [key.size(-3)]
     query_lengths = [query.size(-3)]
-    if world_size > 1:
+    if uniform_shards:
+        lengths *= world_size
+        query_lengths *= world_size
+    elif world_size > 1:
         length = torch.tensor(
             [lengths[0], query_lengths[0]],
             dtype=torch.int64,
@@ -339,6 +356,7 @@ def distributed_transformer_block(
     return_key_value: Literal[False] = False,
     seqused_key_value: Tensor | None = None,
     replicated_query: bool = False,
+    uniform_shards: bool = False,
     query_chunk_size: int = 128,
     key_chunk_size: int = 256,
     batch_chunk_size: int = 16,
@@ -359,6 +377,7 @@ def distributed_transformer_block(
     return_key_value: Literal[True],
     seqused_key_value: Tensor | None = None,
     replicated_query: bool = False,
+    uniform_shards: bool = False,
     query_chunk_size: int = 128,
     key_chunk_size: int = 256,
     batch_chunk_size: int = 16,
@@ -379,6 +398,7 @@ def distributed_transformer_block(
     return_key_value: bool,
     seqused_key_value: Tensor | None = None,
     replicated_query: bool = False,
+    uniform_shards: bool = False,
     query_chunk_size: int = 128,
     key_chunk_size: int = 256,
     batch_chunk_size: int = 16,
@@ -399,6 +419,7 @@ def distributed_transformer_block(
     return_key_value: bool = False,
     seqused_key_value: Tensor | None = None,
     replicated_query: bool = False,
+    uniform_shards: bool = False,
     query_chunk_size: int = 128,
     key_chunk_size: int = 256,
     batch_chunk_size: int = 16,
@@ -409,6 +430,8 @@ def distributed_transformer_block(
     Parameters follow :class:`sdm.nn.TransformerBlock`. ``global_key_length``
     is used for query scaling, and positions refer to the unsharded sequence.
     All ranks participate even when their local query sequence is empty.
+    Set ``uniform_shards=True`` only when query lengths are identical across
+    ranks and key lengths are also identical across ranks.
     Returned KV contains only this rank's transformed key/value projections.
     ``projection_batch_size="auto"`` uses the block's native memory budget
     for projection, output and MLP work over independent batch entries. This
@@ -538,6 +561,7 @@ def distributed_transformer_block(
         "global_key_length": global_key_length,
         "return_key_value": return_key_value,
         "replicated_query": replicated_query,
+        "uniform_shards": uniform_shards,
         "query_chunk_size": query_chunk_size,
         "key_chunk_size": key_chunk_size,
         "batch_chunk_size": batch_chunk_size,
@@ -619,6 +643,7 @@ def _transformer_block_forward(
     return_key_value: bool,
     seqused_key_value: Tensor | None,
     replicated_query: bool,
+    uniform_shards: bool,
     query_chunk_size: int,
     key_chunk_size: int,
     batch_chunk_size: int,
@@ -695,6 +720,7 @@ def _transformer_block_forward(
         scale=attn.sdpa.scale,
         seqused_key_value=seqused_key_value,
         replicated_query=replicated_query,
+        uniform_shards=uniform_shards,
         query_chunk_size=query_chunk_size,
         key_chunk_size=key_chunk_size,
         batch_chunk_size=batch_chunk_size,

@@ -14,6 +14,7 @@ from typing import Any, NoReturn, SupportsIndex, cast
 import torch
 import torch.distributed as dist
 
+from sdm import StringTensor
 from sdm.cache import Cache, KVCacheEntry
 from sdm.distributed.layout import TableMesh
 from sdm.distributed.tensor_control import TensorControl, fingerprint
@@ -278,7 +279,9 @@ class ShardedColumnOffload:
                     # Narrow BEFORE copying, so no full-column D2H occurs here.
                     flat = tensor.as_strided((tensor.numel(),), (1,))
                     a, b = self._bounds(tensor.numel(), self.rank)
-                    payloads.append(flat[a:b].to("cpu", copy=True))
+                    shard = flat[a:b]
+                    # A CPU view would retain the entire column cache.
+                    payloads.append(shard.clone() if shard.is_cpu else shard)
                 return ColumnCacheShard(
                     self.session,
                     self.generation,
@@ -289,8 +292,26 @@ class ShardedColumnOffload:
                     tuple(payloads),
                 )
 
-            # Non-column state follows the original offload, including ICL K/V.
-            return self._map(cache, split).to("cpu")
+            owned = self._map(cache, split)
+            stream = None
+
+            def copy_to_host(tensor: torch.Tensor) -> torch.Tensor:
+                nonlocal stream
+                # String labels may inspect offsets on the host during copy.
+                if not tensor.is_cuda or isinstance(tensor, StringTensor):
+                    return tensor.cpu()
+                if stream is None:
+                    stream = torch.cuda.current_stream(tensor.device)
+                return torch.empty_like(
+                    tensor, device="cpu", pin_memory=True
+                ).copy_(tensor, non_blocking=True)
+
+            try:
+                return owned._apply_tensor(copy_to_host)
+            finally:
+                # Finish the member's copies before replay or error cleanup.
+                if stream is not None:
+                    stream.synchronize()
         except Exception:
             self.poisoned = True
             raise
