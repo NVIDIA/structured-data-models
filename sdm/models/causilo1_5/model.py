@@ -45,8 +45,8 @@ _WEIGHTS_LICENSE_URL = (
 
 
 class Causilo1_5(ICLModel):
-    r"""The tabular foundation model from the `"Causilo Technical Report"
-    <https://arxiv.org/abs/2609.22866>`__ paper.
+    r"""The tabular foundation model from the `"Causilo 1.5 Technical Report"
+    <https://arxiv.org/abs/2612.08668>`__ paper.
 
     :class:`Causilo1_5` embeds each cell from Fourier features of its value
     and of its rank among the column's context values, plus a learned
@@ -91,7 +91,7 @@ class Causilo1_5(ICLModel):
     supports_context_only_columns: ClassVar[bool] = False
     supports_related_tables: ClassVar[bool] = False
 
-    paper: ClassVar[str] = "https://arxiv.org/abs/2609.22866"
+    paper: ClassVar[str] = "https://arxiv.org/abs/2612.08668"
     source: ClassVar[str] = "https://github.com/nums-ai/causilo"
     release_date: ClassVar[str] = "2026-11-25"
     parameter_count: ClassVar[str] = "275.04M-277.05M"
