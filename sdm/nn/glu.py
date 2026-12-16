@@ -73,6 +73,8 @@ class SwiGLU(torch.nn.Module):
         Args:
             x: The tensor.
         """
-        value = self.up_lin(x)
         gate = F.silu(self.gate_lin(x))
-        return self.down_lin(gate * value)
+        value = self.up_lin(x)
+        if torch.is_grad_enabled():
+            return self.down_lin(gate * value)
+        return self.down_lin(gate.mul_(value))

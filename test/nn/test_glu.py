@@ -11,6 +11,9 @@ from sdm.testing import withCUDA
 def test_swiglu(device: torch.device) -> None:
     module = SwiGLU(channels=4, hidden_channels=7, device=device)
 
-    out = module(torch.randn(2, 3, 4, device=device))
+    x = torch.randn(2, 3, 4, device=device)
+    out = module(x)
     assert out.size() == (2, 3, 4)
     assert out.device == device
+    with torch.inference_mode():
+        torch.testing.assert_close(module(x), out)

@@ -95,7 +95,7 @@ class CellEmbedding(TabFMCellEmbedding):
         self,
         x: Tensor,  # [..., R, C, G]
         freq: Tensor,  # [..., 1, C, G, F]
-        weight: Tensor,  # [..., 1, C, G, D, 2F]
+        weight: Tensor,  # [..., C, G*2F, D]
         bias: Tensor,  # [..., 1, C, D]
         *,
         impute_mean: Tensor,  # [..., R, C, G]

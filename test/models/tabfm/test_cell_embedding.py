@@ -43,6 +43,33 @@ def test_cell_embedding(device: torch.device) -> None:
 
 
 @withCUDA
+def test_cell_embedding_mixed_groups(device: torch.device) -> None:
+    module = CellEmbedding(
+        channels=8, group_size=3, num_frequencies=2, device=device
+    )
+    x = torch.randn(2, 5, 4, device=device)
+    mask = torch.tensor(
+        [[True, False, True, False], [False, True, True, False]],
+        device=device,
+    )
+
+    # Project each group member separately, including wraparound columns.
+    with torch.inference_mode():
+        expected = x.new_zeros(2, 5, 4, 8)
+        for i, shift in enumerate((0, 1, 3)):
+            values = x.roll(-shift, dims=-1).unsqueeze(-1)
+            cat = values * module.cat_freq[i]
+            num = values * module.num_freq[i]
+            expected += torch.where(
+                mask.roll(-shift, dims=-1)[:, None, :, None],
+                module.cat_lin(torch.cat([cat.sin(), cat.cos()], dim=-1)),
+                module.num_lin(torch.cat([num.sin(), num.cos()], dim=-1)),
+            )
+        out = module(x, mask, columns=slice(1, 4), batch_size_limit=12)
+    torch.testing.assert_close(out, expected[..., 1:, :])
+
+
+@withCUDA
 @pytest.mark.parametrize("compiled", [False, True])
 @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
 def test_cell_embedding_mixed_dtype_output(

@@ -162,6 +162,22 @@ def test_row_embedding_offload_compile(
 
 
 @onlyCUDA
+def test_tabfm_row_embedding_chunking(monkeypatch: pytest.MonkeyPatch) -> None:
+    device = torch.device("cuda")
+    embedding = _tabfm(device)
+    x = torch.randn(2, 43, 11, device=device)
+    y = torch.randint(0, 3, (2, 31), device=device)
+
+    with torch.inference_mode():
+        expected = embedding(x, y)
+        # Exercise partial row and column chunks across multiple estimators.
+        monkeypatch.setenv("SDM_CHUNK_MEMORY_FRACTION", "1e-6")
+        actual = embedding(x, y)
+
+    torch.testing.assert_close(actual, expected)
+
+
+@onlyCUDA
 def test_row_embedding_offload_subsamples_keys() -> None:
     device = torch.device("cuda")
     embedding = _tabiclv2(device)

@@ -122,21 +122,19 @@ class CellEmbedding(torch.nn.Module):
             else self.num_lin.weight.dtype
         )
 
+        # Keep each group's frequencies adjacent for a view into the weights.
         weight = torch.where(
-            categorical_mask[..., None, None],  # [..., G, 1, 1]
-            self.cat_lin.weight.to(dtype).view(
-                *(1,) * categorical_mask.dim(), *self.cat_lin.weight.size()
-            ),
-            self.num_lin.weight.to(dtype).view(
-                *(1,) * categorical_mask.dim(), *self.num_lin.weight.size()
-            ),
-        )  # [..., 1, C, G, D, 2F]
+            categorical_mask[..., None, :, None],  # [..., 1, N, 1, G, 1]
+            self.cat_lin.weight.to(dtype).unsqueeze(-2),  # [D, 1, 2F]
+            self.num_lin.weight.to(dtype).unsqueeze(-2),
+        )  # [..., 1, N, D, G, 2F]
+        weight = weight.flatten(-2).squeeze(-4).mT  # [..., N, G*2F, D]
 
         bias = torch.where(
             categorical_mask[..., None],
-            self.cat_lin.bias.view(*(1,) * categorical_mask.dim(), -1),
-            self.num_lin.bias.view(*(1,) * categorical_mask.dim(), -1),
-        ).sum(dim=-2)  # [..., 1, C, D]
+            self.cat_lin.bias,
+            self.num_lin.bias,
+        ).sum(dim=-2)  # [..., 1, N, D]
         bias = bias.to(dtype)
 
         if torch.is_grad_enabled():
@@ -200,7 +198,7 @@ class CellEmbedding(torch.nn.Module):
         self,
         x: Tensor,  # [..., R, C, G]
         freq: Tensor,  # [..., 1, C, G, F]
-        weight: Tensor,  # [..., 1, C, G, D, 2F]
+        weight: Tensor,  # [..., C, G*2F, D]
         bias: Tensor,  # [..., 1, C, D]
         *,
         out: Tensor | None = None,
@@ -232,8 +230,6 @@ class CellEmbedding(torch.nn.Module):
             torch.cos(x, out=fourier[..., x.size(-1) :])
         del x
 
-        # weight: [..., C, G*2F, D]
-        weight = weight.transpose(-3, -2).flatten(-2).squeeze(-4).mT
         # fourier: [..., C, R, G*2F]
         fourier = fourier.transpose(-4, -3).flatten(-2)
         if (

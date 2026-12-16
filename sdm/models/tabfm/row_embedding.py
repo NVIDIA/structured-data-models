@@ -17,6 +17,7 @@
 
 # ruff: noqa: D101, D102
 
+import math
 from typing import Any, Literal, cast
 
 import torch
@@ -30,6 +31,7 @@ from torch.nn import (
     Sequential,
 )
 
+from sdm._memory import _split_tensor, split_size
 from sdm.cache import Cache, KVCacheEntry
 from sdm.models._token_buffer import TokenBuffer, run_column_layers
 from sdm.models.tabfm.block import TabFMTransformerBlock
@@ -196,6 +198,17 @@ class RowEmbedding(torch.nn.Module):
             if y_emb is not None:
                 cells[..., :R_train, :] += y_emb.unsqueeze(-3).to(cells.dtype)
 
+        # The column projection and normalization each allocate a tensor.
+        column_bytes = math.prod(B) * R * D * buffer.dtype.itemsize
+        columns_per_chunk = split_size(K + C, 2 * column_bytes, x.device)
+
+        # Reuse a contiguous row chunk across the stack instead of copying
+        # the column-major buffer at every RMSNorm.
+        row_bytes = self.row_blocks[0][0].peak_bytes_per_example(
+            element_size=buffer.dtype.itemsize, query_length=K + C
+        )
+        rows_per_chunk = split_size(R, math.prod(B) * row_bytes, x.device)
+
         with buffer:
             readout = buffer.readout(K)  # [..., R, K, D]
             for i, (col_layers, col_proj, row_layers, row_norm) in enumerate(
@@ -206,6 +219,13 @@ class RowEmbedding(torch.nn.Module):
                     self.row_norms,
                 )
             ):
+
+                def project(
+                    cells: Tensor, col_proj: torch.nn.Module = col_proj
+                ) -> None:
+                    for chunk in _split_tensor(cells, columns_per_chunk, -3):
+                        chunk.copy_(col_proj(chunk))
+
                 # Later repeats also attend over readout tokens column-wise.
                 run_column_layers(
                     buffer,
@@ -217,9 +237,7 @@ class RowEmbedding(torch.nn.Module):
                     key_rows=[slice(R_train)] * len(col_layers),
                     cache=cache,
                     embed=embed if i == 0 else None,
-                    epilogue=lambda cells, col_proj=col_proj: cells.copy_(
-                        col_proj(cells)
-                    ),
+                    epilogue=project,
                 )
                 y_emb = None
 
@@ -238,26 +256,23 @@ class RowEmbedding(torch.nn.Module):
                         tokens[..., :K, :] = self.readout_token.to(
                             tokens.dtype
                         )
-                    x = tokens
-                    for j, row_layer in enumerate(row_layers):
-                        if last and j == len(row_layers) - 1:
+                    dest = readout[..., rows, :, :] if last else tokens
+                    for chunk, out in zip(
+                        _split_tensor(tokens, rows_per_chunk, -3),
+                        _split_tensor(dest, rows_per_chunk, -3),
+                        strict=True,
+                    ):
+                        x = chunk.contiguous()
+                        for j, row_layer in enumerate(row_layers):
+                            final = last and j == len(row_layers) - 1
+                            query = x[..., :K, :] if final else x
                             x = row_layer(
-                                query=x[..., :K, :],
-                                key_value=x,
+                                query=query,
+                                key_value=x if final else None,
                                 batch_size_limit="auto",
-                                out=readout[..., rows, :, :],
+                                out=query,
                             )
-                        else:
-                            x = row_layer(
-                                query=x,
-                                key_value=x,
-                                batch_size_limit="auto",
-                                out=x,
-                            )
-                    # Normalize in column-major storage order, since
-                    # strided inputs make RMSNorm copy.
-                    x = x.transpose(-2, -3)
-                    x.copy_(row_norm(x))
+                        out.copy_(row_norm(x))
 
                 buffer.rows(update, store=not last)
 
