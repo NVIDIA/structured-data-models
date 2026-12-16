@@ -16,11 +16,7 @@ from torch import Tensor
 from torch.nn import ModuleDict
 
 from sdm import Recipe, RelatedTables, Stype, TableTensor, Task, TaskLike
-from sdm._attention.backends import (
-    AttentionBackend,
-    _per_group,
-    _resolve_backend,
-)
+from sdm._attention.backends import AttentionBackend, _per_group
 from sdm.cache import Cache
 from sdm.models import ICLModel
 from sdm.models._huggingface import download_checkpoint
@@ -119,17 +115,16 @@ class TabICLv2(ICLModel):
         task: The tasks to initialize. If ``None``, all tasks supported by this
             model are initialized.
         pretrained: Whether to load the pretrained checkpoint.
-        attention_backend: Backend name or instance for all attention layers.
-            Defaults to ``"torch"``. Also accepts a mapping as described below.
-        attention_backends: Backend names or instances by layer group,
-            ``"icl"`` (in-context learning) and ``"row_embedding"``. Omitted
-            groups use ``"torch"``. Specify only one of ``attention_backend``
-            and ``attention_backends``. Use ``"fp8"``, ``"fp8_query_scale"``
-            or ``"sage"`` with :meth:`fit` and :meth:`predict`. These backends
-            set the cache format and use PyTorch for layers that never
-            cache keys and values. Unsupported calls raise a
-            :class:`RuntimeError`. The 16-channel heads in ``"row_embedding"``
-            are too small for the quantized kernels.
+        attention_backend: The backend or its name for all attention layers.
+            The backend also selects the storage format for fitted keys and
+            values. To list available backend names, call
+            ``AttentionBackend.list_registry()``. A mapping sets it per layer
+            group, ``"icl"`` (in-context learning) or ``"row_embedding"``;
+            groups left out use ``"torch"``, and unknown groups raise a
+            :class:`ValueError`. A call that the backend can't run raises a
+            :class:`RuntimeError`.
+            The 16-channel heads in ``"row_embedding"`` are too small for
+            ``"fp8"``, ``"fp8_query_scale"`` and ``"sage"``.
         device: The device.
     """
 
@@ -175,17 +170,10 @@ class TabICLv2(ICLModel):
         pretrained: bool = True,
         attention_backend: str
         | AttentionBackend
-        | Mapping[str, str | AttentionBackend]
-        | None = None,
+        | Mapping[str, str | AttentionBackend] = "torch",
         device: torch.device | str | None = None,
-        *,
-        attention_backends: Mapping[str, str | AttentionBackend] | None = None,
     ) -> None:
         super().__init__(task=task)
-        attention_backend = _resolve_backend(
-            backend=attention_backend,
-            backends=attention_backends,
-        )
 
         self.models: ModuleDict[TaskLike, torch.nn.Module] = ModuleDict()
         for task in self.tasks:

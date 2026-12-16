@@ -343,7 +343,7 @@ def test_fit_predict_quantized_attention_backend(
         task="regression",
         size=size,
         pretrained=False,
-        attention_backends=backends,
+        attention_backend=backends,
         device="cuda",
     )
     quantized_model.load_state_dict(model.state_dict())
@@ -379,17 +379,6 @@ def test_fit_predict_quantized_attention_backend(
         atol=0.1,
         rtol=0.02,
     )
-
-
-def test_attention_backend_conflict() -> None:
-    with pytest.raises(
-        ValueError, match=r"attention_backend.*attention_backends"
-    ):
-        KumoTabular(
-            pretrained=False,
-            attention_backend="torch",
-            attention_backends={"icl": "fp8"},
-        )
 
 
 @AttentionBackend.register("head_sizes")

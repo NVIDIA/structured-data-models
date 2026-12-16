@@ -27,11 +27,7 @@ from torch import Tensor
 from torch.nn import ModuleDict
 
 from sdm import Recipe, RelatedTables, Stype, TableTensor, Task, TaskLike
-from sdm._attention.backends import (
-    AttentionBackend,
-    _per_group,
-    _resolve_backend,
-)
+from sdm._attention.backends import AttentionBackend, _per_group
 from sdm.cache import Cache
 from sdm.models._huggingface import download_checkpoint
 from sdm.models.base import ICLModel
@@ -75,16 +71,17 @@ class TabFM(ICLModel):
         accept_license: Whether to accept the `TabFM Non-Commercial License
             v1.0 <https://huggingface.co/google/tabfm-1.0.0-pytorch/blob/main/
             LICENSE>`__ without showing the interactive license prompt.
-        attention_backend: Backend name or instance for all attention layers.
-            Defaults to ``"torch"``. Also accepts a mapping as described below.
-        attention_backends: Backend names or instances by layer group,
-            ``"icl"`` (in-context learning) and ``"row_embedding"``. Omitted
-            groups use ``"torch"``. Specify only one of ``attention_backend``
-            and ``attention_backends``. Use ``"fp8"``, ``"fp8_query_scale"``
-            or ``"sage"`` with :meth:`fit` and :meth:`predict`. These backends
-            set the cache format and use PyTorch for layers that never
-            cache keys and values. Unsupported calls raise a
+        attention_backend: The backend or its name for all attention layers.
+            The backend also selects the storage format for fitted keys and
+            values. To list available backend names, call
+            ``AttentionBackend.list_registry()``. A mapping sets it per layer
+            group, ``"icl"`` (in-context learning) or ``"row_embedding"``;
+            groups left out use ``"torch"``, and unknown groups raise a
+            :class:`ValueError`. A call that the backend can't run raises a
             :class:`RuntimeError`.
+            During :meth:`fit` and :meth:`predict`, ``"fp8"``,
+            ``"fp8_query_scale"`` and ``"sage"`` use PyTorch for layers that
+            never cache keys and values.
         device: The device.
     """
 
@@ -126,17 +123,10 @@ class TabFM(ICLModel):
         accept_license: bool = False,
         attention_backend: str
         | AttentionBackend
-        | Mapping[str, str | AttentionBackend]
-        | None = None,
+        | Mapping[str, str | AttentionBackend] = "torch",
         device: torch.device | str | None = None,
-        *,
-        attention_backends: Mapping[str, str | AttentionBackend] | None = None,
     ) -> None:
         super().__init__(task=task)
-        attention_backend = _resolve_backend(
-            backend=attention_backend,
-            backends=attention_backends,
-        )
 
         self.models: ModuleDict[TaskLike, torch.nn.Module] = ModuleDict()
         for task in self.tasks:

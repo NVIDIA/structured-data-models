@@ -38,7 +38,7 @@ import sdm
 
 model = sdm.models.KumoTabular(
     device="cuda",
-    attention_backends={"icl": "fp8", "row_embedding": "sage"},
+    attention_backend={"icl": "fp8", "row_embedding": "sage"},
 )
 model.fit(x_context, y_context)
 out = model.predict(x_query)
@@ -57,7 +57,7 @@ from sdm._attention.kv_cache_formats import Int8KeyFloat8Value
 
 model = sdm.models.KumoTabular(
     device="cuda",
-    attention_backends={
+    attention_backend={
         "icl": "fp8",
         "row_embedding": TorchAttentionBackend(kv_cache_format=Int8KeyFloat8Value()),
     },
