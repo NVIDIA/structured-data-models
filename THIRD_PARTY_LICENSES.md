@@ -26,15 +26,13 @@ Its weights are not bundled with this project and may be downloaded only after t
 ## Causilo 1.5
 
 - Source: https://github.com/nums-ai/causilo
-- Pinned source commit: [`9507adc1a700b8f39a80355f7e18be3eb232b85c`](https://github.com/nums-ai/causilo/tree/9507adc1a700b8f39a80355f7e18be3eb232b85c) (`v1.5.1`)
 - Code license: Apache License 2.0
 - License terms: [`sdm/models/causilo1_5/LICENSE`](sdm/models/causilo1_5/LICENSE)
 - Optional pretrained weights: https://huggingface.co/nums-ai/causilo-1.5
-- Pinned weights revision: [`4ca2275bae85014a19422e8c18fcf8f24c5c14e1`](https://huggingface.co/nums-ai/causilo-1.5/tree/4ca2275bae85014a19422e8c18fcf8f24c5c14e1)
-- Weights license: [Nums AI Model License](https://huggingface.co/nums-ai/causilo-1.5/blob/4ca2275bae85014a19422e8c18fcf8f24c5c14e1/LICENSE)
+- Weights license: [Nums AI Model License](https://huggingface.co/nums-ai/causilo-1.5/blob/main/LICENSE)
 
-The [`sdm/models/causilo1_5/`](sdm/models/causilo1_5/) implementation contains code derived from [`Causilo`](https://github.com/nums-ai/causilo), copyright 2026 Nums AI Inc.
-SDM downloads the optional weights separately after the user accepts the Nums AI Model License.
+[`sdm/models/causilo1_5/`](sdm/models/causilo1_5/) and [`sdm/nn/scaling.py`](sdm/nn/scaling.py) contain code derived from [`Causilo`](https://github.com/nums-ai/causilo), copyright 2026 Nums AI Inc.
+Its weights are not bundled with this project and may be downloaded only after the user accepts their separate license.
 
 ## Chronos-2
 
