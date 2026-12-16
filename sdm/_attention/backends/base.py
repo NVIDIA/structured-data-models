@@ -20,11 +20,14 @@ class AttentionBackend(abc.ABC):
     Attributes:
         kv_cache_format: Storage format for cached key and value projections.
             ``None`` keeps the projections as computed.
+        uncached_backend: Backend to use for layers that never cache keys
+            and values. By default the same backend serves all layers.
         use_query_scale: Whether fit stores a query scale for this layer and
             :meth:`forward` uses it.
     """
 
     kv_cache_format: KVCacheFormat | None = None
+    uncached_backend: str | None = None
     use_query_scale: bool = False
     _registry: ClassVar[dict[str, type["AttentionBackend"]]] = {}
 
@@ -49,9 +52,13 @@ class AttentionBackend(abc.ABC):
         Args:
             name: The name of the attention backend.
         """
+        return AttentionBackend._lookup(name)()
+
+    @staticmethod
+    def _lookup(name: str) -> type["AttentionBackend"]:
         if name not in AttentionBackend._registry:
             raise ValueError(f"Unsupported attention backend '{name}'")
-        return AttentionBackend._registry[name]()
+        return AttentionBackend._registry[name]
 
     @staticmethod
     def list_registry() -> list[str]:

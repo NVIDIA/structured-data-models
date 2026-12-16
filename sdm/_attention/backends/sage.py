@@ -33,6 +33,7 @@ class SageAttentionBackend(AttentionBackend):
     """  # noqa: D205
 
     kv_cache_format = Int8KeyFloat8Value()
+    uncached_backend = "torch"
 
     def supports(
         self,

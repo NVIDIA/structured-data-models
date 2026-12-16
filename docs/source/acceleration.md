@@ -30,17 +30,38 @@ The examples assume the {ref}`context and query tensors <icl-interface>` are on 
 FP8 attention stores cached keys and values in 8 bits and uses FP8 matrix multiplication.
 For small contexts or query batches, quantization can cost more time than it saves.
 
-Enable `"fp8"` for attention across rows. The row encoder keeps the default `"torch"` backend.
+With `fit` and `predict`, you can choose a backend for each group of attention layers.
+This KumoTabular example uses FP8 for in-context learning and SageAttention for the row encoder's cached inducing points.
 
 ```python
 import sdm
 
 model = sdm.models.KumoTabular(
     device="cuda",
-    attention_backend={"icl": "fp8"},
+    attention_backends={"icl": "fp8", "row_embedding": "sage"},
 )
 model.fit(x_context, y_context)
 out = model.predict(x_query)
+```
+
+The row encoder uses PyTorch when inducing points attend to context cells and when cells attend to each other within a row.
+These layers never cache keys or values. The selected quantized kernel must support the layers that read the cache.
+Omit `"row_embedding"` to use PyTorch throughout the row encoder.
+
+To store the row encoder's cache in 8 bits while using PyTorch for attention, pass a cache format explicitly.
+PyTorch then dequantizes the same stored keys and values during both `fit` and `predict`.
+
+```python
+from sdm._attention.backends import TorchAttentionBackend
+from sdm._attention.kv_cache_formats import Int8KeyFloat8Value
+
+model = sdm.models.KumoTabular(
+    device="cuda",
+    attention_backends={
+        "icl": "fp8",
+        "row_embedding": TorchAttentionBackend(kv_cache_format=Int8KeyFloat8Value()),
+    },
+)
 ```
 
 The `"fp8"` backend scales each query batch separately. Check accuracy against `"torch"` on held-out queries at the batch sizes you plan to use.

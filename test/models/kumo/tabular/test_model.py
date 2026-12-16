@@ -16,6 +16,8 @@ from sdm import (
     TableTensor,
 )
 from sdm._attention.backends import AttentionBackend, TorchAttentionBackend
+from sdm._attention.kv_cache import Float8Tensor, Int8Tensor, KVCacheEntry
+from sdm.cache import Cache
 from sdm.models import Callback, KumoTabular
 from sdm.testing import onlyCUDA, onlyMPS
 
@@ -317,21 +319,31 @@ def test_fit_predict(size: Literal["small", "medium", "large"]) -> None:
 
 @onlyCUDA
 @pytest.mark.parametrize("size", ["small", "medium"])
-@pytest.mark.parametrize("attention_backend", ["fp8_query_scale", "sage"])
+@pytest.mark.parametrize(
+    ("backends", "icl_key", "row_key"),
+    [
+        ({"icl": "fp8_query_scale"}, Float8Tensor, Tensor),
+        ({"icl": "sage"}, Int8Tensor, Tensor),
+        ({"icl": "fp8", "row_embedding": "sage"}, Float8Tensor, Int8Tensor),
+        ({"icl": "sage", "row_embedding": "fp8"}, Int8Tensor, Float8Tensor),
+    ],
+)
 def test_fit_predict_quantized_attention_backend(
     size: Literal["small", "medium"],
-    attention_backend: str,
+    backends: dict[str, str],
+    icl_key: type,
+    row_key: type,
 ) -> None:
     pytest.importorskip("triton")
     capability = torch.cuda.get_device_capability()
     if capability not in {(8, 9), (9, 0), (12, 0), (12, 1)}:
-        pytest.skip(f"{attention_backend!r} does not support this GPU")
+        pytest.skip(f"{backends!r} does not support this GPU")
     model = _build("regression", size).cuda()
     quantized_model = KumoTabular(
         task="regression",
         size=size,
         pretrained=False,
-        attention_backend={"icl": attention_backend},
+        attention_backends=backends,
         device="cuda",
     )
     quantized_model.load_state_dict(model.state_dict())
@@ -351,6 +363,15 @@ def test_fit_predict_quantized_attention_backend(
     )
     actual = quantized_model.predict(x[200:])
 
+    assert quantized_model._cache is not None
+    cache = quantized_model._cache[0]
+    assert isinstance(cache, Cache)
+    assert {
+        (str(name).split(".")[0], type(entry.key))
+        for name, entry in cache.items()
+        if isinstance(entry, KVCacheEntry)
+    } == {("icl_block", icl_key), ("row_embedding", row_key)}
+
     assert not actual.numerical.equal(expected.numerical)
     torch.testing.assert_close(
         actual=actual.numerical,
@@ -358,6 +379,17 @@ def test_fit_predict_quantized_attention_backend(
         atol=0.1,
         rtol=0.02,
     )
+
+
+def test_attention_backend_conflict() -> None:
+    with pytest.raises(
+        ValueError, match=r"attention_backend.*attention_backends"
+    ):
+        KumoTabular(
+            pretrained=False,
+            attention_backend="torch",
+            attention_backends={"icl": "fp8"},
+        )
 
 
 @AttentionBackend.register("head_sizes")

@@ -18,7 +18,11 @@ from sdm._attention.backends import (
     TorchAttentionBackend,
 )
 from sdm._attention.kv_cache import KVCacheEntry, QuantizedTensor
-from sdm._attention.kv_cache_formats import Float8PerHead
+from sdm._attention.kv_cache_formats import (
+    Float8PerHead,
+    Int8KeyFloat8Value,
+    KVCacheFormat,
+)
 from sdm.nn import (
     SDPA,
     Attention,
@@ -865,6 +869,35 @@ def test_transformer_block_chunked_noncontiguous_out(
 
     assert actual is buffer
     torch.testing.assert_close(actual, expected.to(dtype))
+
+
+@pytest.mark.parametrize(
+    "cache_format", [Float8PerHead(), Int8KeyFloat8Value()]
+)
+def test_torch_quantized_cache(cache_format: KVCacheFormat) -> None:
+    attention = Attention(
+        channels=32,
+        num_query_heads=2,
+        attention_backend=TorchAttentionBackend(kv_cache_format=cache_format),
+    )
+    with torch.no_grad():
+        attention.out_lin.weight.copy_(torch.eye(32))
+        query = torch.randn(2, 5, 32)
+        context = torch.randn(2, 71, 32)
+        out, entry = attention(
+            query=query, key_value=context, return_key_value=True
+        )
+        assert isinstance(entry.key, QuantizedTensor)
+        assert isinstance(entry.value, QuantizedTensor)
+        expected = attention(
+            query=query,
+            key_value=KVCacheEntry(
+                key=entry.key.dequantize(query.dtype),
+                value=entry.value.dequantize(query.dtype),
+            ),
+        )
+        torch.testing.assert_close(out, expected)
+        torch.testing.assert_close(attention(query, entry), expected)
 
 
 def test_transformer_block_kv_cache() -> None:

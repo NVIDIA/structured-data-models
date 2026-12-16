@@ -14,7 +14,11 @@ from torch import Tensor
 from torch.nn import Identity, Linear, ModuleDict
 
 from sdm import Recipe, RelatedTables, Stype, TableTensor, Task, TaskLike
-from sdm._attention.backends import AttentionBackend, _per_group
+from sdm._attention.backends import (
+    AttentionBackend,
+    _per_group,
+    _resolve_backend,
+)
 from sdm.cache import Cache
 from sdm.models import ECOC, ICLModel
 from sdm.models._huggingface import download_checkpoint
@@ -101,13 +105,15 @@ class KumoTabular(ICLModel):
         size: The model size, one of ``"small"``, ``"medium"``, or
             ``"large"``. Defaults to ``"large"``.
         pretrained: Whether to load pretrained checkpoints.
-        attention_backend: The backend or its name for all attention layers.
-            The backend also selects the storage format for fitted keys and
-            values. To list available backend names, call
-            ``AttentionBackend.list_registry()``. A mapping sets it per layer
-            group, ``"icl"`` (in-context learning) or ``"row_embedding"``;
-            groups left out use ``"torch"``, and unknown groups raise a
-            :class:`ValueError`. A call that the backend can't run raises a
+        attention_backend: Backend name or instance for all attention layers.
+            Defaults to ``"torch"``. Also accepts a mapping as described below.
+        attention_backends: Backend names or instances by layer group,
+            ``"icl"`` (in-context learning) and ``"row_embedding"``. Omitted
+            groups use ``"torch"``. Specify only one of ``attention_backend``
+            and ``attention_backends``. Use ``"fp8"``, ``"fp8_query_scale"``
+            or ``"sage"`` with :meth:`fit` and :meth:`predict`. These backends
+            set the cache format and use PyTorch for layers that never
+            cache keys and values. Unsupported calls raise a
             :class:`RuntimeError`.
         device: The device for model parameters. If ``None``, uses PyTorch's
             default device.
@@ -157,10 +163,17 @@ class KumoTabular(ICLModel):
         pretrained: bool = True,
         attention_backend: str
         | AttentionBackend
-        | Mapping[str, str | AttentionBackend] = "torch",
+        | Mapping[str, str | AttentionBackend]
+        | None = None,
         device: torch.device | str | None = None,
+        *,
+        attention_backends: Mapping[str, str | AttentionBackend] | None = None,
     ) -> None:
         super().__init__(task=task)
+        attention_backend = _resolve_backend(
+            backend=attention_backend,
+            backends=attention_backends,
+        )
         self.size = size
 
         if Task.classification in self.tasks:

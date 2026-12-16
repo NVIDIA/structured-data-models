@@ -26,6 +26,7 @@ class FP8AttentionBackend(AttentionBackend):
     """
 
     kv_cache_format = Float8PerHead()
+    uncached_backend = "torch"
 
     def supports(
         self,

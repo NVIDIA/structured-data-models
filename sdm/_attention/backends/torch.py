@@ -1,13 +1,12 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-from typing import cast
-
 import torch
 from torch import Tensor
 
 from sdm._attention.backends.base import AttentionBackend, _output_dtype
 from sdm._attention.kv_cache import QuantizedTensor
+from sdm._attention.kv_cache_formats import KVCacheFormat
 from sdm._kernels.sdpa import sdpa
 
 _MAX_BATCH_SIZE = 65_535
@@ -15,7 +14,19 @@ _MAX_BATCH_SIZE = 65_535
 
 @AttentionBackend.register("torch")
 class TorchAttentionBackend(AttentionBackend):
-    r"""Attention backend using PyTorch's scaled dot-product attention."""
+    r"""Attention backend using PyTorch's scaled dot-product attention.
+
+    Args:
+        kv_cache_format: Optional storage format for fitted keys and values.
+            With a quantized format, both fit and predict dequantize the
+            stored projections before running PyTorch attention.
+    """
+
+    def __init__(
+        self, *, kv_cache_format: KVCacheFormat | None = None
+    ) -> None:
+        if kv_cache_format is not None:
+            self.kv_cache_format = kv_cache_format
 
     def supports(
         self,
@@ -31,7 +42,7 @@ class TorchAttentionBackend(AttentionBackend):
         return_lse: bool,
     ) -> bool:
         if not isinstance(key, Tensor) or not isinstance(value, Tensor):
-            return False
+            return self.kv_cache_format is not None and not return_lse
         if not return_lse:
             return True
         return (
@@ -64,7 +75,10 @@ class TorchAttentionBackend(AttentionBackend):
         query_scale: Tensor | None,
         return_lse: bool,
     ) -> Tensor | tuple[Tensor, Tensor]:  # [B, Q, Hq, Cv], [B, Q, Hq]
-        key, value = cast(Tensor, key), cast(Tensor, value)
+        if isinstance(key, QuantizedTensor):
+            key = key.dequantize(_output_dtype(query))
+        if isinstance(value, QuantizedTensor):
+            value = value.dequantize(_output_dtype(query))
         if return_lse and query.is_cuda:
             return _efficient_attention(query, key, value, scale=scale)
         if return_lse:

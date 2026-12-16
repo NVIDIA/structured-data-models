@@ -27,6 +27,30 @@ __all__ = [
 V = TypeVar("V")
 
 
+def _uncached_backend(
+    backend: str | AttentionBackend,
+) -> str | AttentionBackend:
+    source = (
+        AttentionBackend._lookup(backend)
+        if isinstance(backend, str)
+        else backend
+    )
+    return source.uncached_backend or backend
+
+
+def _resolve_backend(
+    backend: V | None,
+    backends: Mapping[str, str | AttentionBackend] | None,
+) -> V | Mapping[str, str | AttentionBackend] | str:
+    if backends is None:
+        return "torch" if backend is None else backend
+    if backend is not None:
+        raise ValueError(
+            "Pass only 'attention_backend' or 'attention_backends'"
+        )
+    return backends
+
+
 def _per_group(
     value: V | Mapping[str, V],
     groups: tuple[str, ...],
