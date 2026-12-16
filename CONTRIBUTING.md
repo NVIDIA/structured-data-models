@@ -26,7 +26,7 @@ into three categories:
    to learn how to install the package.
 2. If you are not a project maintainer, find an issue to work on or [open one](https://github.com/NVIDIA/structured-data-models/issues/new/choose) if none exists. Before starting work, wait for a maintainer to confirm on the issue that it is ready for implementation.
    - For existing issues, look for the [good first issue](https://github.com/NVIDIA/structured-data-models/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) or [help wanted](https://github.com/NVIDIA/structured-data-models/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22) labels.
-3. If you are working from an issue, comment on it to say you are going to work on it.
+3. Comment on the issue saying you are going to work on it.
 4. Get familiar with the [project guidelines](AGENTS.md).
 5. Code! Make sure to update unit tests!
 6. When done, [create your pull request](https://github.com/NVIDIA/structured-data-models/compare?template=default.md) and fill in the template.
