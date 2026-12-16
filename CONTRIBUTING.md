@@ -24,13 +24,13 @@ into three categories:
 
 1. Read the project's [README.md](https://github.com/NVIDIA/structured-data-models/blob/main/README.md)
    to learn how to install the package.
-2. Find an issue to work on or [open one](https://github.com/NVIDIA/structured-data-models/issues/new/choose) if none exists.
+2. If you are not a project maintainer, find an issue to work on or [open one](https://github.com/NVIDIA/structured-data-models/issues/new/choose) if none exists. Before starting work, wait for a maintainer to confirm on the issue that it is ready for implementation.
    - For existing issues, look for the [good first issue](https://github.com/NVIDIA/structured-data-models/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) or [help wanted](https://github.com/NVIDIA/structured-data-models/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22) labels.
-3. Comment on the issue saying you are going to work on it.
+3. If you are working from an issue, comment on it to say you are going to work on it.
 4. Get familiar with the [project guidelines](AGENTS.md).
 5. Code! Make sure to update unit tests!
-6. When done, [create your pull request](https://github.com/NVIDIA/structured-data-models/compare?template=default.md), fill in the template, and link the issue in the pull request description.
-   - If a pull request has no linked issue, maintainers may close it without further explanation.
+6. When done, [create your pull request](https://github.com/NVIDIA/structured-data-models/compare?template=default.md) and fill in the template.
+   - If you are not a project maintainer, link the approved issue in the pull request description. Maintainers may close your pull request without further explanation if it has no linked, approved issue.
 7. Verify that CI passes all [status checks](https://help.github.com/articles/about-status-checks/), or fix if needed.
 8. Wait for other developers to review your code and update code as needed.
 9. Once reviewed and approved, a project maintainer will merge your pull request.
