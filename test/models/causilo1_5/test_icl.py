@@ -23,6 +23,7 @@ def test_icl_block(device: torch.device) -> None:
 
     with torch.no_grad():
         out = block(x.clone(), y)
+    torch.testing.assert_close(block(x.clone(), y), out, atol=1e-4, rtol=1e-4)
 
     assert out.size() == (2, 2, 3)
     assert out.dtype == x.dtype
