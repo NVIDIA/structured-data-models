@@ -29,8 +29,6 @@ from sdm.models.causilo1_5.block import Causilo1_5TransformerBlock
 from sdm.nn import BoundedQASSMax, RMSNorm
 
 
-# TODO: Apart from its layers, regression target embedding and head, this
-# matches TabFM's `ICLBlock`; consider sharing it to reduce repetition.
 class ICLBlock(torch.nn.Module):
     def __init__(
         self,

@@ -139,8 +139,6 @@ class RowLayer(torch.nn.Module):
         return readout_token if self.final else x
 
 
-# TODO: This is very close to Kumo Tabular's `RowEmbedding` (no RoPE, and
-# different cell embedding and layer stacks); consider a shared abstraction.
 class RowEmbedding(torch.nn.Module):
     def __init__(
         self,
