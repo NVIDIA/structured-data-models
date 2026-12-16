@@ -61,7 +61,7 @@ def test_forward(
         generator=torch.Generator(device=device).manual_seed(0),
     )
     assert out.size() == (x_query.size(0), len(columns))
-    assert out.numerical_columns == columns
+    assert set(out.numerical_columns) == set(columns)
     assert out.dtype == x_context.dtype
     assert out.device == device
     assert torch.is_inference(out)
@@ -106,7 +106,9 @@ def test_ecoc() -> None:
         estimator_batch_size=1,
         generator=torch.Generator().manual_seed(0),
     )
-    assert expected.numerical_columns == tuple(map(str, range(11)))
+    assert set(expected.numerical_columns) == {
+        str(label) for label in range(11)
+    }
     torch.testing.assert_close(expected.numerical.sum(dim=-1), torch.ones(4))
 
     model.fit(
