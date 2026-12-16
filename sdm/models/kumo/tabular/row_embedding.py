@@ -9,7 +9,7 @@ import torch
 from torch import Tensor
 from torch.nn import Embedding, Linear, ModuleList, Parameter
 
-from sdm._attention.backends import AttentionBackend, _uncached_backend
+from sdm._attention.backends import AttentionBackend
 from sdm._attention.kv_cache import KVCacheEntry
 from sdm.cache import Cache
 from sdm.models._token_buffer import TokenBuffer
@@ -70,7 +70,6 @@ class RowEmbedding(torch.nn.Module):
             **factory_kwargs,
         )
 
-        uncached_backend = _uncached_backend(attention_backend)
         self.col_blocks = ModuleList(
             InducedTransformerBlock(
                 channels=channels,
@@ -82,7 +81,7 @@ class RowEmbedding(torch.nn.Module):
                         num_heads=num_heads,
                         **factory_kwargs,
                     ),
-                    attention_backend=uncached_backend,
+                    attention_backend=attention_backend,
                     **factory_kwargs,
                 ),
                 output_block=KumoTabularTransformerBlock(
@@ -107,7 +106,7 @@ class RowEmbedding(torch.nn.Module):
                     **factory_kwargs,
                 ),
                 rope=rope,
-                attention_backend=uncached_backend,
+                attention_backend=attention_backend,
                 **factory_kwargs,
             )
             for _ in range(num_layers)

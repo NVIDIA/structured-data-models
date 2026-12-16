@@ -13,7 +13,7 @@ import torch
 from torch import Tensor
 from torch.nn import Embedding, LayerNorm, ModuleList, Parameter
 
-from sdm._attention.backends import AttentionBackend, _uncached_backend
+from sdm._attention.backends import AttentionBackend
 from sdm._attention.kv_cache import KVCacheEntry
 from sdm.cache import Cache
 from sdm.models._token_buffer import TokenBuffer, run_column_layers
@@ -50,7 +50,6 @@ class RowEmbedding(torch.nn.Module):
         else:
             self.y_lin = torch.nn.Linear(1, channels, **factory_kwargs)
 
-        uncached_backend = _uncached_backend(attention_backend)
         self.col_layers = ModuleList(
             InducedTransformerBlock(
                 channels=channels,
@@ -60,7 +59,7 @@ class RowEmbedding(torch.nn.Module):
                     num_heads=num_heads,
                     norm_bias=norm_bias,
                     qassmax=True,
-                    attention_backend=uncached_backend,
+                    attention_backend=attention_backend,
                     **factory_kwargs,
                 ),
                 output_block=TabICLv2TransformerBlock(
@@ -94,7 +93,7 @@ class RowEmbedding(torch.nn.Module):
                 norm_bias=norm_bias,
                 qassmax=False,
                 rope=rope,
-                attention_backend=uncached_backend,
+                attention_backend=attention_backend,
                 **factory_kwargs,
             )
             for _ in range(num_layers)

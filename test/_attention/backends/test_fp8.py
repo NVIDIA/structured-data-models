@@ -62,7 +62,7 @@ def test_fp8_attention_backend(channels: int, context: int) -> None:
         "return_lse": False,
     }
     backend = FP8AttentionBackend()
-    assert not backend.supports(query, key, value, **options)
+    assert backend.supports(query, key, value, **options)
     assert not backend.supports(query, quantized_key, value, **options)
     assert not backend.supports(
         query=query,
@@ -109,6 +109,7 @@ def test_fp8_attention_backend(channels: int, context: int) -> None:
             query_scale=None,
             **options,
         )
+        assert isinstance(out, Tensor)
         expected = cast(
             Tensor,
             TorchAttentionBackend().forward(
@@ -124,6 +125,11 @@ def test_fp8_attention_backend(channels: int, context: int) -> None:
             num_key_value_heads=quantized_key.size(-2),
             attention_backend=backend,
         )
+        if channels == 32 and context == 513:
+            dynamic = torch.compile(sdpa, fullgraph=True)(query, key, value)
+            error = (dynamic.float() - out.float()).square().mean(dim=(1, 3))
+            norm = out.float().square().mean(dim=(1, 3))
+            assert error.div(norm).sqrt().max() < 0.08
         compiled = torch.compile(sdpa, fullgraph=True)(
             query, quantized_key, quantized_value
         )

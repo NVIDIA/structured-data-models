@@ -30,8 +30,8 @@ The examples assume the {ref}`context and query tensors <icl-interface>` are on 
 FP8 attention stores cached keys and values in 8 bits and uses FP8 matrix multiplication.
 For small contexts or query batches, quantization can cost more time than it saves.
 
-With `fit` and `predict`, you can choose a backend for each group of attention layers.
-This KumoTabular example uses FP8 for in-context learning and SageAttention for the row encoder's cached inducing points.
+You can choose a backend for each group of attention layers.
+This KumoTabular example uses FP8 for in-context learning and SageAttention throughout the row encoder.
 
 ```python
 import sdm
@@ -44,9 +44,38 @@ model.fit(x_context, y_context)
 out = model.predict(x_query)
 ```
 
-The row encoder uses PyTorch when inducing points attend to context cells and when cells attend to each other within a row.
-These layers never cache keys or values. The selected quantized kernel must support the layers that read the cache.
-Omit `"row_embedding"` to use PyTorch throughout the row encoder.
+### How the backend handles keys and values
+
+During `fit`, KumoTabular stores the keys and values projected from the inducing points and the ICL context.
+The selected kernels read those quantized projections directly during `fit` and `predict`.
+When inducing points attend to context cells or cells attend within a row, the row encoder supplies plain tensors.
+The same SageAttention backend quantizes those tensors for the current call and discards the temporary quantized data afterward.
+
+The names `"fp8"`, `"fp8_query_scale"` and `"sage"` all select `plain_kv="quantize"`.
+To change how a backend handles plain inputs, pass a backend instance.
+
+| `plain_kv`   | Both K and V are plain               | Both K and V have the kernel's format |
+| ------------ | ------------------------------------ | ------------------------------------- |
+| `"quantize"` | Quantize and run the selected kernel | Run the selected kernel               |
+| `"torch"`    | Run PyTorch attention                | Run the selected kernel               |
+| `"error"`    | Raise `RuntimeError`                 | Run the selected kernel               |
+
+The choice applies to every call, including one-shot inference without a fitted cache.
+Mixed inputs, incompatible quantized formats and unsupported kernel options raise `RuntimeError`.
+SDPA never retries a failed call with another kernel.
+Omitting a group selects PyTorch for the entire group.
+
+For example, KumoTabular's `fit(offload="cpu")` needs log-sum-exp outputs from partial attention over plain context cells.
+The quantized kernels cannot return these outputs. Select PyTorch for plain inputs while keeping SageAttention for the fitted inducing points.
+
+```python
+from sdm._attention.backends import SageAttentionBackend
+
+model = sdm.models.KumoTabular(
+    device="cuda",
+    attention_backend={"row_embedding": SageAttentionBackend(plain_kv="torch")},
+)
+```
 
 To store the row encoder's cache in 8 bits while using PyTorch for attention, pass a cache format explicitly.
 PyTorch then dequantizes the same stored keys and values during both `fit` and `predict`.
@@ -63,6 +92,31 @@ model = sdm.models.KumoTabular(
     },
 )
 ```
+
+### Which values share a scale?
+
+For a projection of shape `[B, S, H, d]`, a row is the vector `X[b, s, h, :]` of `d` channels at one sequence position in one head.
+In column attention, the sequence can contain training rows or inducing points. In row attention, it contains cells and readout tokens.
+A quantization group is the set of values that share a scale. For example, grouping every `g` channels within a row gives scales of shape `[B, S, H, ceil(d/g)]`.
+
+| Projection    | Values sharing one scale                                        | Scale shape             |
+| ------------- | --------------------------------------------------------------- | ----------------------- |
+| FP8 Q, K or V | All positions and channels in one head                          | `[B, 1, H, 1]`          |
+| Sage INT8 Q   | One row                                                         | `[B, S, H, 1]`          |
+| Sage INT8 K   | Up to 64 consecutive positions in one head, across all channels | `[B, ceil(S/64), H, 1]` |
+| Sage FP8 V    | One channel in one head across all positions                    | `[B, 1, H, d]`          |
+
+Here `S` and `H` refer to each projection's sequence length and head count.
+When inducing points attend to training cells, `S = I` for Q and `S = R_train` for K and V.
+In the other direction, the cells attend to `I` inducing points.
+For KumoTabular Large with `C = 10` columns, each row-embedding layer stores K and V of shape `[C, I, H, d] = [10, 256, 4, 64]` per estimator.
+SageAttention stores K scales of shape `[10, 4, 4, 1]` and V scales of shape `[10, 1, 4, 64]`.
+These shapes are independent of `R_train`. The ICL cache grows with `R_train`.
+
+Dynamic quantization calculates scales from the current input.
+The backend can do this in a separate kernel or inside attention.
+For example, SageAttention quantizes Q inside its split-KV kernel and uses a separate Q quantization kernel on its regular path.
+Both backends prepare plain K/V before attention because centering each key requires the mean over all key positions.
 
 The `"fp8"` backend scales each query batch separately. Check accuracy against `"torch"` on held-out queries at the batch sizes you plan to use.
 

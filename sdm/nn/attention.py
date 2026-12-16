@@ -46,7 +46,9 @@ class SDPA(torch.nn.Module):
             inputs, ``"fp8"`` or ``"fp8_query_scale"`` for FP8 attention
             on keys and values quantized with one scale per head, or
             ``"sage"`` for INT8/FP8 attention on keys and values quantized as
-            ``"int8_key_fp8_value"``.
+            ``"int8_key_fp8_value"``. The quantized backends quantize plain
+            keys and values for this call and reuse compatible quantized
+            inputs directly.
     """
 
     def __init__(
@@ -211,26 +213,6 @@ class SDPA(torch.nn.Module):
                 return out, out.new_full(
                     out.size()[:-1], -math.inf, dtype=torch.float32
                 )
-            return out
-
-        if (  # Softmax over a single key is one, so skip SDPA:
-            key_size[0] == 1
-            and not return_lse
-            and not isinstance(value, QuantizedTensor)
-            and (attn_mask is None or attn_mask.dtype == torch.bool)
-            and seqused_key_value is None
-            and not torch.is_grad_enabled()
-            and (not self.training or self.dropout == 0.0)
-        ):
-            out = value
-            if query_size[-2] != value_size[-2]:
-                out = out.repeat_interleave(
-                    query_size[-2] // value_size[-2],
-                    dim=-2,
-                )
-            out = out.expand(batch_shape + query_size[:-1] + value_size[-1:])
-            if attn_mask is not None:
-                out = out.masked_fill(~attn_mask.transpose(-3, -2), 0.0)
             return out
 
         query = _flatten(query, batch_shape)

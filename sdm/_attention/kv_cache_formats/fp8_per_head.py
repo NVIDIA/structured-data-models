@@ -8,7 +8,7 @@ from typing import cast
 import torch
 from torch import Tensor
 
-from sdm._attention.kv_cache import Float8Tensor, KVCacheEntry
+from sdm._attention.kv_cache import Float8Tensor, KVCacheEntry, QuantizedTensor
 from sdm._attention.kv_cache_formats.base import KVCacheFormat
 
 
@@ -24,6 +24,15 @@ class Float8PerHead(KVCacheFormat):
     shared by all keys of a query, and spends FP8's range on the differences
     between keys.
     """
+
+    def matches(self, key: QuantizedTensor, value: QuantizedTensor) -> bool:
+        return (
+            isinstance(key, Float8Tensor)
+            and isinstance(value, Float8Tensor)
+            and key.scale.size() == (*key.size()[:-3], 1, key.size(-2), 1)
+            and value.scale.size()
+            == (*value.size()[:-3], 1, value.size(-2), 1)
+        )
 
     def quantize(self, entry: KVCacheEntry) -> KVCacheEntry:
         key, value = cast(Tensor, entry.key), cast(Tensor, entry.value)

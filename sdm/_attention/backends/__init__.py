@@ -27,17 +27,6 @@ __all__ = [
 V = TypeVar("V")
 
 
-def _uncached_backend(
-    backend: str | AttentionBackend,
-) -> str | AttentionBackend:
-    source = (
-        AttentionBackend._lookup(backend)
-        if isinstance(backend, str)
-        else backend
-    )
-    return source.uncached_backend or backend
-
-
 def _per_group(
     value: V | Mapping[str, V],
     groups: tuple[str, ...],

@@ -20,14 +20,11 @@ class AttentionBackend(abc.ABC):
     Attributes:
         kv_cache_format: Storage format for cached key and value projections.
             ``None`` keeps the projections as computed.
-        uncached_backend: Backend to use for layers that never cache keys
-            and values. By default the same backend serves all layers.
         use_query_scale: Whether fit stores a query scale for this layer and
             :meth:`forward` uses it.
     """
 
     kv_cache_format: KVCacheFormat | None = None
-    uncached_backend: str | None = None
     use_query_scale: bool = False
     _registry: ClassVar[dict[str, type["AttentionBackend"]]] = {}
 
@@ -52,13 +49,9 @@ class AttentionBackend(abc.ABC):
         Args:
             name: The name of the attention backend.
         """
-        return AttentionBackend._lookup(name)()
-
-    @staticmethod
-    def _lookup(name: str) -> type["AttentionBackend"]:
         if name not in AttentionBackend._registry:
             raise ValueError(f"Unsupported attention backend '{name}'")
-        return AttentionBackend._registry[name]
+        return AttentionBackend._registry[name]()
 
     @staticmethod
     def list_registry() -> list[str]:
@@ -121,38 +114,6 @@ class AttentionBackend(abc.ABC):
         ``use_query_scale`` set use ``query_scale`` with shape
         ``[B, 1, Hq, 1]`` as their scales if given.
         """  # noqa: D205
-
-
-def _supports_quantized(
-    query: Tensor,
-    key: QuantizedTensor,
-    value: QuantizedTensor,
-    *,
-    attn_mask: Tensor | None,
-    seqused_key_value: Tensor | None,
-    is_causal: bool,
-    dropout_p: float,
-) -> bool:
-    return (
-        query.is_cuda
-        and torch.cuda.get_device_capability(query.device)
-        in {(8, 9), (9, 0), (12, 0), (12, 1)}
-        and value.size(-1) == query.size(-1)
-        and attn_mask is None
-        and seqused_key_value is None
-        and not is_causal
-        and dropout_p == 0.0
-        and not (
-            torch.is_grad_enabled()
-            and (
-                query.requires_grad
-                or key.qdata.requires_grad
-                or key.scale.requires_grad
-                or value.qdata.requires_grad
-                or value.scale.requires_grad
-            )
-        )
-    )
 
 
 def _output_dtype(query: Tensor) -> torch.dtype:

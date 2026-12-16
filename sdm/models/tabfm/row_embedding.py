@@ -30,7 +30,7 @@ from torch.nn import (
     Sequential,
 )
 
-from sdm._attention.backends import AttentionBackend, _uncached_backend
+from sdm._attention.backends import AttentionBackend
 from sdm._attention.kv_cache import KVCacheEntry
 from sdm.cache import Cache
 from sdm.models._token_buffer import TokenBuffer, run_column_layers
@@ -86,7 +86,6 @@ class RowEmbedding(torch.nn.Module):
             **factory_kwargs,
         )
 
-        uncached_backend = _uncached_backend(attention_backend)
         self.col_blocks: ModuleList[ModuleList] = ModuleList()
         self.row_blocks: ModuleList[ModuleList] = ModuleList()
         for _ in range(num_repeats):
@@ -97,7 +96,7 @@ class RowEmbedding(torch.nn.Module):
                     inducing_block=TabFMTransformerBlock(
                         channels=channels,
                         num_heads=num_col_heads,
-                        attention_backend=uncached_backend,
+                        attention_backend=attention_backend,
                         **factory_kwargs,
                     ),
                     output_block=TabFMTransformerBlock(
@@ -117,7 +116,7 @@ class RowEmbedding(torch.nn.Module):
                     channels=channels,
                     num_heads=num_row_heads,
                     rope=rope,
-                    attention_backend=uncached_backend,
+                    attention_backend=attention_backend,
                     **factory_kwargs,
                 )
                 for _ in range(num_layers)

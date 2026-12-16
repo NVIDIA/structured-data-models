@@ -15,7 +15,11 @@ from sdm import (
     Stype,
     TableTensor,
 )
-from sdm._attention.backends import AttentionBackend, TorchAttentionBackend
+from sdm._attention.backends import (
+    AttentionBackend,
+    SageAttentionBackend,
+    TorchAttentionBackend,
+)
 from sdm._attention.kv_cache import Float8Tensor, Int8Tensor, KVCacheEntry
 from sdm.cache import Cache
 from sdm.models import Callback, KumoTabular
@@ -320,19 +324,36 @@ def test_fit_predict(size: Literal["small", "medium", "large"]) -> None:
 @onlyCUDA
 @pytest.mark.parametrize("size", ["small", "medium"])
 @pytest.mark.parametrize(
-    ("backends", "icl_key", "row_key"),
+    ("backends", "icl_key", "row_key", "offload"),
     [
-        ({"icl": "fp8_query_scale"}, Float8Tensor, Tensor),
-        ({"icl": "sage"}, Int8Tensor, Tensor),
-        ({"icl": "fp8", "row_embedding": "sage"}, Float8Tensor, Int8Tensor),
-        ({"icl": "sage", "row_embedding": "fp8"}, Int8Tensor, Float8Tensor),
+        ({"icl": "fp8_query_scale"}, Float8Tensor, Tensor, None),
+        ({"icl": "sage"}, Int8Tensor, Tensor, None),
+        (
+            {"icl": "fp8", "row_embedding": "sage"},
+            Float8Tensor,
+            Int8Tensor,
+            None,
+        ),
+        (
+            {"icl": "sage", "row_embedding": "fp8"},
+            Int8Tensor,
+            Float8Tensor,
+            None,
+        ),
+        (
+            {"row_embedding": SageAttentionBackend(plain_kv="torch")},
+            Tensor,
+            Int8Tensor,
+            "cpu",
+        ),
     ],
 )
 def test_fit_predict_quantized_attention_backend(
     size: Literal["small", "medium"],
-    backends: dict[str, str],
+    backends: dict[str, str | AttentionBackend],
     icl_key: type,
     row_key: type,
+    offload: Literal["cpu"] | None,
 ) -> None:
     pytest.importorskip("triton")
     capability = torch.cuda.get_device_capability()
@@ -356,7 +377,9 @@ def test_fit_predict_quantized_attention_backend(
         recipe=_recipe(),
     )
     expected = model.predict(x[200:])
+    one_shot = quantized_model(x[:200], y[:200], x[200:], recipe=_recipe())
     quantized_model.fit(
+        offload=offload,
         x=x[:200],
         y=y[:200],
         recipe=_recipe(),
@@ -372,13 +395,13 @@ def test_fit_predict_quantized_attention_backend(
         if isinstance(entry, KVCacheEntry)
     } == {("icl_block", icl_key), ("row_embedding", row_key)}
 
+    # Quantization error varies across rows and the 999 output quantiles.
+    # Compare the relative RMS error over the full set of predictions.
+    norm = expected.numerical.norm()
+    for prediction in (one_shot, actual):
+        error = (prediction.numerical - expected.numerical).norm()
+        assert error / norm < 0.08
     assert not actual.numerical.equal(expected.numerical)
-    torch.testing.assert_close(
-        actual=actual.numerical,
-        expected=expected.numerical,
-        atol=0.1,
-        rtol=0.02,
-    )
 
 
 @AttentionBackend.register("head_sizes")

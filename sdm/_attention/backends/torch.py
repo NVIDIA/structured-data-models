@@ -42,7 +42,13 @@ class TorchAttentionBackend(AttentionBackend):
         return_lse: bool,
     ) -> bool:
         if not isinstance(key, Tensor) or not isinstance(value, Tensor):
-            return self.kv_cache_format is not None and not return_lse
+            return (
+                not return_lse
+                and self.kv_cache_format is not None
+                and isinstance(key, QuantizedTensor)
+                and isinstance(value, QuantizedTensor)
+                and self.kv_cache_format.matches(key, value)
+            )
         if not return_lse:
             return True
         return (
@@ -83,6 +89,22 @@ class TorchAttentionBackend(AttentionBackend):
             return _efficient_attention(query, key, value, scale=scale)
         if return_lse:
             return _math_attention(query, key, value, scale=scale)
+
+        if (  # Softmax over a single key is one, so skip SDPA.
+            key.size(-3) == 1
+            and (attn_mask is None or attn_mask.dtype == torch.bool)
+            and seqused_key_value is None
+            and not torch.is_grad_enabled()
+            and dropout_p == 0.0
+        ):
+            if query.size(-2) != value.size(-2):
+                value = value.repeat_interleave(
+                    query.size(-2) // value.size(-2), dim=-2
+                )
+            out = value.expand(*query.size()[:-1], value.size(-1))
+            if attn_mask is not None:
+                out = out.masked_fill(~attn_mask.transpose(-3, -2), 0.0)
+            return out
 
         if seqused_key_value is not None:
             key_index = torch.arange(key.size(-3), device=key.device)
