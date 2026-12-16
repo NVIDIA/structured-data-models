@@ -108,22 +108,44 @@ class RowEmbedding(torch.nn.Module):
         train_mask: Tensor | None = None,  # [R],
         max_keys: int | None = None,
         num_classes: int | None = None,
+        seqused_train: Tensor | None = None,  # [...]
+        seqused_cols: Tensor | None = None,  # []
         cache: Cache | None = None,
+        batch_size_limit: int | None = None,
         generator: torch.Generator | None = None,
         offload: Literal["cpu"] | None = None,
     ) -> Tensor:  # [..., R, K * D]
+        if max_keys is not None and seqused_train is not None:
+            raise ValueError(
+                "`max_keys` subsampling permutes key rows and is not "
+                "supported together with `seqused_train` padding"
+            )
         if offload is not None and train_mask is not None:
             raise ValueError("'offload' does not support 'train_mask'")
-
+        batch_limit: int | Literal["auto"] = (
+            "auto" if batch_size_limit is None else batch_size_limit
+        )
         *B, R, C = x.size()
         R_train = y.size(-1)
         G, D = self.lin.in_features, self.lin.out_features
         K = self.readout_token.size(-2)
 
-        # Feature grouping: gather G columns into each token.
+        # Feature grouping: gather G columns into each token. With padded
+        # columns, groups wrap modulo the true column count (kept as tensor
+        # data so compiled graphs do not specialize on it): tokens at true
+        # positions gather exactly the columns they would gather unpadded,
+        # while tokens at padded positions produce values that the row-wise
+        # attention mask below excludes.
         shift = 2 ** torch.arange(G, device=x.device)
         index = torch.arange(C, device=x.device)
-        index = (index.view(C, 1) + shift.view(1, G)) % C  # [C, G]
+        # Clamping keeps gather indices in bounds for (documented as
+        # invalid) non-positive or over-C counts, avoiding device-side
+        # undefined reads; over-counts degrade to full-width grouping,
+        # consistent with the saturating row-attention key mask below.
+        num_cols = (
+            C if seqused_cols is None else seqused_cols.clamp(min=1, max=C)
+        )
+        index = (index.view(C, 1) + shift.view(1, G)) % num_cols  # [C, G]
 
         # Context rows each column layer attends to:
         key_rows: list[Any] = []
@@ -145,6 +167,17 @@ class RowEmbedding(torch.nn.Module):
                 )
         else:
             key_rows = [None] * len(self.col_layers)
+
+        # Row counts broadcast over the column axis of induced attention.
+        seqused_col = (
+            seqused_train.clamp(min=1).unsqueeze(-1)
+            if seqused_train is not None
+            else None
+        )
+        attn_mask = None
+        if seqused_cols is not None:
+            key_index = torch.arange(K + C, device=x.device)
+            attn_mask = (key_index < K + num_cols).view(1, 1, K + C)
 
         num_digits = 1
         if (
@@ -177,6 +210,9 @@ class RowEmbedding(torch.nn.Module):
                 if train_mask is None
                 else train_mask,
                 key_rows=key_rows,
+                seqused_col=seqused_col,
+                attn_mask=attn_mask,
+                batch_limit=batch_limit,
                 num_digits=num_digits,
                 cache=cache,
             )
@@ -213,6 +249,8 @@ class RowEmbedding(torch.nn.Module):
                 tokens=slice(K, K + C),
                 key_rows=key_rows,
                 cache=cache,
+                seqused_key_value=seqused_col,
+                batch_size_limit=batch_limit,
                 embed=embed,
             )
             y_emb = None
@@ -233,7 +271,8 @@ class RowEmbedding(torch.nn.Module):
                     row_layer(
                         query=tokens[..., :K, :] if last else tokens,
                         key_value=tokens,  # [..., N, K + C, D]
-                        batch_size_limit="auto",
+                        attn_mask=attn_mask,
+                        batch_size_limit=batch_limit,
                         out=readout[..., rows, :, :] if last else tokens,
                     )
 
@@ -248,6 +287,9 @@ class RowEmbedding(torch.nn.Module):
         *,
         train_mask: Any,
         key_rows: list[Any],
+        seqused_col: Tensor | None,
+        attn_mask: Tensor | None,
+        batch_limit: int | Literal["auto"],
         num_digits: int,
         cache: Cache | None,
     ) -> Tensor:  # [..., R, K * D]
@@ -274,8 +316,9 @@ class RowEmbedding(torch.nn.Module):
                 key_value=cast(KVCacheEntry, cache[key])
                 if cache is not None and cache.is_replaying
                 else x[..., rows, :],  # [..., C, R_train, D]
+                seqused_key_value=seqused_col,
                 return_key_value=cache is not None and cache.is_recording,
-                batch_size_limit="auto",
+                batch_size_limit=batch_limit,
             )  # [..., C, R, D]
 
             if cache is not None and cache.is_recording:
@@ -303,7 +346,10 @@ class RowEmbedding(torch.nn.Module):
             x = row_layer(
                 query=x[..., :K, :] if i == len(self.row_layers) - 1 else x,
                 key_value=x,  # [..., R, K + C, D]
-                batch_size_limit="auto",
+                # RoPE is applied inside the block via `query_transform` /
+                # `key_transform`; only the column mask is passed here.
+                attn_mask=attn_mask,  # [1, 1, K + C]
+                batch_size_limit=batch_limit,
             )  # [..., R, K + C, D] or [..., R, K, D]
 
         return self.norm(x).view(*B, R, K * D)  # [..., R, K * D]

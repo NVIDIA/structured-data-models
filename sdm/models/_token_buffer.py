@@ -308,6 +308,8 @@ def run_column_layers(
     tokens: slice,
     key_rows: Sequence[Any],
     cache: Cache | None,
+    seqused_key_value: Tensor | None = None,
+    batch_size_limit: int | Literal["auto"] = "auto",
     embed: Callable[[Tensor, slice], object] | None = None,
     epilogue: Callable[[Tensor], object] | None = None,
 ) -> None:
@@ -321,6 +323,8 @@ def run_column_layers(
         tokens: The token columns to update.
         key_rows: Per layer, the row index of context cells to attend to.
         cache: The cache to record into or replay from, or ``None``.
+        seqused_key_value: Valid context counts broadcast over column chunks.
+        batch_size_limit: Maximum attention batch size, or ``"auto"``.
         embed: If given, called as ``embed(cells, columns)`` to fill each
             chunk of cells before the first layer, instead of loading them.
         epilogue: Called on each chunk of cells after the last layer.
@@ -341,8 +345,9 @@ def run_column_layers(
                 key_value=cast(KVCacheEntry, cast(Cache, cache)[key])
                 if replaying
                 else cells[..., rows, :],
+                seqused_key_value=seqused_key_value,
                 return_key_value=recording,
-                batch_size_limit="auto",
+                batch_size_limit=batch_size_limit,
                 out=cells,
             )
             if recording:
