@@ -17,6 +17,9 @@ ______________________________________________________________________
 > [!NOTE]
 > Weights of `TabFM` are distributed under the [TabFM Non-Commercial License v1.0](https://huggingface.co/google/tabfm-1.0.0-pytorch/blob/main/LICENSE).
 > Review the license before running the `TabFM` benchmark, which will download its weights noninteractively.
+>
+> Weights of `Causilo1_5` are distributed under the [Nums AI Model License](https://huggingface.co/nums-ai/causilo-1.5/blob/main/LICENSE).
+> Review the license before running the `Causilo1_5` benchmark, which will download its weights noninteractively.
 
 ## TabArena
 
@@ -40,6 +43,12 @@ ______________________________________________________________________
 
   ```bash
   python -m benchmark.tabular.tabarena.main --model tabfm
+  ```
+
+- **`Causilo1_5`:**
+
+  ```bash
+  python -m benchmark.tabular.tabarena.main --model causilo1_5
   ```
 
 Pass a dataset name to run only that TabArena dataset:
