@@ -35,6 +35,12 @@ class ContextParallelKumoTabular(KumoTabular):
     Only ``offload=None`` is supported. CPU activation offload is a separate
     single-GPU :class:`KumoTabular` path.
 
+    FP32 ICL fitting without autocast uses MATH scaled dot-product attention
+    over all local queries and temporarily gathered global K/V. Attention
+    score storage grows quadratically with context length and decreases
+    with the number of row partitions. The query and key chunk sizes do
+    not limit this fit workspace. Persistent context K/V remains sharded.
+
     Args:
         task: Tasks to initialize, as in :class:`KumoTabular`.
         size: Pretrained model size.
