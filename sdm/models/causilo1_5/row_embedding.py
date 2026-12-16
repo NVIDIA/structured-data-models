@@ -83,7 +83,7 @@ class RowLayer(torch.nn.Module):
             for block in (self.broadcast, self.gather):
                 context = torch.cat([readout_token, x[..., K:, :]], dim=-2)
                 readout_token = block(
-                    readout_token,
+                    query=readout_token,
                     key_value=context,
                     batch_size_limit=batch_size_limit,
                 )
@@ -92,13 +92,13 @@ class RowLayer(torch.nn.Module):
         # Gather into the readout tokens from the readout tokens and cells,
         # then broadcast the gathered readout tokens back to all of them.
         readout_token = self.gather(
-            readout_token,
+            query=readout_token,
             key_value=x,
             batch_size_limit=batch_size_limit,
         )
         x = torch.cat([readout_token, x[..., K:, :]], dim=-2)
         x = self.broadcast(
-            x,
+            query=x,
             key_value=readout_token,
             batch_size_limit=batch_size_limit,
         )
@@ -117,20 +117,20 @@ class RowLayer(torch.nn.Module):
         if self.final:
             for block in (self.broadcast, self.gather):
                 block(
-                    readout_token,
+                    query=readout_token,
                     key_value=x,
                     batch_size_limit=batch_size_limit,
                     out=readout_token,
                 )
         else:
             self.gather(
-                readout_token,
+                query=readout_token,
                 key_value=x,
                 batch_size_limit=batch_size_limit,
                 out=readout_token,
             )
             self.broadcast(
-                x,
+                query=x,
                 key_value=readout_token,
                 batch_size_limit=batch_size_limit,
                 out=x,
@@ -235,7 +235,7 @@ class RowEmbedding(torch.nn.Module):
             buffer = x.new_empty((*B, R, K + C, D))
             buffer[..., :K, :] = self.readout_token.to(buffer.dtype)
             self.cell_embedding(
-                x,
+                x=x,
                 train_size=R_train,
                 cache=cache,
                 batch_size_limit="auto",
