@@ -20,7 +20,7 @@ into three categories:
 
 ## Code contributions
 
-### Your first issue
+### Pull request workflow
 
 Project maintainers are exempt from the issue requirements in steps 2 and 6.
 
