@@ -551,7 +551,7 @@ For small contexts or query batches, quantization can cost more time than it sav
 </span></pre></div>
 </div>
 <p>The <code class="docutils literal notranslate"><span class="pre">&quot;fp8&quot;</span></code> backend scales each query batch separately. Check accuracy against <code class="docutils literal notranslate"><span class="pre">&quot;torch&quot;</span></code> on held-out queries at the batch sizes you plan to use.</p>
-<p>See <a class="reference internal" href="api/internal/attention_backend.html#sdm.nn.attention_backend.AttentionBackend" title="sdm.nn.attention_backend.AttentionBackend"><code class="xref py py-class docutils literal notranslate"><span class="pre">AttentionBackend</span></code></a> for supported backends and GPU requirements.</p>
+<p>See <a class="reference internal" href="api/internal/attention_backend.html#sdm._attention.backends.base.AttentionBackend" title="sdm._attention.backends.base.AttentionBackend"><code class="xref py py-class docutils literal notranslate"><span class="pre">AttentionBackend</span></code></a> for supported backends and GPU requirements.</p>
 </section>
 <section id="compiled-predictions">
 <span id="torch-compile"></span><h2><code class="docutils literal notranslate"><span class="pre">torch.compile</span></code><a class="headerlink" href="#compiled-predictions" title="Link to this heading">#</a></h2>
@@ -700,7 +700,7 @@ Set <code class="docutils literal notranslate"><span class="pre">estimator_batch
   </main>
 </div>
 
-      <script src="_static/documentation_options.js?v=f2604944"></script>
+      <script src="_static/documentation_options.js?v=916b151f"></script>
       <script src="_static/doctools.js?v=fd6eb6e6"></script>
       <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
       <script src="_static/clipboard.min.js?v=a7894cd8"></script>
