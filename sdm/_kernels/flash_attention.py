@@ -1,27 +1,25 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-from collections.abc import Callable
+from types import ModuleType
 
 import torch
 from torch import Tensor
 
-_flash_attn_varlen_func: Callable[..., Tensor] | None = None
+_fa3: ModuleType | None = None
 
 
 def load_flash_attention() -> None:
     """Import FlashAttention-3 once, outside any compiled region.
 
-    ``torch.compile`` then traces the already bound function, whose
+    ``torch.compile`` then traces the already bound functions, whose
     FlashAttention-3 3.0 kernels are registered ``torch.library`` operators
     with fake implementations, instead of an import statement.
     """
-    global _flash_attn_varlen_func
-    from flash_attn_interface import (  # noqa: PLC0415  # ty: ignore[unresolved-import]
-        flash_attn_varlen_func,
-    )
+    global _fa3
+    import flash_attn_interface  # noqa: PLC0415  # ty: ignore[unresolved-import]
 
-    _flash_attn_varlen_func = flash_attn_varlen_func
+    _fa3 = flash_attn_interface
 
 
 def flash_attention(
@@ -32,10 +30,9 @@ def flash_attention(
     lengths: Tensor | None,
     scale: float | None,
 ) -> Tensor:
-    if _flash_attn_varlen_func is None:
+    if _fa3 is None:
         load_flash_attention()
-    flash_attn_varlen_func = _flash_attn_varlen_func
-    assert flash_attn_varlen_func is not None
+    assert _fa3 is not None
 
     # Match SDPA's autocast policy after FP32 query/key normalization.
     if torch.is_autocast_enabled("cuda"):
@@ -48,18 +45,26 @@ def flash_attention(
         q = query[start : start + 65_535]
         k = key[start : start + 65_535]
         v = value[start : start + 65_535]
-        used = (
-            None
-            if lengths is None
-            else lengths[start : start + 65_535].contiguous()
-        )
-        if used is not None:
-            # Masking zeroes the gradients of padded keys and values.
-            valid = torch.arange(k.size(1), device=k.device) < used[:, None]
-            k = k.masked_fill(~valid[..., None, None], 0)
-            v = v.masked_fill(~valid[..., None, None], 0)
+        if lengths is None:
+            # Keep broadcast queries and strided K/V from fused projections.
+            # FA3 3.0.1's fake operator cannot infer automatic split counts.
+            out = _fa3.flash_attn_func(
+                q=q,
+                k=k,
+                v=v,
+                softmax_scale=scale,
+                num_splits=1 if torch.compiler.is_compiling() else 0,
+            )
+            outputs.append(out[0] if isinstance(out, tuple) else out)
+            continue
+
+        used = lengths[start : start + 65_535].contiguous()
+        # Masking zeroes the gradients of padded keys and values.
+        valid = torch.arange(k.size(1), device=k.device) < used[:, None]
+        k = k.masked_fill(~valid[..., None, None], 0)
+        v = v.masked_fill(~valid[..., None, None], 0)
         cu = torch.arange(q.size(0) + 1, dtype=torch.int32, device=q.device)
-        out = flash_attn_varlen_func(
+        out = _fa3.flash_attn_varlen_func(
             q=q.flatten(0, 1).contiguous(),
             k=k.flatten(0, 1).contiguous(),
             v=v.flatten(0, 1).contiguous(),
