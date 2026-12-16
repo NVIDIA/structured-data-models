@@ -23,8 +23,10 @@ class ClipSigma(Processor):
     Args:
         threshold: Positive z-score multiplier setting how many standard
             deviations from the mean mark the clipping bounds.
-        method: ``"hard"`` clamps to the fitted bounds; ``"log"`` expands
+        method: ``"hard"`` clamps to the fitted bounds. ``"log"`` expands
             them outward by ``log1p(abs(x))`` before clamping each value.
+            ``"asinh"`` adds the inverse hyperbolic sine of the signed
+            excess to the nearest bound for values outside the interval.
     """
 
     handles_stypes = (Stype.numerical,)
@@ -37,7 +39,7 @@ class ClipSigma(Processor):
         self,
         *,
         threshold: float = 4.0,
-        method: Literal["hard", "log"] = "hard",
+        method: Literal["hard", "log", "asinh"] = "hard",
     ) -> None:
         super().__init__()
         if threshold <= 0:
@@ -100,6 +102,10 @@ class ClipSigma(Processor):
             return table.replace_blocks(
                 numerical=numerical.clamp(self.lower_bound, self.upper_bound)
             )
+        if self.method == "asinh":
+            clipped = numerical.clamp(self.lower_bound, self.upper_bound)
+            excess = (numerical - clipped).asinh_()
+            return table.replace_blocks(numerical=clipped.add_(excess))
         assert self.method == "log"
         dtype = torch.promote_types(numerical.dtype, self.lower_bound.dtype)
         if torch.is_grad_enabled():

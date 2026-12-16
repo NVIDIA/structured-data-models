@@ -1,6 +1,8 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+import math
+
 import pytest
 import torch
 
@@ -62,6 +64,34 @@ def test_clip_sigma_hard_clamps_to_bounds() -> None:
             [[0.0], [0.0], [1.0], [2.0], [2.0], [torch.nan]],
             dtype=torch.float64,
         ),
+        equal_nan=True,
+    )
+
+
+@withCUDA
+def test_clip_sigma_asinh_compresses_excess(device: torch.device) -> None:
+    context = torch.tensor([[0.0], [1.0], [2.0], [100.0]], device=device)
+    query = torch.tensor(
+        [[-3.0], [0.0], [1.0], [2.0], [7.0], [torch.nan]],
+        device=device,
+    )
+    processor = ClipSigma(threshold=1.0, method="asinh").fit(
+        TableTensor.from_tensor(context)
+    )
+
+    expected = query.new_tensor(
+        [
+            [-math.asinh(3.0)],
+            [0.0],
+            [1.0],
+            [2.0],
+            [2.0 + math.asinh(5.0)],
+            [torch.nan],
+        ]
+    )
+    torch.testing.assert_close(
+        processor.transform(TableTensor.from_tensor(query)).numerical,
+        expected,
         equal_nan=True,
     )
 

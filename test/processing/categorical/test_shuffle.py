@@ -104,6 +104,28 @@ def test_shuffle_categories_is_reproducible_with_generator(
     assert first.equal(second)
 
 
+@pytest.mark.parametrize("method", ["shift", "random"])
+def test_shuffle_categories_can_keep_first_member(
+    method: Literal["shift", "random"],
+) -> None:
+    table = _table([[0], [1], [2], [-1]], (("a", "b", "c"),))
+    ensemble = EnsembleTable.from_table(table, num_members=4)
+    processor = ShuffleCategories(method=method, keep_first=True)
+    output = processor.fit_transform_ensemble(
+        ensemble,
+        generator=torch.Generator().manual_seed(0),
+    )
+    shuffled = ShuffleCategories(method=method).fit_transform_ensemble(
+        ensemble[1:],
+        generator=torch.Generator().manual_seed(0),
+    )
+
+    assert output[0].equal(table)
+    for member in range(len(shuffled)):
+        assert output[member + 1].equal(shuffled[member])
+    assert processor.fit_transform(table).equal(table)
+
+
 def test_shuffle_categories_preserves_missing() -> None:
     target = _table(
         [[0], [1], [-1]],

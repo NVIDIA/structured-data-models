@@ -26,6 +26,8 @@ class ShuffleCategories(EnsembleProcessor):
         method: Permutation strategy. ``"random"`` remaps codes
             with an independent permutation. ``"shift"`` uses a cyclic
             offset, cycling through every offset in random order.
+        keep_first: Leave the first ensemble member unchanged. A single
+            table is left unchanged when this is enabled.
     """
 
     handles_stypes = (Stype.categorical,)
@@ -34,9 +36,12 @@ class ShuffleCategories(EnsembleProcessor):
     def __init__(
         self,
         method: Literal["shift", "random"] = "random",
+        *,
+        keep_first: bool = False,
     ) -> None:
         super().__init__()
         self.method = method
+        self.keep_first = keep_first
         self._permutations: BufferList[BufferList[Tensor]] = BufferList()
         self._permutation_ids: tuple[int, ...] = ()
 
@@ -52,6 +57,7 @@ class ShuffleCategories(EnsembleProcessor):
         self,
         table: TableTensor,
         *,
+        identity: bool,
         unused_offsets: dict[tuple[str, int], Tensor],
         generator: torch.Generator | None = None,
     ) -> list[Tensor]:
@@ -59,7 +65,7 @@ class ShuffleCategories(EnsembleProcessor):
         permutations: list[Tensor] = []
         for column_index, category in enumerate(table.categorical.categories):
             n_classes = category.numel()
-            if n_classes <= 1:
+            if identity or n_classes <= 1:
                 permutation = torch.arange(n_classes, device=device)
             elif self.method == "shift":
                 column_name = table.categorical_columns[column_index]
@@ -102,6 +108,7 @@ class ShuffleCategories(EnsembleProcessor):
         for member_id in range(len(ensemble_table)):
             permutations = self._draw_permutations(
                 ensemble_table[member_id],
+                identity=self.keep_first and member_id == 0,
                 unused_offsets=unused_offsets,
                 generator=generator,
             )
@@ -207,5 +214,6 @@ class ShuffleCategories(EnsembleProcessor):
 
     def __repr__(self, *, indent: int = 0) -> str:
         return (
-            f"{' ' * indent}{self.__class__.__name__}(method={self.method!r})"
+            f"{' ' * indent}{self.__class__.__name__}"
+            f"(method={self.method!r}, keep_first={self.keep_first!r})"
         )
