@@ -1,0 +1,73 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* Sphinx-Gallery wraps individual Python tokens in links. */
+.sphx-glr-example-title .highlight-Python .highlight pre {
+  display: block;
+  font-size: 0.93rem;
+}
+
+.tutorial-downloads {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+  margin-bottom: 1rem;
+  font-size: 0.93rem;
+}
+
+.tutorial-downloads + .sphx-glr-download-link-note {
+  display: none;
+}
+
+.sphx-glr-thumbnails {
+  grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
+}
+
+.sphx-glr-thumbcontainer img {
+  max-width: 100%;
+  max-height: 10rem;
+  object-fit: contain;
+}
+
+/* Use the link as the visible card title, including for keyboard navigation. */
+#tutorials .sphx-glr-thumbcontainer p,
+#tutorials .sphx-glr-thumbcontainer a {
+  position: static;
+  height: auto;
+  padding: 0;
+  text-align: center;
+}
+
+.sphx-glr-thumbcontainer p a span.doc {
+  display: inline;
+}
+
+.sphx-glr-thumbcontainer a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.sphx-glr-thumbnail-title,
+#tutorials .sphx-glr-thumbcontainer::before {
+  display: none;
+}
+
+/* Show the summary on touch screens as well as desktop. */
+#tutorials .sphx-glr-thumbcontainer::after {
+  content: attr(tooltip);
+  position: static;
+  display: block;
+  padding: 0;
+  color: inherit;
+  font-size: 0.93rem;
+  line-height: 1.5;
+}
+
+/* The notebook embeds one diagram. Use the dark variant on the site. */
+.dark img[src$="/nanotabicl_light.svg"],
+.dark img[src$="/sphx_glr_nanotabicl_thumb.svg"] {
+  content: url("nanotabicl_dark.svg");
+}

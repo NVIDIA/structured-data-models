@@ -40,7 +40,20 @@ extensions = [
     "sphinx.ext.intersphinx",
     "sphinx.ext.napoleon",
     "sphinx_copybutton",
+    "sphinx_gallery.gen_gallery",
 ]
+sphinx_gallery_conf = {
+    "examples_dirs": "_tutorials",
+    "gallery_dirs": "tutorials",
+    "filename_pattern": r"\.py$",
+    "abort_on_example_error": True,
+    "notebook_images": True,
+    "remove_config_comments": True,
+    "image_scrapers": (),
+    "reset_modules": (),
+    "write_computation_times": False,
+    "show_signature": False,
+}
 templates_path = ["_templates"]
 html_theme = "shibuya"
 html_title = project
@@ -50,7 +63,12 @@ html_theme_options = {
     "accent_color": "green",
     "github_url": "https://github.com/NVIDIA/structured-data-models",
 }
-html_static_path = ["_static"]
+html_additional_pages = {"nanotabicl": "nanotabicl.html"}
+html_static_path = [
+    "_static",
+    "_tutorials/tutorials.css",
+    "images/nanotabicl_dark.svg",
+]
 html_css_files = ["custom.css"]
 autosummary_generate = True
 autosummary_context = {
@@ -143,13 +161,15 @@ def _benchmark(name: str) -> list[dict[str, str]]:
         return list(csv.DictReader(stream))
 
 
-def _benchmark_assets(app: Sphinx, page: str, *_: object) -> None:
+def _page_assets(app: Sphinx, page: str, *_: object) -> None:
     if page == "acceleration":
         path = Path(app.outdir) / "_static" / "plotly.min.js"
         path.write_text(get_plotlyjs(), encoding="utf-8")
         app.add_js_file("plotly.min.js", loading_method="defer")
         app.add_js_file("benchmarks.js", loading_method="defer")
         app.add_css_file("benchmarks.css")
+    elif page.startswith("tutorials/"):
+        app.add_css_file("tutorials.css")
 
 
 def _render_jinja(app: Sphinx, docname: str, source: list[str]) -> None:
@@ -269,9 +289,9 @@ def _resolve_reference_alias(
 
 
 def setup(app: Sphinx) -> None:
-    """Register Jinja rendering for dynamic autosummary lists."""
+    """Register the documentation build hooks."""
     app.connect("builder-inited", _patch_autosummary_jinja, priority=400)
     app.connect("source-read", _render_jinja)
-    app.connect("html-page-context", _benchmark_assets)
+    app.connect("html-page-context", _page_assets)
     app.connect("doctree-read", _run_on_doctree_read)
     app.connect("missing-reference", _resolve_reference_alias, priority=400)

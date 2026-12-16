@@ -1,0 +1,12 @@
+{% extends "!page.html" %}
+
+{% block content %}
+  {% if pagename.startswith("tutorials/") and not pagename.endswith("/index") %}
+    {% set links = get_download_links() %}
+    <nav class="tutorial-downloads" aria-label="Tutorial downloads">
+      <a download href="{{ pathto(links.jupyter.link, 1) }}">Download notebook</a>
+      <a download href="{{ pathto(links.python.link, 1) }}">Download Python script</a>
+    </nav>
+  {% endif %}
+  {{ super() }}
+{% endblock %}

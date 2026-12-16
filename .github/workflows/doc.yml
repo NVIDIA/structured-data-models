@@ -20,6 +20,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
+        with:
+          persist-credentials: false
 
       - name: Install uv
         uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39  # v8.2.0
@@ -29,12 +31,17 @@ jobs:
 
       - name: Install package
         run: |
-          uv pip install --torch-backend=cpu --group=doc .
+          uv pip install --torch-backend=cpu --group=doc . pytest
 
-      - name: Build documentation
+      - name: Build documentation and run tutorials
         working-directory: ./docs
         run: |
           uv run --no-project sphinx-build -M html "source" "build" -n -W --keep-going
+
+      - name: Test tutorial pages and downloads
+        env:
+          SDM_DOCS_HTML: docs/build/html
+        run: uv run --no-project pytest test/docs/test_tutorials.py
 
       - name: Upload documentation
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1

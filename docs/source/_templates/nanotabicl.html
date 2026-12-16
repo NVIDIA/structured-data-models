@@ -1,0 +1,8 @@
+<!doctype html>
+<html lang="en">
+<title>NanoTabICL</title>
+{% set tutorial = pathto("tutorials/nanotabicl") %}
+<script>location.replace("{{ tutorial }}" + location.search + location.hash)</script>
+<meta http-equiv="refresh" content="0; url={{ tutorial }}">
+<a href="{{ tutorial }}">Open the NanoTabICL tutorial</a>
+</html>
