@@ -6,7 +6,8 @@ from typing import cast
 import pytest
 import torch
 
-from sdm.cache import Cache, KVCacheEntry
+from sdm._attention.kv_cache import KVCacheEntry
+from sdm.cache import Cache
 from sdm.models.tabfm.icl import ICLBlock
 from sdm.testing import onlyCUDA
 

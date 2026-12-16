@@ -23,6 +23,7 @@ from typing import Any
 import torch
 from torch.nn import Sequential
 
+from sdm._attention.backends import AttentionBackend
 from sdm.nn import (
     RMSNorm,
     RotaryEmbedding,
@@ -30,7 +31,6 @@ from sdm.nn import (
     SwiGLU,
     TransformerBlock,
 )
-from sdm.nn.attention_backend import AttentionBackend
 
 
 class TabFMTransformerBlock(TransformerBlock):

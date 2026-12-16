@@ -15,8 +15,8 @@ from sdm import (
     Stype,
     TableTensor,
 )
+from sdm._attention.backends import AttentionBackend, TorchAttentionBackend
 from sdm.models import Callback, KumoTabular
-from sdm.nn.attention_backend import AttentionBackend, TorchAttentionBackend
 from sdm.testing import onlyCUDA, onlyMPS
 
 
