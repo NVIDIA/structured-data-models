@@ -78,8 +78,17 @@ def test_transformer_block_rope(
                 message=".*Cannot dispatch to fused implementation.*",
                 category=UserWarning,
             )
-        kwargs = {"query_rotation": rope(17), "key_rotation": rope(13)}
-        actual = block(query=query, key_value=key_value, **kwargs)
-        expected = reference(query=query, key_value=key_value, **kwargs)
+        actual = block(
+            query=query,
+            key_value=key_value,
+            query_rotation=rope(17),
+            key_rotation=rope(13),
+        )
+        expected = reference(
+            query=query,
+            key_value=key_value,
+            query_rotation=rope(17),
+            key_rotation=rope(13),
+        )
 
     torch.testing.assert_close(actual, expected, rtol=0, atol=0)
