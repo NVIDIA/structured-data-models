@@ -7,12 +7,12 @@ import pytest
 import torch
 
 from sdm import Recipe
-from sdm.cache import Cache, Float8PerHead, KVCacheEntry, QuantizedTensor
+from sdm._attention.kv_cache import KVCacheEntry, QuantizedTensor
+from sdm.cache import Cache
 from sdm.models import TabICLv2
 from sdm.models.tabiclv2.model import _TabICLv2
 from sdm.models.tabiclv2.row_embedding import RowEmbedding
 from sdm.nn import Attention
-from sdm.nn.attention_backend import TorchAttentionBackend
 from sdm.testing import onlyCUDA, onlyFullTest, withCUDA
 
 
@@ -170,15 +170,21 @@ def test_num_estimators(
     model.clear()
 
 
-@pytest.mark.parametrize("row_embedding", [False, True])
-def test_fit_kv_cache_format(row_embedding: bool) -> None:
-    backend = TorchAttentionBackend()
-    backend.kv_cache_format = Float8PerHead()
+@onlyCUDA
+def test_fit_kv_cache_format() -> None:
+    pytest.importorskip("triton")
+    capability = torch.cuda.get_device_capability()
+    if capability not in {(8, 9), (9, 0), (12, 0), (12, 1)}:
+        pytest.skip("FP8 attention does not support this GPU")
     model = TabICLv2(
         pretrained=False,
-        attention_backend=backend if row_embedding else {"icl": backend},
+        attention_backend={"icl": "fp8"},
+        device="cuda",
     )
-    model.fit(x=torch.randn(5, 6), y=torch.randn(5, 1))
+    model.fit(
+        x=torch.randn(5, 6, device="cuda"),
+        y=torch.randn(5, 1, device="cuda"),
+    )
 
     assert model._cache is not None
     quantized = {
@@ -191,7 +197,7 @@ def test_fit_kv_cache_format(row_embedding: bool) -> None:
         if isinstance(entry, KVCacheEntry)
     }
     assert quantized == {
-        ("row_embedding", row_embedding, row_embedding),
+        ("row_embedding", False, False),
         ("icl_block", True, True),
     }
 

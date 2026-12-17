@@ -9,7 +9,7 @@ Follow the repository-root `AGENTS.md`. When a port adds reusable processors or 
 
 ## Establish the reference
 
-- Which revision: Pin the upstream git SHA, Hub revision, model config, and source vs weight licenses. Put them in the PR description; when merging, also in `THIRD_PARTY_LICENSES.md`, the model docstring, and the checkpoint load path.
+- Which revision: Pin the upstream Git SHA, Hub revision, and model config. Record them in the implementation PR description, document model provenance in the docstring, and use the pinned Hub revision in the checkpoint loader. Verify source and weight licenses separately.
 - Which behaviour in this revision: Trace an upstream **public inference call** through input preparation, numerical execution, and output restoration. Identify the functions responsible for each stage; a low-level `forward` method alone does not establish public behavior.
 - Which public contract: Record accepted forms and shapes, feature and target roles, auxiliary inputs, batching and size limits, missing and non-finite values, masks or padding, preprocessing and output restoration, and output ordering where applicable. Include any task-specific semantics that affect predictions. Distinguish public boundary behavior from numerical model computation, and state which capabilities the SDM port supports.
 
@@ -25,13 +25,14 @@ Follow the repository-root `AGENTS.md`. When a port adds reusable processors or 
 
 ## Plan reviewable PRs
 
-Split the port into this stack. These are phases, not five PRs: Blocks and Capabilities are one PR each. Title PRs `[Model N/n]` with `n` the total count. Each PR has one reviewable outcome, names its parent PR, and keeps the branch working. Treat roughly 300 changed lines as a prompt to split, not a reason for incomplete PRs.
+Split the port into these phases. Blocks and Capabilities are one PR each. Title PRs `[Model N/n]` with `n` the total count. Each PR has one reviewable outcome, names its parent PR, and keeps the branch working. Treat roughly 300 changed lines as a prompt to split, not a reason for incomplete PRs.
 
-1. **Skeleton (optional):** package and `ICLModel` subclass, imported only from the submodule. Zeros are allowed here.
-2. **Blocks:** one numerical piece per PR (`sdm.nn` or model component) with a focused tensor test. Add only what the working path needs.
-3. **Working path:** assemble the core, load the pinned checkpoint, and run one public `forward`/`predict` for one supported input kind (related tables only if required). The prediction matches the pinned reference; a public behavior test covers it. Zeros, stubs, or block-only tests do not complete this phase.
-4. **Capabilities:** extra input types, auxiliaries, missing values, size limits, recipe details. Keep each capability's implementation, tests, and needed docs together.
-5. **Index (last):** add the model to `sdm.models` and the docs index.
+1. **License PR.** Copy the upstream source `LICENSE` verbatim, preserve required notices, and register packaged license files in `pyproject.toml`. Follow existing entries in `README.md` and `THIRD_PARTY_LICENSES.md` for attribution and separate weight terms.
+2. **Skeleton (optional):** package and `ICLModel` subclass, imported only from the submodule. Zeros are allowed here.
+3. **Blocks:** one numerical piece per PR (`sdm.nn` or model component) with a focused tensor test. Add only what the working path needs.
+4. **Working path:** assemble the core, load the pinned checkpoint, and run one public `forward`/`predict` for one supported input kind (related tables only if required). The prediction matches the pinned reference; a public behavior test covers it. Zeros, stubs, or block-only tests do not complete this phase.
+5. **Capabilities:** extra input types, auxiliaries, missing values, size limits, recipe details. Keep each capability's implementation, tests, and needed docs together.
+6. **Index (last):** add the model to `sdm.models` and the docs index.
 
 ## Verify and review
 
