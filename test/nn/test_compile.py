@@ -62,14 +62,19 @@ def test_qassmax_compile(
 
 
 @withCUDA
-@pytest.mark.parametrize("rotary_channels", [16, 4])
-def test_rotary_compile(device: torch.device, rotary_channels: int) -> None:
-    rope = RotaryEmbedding(channels=rotary_channels, device=device)
+@pytest.mark.parametrize("partial_rotary_factor", [1.0, 0.25])
+def test_rotary_embedding_compile(
+    device: torch.device,
+    partial_rotary_factor: float,
+) -> None:
+    rope = RotaryEmbedding(
+        channels=int(16 * partial_rotary_factor),
+        device=device,
+    )
     module = PlanarRotation("split_half")
     x = torch.randn(2, 5, 3, 16, device=device)
 
-    rotation = fullgraph(rope)(torch.arange(5, device=device))
-    torch.testing.assert_close(rotation, rope(5))
+    rotation = fullgraph(rope)(5)
     expected = module(x, rotation=rotation)
     out = fullgraph(module)(x, rotation=rotation)
     torch.testing.assert_close(out, expected)

@@ -16,15 +16,14 @@ class RMSNorm(torch.nn.RMSNorm):
         x: Tensor,
         rotation: tuple[Tensor, Tensor] | None = None,
     ) -> Tensor:
-        """Apply an optional split-half rotation before normalization.
+        """Apply optional rotary embeddings before normalization.
 
         Args:
-            x: Input with shape ``[..., C]``, or ``[..., S, H, C]`` with a
-                rotation, where ``S`` is the sequence length, ``H`` is the
-                number of heads, and ``C`` is channels per head.
-            rotation: Optional cosines and sines of rotation angles applied
-                to the input with the ``"split_half"`` layout of
-                :class:`~sdm.nn.PlanarRotation`.
+            x: Input with shape ``[..., C]``, or ``[..., S, H, C]`` with
+                rotary embeddings, where ``S`` is the sequence length,
+                ``H`` is the number of heads, and ``C`` is channels per head.
+            rotation: Optional rotation cosines and sines applied to the
+                input as by ``PlanarRotation("split_half")``.
         """
         if (
             x.is_cuda
@@ -40,7 +39,7 @@ class RMSNorm(torch.nn.RMSNorm):
         ):
             cos_sin: tuple[Tensor, Tensor] | None = None
             if rotation is not None:
-                cos, sin = rotation  # [S, 1, C // 2] for the fused kernel
+                cos, sin = rotation  # [S, 1, C // 2]
                 if (
                     not torch.compiler.is_compiling()
                     and cos.dim() == 3

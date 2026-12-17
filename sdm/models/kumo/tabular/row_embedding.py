@@ -194,7 +194,6 @@ class RowEmbedding(torch.nn.Module):
         if buffer is not None:
             x = x.transpose(-2, -3)  # [..., C, R, D]
 
-        # Rotations of the readout tokens and cells in each row:
         rotation = self.rope(K + C)  # [K + C, 1, D // H // 2]
         readout_rotation = (rotation[0][:K], rotation[1][:K])
 

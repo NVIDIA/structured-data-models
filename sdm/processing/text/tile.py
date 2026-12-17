@@ -84,6 +84,21 @@ class TILE(Processor):
     Optional postprocessing transforms these embeddings independently per text
     column, for example to reduce dimensionality.
 
+    To reproduce the official embedding configuration:
+
+    .. code-block:: python
+
+        import sdm.processing as sp
+
+        processor = sp.TILE(
+            model="llama-3.1-8b",
+            postprocess=[
+                sp.Standardize(),
+                sp.PCA(num_components=30),
+            ],
+            device="cuda",
+        )
+
     Args:
         model: The model name, one of ``"llama-3.1-8b"``, ``"llama-3.1-70b"``,
             ``"llama-3.2-1b"``, ``"llama-3.2-3b"``, ``"qwen3-0.6b"``,
