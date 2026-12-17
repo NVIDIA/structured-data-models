@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import math
+from typing import Literal
 
 import pytest
 import torch
@@ -213,13 +214,15 @@ def test_clip_sigma_preserves_nonfinite(
 
 
 @onlyCUDA
+@pytest.mark.parametrize("method", ["log", "asinh"])
 def test_clip_sigma_row_chunks_match_single_chunk(
     monkeypatch: pytest.MonkeyPatch,
+    method: Literal["log", "asinh"],
 ) -> None:
     inp = torch.randn(2, 50, 3, device="cuda", dtype=torch.float64)
     inp[:, ::7, 0] = float("nan")
     inp[:, 3, 1] = float("inf")
-    processor = ClipSigma(threshold=1.0, method="log")
+    processor = ClipSigma(threshold=1.0, method=method)
     processor.fit(TableTensor.from_tensor(inp))
     query = TableTensor.from_tensor(inp.float() * 3)
 
