@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-"""The call of a compiled model in :meth:`~sdm.models.ICLModel.predict`."""
+"""Tensor inputs for compiled one-shot and cached inference."""
 
 from __future__ import annotations
 
@@ -38,15 +38,15 @@ def _call_compiled_model(
     y: Tensor,  # [..., R_context]
     cache: Cache | None = None,
     **kwargs: Any,
-) -> Tensor:  # [..., R, *]
-    # Compiled code assumes sizes of zero and one: a query without rows runs
-    # uncompiled, and a single row runs as two copies of it, as each row
-    # attends to the context only.
-    rows = x.size(-2)
-    if rows == 0:
+) -> Tensor:  # [..., R_query, *]
+    # One-shot inputs start with the context. On replay y is empty.
+    query_rows = x.size(-2) - y.size(-1)
+    if query_rows == 0:
         return model.forward(x=x, y=y, cache=cache, **kwargs)
-    if rows == 1:
-        x = torch.cat([x, x], dim=-2)
+    if query_rows == 1:
+        # Avoid specializing on one query. Only duplicate the query row,
+        # which attends to the context but not to other queries.
+        x = torch.cat([x, x[..., -1:, :]], dim=-2)
 
     batch = x.size()[:-2]
     columns = {
@@ -76,7 +76,9 @@ def _call_compiled_model(
         torch._dynamo.maybe_mark_dynamic(tensor, list(range(tensor.ndim)))
     if y.ndim == 2:
         torch._dynamo.maybe_mark_dynamic(y, 0)
+    if y.size(-1) > 0:
+        torch._dynamo.maybe_mark_dynamic(y, y.ndim - 1)
     if cache is not None:
         cache._mark_dynamic(_DYNAMIC_DIMS)
     out = model(x=x, y=y, cache=cache, **(kwargs | columns))
-    return out.reshape(*batch, *out.size()[-2:])[..., :rows, :]
+    return out.reshape(*batch, *out.size()[-2:])[..., :query_rows, :]

@@ -7,6 +7,7 @@ from typing import Any, ClassVar, Literal
 import pytest
 import torch
 from torch import Tensor
+from torch._dynamo.testing import CompileCounter
 
 import sdm.processing as sp
 from sdm import (
@@ -145,6 +146,38 @@ def test_forward(
 
     assert out.size() == (2, 999)
     assert out.numerical_columns == tuple(f"q{i:03d}" for i in range(1, 1000))
+
+
+@pytest.mark.usefixtures("compilation")
+@pytest.mark.parametrize("task", ["classification", "regression"])
+def test_compile_forward(
+    task: Literal["classification", "regression"],
+) -> None:
+    model = _build(task, "small").eval()
+    x = torch.randn(24, 6)
+    y = torch.arange(24).remainder(3).unsqueeze(-1)
+    if task == "regression":
+        y = torch.randn(24, 1)
+    query = torch.randn(4, 6)
+    single = model(x, y, query[:1], recipe=_recipe())
+    multiple = model(x[:-3], y[:-3], query, recipe=_recipe())
+
+    counter = CompileCounter()
+    model.compile(backend=counter, fullgraph=True)
+    model.fit(x, y, recipe=_recipe())
+    assert counter.frame_count == 0
+    before = model.predict(query)
+    assert counter.frame_count == 1
+
+    out = model(x, y, query[:1], recipe=_recipe())
+    torch.testing.assert_close(out.numerical, single.numerical)
+    assert counter.frame_count == 2
+    out = model(x[:-3], y[:-3], query, recipe=_recipe())
+    torch.testing.assert_close(out.numerical, multiple.numerical)
+    torch.testing.assert_close(
+        model.predict(query).numerical, before.numerical
+    )
+    assert counter.frame_count == 2
 
 
 @pytest.mark.parametrize("grad_enabled", [False, True])

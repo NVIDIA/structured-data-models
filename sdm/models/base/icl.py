@@ -595,10 +595,14 @@ class ICLModel(Model):
         """
         return self._recipe_execution.recipe
 
-    # Compiled Predictions ####################################################
+    # Compiled Inference ######################################################
 
     def compile(self, **torch_compile_kwargs: Any) -> None:
-        """"""  # noqa: D419
+        """Compile the task networks for one-shot and cached inference.
+
+        Processing and :meth:`fit` stay eager, as do forward calls that
+        require gradients or CPU offloading.
+        """
         for model in self.models.values():
             model.compile(**_compile_kwargs(**torch_compile_kwargs))
         self._compiled = True
@@ -614,9 +618,9 @@ class ICLModel(Model):
         model = self.models[task]
         if (
             self._compiled
-            and cache is not None
-            and cache.is_replaying
             and not torch.is_grad_enabled()
+            and (cache is None or cache.is_replaying)
+            and kwargs.get("offload") is None
         ):
             return _call_compiled_model(model, x, y, cache, **kwargs)
         # Compiled in place: `model(...)` would compile fits and grad calls.
