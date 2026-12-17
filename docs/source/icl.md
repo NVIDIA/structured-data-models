@@ -113,7 +113,7 @@ By default, the leading dimension of higher-rank inputs is interpreted as the es
 
 ```python
 num_estimators = 4
-rows_per_estimator = 1_000
+rows_per_estimator = 1000
 
 row_index = torch.randperm(x.size(0), device=x.device)
 row_index = row_index[:num_estimators * rows_per_estimator]

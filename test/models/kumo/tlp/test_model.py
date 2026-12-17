@@ -251,7 +251,7 @@ def test_query_rows_show_values_percentiles_and_missing(
     x_query = _x(
         [
             [2.5, 25.0],  # 2 of 5 context values are below
-            [12345.6, float("nan")],  # above the maximum, missing
+            [12_345.6, float("nan")],  # above the maximum, missing
             [0.000123456, float("inf")],  # below the minimum, non-finite
         ],
         [1, 0, 0],
