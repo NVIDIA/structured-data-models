@@ -363,6 +363,19 @@ Table Foundation Models for Tabular Learning with Strings”</a> paper.</p>
 this text, and token embeddings are mean-pooled for each text cell.
 Optional postprocessing transforms these embeddings independently per text
 column, for example to reduce dimensionality.</p>
+<p>To reproduce the official embedding configuration:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="kn">import</span><span class="w"> </span><span class="nn">sdm.processing</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">sp</span>
+</span><span data-line="2">
+</span><span data-line="3"><span class="n">processor</span> <span class="o">=</span> <span class="n">sp</span><span class="o">.</span><span class="n">TILE</span><span class="p">(</span>
+</span><span data-line="4">    <span class="n">model</span><span class="o">=</span><span class="s2">"llama-3.1-8b"</span><span class="p">,</span>
+</span><span data-line="5">    <span class="n">postprocess</span><span class="o">=</span><span class="p">[</span>
+</span><span data-line="6">        <span class="n">sp</span><span class="o">.</span><span class="n">Standardize</span><span class="p">(),</span>
+</span><span data-line="7">        <span class="n">sp</span><span class="o">.</span><span class="n">PCA</span><span class="p">(</span><span class="n">num_components</span><span class="o">=</span><span class="mi">30</span><span class="p">),</span>
+</span><span data-line="8">    <span class="p">],</span>
+</span><span data-line="9">    <span class="n">device</span><span class="o">=</span><span class="s2">"cuda"</span><span class="p">,</span>
+</span><span data-line="10"><span class="p">)</span>
+</span></pre></div>
+</div>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
@@ -424,7 +437,7 @@ depends on your hardware, model size, precision, and input length.</p></li>
   </main>
 </div>
 
-      <script src="../../_static/documentation_options.js?v=e08ca424"></script>
+      <script src="../../_static/documentation_options.js?v=a0d6246d"></script>
       <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
       <script src="../../_static/clipboard.min.js?v=a7894cd8"></script>
