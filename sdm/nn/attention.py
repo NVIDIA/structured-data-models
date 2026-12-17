@@ -441,9 +441,9 @@ class Attention(torch.nn.Module):
                 For boolean masks, entries set to ``True`` participate in
                 attention. Floating-point masks act as additive bias.
             query_rotation: Query rotation cosines and sines, each with shape
-                ``[..., Q, Hq or 1, R]``, passed to ``query_transform``.
+                ``[..., Q, Hq or 1, P]``, passed to ``query_transform``.
             key_rotation: Key rotation cosines and sines, each with shape
-                ``[..., KV, Hkv or 1, R]``, passed to ``key_transform``.
+                ``[..., KV, Hkv or 1, P]``, passed to ``key_transform``.
             key_len: Key lengths passed to ``query_scaling`` with shape
                 ``[..., Q]`` or ``[..., 1]``. Defaults to the number of
                 attended keys.
@@ -808,9 +808,9 @@ class TransformerBlock(torch.nn.Module):
                 For boolean masks, entries set to ``True`` participate in
                 attention. Floating-point masks act as additive bias.
             query_rotation: Query rotation cosines and sines, each with shape
-                ``[..., Q, Hq or 1, R]``, passed to ``query_transform``.
+                ``[..., Q, Hq or 1, P]``, passed to ``query_transform``.
             key_rotation: Key rotation cosines and sines, each with shape
-                ``[..., KV, Hkv or 1, R]``, passed to ``key_transform``.
+                ``[..., KV, Hkv or 1, P]``, passed to ``key_transform``.
             key_len: Key lengths passed to ``query_scaling`` with shape
                 ``[..., Q]`` or ``[..., 1]``. Defaults to the number of
                 attended keys.
@@ -916,7 +916,7 @@ class TransformerBlock(torch.nn.Module):
                 out=out,
             )
 
-        # A per-head rotation without all dimensions of the heads would
+        # Without all dimensions of the heads, a per-head rotation could
         # broadcast its sequence axis over the heads:
         for rotation, source in (
             (query_rotation, query),
