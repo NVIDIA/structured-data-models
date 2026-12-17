@@ -23,7 +23,7 @@ class RMSNorm(torch.nn.RMSNorm):
                 rotary embeddings, where ``S`` is the sequence length,
                 ``H`` is the number of heads, and ``C`` is channels per head.
             rotation: Optional rotation cosines and sines applied to the
-                input as by ``PlanarRotation("split_half")``.
+                input.
         """
         if (
             x.is_cuda
