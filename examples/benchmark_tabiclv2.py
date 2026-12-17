@@ -1252,26 +1252,11 @@ def run_cell(spec: dict[str, Any], workdir: str) -> dict[str, Any]:
         result["accuracy"] = {"pass": None, "missing_reference": True}
 
     if result.get("cudnn_varlen_active"):
-        # Import availability alone does not prove the kernel served the
-        # cell: an unsupported shape degrades to the masked fallback
-        # inside the op (probed once per shape, negatively cached, warned
-        # once), and the warning is lost on green runs because the parent
-        # keeps subprocess stderr only on failure.
         built, failed = cudnn_varlen_stats()
         result["cudnn_varlen_graphs_built"] = built
         result["cudnn_varlen_build_failures"] = failed
         result["cudnn_varlen_exercised"] = varlen_exercised[0]
-        # Exact-fit cells (canonical shapes land on the bucket grid) never
-        # pass seqused, so the varlen path is legitimately idle and the
-        # numbers are mask-free by construction; demanding engagement there
-        # is a false alarm. The gate fires when varlen was REQUESTED but a
-        # shape degraded (failed > 0) or nothing engaged. For this model
-        # and these workloads every dispatch-level eligibility term is
-        # cell-constant (dtype, heads, head dim, and the eager chunking
-        # cap on the flattened batch), so eligibility rejection is
-        # all-or-nothing per cell and lands in the nothing-engaged
-        # branch; per-call op-level metadata fallbacks are unreachable
-        # from TabICLv2's call sites and are not counted here.
+        # Exact-fit cells never pass padding lengths to cuDNN.
         if not varlen_engaged(built, failed, varlen_exercised[0]):
             raise RuntimeError(
                 f"config '{config}' requests the cuDNN variable-length "
