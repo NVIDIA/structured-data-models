@@ -137,6 +137,7 @@ class TabICLv2(ICLModel):
     supports_related_tables: ClassVar[bool] = False
     _supports_offload: ClassVar[bool] = True
     attention_groups: ClassVar[tuple[str, ...]] = ("icl", "row_embedding")
+    supports_seqused: ClassVar[bool] = True
 
     paper: ClassVar[str] = "https://arxiv.org/abs/2602.11139"
     source: ClassVar[str] = "https://github.com/soda-inria/tabicl"
