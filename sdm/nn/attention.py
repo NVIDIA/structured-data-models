@@ -295,11 +295,9 @@ class Attention(torch.nn.Module):
             (MQA). Must divide ``num_query_heads``. Defaults to
             ``num_query_heads`` (standard multi-head attention).
         query_transform: Transformation applied to projected query heads before
-            scaled dot-product attention. It receives ``query_rotation`` as
-            ``rotation`` if given, *e.g.*, :class:`~sdm.nn.PlanarRotation`.
+            scaled dot-product attention.
         key_transform: Transformation applied to projected key heads before
-            scaled dot-product attention. It receives ``key_rotation`` as
-            ``rotation`` if given.
+            scaled dot-product attention.
         query_scaling: Query scaling module to scale projected query heads
             before scaled dot-product attention, *e.g.*, :class:`QASSMax`.
         gate: Multiplicative output gate computed from unprojected queries.
@@ -438,14 +436,10 @@ class Attention(torch.nn.Module):
                 ``Hq`` is the number of query heads.
                 For boolean masks, entries set to ``True`` participate in
                 attention. Floating-point masks act as additive bias.
-            query_rotation: Cosines and sines of the rotation angles of the
-                queries, each with shape ``[..., Q, Hq or 1, R]``, passed to
-                ``query_transform``, *e.g.*, :class:`~sdm.nn.PlanarRotation`.
-            key_rotation: Cosines and sines of the rotation angles of the
-                keys, each with shape
-                ``[..., KV, Hkv or 1, R]``, passed to ``key_transform``. If
-                ``key_value`` is omitted, defaults to ``query_rotation``.
-                Ignored for cached keys.
+            query_rotation: Query rotation cosines and sines, each with shape
+                ``[..., Q, Hq or 1, R]``, passed to ``query_transform``.
+            key_rotation: Key rotation cosines and sines, each with shape
+                ``[..., KV, Hkv or 1, R]``, passed to ``key_transform``.
             is_causal: Apply an upper-left causal attention mask.
             return_key_value: Whether to return the key and value projections
                 alongside the attention output. ``True`` uses the backend's
@@ -661,11 +655,9 @@ class TransformerBlock(torch.nn.Module):
         post_attn_norm: Normalization applied to the attention output before
             its residual addition.
         query_transform: Transformation applied to projected query heads before
-            scaled dot-product attention. It receives ``query_rotation`` as
-            ``rotation`` if given, *e.g.*, :class:`~sdm.nn.PlanarRotation`.
+            scaled dot-product attention.
         key_transform: Transformation applied to projected key heads before
-            scaled dot-product attention. It receives ``key_rotation`` as
-            ``rotation`` if given.
+            scaled dot-product attention.
         query_scaling: Query scaling module to scale projected query heads
             before scaled dot-product attention, *e.g.*, :class:`QASSMax`.
         gate: Multiplicative output gate computed from unprojected queries.
@@ -801,14 +793,10 @@ class TransformerBlock(torch.nn.Module):
                 ``Hq`` is the number of query heads.
                 For boolean masks, entries set to ``True`` participate in
                 attention. Floating-point masks act as additive bias.
-            query_rotation: Cosines and sines of the rotation angles of the
-                queries, each with shape ``[..., Q, Hq or 1, R]``, passed to
-                ``query_transform``, *e.g.*, :class:`~sdm.nn.PlanarRotation`.
-            key_rotation: Cosines and sines of the rotation angles of the
-                keys, each with shape
-                ``[..., KV, Hkv or 1, R]``, passed to ``key_transform``. If
-                ``key_value`` is omitted, defaults to ``query_rotation``.
-                Ignored for cached keys.
+            query_rotation: Query rotation cosines and sines, each with shape
+                ``[..., Q, Hq or 1, R]``, passed to ``query_transform``.
+            key_rotation: Key rotation cosines and sines, each with shape
+                ``[..., KV, Hkv or 1, R]``, passed to ``key_transform``.
             is_causal: Apply an upper-left causal attention mask.
             return_key_value: Whether to return the computed key and value
                 projections alongside the block output. ``True`` uses the
@@ -908,31 +896,24 @@ class TransformerBlock(torch.nn.Module):
                 out=out,
             )
 
-        # Validate rotations before flattening batch dimensions, which would
-        # hide a missing head dimension. PlanarRotation checks each chunk
-        # again: a few integer comparisons that keep direct and unchunked
-        # callers safe.
-        key_source = key_value if isinstance(key_value, Tensor) else query
-        for rotation, source, heads in (
-            (query_rotation, query, self.attn.num_query_heads),
-            (key_rotation, key_source, self.attn.num_key_value_heads),
+        # A per-head rotation without all dimensions of the heads would
+        # broadcast its sequence axis over the heads:
+        for rotation, source in (
+            (query_rotation, query),
+            (
+                key_rotation,
+                key_value if isinstance(key_value, Tensor) else query,
+            ),
         ):
-            if rotation is None or torch.compiler.is_compiling():
-                continue
-            cos, sin = rotation
-            # Heads have shape [..., S, H, C]:
-            dim, seq_len = source.dim() + 1, source.size(-2)
             if (
-                cos.size() != sin.size()
-                or cos.dim() > dim
-                or (cos.size(-2) != 1 and cos.dim() != dim)
-                or cos.size(-2) not in (1, heads)
-                or cos.size(-3) not in (1, seq_len)
+                rotation is not None
+                and not torch.compiler.is_compiling()
+                and rotation[0].size(-2) != 1
+                and rotation[0].dim() != source.dim() + 1
             ):
                 raise ValueError(
-                    f"Expected a rotation with shape [..., {seq_len} or 1, "
-                    f"{heads} or 1, R] (got {list(cos.size())} and "
-                    f"{list(sin.size())})"
+                    f"Expected a per-head rotation with {source.dim() + 1} "
+                    f"dimensions (got shape {list(rotation[0].size())})"
                 )
 
         entries: KVCacheEntry | None = None

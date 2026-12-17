@@ -96,7 +96,7 @@ def test_rms_norm(
     ],
 )
 @pytest.mark.parametrize("channels", [24, 32, 64])
-def test_rms_norm_rotation(
+def test_rms_norm_rope(
     device: torch.device,
     partial_rotary_factor: float,
     dtype: torch.dtype,
@@ -107,7 +107,6 @@ def test_rms_norm_rotation(
         channels=int(channels * partial_rotary_factor),
         device=device,
     )
-    rotary = PlanarRotation("split_half")
     norm = RMSNorm(channels, eps=1e-6, elementwise_affine=False, device=device)
     x = torch.randn(2, 17, 3, channels, device=device, dtype=dtype)
     autocast_dtype = dtype if dtype != torch.float32 else torch.float16
@@ -116,40 +115,37 @@ def test_rms_norm_rotation(
         torch.inference_mode(),
         torch.autocast(device.type, dtype=autocast_dtype, enabled=autocast),
     ):
-        rotation = rope(17)
-        actual = norm(x, rotation=rotation)
-        expected = norm(rotary(x, rotation=rotation))
+        actual = norm(x, rotation=rope(17))
+        expected = norm(PlanarRotation.rotate(x, rope(17)))
 
     torch.testing.assert_close(actual, expected, rtol=0, atol=0)
 
 
 @withCUDA
-def test_rms_norm_rotation_grad(device: torch.device) -> None:
+def test_rms_norm_rope_grad(device: torch.device) -> None:
     rope = RotaryEmbedding(channels=32, device=device)
-    rotary = PlanarRotation("split_half")
     norm = RMSNorm(32, eps=1e-6, device=device)
     x = torch.randn(2, 5, 3, 32, device=device, requires_grad=True)
 
     with torch.autocast(device.type, dtype=torch.bfloat16):
-        rotation = rope(5)
-        actual = norm(x, rotation=rotation)
-        expected = norm(rotary(x, rotation=rotation))
+        actual = norm(x, rotation=rope(5))
+        expected = norm(PlanarRotation.rotate(x, rope(5)))
 
     inputs = (x, rope.inv_freq, norm.weight)
-    actual_grads = torch.autograd.grad(actual.sum(), inputs, retain_graph=True)
+    actual_grads = torch.autograd.grad(actual.sum(), inputs)
     expected_grads = torch.autograd.grad(expected.sum(), inputs)
     torch.testing.assert_close(actual, expected, rtol=0, atol=0)
     torch.testing.assert_close(actual_grads, expected_grads, rtol=0, atol=0)
 
 
 @withCUDA
-def test_rms_norm_rotation_empty(device: torch.device) -> None:
-    rotation = RotaryEmbedding(channels=32, device=device)(0)
+def test_rms_norm_rope_empty(device: torch.device) -> None:
+    rope = RotaryEmbedding(channels=32, device=device)
     norm = RMSNorm(32, eps=1e-6, device=device)
     x = torch.empty(2, 0, 3, 32, device=device)
 
     with torch.inference_mode(), torch.autocast(device.type):
-        actual = norm(x, rotation=rotation)
-        expected = norm(PlanarRotation("split_half")(x, rotation=rotation))
+        actual = norm(x, rotation=rope(0))
+        expected = norm(PlanarRotation.rotate(x, rope(0)))
 
     torch.testing.assert_close(actual, expected, rtol=0, atol=0)
