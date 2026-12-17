@@ -93,6 +93,7 @@ class TabFM(ICLModel):
     supports_related_tables: ClassVar[bool] = False
     _supports_offload: ClassVar[bool] = True
     attention_groups: ClassVar[tuple[str, ...]] = ("icl", "row_embedding")
+    supports_seqused: ClassVar[bool] = False
 
     paper: ClassVar[str] = "https://arxiv.org/abs/2609.37959"
     source: ClassVar[str] = "https://github.com/google-research/tabfm"

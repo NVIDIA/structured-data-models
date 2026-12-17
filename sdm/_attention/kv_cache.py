@@ -21,6 +21,9 @@ class _KVCacheEntry(NamedTuple):
 class KVCacheEntry(_KVCacheEntry, DeviceMixin):
     r"""Cached key/value projections for a single transformer block.
 
+    Keys and values keep their native batch dimensions, which can broadcast
+    against query batch dimensions during cache replay.
+
     Args:
         key: Key projections with shape ``[..., KV, H, C]``.
         value: Value projections with shape ``[..., KV, H, C]``.

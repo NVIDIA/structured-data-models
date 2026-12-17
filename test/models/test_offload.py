@@ -137,6 +137,34 @@ def test_row_embedding_offload(
 
 
 @onlyCUDA
+def test_tabiclv2_offload_with_padding(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("SDM_CHUNK_MEMORY_FRACTION", "1e-9")
+    device = torch.device("cuda")
+    embedding = _tabiclv2(device)
+    x = torch.randn(1, 40, 5, device=device)
+    y = torch.randint(0, 3, (1, 30), device=device)
+    counts = {
+        "seqused_train": torch.tensor([23], dtype=torch.int32, device=device),
+        "seqused_cols": torch.tensor(3, dtype=torch.int32, device=device),
+    }
+
+    with torch.no_grad():
+        compact = Cache()
+        embedding(x[:, :23, :3], y[:, :23], cache=compact)
+        expected = embedding(x[:, 30:, :3], y[:, :0], cache=compact.freeze())
+
+        padded = Cache()
+        embedding(x[:, :30], y, cache=padded, offload="cpu", **counts)
+        actual = embedding(
+            x[:, 30:], y[:, :0], cache=padded.freeze(), **counts
+        )
+
+    torch.testing.assert_close(actual, expected)
+
+
+@onlyCUDA
 @pytest.mark.parametrize("build", [_kumo_tabular, _tabfm, _tabiclv2])
 @pytest.mark.usefixtures("compilation")
 def test_row_embedding_offload_compile(

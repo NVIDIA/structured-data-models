@@ -137,6 +137,7 @@ class TabICLv2(ICLModel):
     supports_related_tables: ClassVar[bool] = False
     _supports_offload: ClassVar[bool] = True
     attention_groups: ClassVar[tuple[str, ...]] = ("icl", "row_embedding")
+    supports_seqused: ClassVar[bool] = True
 
     paper: ClassVar[str] = "https://arxiv.org/abs/2602.11139"
     source: ClassVar[str] = "https://github.com/soda-inria/tabicl"
@@ -226,6 +227,8 @@ class TabICLv2(ICLModel):
         cache: Cache | None,
         generator: torch.Generator | None,
         *,
+        seqused_train: Tensor | None = None,  # [...]
+        seqused_cols: Tensor | None = None,  # []
         offload: Literal["cpu"] | None = None,
         **kwargs: Any,
     ) -> TableTensor:  # [..., R_query, num_classes or 999]
@@ -256,7 +259,13 @@ class TabICLv2(ICLModel):
 
         if classes is None:
             out = self._call_model(
-                Task.regression, x, y, cache=cache, offload=offload
+                Task.regression,
+                x,
+                y,
+                cache=cache,
+                seqused_train=seqused_train,
+                seqused_cols=seqused_cols,
+                offload=offload,
             )
             return TableTensor(
                 columns={
@@ -275,6 +284,8 @@ class TabICLv2(ICLModel):
                 y,
                 cache=cache,
                 num_classes=len(classes),
+                seqused_train=seqused_train,
+                seqused_cols=seqused_cols,
                 offload=offload,
             )
         else:
@@ -284,6 +295,8 @@ class TabICLv2(ICLModel):
                 y,
                 cache=cache,
                 num_classes=10,
+                seqused_train=seqused_train,
+                seqused_cols=seqused_cols,
                 offload=offload,
             )
         return TableTensor(
@@ -349,6 +362,8 @@ class _TabICLv2(torch.nn.Module):
         x: Tensor,  # [..., R, C]
         y: Tensor,  # [..., R_train]
         *,
+        seqused_train: Tensor | None = None,  # [...]
+        seqused_cols: Tensor | None = None,  # []
         cache: Cache | None = None,
         num_classes: int | None = None,
         offload: Literal["cpu"] | None = None,
@@ -356,16 +371,43 @@ class _TabICLv2(torch.nn.Module):
         if not y.is_floating_point():
             assert num_classes is not None
 
+        if (
+            seqused_train is not None
+            and num_classes is not None
+            and num_classes > self.icl_block.num_classes
+        ):
+            # Hierarchical nodes re-group the in-context rows by class, so
+            # positional padding no longer describes any node. Rejecting
+            # ahead of the row embedding saves that pass; `ICLBlock` guards
+            # direct callers.
+            raise ValueError(
+                "`seqused_train` padding is not supported for hierarchical "
+                f"classification with more than {self.icl_block.num_classes} "
+                "classes"
+            )
+
+        # Only forward the padding keywords when set, so that the unpadded
+        # path keeps the plain sub-module call signature.
+        row_kwargs: dict[str, Any] = {}
+        icl_kwargs: dict[str, Any] = {}
+        if seqused_train is not None:
+            row_kwargs["seqused_train"] = seqused_train
+            icl_kwargs["seqused_train"] = seqused_train
+        if seqused_cols is not None:
+            row_kwargs["seqused_cols"] = seqused_cols
+
         x = self.row_embedding(
             x,
             y,
             num_classes=num_classes,
             cache=cache,
             offload=offload,
+            **row_kwargs,
         )
         return self.icl_block(
             x=x,
             y=y,
             num_classes=num_classes,
             cache=cache,
+            **icl_kwargs,
         )
