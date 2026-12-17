@@ -13,11 +13,12 @@ import torch
 from torch import Tensor
 from torch.nn import Embedding, LayerNorm, ModuleList, Parameter
 
-from sdm.cache import Cache, KVCacheEntry
+from sdm._attention.backends import AttentionBackend
+from sdm._attention.kv_cache import KVCacheEntry
+from sdm.cache import Cache
 from sdm.models._token_buffer import TokenBuffer, run_column_layers
 from sdm.models.tabiclv2.block import TabICLv2TransformerBlock
 from sdm.nn import InducedTransformerBlock, PlanarRotation, RotaryEmbedding
-from sdm.nn.attention_backend import AttentionBackend
 from sdm.nn.linear import Linear
 
 
