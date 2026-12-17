@@ -6,16 +6,16 @@ from typing import cast
 import pytest
 import torch
 
-from sdm.cache import (
-    Cache,
+from sdm._attention.backends import TorchAttentionBackend
+from sdm._attention.kv_cache import (
     Float8Tensor,
-    Int8KeyFloat8Value,
     Int8Tensor,
     KVCacheEntry,
     QuantizedTensor,
 )
+from sdm._attention.kv_cache_formats import Int8KeyFloat8Value
+from sdm.cache import Cache
 from sdm.models.kumo.tabular.icl import ICLBlock
-from sdm.nn.attention_backend import TorchAttentionBackend
 from sdm.testing import onlyCUDA, withCUDA
 
 

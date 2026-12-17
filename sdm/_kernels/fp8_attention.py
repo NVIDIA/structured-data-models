@@ -6,7 +6,7 @@ from collections.abc import Callable
 import torch
 from torch import Tensor
 
-from sdm.cache import Float8Tensor
+from sdm._attention.kv_cache import Float8Tensor
 
 _triton_fp8_attention: Callable[..., Tensor] | None = None
 try:
