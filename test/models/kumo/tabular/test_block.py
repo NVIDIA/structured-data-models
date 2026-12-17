@@ -11,7 +11,7 @@ from torch.nn import Linear, Sequential
 
 from sdm.models.kumo.tabular.block import KumoTabularTransformerBlock
 from sdm.nn import LogScale, PlanarRotation, RMSNorm, RotaryEmbedding
-from sdm.nn.rope import _RotarySequential
+from sdm.nn.rope import _RotationSequential
 from sdm.testing import withCUDA
 
 
@@ -55,11 +55,11 @@ def test_transformer_block_rope(
         cast(Linear, cast(Sequential, block.mlp)[-1]).weight.normal_(std=0.02)
 
     reference = copy.deepcopy(block)
-    reference.attn.query_transform = _RotarySequential(
+    reference.attn.query_transform = _RotationSequential(
         PlanarRotation("split_half"),
         cast(RMSNorm, reference.attn.query_transform),
     )
-    reference.attn.key_transform = _RotarySequential(
+    reference.attn.key_transform = _RotationSequential(
         PlanarRotation("split_half"),
         cast(RMSNorm, reference.attn.key_transform),
     )

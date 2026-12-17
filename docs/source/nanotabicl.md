@@ -158,15 +158,15 @@ class RowTransformer(torch.nn.Module):
         torch.nn.init.trunc_normal_(self.cls_tokens, std=0.02)
 
         self.rope = sdm.nn.RotaryEmbedding(channels=channels // num_heads)
-        rotary = sdm.nn.PlanarRotation(layout="split_half")
+        planar_rotation = sdm.nn.PlanarRotation(layout="split_half")
         self.blocks = torch.nn.ModuleList([
             sdm.nn.TransformerBlock(
                 channels=channels,
                 num_query_heads=num_heads,
                 query_norm=torch.nn.LayerNorm(channels),
                 key_value_norm=torch.nn.LayerNorm(channels),
-                query_transform=rotary,
-                key_transform=rotary,
+                query_transform=planar_rotation,
+                key_transform=planar_rotation,
                 mlp=MLP(channels, channels),
             ) for _ in range(3)
         ])

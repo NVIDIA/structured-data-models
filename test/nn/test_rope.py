@@ -69,3 +69,15 @@ def test_partial_rope(
     assert torch.equal(output[..., 4:], x[..., 4:])
     expected_prefix = rotary(x[..., :4], rotation=rope(5))
     torch.testing.assert_close(output[..., :4], expected_prefix)
+
+
+def test_rope_inv_freq() -> None:
+    inv_freq = torch.tensor([1.0, 0.5])
+    module = RotaryEmbedding(channels=4, inv_freq=inv_freq)
+
+    cos, sin = module(torch.tensor([2.0]))
+    torch.testing.assert_close(cos.flatten(), (2 * inv_freq).cos())
+    torch.testing.assert_close(sin.flatten(), (2 * inv_freq).sin())
+
+    with pytest.raises(ValueError, match="'inv_freq' must have 4 values"):
+        RotaryEmbedding(channels=8, inv_freq=inv_freq)

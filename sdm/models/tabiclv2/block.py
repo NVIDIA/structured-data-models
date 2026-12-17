@@ -22,7 +22,7 @@ class TabICLv2TransformerBlock(TransformerBlock):
         num_heads: int,
         norm_bias: bool,
         qassmax: bool,
-        rotary: PlanarRotation | None = None,
+        planar_rotation: PlanarRotation | None = None,
         attention_backend: str | AttentionBackend = "torch",
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
@@ -52,8 +52,8 @@ class TabICLv2TransformerBlock(TransformerBlock):
             )
             if qassmax
             else None,
-            query_transform=rotary,
-            key_transform=rotary,
+            query_transform=planar_rotation,
+            key_transform=planar_rotation,
             attention_backend=attention_backend,
             **factory_kwargs,
         )
