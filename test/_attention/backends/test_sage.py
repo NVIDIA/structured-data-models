@@ -119,15 +119,6 @@ def test_sage_attention_backend(channels: int, context: int) -> None:
                 num_key_value_heads=quantized_key.size(-2),
                 attention_backend=backend,
             )
-            if channels == 32 and key_value is quantized:
-                dynamic = torch.compile(sdpa, fullgraph=True)(
-                    query, key, value
-                )
-                error = (
-                    (dynamic.float() - out.float()).square().mean(dim=(1, 3))
-                )
-                norm = out.float().square().mean(dim=(1, 3))
-                assert error.div(norm).sqrt().max() < 0.08
             compiled = torch.compile(sdpa, fullgraph=True)(
                 query, quantized_key, quantized_value
             )

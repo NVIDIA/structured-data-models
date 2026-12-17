@@ -18,11 +18,7 @@ from sdm._attention.backends import (
     TorchAttentionBackend,
 )
 from sdm._attention.kv_cache import KVCacheEntry, QuantizedTensor
-from sdm._attention.kv_cache_formats import (
-    Float8PerHead,
-    Int8KeyFloat8Value,
-    KVCacheFormat,
-)
+from sdm._attention.kv_cache_formats import Float8PerHead
 from sdm.nn import (
     SDPA,
     Attention,
@@ -871,35 +867,6 @@ def test_transformer_block_chunked_noncontiguous_out(
     torch.testing.assert_close(actual, expected.to(dtype))
 
 
-@pytest.mark.parametrize(
-    "cache_format", [Float8PerHead(), Int8KeyFloat8Value()]
-)
-def test_torch_quantized_cache(cache_format: KVCacheFormat) -> None:
-    attention = Attention(
-        channels=32,
-        num_query_heads=2,
-        attention_backend=TorchAttentionBackend(kv_cache_format=cache_format),
-    )
-    with torch.no_grad():
-        attention.out_lin.weight.copy_(torch.eye(32))
-        query = torch.randn(2, 5, 32)
-        context = torch.randn(2, 71, 32)
-        out, entry = attention(
-            query=query, key_value=context, return_key_value=True
-        )
-        assert isinstance(entry.key, QuantizedTensor)
-        assert isinstance(entry.value, QuantizedTensor)
-        expected = attention(
-            query=query,
-            key_value=KVCacheEntry(
-                key=entry.key.dequantize(query.dtype),
-                value=entry.value.dequantize(query.dtype),
-            ),
-        )
-        torch.testing.assert_close(out, expected)
-        torch.testing.assert_close(attention(query, entry), expected)
-
-
 def test_transformer_block_kv_cache() -> None:
     batch_size = 2
     query_len = 3
@@ -1083,6 +1050,7 @@ def test_attention_quantized_backend(backend: AttentionBackend) -> None:
             key_value=key_value,
             return_key_value=True,
         )
+        direct_out = module(query=query, key_value=key_value)
         cached_out = module(query=query, key_value=cache)
         other_out = module(query=other_query, key_value=cache)
         module.sdpa.backend = TorchAttentionBackend()
@@ -1096,6 +1064,13 @@ def test_attention_quantized_backend(backend: AttentionBackend) -> None:
             ),
         )
 
+        module.sdpa.backend = TorchAttentionBackend(
+            kv_cache_format=backend.kv_cache_format
+        )
+        torch_out = module(query=query, key_value=cache)
+
+    torch.testing.assert_close(torch_out, dequantized_out)
+    torch.testing.assert_close(direct_out, out)
     torch.testing.assert_close(cached_out, out)
     torch.testing.assert_close(actual=other_out[:, :16], expected=out[:, :16])
     assert not torch.equal(out, dequantized_out)
