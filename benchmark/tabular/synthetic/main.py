@@ -108,6 +108,7 @@ def run(
     y: sdm.TableTensor,
     x_test: sdm.TableTensor,
 ) -> dict[str, float]:
+    generator = torch.Generator(device).manual_seed(0)
     torch.cuda.synchronize()
     torch.cuda.reset_peak_memory_stats()
     start = time.perf_counter()
@@ -118,7 +119,7 @@ def run(
             num_estimators=args.num_estimators,
             estimator_batch_size=args.estimator_batch_size,
             offload=args.offload,
-            generator=torch.Generator(device).manual_seed(0),
+            generator=generator,
         )
     torch.cuda.synchronize()
     result = {
