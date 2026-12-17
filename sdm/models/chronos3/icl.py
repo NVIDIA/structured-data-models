@@ -82,15 +82,8 @@ class ICLBlock(torch.nn.Module):
         group_attn_mask = keep.transpose(-2, -1).contiguous()  # [..., S, C]
         key_len = time_len[..., None]  # [..., C, 1]
         context_keep = keep[..., context]
-        # One rotation of time positions for all layers, in the dtype of the
-        # normalized query and key heads; never narrower than them:
-        device = x.device.type
-        dtype = x.dtype
-        if torch.is_autocast_enabled(device):
-            dtype = torch.float32
-            if RMSNorm.casts_to_autocast(x):
-                dtype = torch.get_autocast_dtype(device)
-        time_rotation = self.time_rope(pos, dtype=dtype)
+        # One rotation of time positions for all layers:
+        time_rotation = self.time_rope(pos)
 
         for i, (time_block, group_block, series_phase) in enumerate(
             zip(
