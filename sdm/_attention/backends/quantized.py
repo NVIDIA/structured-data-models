@@ -21,9 +21,11 @@ class _QuantizedAttentionBackend(AttentionBackend):
     _available: bool
 
     def __init__(
-        self, *, plain_kv: Literal["quantize", "torch", "error"] = "quantize"
+        self,
+        *,
+        unquantized_kv: Literal["quantize", "torch", "error"] = "quantize",
     ) -> None:
-        self.plain_kv = plain_kv
+        self.unquantized_kv = unquantized_kv
         self.kv_cache_format = self._input_format
 
     def supports(
@@ -40,7 +42,7 @@ class _QuantizedAttentionBackend(AttentionBackend):
         return_lse: bool,
     ) -> bool:
         if isinstance(key, Tensor) and isinstance(value, Tensor):
-            if self.plain_kv == "torch":
+            if self.unquantized_kv == "torch":
                 return _TORCH.supports(
                     query=query,
                     key=key,
@@ -53,7 +55,7 @@ class _QuantizedAttentionBackend(AttentionBackend):
                     return_lse=return_lse,
                 )
             if (
-                self.plain_kv != "quantize"
+                self.unquantized_kv != "quantize"
                 or key.dtype not in _DTYPES
                 or value.dtype not in _DTYPES
             ):
@@ -107,7 +109,7 @@ class _QuantizedAttentionBackend(AttentionBackend):
         return_lse: bool,
     ) -> Tensor | tuple[Tensor, Tensor]:
         if isinstance(key, Tensor) and isinstance(value, Tensor):
-            if self.plain_kv == "torch":
+            if self.unquantized_kv == "torch":
                 return _TORCH.forward(
                     query=query,
                     key=key,
@@ -120,7 +122,7 @@ class _QuantizedAttentionBackend(AttentionBackend):
                     query_scale=query_scale,
                     return_lse=return_lse,
                 )
-            if self.plain_kv != "quantize":
+            if self.unquantized_kv != "quantize":
                 raise RuntimeError("Expected quantized keys and values")
             entry = self._input_format.quantize(
                 KVCacheEntry(key=key, value=value)
