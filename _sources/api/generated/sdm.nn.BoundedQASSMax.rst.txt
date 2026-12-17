@@ -1,0 +1,8 @@
+﻿BoundedQASSMax
+==============
+
+.. currentmodule:: sdm.nn
+
+.. autoclass:: BoundedQASSMax
+   :members:
+   :show-inheritance:
