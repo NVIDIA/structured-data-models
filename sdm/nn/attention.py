@@ -21,7 +21,6 @@ from sdm._attention.kv_cache import (
 )
 from sdm._memory import chunk_memory_limit
 from sdm.nn import QueryScaling
-from sdm.nn.rope import _check_rotation
 
 
 class SDPA(torch.nn.Module):
@@ -938,10 +937,22 @@ class TransformerBlock(torch.nn.Module):
             (query_rotation, query, self.attn.num_query_heads),
             (key_rotation, key_source, self.attn.num_key_value_heads),
         ):
-            if rotation is not None and not torch.compiler.is_compiling():
-                _check_rotation(
-                    rotation,
-                    size=torch.Size((*source.size()[:-1], heads, 1)),
+            if rotation is None or torch.compiler.is_compiling():
+                continue
+            cos, sin = rotation
+            # Heads have shape [..., S, H, C]:
+            dim, seq_len = source.dim() + 1, source.size(-2)
+            if (
+                cos.size() != sin.size()
+                or cos.dim() > dim
+                or (cos.size(-2) != 1 and cos.dim() != dim)
+                or cos.size(-2) not in (1, heads)
+                or cos.size(-3) not in (1, seq_len)
+            ):
+                raise ValueError(
+                    f"Expected a rotation with shape [..., {seq_len} or 1, "
+                    f"{heads} or 1, R] (got {list(cos.size())} and "
+                    f"{list(sin.size())})"
                 )
 
         entries: KVCacheEntry | None = None
@@ -953,10 +964,18 @@ class TransformerBlock(torch.nn.Module):
                     seqused_key_value, batch_shape, 0, index
                 ),
                 attn_mask=_chunk(attn_mask, batch_shape, 3, index),
-                query_rotation=_chunk_rotation(
-                    query_rotation, batch_shape, index
+                query_rotation=None
+                if query_rotation is None
+                else (
+                    _chunk(query_rotation[0], batch_shape, 3, index),
+                    _chunk(query_rotation[1], batch_shape, 3, index),
                 ),
-                key_rotation=_chunk_rotation(key_rotation, batch_shape, index),
+                key_rotation=None
+                if key_rotation is None
+                else (
+                    _chunk(key_rotation[0], batch_shape, 3, index),
+                    _chunk(key_rotation[1], batch_shape, 3, index),
+                ),
                 key_len=_chunk(key_len, batch_shape, 1, index),
                 is_causal=is_causal,
                 return_key_value=return_key_value,
@@ -1297,17 +1316,3 @@ def _chunk(
 
     trailing_shape = tensor.size()[-trailing_dims:] if trailing_dims else ()
     return tensor.expand(batch_shape + trailing_shape)[index]
-
-
-def _chunk_rotation(
-    rotation: tuple[Tensor, Tensor] | None,
-    batch_shape: torch.Size,
-    index: tuple[int | slice, ...],
-) -> tuple[Tensor, Tensor] | None:
-    if rotation is None:
-        return None
-    cos, sin = rotation
-    return (
-        _chunk(cos, batch_shape, 3, index),
-        _chunk(sin, batch_shape, 3, index),
-    )
