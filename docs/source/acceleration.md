@@ -2,12 +2,12 @@
 
 This package provides several optimizations to accelerate latency, throughput, and peak memory of [structured data models](api/models) on NVIDIA GPUs:
 
-| Technique                                         | When to use | {py:meth}`~sdm.models.ICLModel.fit`                       | {py:meth}`~sdm.models.ICLModel.predict`                      | Peak Memory | Accuracy    |
-| ------------------------------------------------- | ------------------------ | ------------------------- | ---------------------------- | --------------- | ----------- |
-| {ref}`FP8 Attention <attention-backends>`         | Large contexts           | ⚡                 | ⚡                    | ⬇️        | ⚠️ |
-| {ref}`Model Compilation <compiled-predictions>`       | Repeated predictions     | {abbr}`N/A (Unsupported)` | ⚡\*                 | ⚠️          | ≈     |
-| {ref}`CPU Offloading <cpu-offloading>`            | {py:meth}`~sdm.models.ICLModel.fit` runs out of memory | 🐢                 | {abbr}`N/A (Not applicable)` | ⬇️         | ≈     |
-| {ref}`Estimator Batching <acceleration-batching>` | Small tables             | ⚡               | ⚡                    | ⬆️      | ≈     |
+| Technique                                         | When to use                                            | {py:meth}`~sdm.models.ICLModel.fit` | {py:meth}`~sdm.models.ICLModel.predict` | Peak Memory | Accuracy |
+| ------------------------------------------------- | ------------------------------------------------------ | ----------------------------------- | --------------------------------------- | ----------- | -------- |
+| {ref}`FP8 Attention <attention-backends>`         | Large contexts                                         | ⚡                                  | ⚡                                      | ⬇️          | ⚠️       |
+| {ref}`Model Compilation <compiled-predictions>`   | Repeated predictions                                   | {abbr}`N/A (Unsupported)`           | ⚡\*                                    | ⚠️          | ≈        |
+| {ref}`CPU Offloading <cpu-offloading>`            | {py:meth}`~sdm.models.ICLModel.fit` runs out of memory | 🐢                                  | {abbr}`N/A (Not applicable)`            | ⬇️          | ≈        |
+| {ref}`Estimator Batching <acceleration-batching>` | Small tables                                           | ⚡                                  | ⚡                                      | ⬆️          | ≈        |
 
 <small style="display: block; margin-top: -1.5rem">\* Speedups apply after warm-up. The first {py:meth}`~sdm.models.ICLModel.predict` call triggers just-in-time compilation.</small>
 
