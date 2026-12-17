@@ -12,7 +12,7 @@ from sdm import CategoricalTensor, StringTensor, Stype, TableTensor
 from sdm.models.kumo import KumoLabsTLP
 from sdm.models.kumo.tlp import lm as tlp_lm
 from sdm.models.kumo.tlp import model as tlp_model
-from sdm.testing import withCUDA
+from sdm.testing import withCUDA, withDevices
 
 
 @pytest.fixture
@@ -120,7 +120,7 @@ def test_prediction_depends_on_context_labels(model: KumoLabsTLP) -> None:
     assert not torch.equal(out.numerical, shuffled_out.numerical)
 
 
-@withCUDA
+@withDevices(cuda=True, mps=True)
 @torch.inference_mode()
 def test_fit_then_predict_matches_one_shot(
     model: KumoLabsTLP, device: torch.device
