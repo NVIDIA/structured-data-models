@@ -183,11 +183,9 @@ def forward(values: Tensor):
     table = sdm.TableTensor.from_tensor(values, columns=x.numerical_columns)
     return model.predict(table)["True"].numerical.squeeze(-1)
 
-try:
-    model.recipe.features = None
-    attr = IntegratedGradients(forward).attribute(x.numerical, baselines=0.0)
-finally:
-    model.recipe.features = processor
+model.recipe.features = None
+attr = IntegratedGradients(forward).attribute(x.numerical, baselines=0.0)
+model.recipe.features = processor
 ```
 
 The attributions refer to the preprocessed features in `x.numerical_columns`.

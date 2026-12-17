@@ -9,8 +9,9 @@ from typing import Any, Literal, Self, cast
 import torch
 from torch import Tensor
 
+from sdm._attention.kv_cache import KVCacheEntry
 from sdm._memory import chunk_memory_limit, set_pinned_max_round_threshold
-from sdm.cache import Cache, KVCacheEntry
+from sdm.cache import Cache
 from sdm.nn.attention import _new_entry_like
 
 # Lets one chunk load, another compute, and a third store concurrently.

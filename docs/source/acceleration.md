@@ -45,7 +45,7 @@ out = model.predict(x_query)
 
 The `"fp8"` backend scales each query batch separately. Check accuracy against `"torch"` on held-out queries at the batch sizes you plan to use.
 
-See {py:class}`~sdm.nn.attention_backend.AttentionBackend` for supported backends and GPU requirements.
+See {py:class}`~sdm._attention.backends.base.AttentionBackend` for supported backends and GPU requirements.
 
 (compiled-predictions)=
 

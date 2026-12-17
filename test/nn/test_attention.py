@@ -11,23 +11,20 @@ import torch
 import torch.nn.functional as F
 from torch import Tensor
 
-from sdm.cache import (
-    Float8PerHead,
-    KVCacheEntry,
-    QuantizedTensor,
+from sdm._attention.backends import (
+    AttentionBackend,
+    FP8QueryScaleAttentionBackend,
+    SageAttentionBackend,
+    TorchAttentionBackend,
 )
+from sdm._attention.kv_cache import KVCacheEntry, QuantizedTensor
+from sdm._attention.kv_cache_formats import Float8PerHead
 from sdm.nn import (
     SDPA,
     Attention,
     QASSMax,
     SoftplusScale,
     TransformerBlock,
-)
-from sdm.nn.attention_backend import (
-    AttentionBackend,
-    FP8QueryScaleAttentionBackend,
-    SageAttentionBackend,
-    TorchAttentionBackend,
 )
 from sdm.testing import onlyCUDA, withCUDA
 
@@ -220,6 +217,32 @@ def test_sdpa(
         value=value.expand(-1, num_test, -1, -1, -1),
     )
     torch.testing.assert_close(out, expected)
+
+
+class MyAttentionBackend(TorchAttentionBackend):
+    def forward(
+        self,
+        query: Tensor,
+        key: Tensor | QuantizedTensor,
+        value: Tensor | QuantizedTensor,
+        **kwargs: object,
+    ) -> Tensor:
+        return torch.zeros_like(query, dtype=cast(Tensor, value).dtype)
+
+
+def test_sdpa_backend() -> None:
+    query = torch.randn(2, 3, 5, 4, 8)  # [..., Q, Hq, C]
+    key = torch.randn(2, 3, 7, 4, 8)  # [..., KV, Hkv, C]
+    value = torch.randn_like(key)
+    sdpa = SDPA(num_query_heads=4, attention_backend=MyAttentionBackend())
+
+    assert sdpa(query, key, value).eq(0).all()
+
+    quantized = Float8PerHead().quantize(KVCacheEntry(key=key, value=value))
+    with pytest.raises(
+        RuntimeError, match="TorchAttentionBackend does not support"
+    ):
+        SDPA(num_query_heads=4)(query, quantized.key, quantized.value)
 
 
 @withCUDA

@@ -11,7 +11,8 @@ from torch._dynamo.testing import CompileCounter
 
 import sdm.processing as sp
 from sdm import Recipe, TableTensor
-from sdm.cache import Cache, KVCacheEntry, QuantizedTensor
+from sdm._attention.kv_cache import KVCacheEntry, QuantizedTensor
+from sdm.cache import Cache
 from sdm.models import TabICLv2
 from sdm.models.tabiclv2.model import _TabICLv2
 from sdm.models.tabiclv2.row_embedding import RowEmbedding

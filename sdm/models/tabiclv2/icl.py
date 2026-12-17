@@ -13,9 +13,10 @@ import torch
 from torch import Tensor
 from torch.nn import GELU, Embedding, LayerNorm, Linear, ModuleList, Sequential
 
-from sdm.cache import Cache, KVCacheEntry, QuantizedTensor
+from sdm._attention.backends import AttentionBackend
+from sdm._attention.kv_cache import KVCacheEntry, QuantizedTensor
+from sdm.cache import Cache
 from sdm.models.tabiclv2.block import TabICLv2TransformerBlock
-from sdm.nn.attention_backend import AttentionBackend
 
 _Node: TypeAlias = dict[str, Tensor | list["_Node"]]
 

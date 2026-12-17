@@ -8,7 +8,8 @@ import pytest
 import torch
 from torch import Tensor
 
-from sdm.cache import Cache, KVCacheEntry
+from sdm._attention.kv_cache import KVCacheEntry
+from sdm.cache import Cache
 from sdm.models.tabiclv2.icl import ICLBlock
 from sdm.testing import onlyCUDA, withCUDA
 
