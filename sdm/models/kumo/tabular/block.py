@@ -8,8 +8,8 @@ from typing import Any, cast
 import torch
 from torch.nn import GELU, Linear, Sequential
 
+from sdm._attention.backends import AttentionBackend
 from sdm.nn import QueryScaling, RMSNorm, TransformerBlock
-from sdm.nn.attention_backend import AttentionBackend
 
 
 class KumoTabularTransformerBlock(TransformerBlock):

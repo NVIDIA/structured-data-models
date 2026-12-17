@@ -34,9 +34,7 @@ class ClipNonnegative(TargetAwareEnsembleProcessor):
 
         groups = []
         for group in ensemble_table._iter_groups():
-            numerical = group.numerical.unflatten(-1, (mask.size(-2), -1))
-            numerical = torch.where(mask, numerical.clamp(min=0), numerical)
-            groups.append(
-                group.replace_blocks(numerical=numerical.flatten(-2))
-            )
+            values = group.numerical.unflatten(-1, (mask.size(-2), -1))
+            values = torch.where(mask, values.clamp(min=0), values)
+            groups.append(group.replace_blocks(numerical=values.flatten(-2)))
         return ensemble_table.replace_groups(groups)
