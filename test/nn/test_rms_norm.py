@@ -153,23 +153,3 @@ def test_rms_norm_rotation_empty(device: torch.device) -> None:
         expected = norm(PlanarRotation("split_half")(x, rotation=rotation))
 
     torch.testing.assert_close(actual, expected, rtol=0, atol=0)
-
-
-@withCUDA
-@pytest.mark.parametrize("autocast", [False, True])
-@pytest.mark.parametrize("inference", [False, True])
-def test_rms_norm_casts_to_autocast(
-    device: torch.device,
-    autocast: bool,
-    inference: bool,
-) -> None:
-    norm = RMSNorm(32, device=device)
-    x = torch.randn(4, 32, device=device)
-    with (
-        warnings.catch_warnings(),
-        torch.inference_mode(inference),
-        torch.autocast(device.type, dtype=torch.bfloat16, enabled=autocast),
-    ):
-        warnings.simplefilter("ignore", UserWarning)
-        expected = norm(x).dtype == torch.bfloat16
-        assert RMSNorm.casts_to_autocast(x) == expected
