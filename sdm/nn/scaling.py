@@ -2,7 +2,7 @@
 # Copyright (c) 2025, Soda team @ Inria
 # Licensed under the BSD 3-Clause License; see sdm/models/tabiclv2/LICENSE.
 
-# Portions derived from Causilo:
+# BoundedQASSMax is derived from Causilo 1.5:
 # Copyright 2026 Nums AI Inc.
 # Licensed under the Apache License 2.0; see sdm/models/causilo1_5/LICENSE.
 
@@ -138,15 +138,25 @@ class QASSMax(QueryScaling):
 class BoundedQASSMax(QASSMax):
     r"""Query scaling with bounded scale and gate gains.
 
-    Each MLP output :math:`x` is transformed into a positive gain
-    :math:`\exp(\log L \tanh(x / \log L))` between :math:`1/L` and :math:`L`.
+    This variant is described in the `Causilo 1.5 technical report
+    <https://arxiv.org/abs/2612.08668>`_. Each query channel is multiplied
+    by a length-dependent scale factor and a query-dependent gate. The scale
+    MLP uses the log key length, and the gate MLP uses each per-head query
+    vector. The function
+
+    .. math::
+
+        B_L(x) = \exp(\log L \tanh(x / \log L))
+
+    maps each MLP output :math:`x` to a positive factor between :math:`1/L`
+    and :math:`L` using its respective limit.
 
     Args:
         channels: The number of channels per attention head.
         num_heads: The number of query attention heads.
         hidden_channels: The hidden width of the scale and gate MLPs.
-        scale_limit: Maximum scale gain, greater than one.
-        gate_limit: Maximum gate gain, greater than one.
+        scale_limit: Maximum length-dependent scale factor, greater than one.
+        gate_limit: Maximum query-dependent gate, greater than one.
         device: The device.
         dtype: The dtype.
     """
@@ -156,11 +166,17 @@ class BoundedQASSMax(QASSMax):
         channels: int,
         num_heads: int,
         hidden_channels: int = 64,
-        scale_limit: float = 8.0,
-        gate_limit: float = 2.0,
+        *,
+        scale_limit: float,
+        gate_limit: float,
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:
+        if not (1.0 < scale_limit < math.inf and 1.0 < gate_limit < math.inf):
+            raise ValueError(
+                "'scale_limit' and 'gate_limit' must be finite "
+                "and greater than 1"
+            )
         super().__init__(
             channels=channels,
             num_heads=num_heads,
@@ -168,8 +184,8 @@ class BoundedQASSMax(QASSMax):
             device=device,
             dtype=dtype,
         )
-        self._scale_radius = math.log(scale_limit)
-        self._gate_radius = math.log(gate_limit)
+        self._log_scale_limit = math.log(scale_limit)
+        self._log_gate_limit = math.log(gate_limit)
 
     def forward(
         self,
@@ -181,21 +197,28 @@ class BoundedQASSMax(QASSMax):
         if isinstance(key_len, Tensor):
             log_key_len = key_len.float().clamp(min=1.0).log().to(query.dtype)
         else:
-            one = query.new_ones((), dtype=torch.float32)
-            log_key_len = (one * key_len).clamp(min=1.0).log().to(query.dtype)
+            log_key_len = query.new_full((), key_len, dtype=torch.float32)
+            log_key_len = log_key_len.clamp(min=1.0).log().to(query.dtype)
             log_key_len = log_key_len.view([1] * (query.dim() - 2))
 
         scale = self.scale(log_key_len.unsqueeze(-1))  # [..., S or 1, H * C]
         scale = scale.unflatten(-1, (query.size(-2), query.size(-1)))
-        scale = self._bounded_gain(scale, radius=self._scale_radius)
-        gate = self._bounded_gain(self.gate(query), radius=self._gate_radius)
-        return query * (scale * gate)
-
-    @staticmethod
-    def _bounded_gain(logits: Tensor, radius: float) -> Tensor:
-        return (
-            (radius * (logits.float() / radius).tanh()).exp().to(logits.dtype)
+        scale = (
+            (scale.float() / self._log_scale_limit)
+            .tanh()
+            .mul(self._log_scale_limit)
+            .exp()
+            .to(scale.dtype)
         )
+        gate = self.gate(query)
+        gate = (
+            (gate.float() / self._log_gate_limit)
+            .tanh()
+            .mul(self._log_gate_limit)
+            .exp()
+            .to(gate.dtype)
+        )
+        return query * (scale * gate)
 
 
 class LogScale(QueryScaling):

@@ -46,6 +46,27 @@ def test_qassmax(
 
 
 @withCUDA
+def test_bounded_qassmax(device: torch.device) -> None:
+    scale_limit = 4.0
+    gate_limit = 3.0
+    module = BoundedQASSMax(
+        channels=2,
+        num_heads=1,
+        hidden_channels=4,
+        device=device,
+        scale_limit=scale_limit,
+        gate_limit=gate_limit,
+    )
+    for parameter in module.parameters():
+        torch.nn.init.ones_(parameter)
+
+    query = torch.tensor([[[-0.5, 2.0]]], device=device)
+    out = module(query, key_len=7)
+
+    torch.testing.assert_close(out, query * (scale_limit * gate_limit))
+
+
+@withCUDA
 @pytest.mark.parametrize(
     ("scale_logits", "gate_logits", "expected"),
     [
