@@ -66,9 +66,6 @@ def _call_compiled_model(
         if cache is not None:
             cache = cache._apply_tensor(flatten)
 
-    # Compiled code guards strides and dispatch keys: ECOC expands the query
-    # of a single estimator with zero strides, and fitted tensors per column
-    # are no inference tensors.
     x = x.contiguous()
     columns = {key: value.clone() for key, value in columns.items()}
 
