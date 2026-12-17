@@ -352,12 +352,13 @@ def _failure_propagation(rank: int, partition: RowPartition) -> None:
                     1,
                     torch.Generator(),
                 )
-            assert f"rank {partition.world_size - 1}:" in str(caught.value)
+            error = str(caught.value)
+            # The traceback retains the worker frame and its process group.
+            del caught
+            assert f"rank {partition.world_size - 1}:" in error
             # Test-only gather compares errors after the typed path failed.
             errors: list[str | None] = [None] * partition.world_size
-            dist.all_gather_object(
-                errors, str(caught.value), group=partition.group
-            )
+            dist.all_gather_object(errors, error, group=partition.group)
             assert len(set(errors)) == 1
             completed = torch.tensor([1])
             dist.all_reduce(completed, group=partition.group)
@@ -434,6 +435,8 @@ def _worker(rank: int, world: int, rendezvous: str) -> None:
         _preprocessing_parity(rank, partition)
         _lifecycle(rank, world)
         _failure_propagation(rank, partition)
+        # Finish checking the last collective error before any peer exits.
+        dist.barrier()
 
 
 @pytest.mark.parametrize("world", [2, 4])
