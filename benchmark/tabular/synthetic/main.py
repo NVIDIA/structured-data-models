@@ -115,7 +115,6 @@ def run(
         model.fit(
             x=x,
             y=y,
-            recipe=model.default_recipe(),
             num_estimators=args.num_estimators,
             estimator_batch_size=args.estimator_batch_size,
             offload=args.offload,
