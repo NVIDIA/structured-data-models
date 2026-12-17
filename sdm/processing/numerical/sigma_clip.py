@@ -102,13 +102,13 @@ class ClipSigma(Processor):
             return table.replace_blocks(
                 numerical=numerical.clamp(self.lower_bound, self.upper_bound)
             )
-        if self.method == "asinh":
-            clipped = numerical.clamp(self.lower_bound, self.upper_bound)
-            excess = (numerical - clipped).asinh_()
-            return table.replace_blocks(numerical=clipped.add_(excess))
-        assert self.method == "log"
+        assert self.method in ("log", "asinh")
         dtype = torch.promote_types(numerical.dtype, self.lower_bound.dtype)
         if torch.is_grad_enabled():
+            if self.method == "asinh":
+                clipped = numerical.clamp(self.lower_bound, self.upper_bound)
+                excess = (numerical - clipped).asinh_()
+                return table.replace_blocks(numerical=clipped.add_(excess))
             log_abs = numerical.abs().log1p().to(dtype)
             clipped = torch.maximum(self.lower_bound - log_abs, numerical)
             clipped = torch.minimum(log_abs + self.upper_bound, clipped)
@@ -128,6 +128,12 @@ class ClipSigma(Processor):
             _split_tensor(out, size, dim=-2),
             strict=True,
         ):
+            if self.method == "asinh":
+                torch.clamp(inp, self.lower_bound, self.upper_bound, out=clipped)
+                excess = (inp - clipped).asinh_()
+                clipped.add_(excess)
+                del excess
+                continue
             log_abs = inp.abs().log1p_().to(dtype)
             torch.sub(self.lower_bound, log_abs, out=clipped)
             torch.maximum(clipped, inp, out=clipped)
