@@ -3,6 +3,7 @@
 
 import os
 from collections.abc import Callable
+from functools import partial
 
 import torch
 
@@ -20,22 +21,50 @@ def onlyCUDA(func: Callable) -> Callable:
 
 def withCUDA(func: Callable) -> Callable:
     """Parametrize the test over ``cpu`` and ``cuda:0``."""
+    return withDevices(func, cuda=True)
+
+
+def withDevices(
+    func: Callable | None = None,
+    *,
+    cuda: bool = False,
+    mps: bool = False,
+) -> Callable:
+    """Parametrize the test over the specified devices."""
     import pytest
 
-    devices = [
-        pytest.param(torch.device("cpu"), id="cpu"),
-        pytest.param(
-            torch.device("cuda:0"),
-            id="cuda:0",
-            marks=[
-                pytest.mark.cuda,
-                pytest.mark.skipif(
-                    not torch.cuda.is_available(),
-                    reason="CUDA not available",
-                ),
-            ],
-        ),
-    ]
+    if func is None:
+        return partial(withDevices, cuda=cuda, mps=mps)
+
+    devices = [pytest.param(torch.device("cpu"), id="cpu")]
+    if cuda:
+        devices.append(
+            pytest.param(
+                torch.device("cuda:0"),
+                id="cuda:0",
+                marks=[
+                    pytest.mark.cuda,
+                    pytest.mark.skipif(
+                        not torch.cuda.is_available(),
+                        reason="CUDA not available",
+                    ),
+                ],
+            )
+        )
+    if mps:
+        devices.append(
+            pytest.param(
+                torch.device("mps"),
+                id="mps",
+                marks=[
+                    pytest.mark.cuda,
+                    pytest.mark.skipif(
+                        not torch.backends.mps.is_available(),
+                        reason="MPS not available",
+                    ),
+                ],
+            )
+        )
 
     return pytest.mark.parametrize("device", devices)(func)
 
