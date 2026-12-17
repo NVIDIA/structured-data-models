@@ -201,7 +201,6 @@ class RowEmbedding(torch.nn.Module):
             if y_emb is not None:
                 cells[..., :R_train, :] += y_emb.unsqueeze(-3).to(cells.dtype)
 
-        # Rotations of the readout tokens and cells in each row:
         rotation = self.rope(K + C)  # [K + C, 1, D // H // 2]
         readout_rotation = (rotation[0][:K], rotation[1][:K])
 
@@ -294,7 +293,6 @@ class RowEmbedding(torch.nn.Module):
         if y_emb is not None:
             x[..., :R_train, :, :] += y_emb.unsqueeze(-2).to(x.dtype)
 
-        # Rotations of the readout tokens and cells in each row:
         rotation = self.rope(K + x.size(-2))  # [K + C, 1, D // H // 2]
         readout_rotation = (rotation[0][:K], rotation[1][:K])
 

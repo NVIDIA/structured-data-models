@@ -220,7 +220,6 @@ class RowEmbedding(torch.nn.Module):
         if num_digits > 1:  # Average over mixed-radix digits.
             buffer = TokenBuffer.from_tensor(buffer.tensor.mean(dim=0))
 
-        # Rotations of the readout tokens and cells in each row:
         rotation = self.rope(K + C)  # [K + C, 1, D // H // 2]
         readout_rotation = (rotation[0][:K], rotation[1][:K])
 
@@ -304,8 +303,7 @@ class RowEmbedding(torch.nn.Module):
         readout_token = readout_token.expand(*B, R, K, D)
         x = torch.cat([readout_token, x], dim=-2)  # [..., R, K + C, D]
 
-        # Row-wise attention (B * R as the batch axis), with rotations of the
-        # readout tokens and cells in each row:
+        # Row-wise attention (B * R as the batch axis).
         rotation = self.rope(x.size(-2))  # [K + C, 1, D // H // 2]
         readout_rotation = (rotation[0][:K], rotation[1][:K])
         for i, row_layer in enumerate(self.row_layers):

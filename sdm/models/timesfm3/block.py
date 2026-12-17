@@ -21,28 +21,10 @@ import math
 from typing import Any
 
 import torch
-from torch import Tensor
 from torch.nn import Linear, ReLU, Sequential
 
-from sdm.nn import (
-    PlanarRotation,
-    RMSNorm,
-    SoftplusScale,
-    TransformerBlock,
-)
-
-
-class _RotaryFirst(Sequential):
-    def forward(
-        self,
-        input: Tensor,  # noqa: A002
-        rotation: tuple[Tensor, Tensor] | None = None,
-    ) -> Tensor:
-        rotary, *transforms = self
-        x = input if rotation is None else rotary(input, rotation=rotation)
-        for transform in transforms:
-            x = transform(x)
-        return x
+from sdm.nn import PlanarRotation, RMSNorm, SoftplusScale, TransformerBlock
+from sdm.nn.rope import _RotarySequential
 
 
 class TimesFM3TransformerBlock(TransformerBlock):
@@ -68,11 +50,9 @@ class TimesFM3TransformerBlock(TransformerBlock):
         key_transforms: list[torch.nn.Module] = [
             RMSNorm(channels // num_heads, **factory_kwargs)
         ]
-        transform = Sequential
         if rotary is not None:
             query_transforms = [rotary, *query_transforms]
             key_transforms = [rotary, *key_transforms]
-            transform = _RotaryFirst
 
         norm = RMSNorm(channels, **factory_kwargs)
         super().__init__(
@@ -82,8 +62,8 @@ class TimesFM3TransformerBlock(TransformerBlock):
             query_norm=norm,
             key_value_norm=norm,
             post_attn_norm=RMSNorm(channels, **factory_kwargs),
-            query_transform=transform(*query_transforms),
-            key_transform=transform(*key_transforms),
+            query_transform=_RotarySequential(*query_transforms),
+            key_transform=_RotarySequential(*key_transforms),
             scale=1.0,
             bias=False,
             **factory_kwargs,
