@@ -597,10 +597,17 @@ class ICLModel(Model):
 
     # Compiled Predictions ####################################################
 
-    def compile(self, **torch_compile_kwargs: Any) -> None:
-        """"""  # noqa: D419
+    def compile(self, **kwargs: Any) -> None:
+        r"""Compile the model for repeated calls to :meth:`predict`.
+
+        Fitting and preprocessing run eagerly. The first prediction call
+        triggers compilation.
+
+        Args:
+            **kwargs: Keyword arguments passed to :func:`torch.compile`.
+        """
         for model in self.models.values():
-            model.compile(**_compile_kwargs(**torch_compile_kwargs))
+            model.compile(**_compile_kwargs(**kwargs))
         self._compiled = True
 
     def _call_model(
