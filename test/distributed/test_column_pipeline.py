@@ -22,7 +22,6 @@ import torch
 
 import sdm.models.kumo.tabular.parallel as parallel
 import sdm.models.tabfm.cell_embedding as native_cell
-import sdm.nn.attention_backend as attention_backend
 from sdm.cache import Cache, KVCacheEntry
 from sdm.distributed.layout import RowPartition
 from sdm.models.kumo.tabular.model import _KumoTabular
@@ -230,20 +229,12 @@ def scheduled_pipeline(monkeypatch, tmp_path):
             queues.append(queue)
             return queue
 
-        # Enter the asynchronous scheduler branch only. Math stays on CPU;
-        # these doubles cannot demonstrate CUDA correctness or actual overlap.
+        # Only the input selects the asynchronous schedule. Projected
+        # queries and keys stay on the real CPU attention path.
+        # 130 features exercise two full tiles and a two-column tail.
+        context, targets = torch.randn(1, 2, 130), torch.randn(1, 2)
         monkeypatch.setattr(
-            torch.Tensor, "is_cuda", property(lambda self: True)
-        )
-        # The fake CUDA flag selects scheduling only; keep upstream attention
-        # on its real CPU implementation rather than invoking CUDA kernels.
-        monkeypatch.setattr(
-            attention_backend, "_supports_efficient", lambda *a: True
-        )
-        monkeypatch.setattr(
-            attention_backend,
-            "_efficient_attention",
-            attention_backend._math_attention,
+            torch.Tensor, "is_cuda", property(lambda tensor: tensor is context)
         )
         monkeypatch.setattr(torch.cuda, "Stream", lambda **kwargs: None)
         monkeypatch.setattr(
@@ -259,8 +250,6 @@ def scheduled_pipeline(monkeypatch, tmp_path):
             column.register_forward_pre_hook(
                 lambda module, args: events.append("column")
             )
-        # 130 features create three tiles (64 + 64 + 2) in each of two layers.
-        context, targets = torch.randn(1, 2, 130), torch.randn(1, 2)
         mask = torch.zeros(1, 130, dtype=torch.bool)
 
         def record():

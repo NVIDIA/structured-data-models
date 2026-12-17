@@ -68,6 +68,8 @@ copybutton_prompt_text = r">>> |\.\.\. "
 copybutton_prompt_is_regexp = True
 suppress_warnings = ["config.cache"]
 nitpick_ignore = [
+    # PyTorch does not publish a ProcessGroup class entry in objects.inv.
+    ("py:class", "torch.distributed.distributed_c10d.ProcessGroup"),
     ("py:class", "QuantizedTensor"),
     ("py:class", "sdm.cache.QuantizedTensor"),
 ]
@@ -185,6 +187,10 @@ def _run_on_doctree_read(
 
 
 _reference_aliases = {
+    "ContextParallelKumoTabular": "sdm.models.ContextParallelKumoTabular",
+    "sdm.models.kumo.tabular.input.ColumnShard": (
+        "sdm.models.kumo.tabular.ColumnShard"
+    ),
     "Tensor": "torch.Tensor",
     "pd.DataFrame": "pandas.DataFrame",
     "pa.Table": "pyarrow.Table",

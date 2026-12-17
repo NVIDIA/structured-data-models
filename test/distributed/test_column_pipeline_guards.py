@@ -16,7 +16,6 @@ from sdm.distributed._summary_merge import OneTicketQueue
 from sdm.distributed.layout import RowPartition
 from sdm.models.kumo.tabular.parallel import _ContextParallelKumoTabular
 from sdm.nn import InducedTransformerBlock
-from sdm.nn.attention_backend import TorchAttentionBackend
 from test.distributed._runtime import distributed_session, spawn_workers
 from test.distributed.test_column_pipeline import _small_embedding_model
 
@@ -108,18 +107,18 @@ def test_failed_queue_cannot_be_bypassed(pipeline, route):
     assert queue.ticket is ticket
 
 
-class NoSummaryBackend(TorchAttentionBackend):
-    def supports(self, *args, return_lse, **kwargs):
-        return not return_lse and super().supports(
-            *args, return_lse=False, **kwargs
-        )
+def _decline_summaries(model):
+    """Simulate a backend that only handles ordinary attention calls."""
+    column = model.model.row_embedding.col_blocks[0]
+    assert isinstance(column, InducedTransformerBlock)
+    backend = column.inducing_block.attn.sdpa.backend
+    return patch.object(
+        backend, "supports", lambda **options: not options["return_lse"]
+    )
 
 
 def test_declining_summary_backend_is_ineligible(pipeline):
-    pipeline.model.row_embedding.col_blocks[
-        0
-    ].inducing_block.attn.sdpa.backend = NoSummaryBackend()
-    with torch.inference_mode():
+    with _decline_summaries(pipeline), torch.inference_mode():
         assert not pipeline._supports_column_pipeline(torch.zeros(1, 2, 5))
 
 
@@ -134,7 +133,8 @@ def test_cuda_requires_native_efficient_summary_support(pipeline, monkeypatch):
     with (
         patch("torch.distributed.get_backend", return_value="nccl"),
         patch(
-            "sdm.nn.attention_backend._supports_efficient", return_value=False
+            "torch.backends.cuda.can_use_efficient_attention",
+            return_value=False,
         ),
         torch.inference_mode(),
     ):
@@ -147,14 +147,7 @@ def _admission_worker(rank, world, path):
         model = _ContextParallelKumoTabular(
             _small_embedding_model(), RowPartition()
         )
-        if rank == 0:
-            column = model.model.row_embedding.col_blocks[0]
-            assert isinstance(column, InducedTransformerBlock)
-            backend = patch.object(
-                column.inducing_block.attn.sdpa, "backend", NoSummaryBackend()
-            )
-        else:
-            backend = nullcontext()
+        backend = _decline_summaries(model) if rank == 0 else nullcontext()
         with backend, torch.inference_mode():
             assert not model._supports_column_pipeline(
                 torch.zeros(1, rank + 1, 5)
