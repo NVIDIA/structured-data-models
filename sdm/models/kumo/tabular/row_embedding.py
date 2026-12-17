@@ -134,17 +134,7 @@ class RowEmbedding(torch.nn.Module):
             else (K + num_columns).unsqueeze(-1).to(torch.int32)
         )
 
-        y_emb: Tensor | None = None  # [..., R_train, D]
-        if y.numel() > 0:
-            if self.y_emb is not None:
-                y_emb = self.y_emb(y)
-            else:
-                assert self.y_lin is not None
-                y_emb = self.y_lin(y.unsqueeze(-1))
-            if train_size is not None:
-                context = torch.arange(R_train, device=y.device)
-                context = context < train_size[..., None]
-                y_emb = y_emb.masked_fill(~context[..., None], 0)
+        y_emb = self._embed_target(y, train_size)
 
         if offload is not None:
             if torch.is_grad_enabled() or train_size is not None:
@@ -195,9 +185,7 @@ class RowEmbedding(torch.nn.Module):
         if buffer is not None:
             x = x.transpose(-2, -3)  # [..., C, R, D]
 
-        for i, (col_block, row_block) in enumerate(
-            zip(self.col_blocks, self.row_blocks)
-        ):
+        for i, col_block in enumerate(self.col_blocks):
             if buffer is None:
                 if i > 0:
                     readout_token, x = x.split([K, x.size(-2) - K], dim=-2)
@@ -236,28 +224,55 @@ class RowEmbedding(torch.nn.Module):
                     [readout_token.to(x.dtype), x.transpose(-2, -3)],
                     dim=-2,
                 )
-                x = row_block(
-                    query=x[..., :K, :]
-                    if i == len(self.row_blocks) - 1
-                    else x,
-                    key_value=x,
-                    seqused_key_value=row_key_lengths,
-                    batch_size_limit="auto",
-                )
+                x = self._row_block(i, x, row_key_lengths=row_key_lengths)
             else:
-                buffer = row_block(
-                    query=buffer[..., :K, :]
-                    if i == len(self.row_blocks) - 1
-                    else buffer,
-                    key_value=buffer,
-                    seqused_key_value=row_key_lengths,
-                    batch_size_limit="auto",
+                buffer = self._row_block(
+                    index=i,
+                    tokens=buffer,
+                    row_key_lengths=row_key_lengths,
                     out=buffer[..., :K, :]
                     if i == len(self.row_blocks) - 1
                     else buffer,
                 )
 
         return self.norm(buffer if buffer is not None else x).flatten(-2)
+
+    def _embed_target(
+        self, y: Tensor, train_size: Tensor | None = None
+    ) -> Tensor | None:
+        R_train = y.size(-1)
+        y_emb: Tensor | None = None  # [..., R_train, D]
+        if y.numel() > 0:
+            if self.y_emb is not None:
+                y_emb = self.y_emb(y)
+            else:
+                assert self.y_lin is not None
+                y_emb = self.y_lin(y.unsqueeze(-1))
+            if train_size is not None:
+                context = torch.arange(R_train, device=y.device)
+                context = context < train_size[..., None]
+                y_emb = y_emb.masked_fill(~context[..., None], 0)
+
+        return y_emb
+
+    def _row_block(
+        self,
+        index: int,
+        tokens: Tensor,
+        *,
+        row_key_lengths: Tensor | None = None,
+        out: Tensor | None = None,
+        batch_size_limit: int | Literal["auto"] | None = "auto",
+    ) -> Tensor:
+        return self.row_blocks[index](
+            query=tokens[..., : self.readout_token.size(-2), :]
+            if index == len(self.row_blocks) - 1
+            else tokens,
+            key_value=tokens,
+            seqused_key_value=row_key_lengths,
+            batch_size_limit=batch_size_limit,
+            out=out,
+        )
 
     def _forward_offload(
         self,
@@ -343,11 +358,10 @@ class RowEmbedding(torch.nn.Module):
                             batch_size_limit="auto",
                             out=cells,
                         )
-                        self.row_blocks[i - 1](
-                            query=tokens[..., :K, :] if i == L else tokens,
-                            key_value=tokens,
-                            seqused_key_value=row_key_lengths,
-                            batch_size_limit="auto",
+                        self._row_block(
+                            index=i - 1,
+                            tokens=tokens,
+                            row_key_lengths=row_key_lengths,
                             out=readout[..., rows, :, :] if i == L else tokens,
                         )
                     stop = min(rows.stop, R_train) - rows.start

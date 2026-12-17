@@ -13,9 +13,10 @@ from sdm import Stype, TableTensor
 class ColumnShard:
     """One worker's complete raw columns over an agreed row cohort.
 
-    Every worker passes a shard, including workers owning no columns.
-    Shards stay on CPU until collective ownership checks finish. No worker
-    needs the complete feature table.
+    Use with :class:`ContextParallelKumoTabular`. Every worker passes a
+    shard, including workers owning no columns. Shards stay
+    on CPU until collective ownership checks finish. No worker needs the
+    complete feature table.
 
     Args:
         table: Local host feature columns. All owners must use the same

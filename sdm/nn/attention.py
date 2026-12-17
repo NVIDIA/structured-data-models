@@ -5,7 +5,8 @@
 
 import itertools
 import math
-from typing import Any, Literal, overload
+from collections.abc import Callable
+from typing import Any, Literal, cast, overload
 
 import torch
 import torch.nn.functional as F
@@ -20,6 +21,26 @@ from sdm.cache import (
 )
 from sdm.nn import QueryScaling
 from sdm.nn.attention_backend import AttentionBackend, _output_dtype
+
+_AttentionCall = Callable[..., tuple[Tensor, KVCacheEntry | None]]
+
+
+def _normalize(
+    query: Tensor,
+    key_value: Tensor | KVCacheEntry | None,
+    query_norm: torch.nn.Module | None,
+    key_value_norm: torch.nn.Module | None,
+) -> tuple[Tensor, Tensor | KVCacheEntry | None]:
+    if key_value_norm is None:
+        pass
+    elif key_value is None and key_value_norm is not query_norm:
+        key_value = key_value_norm(query)
+    elif isinstance(key_value, Tensor):
+        key_value = key_value_norm(key_value)
+    return (
+        query if query_norm is None else query_norm(query),
+        key_value,
+    )
 
 
 class SDPA(torch.nn.Module):
@@ -458,10 +479,45 @@ class Attention(torch.nn.Module):
             Otherwise, a tuple of the output tensor and a
             :class:`~sdm.cache.KVCacheEntry`.
         """
-        gate = self.gate(query) if self.gate is not None else None
+        return Attention._forward(
+            self=self,
+            query=query,
+            key_value=key_value,
+            seqused_key_value=seqused_key_value,
+            attn_mask=attn_mask,
+            query_pos=query_pos,
+            key_pos=key_pos,
+            is_causal=is_causal,
+            return_key_value=return_key_value,
+        )
 
+    def _forward(
+        self,
+        query: Tensor,
+        key_value: Tensor | KVCacheEntry | None = None,
+        seqused_key_value: Tensor | None = None,
+        attn_mask: Tensor | None = None,
+        query_pos: Tensor | None = None,
+        key_pos: Tensor | None = None,
+        *,
+        is_causal: bool = False,
+        return_key_value: bool | Literal["temporary"] = False,
+        _attention: _AttentionCall | None = None,
+        _query_norm: torch.nn.Module | None = None,
+        _key_value_norm: torch.nn.Module | None = None,
+    ) -> Tensor | tuple[Tensor, KVCacheEntry]:
         if key_value is None and key_pos is None:
             key_pos = query_pos
+
+        # Own normalized inputs here so projection can release them before
+        # an injected attention call allocates scores or dense cache storage.
+        query, key_value = _normalize(
+            query=query,
+            key_value=key_value,
+            query_norm=_query_norm,
+            key_value_norm=_key_value_norm,
+        )
+        gate = self.gate(query) if self.gate is not None else None
 
         if isinstance(key_value, KVCacheEntry):
             query = self._project_query(query)
@@ -496,6 +552,25 @@ class Attention(torch.nn.Module):
                 key = self.key_transform(key)
             else:
                 key = self.key_transform(key, pos=key_pos)
+
+        if _attention is not None:
+            if isinstance(key_value, KVCacheEntry):
+                key, value = key_value.key, key_value.value
+            del key_value
+            out, entry = _attention(
+                query=query,
+                key=key,
+                value=value,
+                seqused_key_value=seqused_key_value,
+                attn_mask=attn_mask,
+                is_causal=is_causal,
+                return_key_value=return_key_value,
+            )
+            del query, key, value
+            out = self._output(out, gate)
+            if return_key_value:
+                return out, cast(KVCacheEntry, entry)
+            return out
 
         if isinstance(key_value, KVCacheEntry):
             entry = key_value
@@ -953,20 +1028,25 @@ class TransformerBlock(torch.nn.Module):
         is_causal: bool = False,
         return_key_value: bool | Literal["temporary"] = False,
         out: Tensor | None = None,
+        attention: Callable[..., Tensor | tuple[Tensor, KVCacheEntry]]
+        | None = None,
     ) -> Tensor | tuple[Tensor, KVCacheEntry]:  # [..., Q, C]
 
         if key_value is None and key_pos is None:
             key_pos = query_pos
+        if attention is None:
+            query_input, key_value = _normalize(
+                query=query,
+                key_value=key_value,
+                query_norm=self.query_norm,
+                key_value_norm=self.key_value_norm,
+            )
+            attention = self.attn
+        else:
+            query_input = query
 
-        if self.key_value_norm is None:
-            pass
-        elif key_value is None and self.key_value_norm is not self.query_norm:
-            key_value = self.key_value_norm(query)
-        elif isinstance(key_value, Tensor):
-            key_value = self.key_value_norm(key_value)
-
-        result = self.attn(
-            query=query if self.query_norm is None else self.query_norm(query),
+        result = attention(
+            query=query_input,
             key_value=key_value,
             seqused_key_value=seqused_key_value,
             attn_mask=attn_mask,
@@ -975,12 +1055,12 @@ class TransformerBlock(torch.nn.Module):
             is_causal=is_causal,
             return_key_value=return_key_value,
         )
-        del key_value
+        del query_input, key_value
 
         if return_key_value:
             attn_out, kv = result
         else:
-            attn_out = result
+            attn_out = cast(Tensor, result)
 
         out = self._residual(query, attn_out, out=out)
         return (out, kv) if return_key_value else out

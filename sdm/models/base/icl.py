@@ -384,34 +384,10 @@ class ICLModel(Model):
         try:
             for i, batch in enumerate(batches):
                 with inference_mode("no_grad"):
-                    context = _stack_context(contexts[batch])
-                    categorical_mask = _categorical_mask(contexts[batch])
-                    batch_cache = Cache(
-                        x_schemas=tuple(
-                            context.x.schema for context in contexts[batch]
-                        ),
-                        y_schema=context.y.schema,
-                        related_tables_schema=context.related_tables.schema
-                        if context.related_tables is not None
-                        else None,
-                        classes=(
-                            context.y.categorical.categories[0]
-                            if context.y.categorical.size(-1) > 0
-                            else None
-                        ),
+                    batch_cache = self._record_context(
+                        contexts=contexts[batch],
                         class_values=class_values[batch],
-                        categorical_mask=categorical_mask,
-                    )
-                    self._forward(
-                        x_context=context.x,
-                        y_context=context.y,
-                        x_query=None,
-                        x_context_only=context.x_context_only,
-                        related_context_tables=context.related_tables,
-                        related_query_tables=None,
-                        cache=batch_cache,
                         generator=generator,
-                        categorical_mask=categorical_mask,
                         offload=offload,
                         **kwargs,
                     )
@@ -524,42 +500,12 @@ class ICLModel(Model):
             ):
                 queries = self._recipe_execution.transform(x, related_tables)
 
-            outs: list[TableTensor] = []
-            start = 0
-            for cache in caches:
-                x_schemas = cast(tuple[TableSchema, ...], cache["x_schemas"])
-                batch_queries = [
-                    self._prepare_query(
-                        query=query,
-                        x_schema=x_schema,
-                        related_tables_schema=cast(
-                            "RelatedTablesSchema | None",
-                            cache["related_tables_schema"],
-                        ),
-                        callbacks=callbacks,
-                    )
-                    for query, x_schema in zip(
-                        queries[start : start + len(x_schemas)],
-                        x_schemas,
-                        strict=True,
-                    )
-                ]
-                start += len(x_schemas)
-
-                outs += self._forward_batch(
-                    contexts=None,
-                    queries=batch_queries,
-                    cache=cache,
-                    categorical_mask=cast(Tensor, cache["categorical_mask"]),
-                    class_values=cast(
-                        "Sequence[tuple[Any, ...] | None] | None",
-                        cache["class_values"],
-                    ),
-                    callbacks=callbacks,
-                    requires_grad=requires_grad,
-                    generator=None,
-                    **cast(dict[str, Any], self._cache["kwargs"]),
-                )
+            outs = self._predict_queries(
+                queries,
+                caches=caches,
+                callbacks=callbacks,
+                requires_grad=requires_grad,
+            )
 
         # Regression: invert target before stacking estimator outputs.
         if cast(Cache, self._cache[0])["classes"] is None:
@@ -611,7 +557,7 @@ class ICLModel(Model):
         cache: Cache | None = None,
         **kwargs: Any,
     ) -> Tensor:  # [..., R, *]
-        model = self.models[task]
+        model = self._get_model(task)
         if (
             self._compiled
             and cache is not None
@@ -621,6 +567,9 @@ class ICLModel(Model):
             return _call_compiled_model(model, x, y, cache, **kwargs)
         # Compiled in place: `model(...)` would compile fits and grad calls.
         return model.forward(x=x, y=y, cache=cache, **kwargs)
+
+    def _get_model(self, task: TaskLike) -> torch.nn.Module:
+        return self.models[task]
 
     # Abstract Methods ########################################################
 
@@ -773,6 +722,93 @@ class ICLModel(Model):
                 **kwargs,
             )
         return outs
+
+    def _predict_queries(
+        self,
+        queries: Sequence[MemberQuery],
+        *,
+        caches: Iterable[Cache],
+        callbacks: Sequence[Callback] = (),
+        requires_grad: bool = False,
+    ) -> list[TableTensor]:
+        """Replay prepared member batches using fitted caches."""
+        assert self._cache is not None
+        outs: list[TableTensor] = []
+        start = 0
+        for cache in caches:
+            x_schemas = cast(tuple[TableSchema, ...], cache["x_schemas"])
+            batch_queries = [
+                self._prepare_query(
+                    query=query,
+                    x_schema=x_schema,
+                    related_tables_schema=cast(
+                        "RelatedTablesSchema | None",
+                        cache["related_tables_schema"],
+                    ),
+                    callbacks=callbacks,
+                )
+                for query, x_schema in zip(
+                    queries[start : start + len(x_schemas)],
+                    x_schemas,
+                    strict=True,
+                )
+            ]
+            start += len(x_schemas)
+
+            outs += self._forward_batch(
+                contexts=None,
+                queries=batch_queries,
+                cache=cache,
+                categorical_mask=cast(Tensor, cache["categorical_mask"]),
+                class_values=cast(
+                    "Sequence[tuple[Any, ...] | None] | None",
+                    cache["class_values"],
+                ),
+                callbacks=callbacks,
+                requires_grad=requires_grad,
+                generator=None,
+                **cast(dict[str, Any], self._cache["kwargs"]),
+            )
+        return outs
+
+    def _record_context(
+        self,
+        contexts: Sequence[MemberContext],
+        *,
+        generator: torch.Generator | None,
+        class_values: Sequence[tuple[Any, ...] | None] | None = None,
+        **kwargs: Any,
+    ) -> Cache:
+        """Record one batch of prepared members, without caller policy."""
+        context = _stack_context(contexts)
+        categorical_mask = _categorical_mask(contexts)
+        cache = Cache(
+            x_schemas=tuple(context.x.schema for context in contexts),
+            y_schema=context.y.schema,
+            related_tables_schema=context.related_tables.schema
+            if context.related_tables is not None
+            else None,
+            classes=(
+                context.y.categorical.categories[0]
+                if context.y.categorical.size(-1) > 0
+                else None
+            ),
+            class_values=class_values,
+            categorical_mask=categorical_mask,
+        )
+        self._forward(
+            x_context=context.x,
+            y_context=context.y,
+            x_query=None,
+            x_context_only=context.x_context_only,
+            related_context_tables=context.related_tables,
+            related_query_tables=None,
+            cache=cache,
+            generator=generator,
+            categorical_mask=categorical_mask,
+            **kwargs,
+        )
+        return cache
 
     def _prepare_context(
         self,

@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from functools import partial
 from typing import Any, ClassVar, Literal, cast
 
@@ -233,8 +233,11 @@ class KumoTabular(ICLModel):
         *,
         categorical_mask: Tensor,
         offload: Literal["cpu"] | None = None,
+        model_call: Callable[..., Tensor] | None = None,
         **kwargs: Any,
     ) -> TableTensor:  # [..., R_query, num_classes or 999]
+
+        model_call = self._call_model if model_call is None else model_call
 
         if x_query is None and x_context is not None:
             x = x_context.numerical
@@ -262,7 +265,7 @@ class KumoTabular(ICLModel):
         categorical_mask = categorical_mask.expand(*x.size()[:-2], -1)
 
         if classes is None:
-            out = self._call_model(
+            out = model_call(
                 Task.regression,
                 x=x,
                 y=y,
@@ -276,7 +279,7 @@ class KumoTabular(ICLModel):
             )
 
         out = self.ecoc(
-            model=partial(self._call_model, Task.classification),
+            model=partial(model_call, Task.classification),
             x=x,
             y=y,
             num_classes=len(classes),
@@ -372,8 +375,16 @@ class _KumoTabular(torch.nn.Module):
         *,
         cache: Cache | None = None,
         offload: Literal["cpu"] | None = None,
+        _row_embedding_call: Callable[..., Tensor] | None = None,
+        _icl_call: Callable[..., Tensor] | None = None,
     ) -> Tensor:  # [..., R_test, num_classes or num_quantiles]
-        x = self.row_embedding(
+        row_embedding = (
+            self.row_embedding
+            if _row_embedding_call is None
+            else _row_embedding_call
+        )
+        icl = self.icl_block if _icl_call is None else _icl_call
+        x = row_embedding(
             x,
             y,
             categorical_mask,
@@ -381,7 +392,7 @@ class _KumoTabular(torch.nn.Module):
             offload=offload,
         )
         x = self.row_project(x)
-        return self.icl_block(x=x, y=y, cache=cache)
+        return icl(x=x, y=y, cache=cache)
 
     def forward_train(
         self,

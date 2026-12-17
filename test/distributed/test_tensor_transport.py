@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Typed tensor transport and collective error propagation."""
+"""Typed protocol, failure ownership and real small-model lifecycle checks."""
 
 import os
 from datetime import timedelta
@@ -14,6 +14,7 @@ import torch
 import torch.distributed as dist
 
 from sdm import StringTensor
+from sdm.cache import Cache, KVCacheEntry
 from sdm.distributed.layout import RowPartition
 from sdm.distributed.tensor_control import (
     _FAILED_TRANSFERS,
@@ -22,7 +23,9 @@ from sdm.distributed.tensor_control import (
     unpack,
 )
 from sdm.models.kumo.tabular.prepared import PreparedInputs
+from sdm.models.kumo.tabular.sharded_offload import ShardedColumnOffload
 from sdm.models.kumo.tabular.typed_exchange import exchange_member
+from test.distributed._kumo import check_public_offload
 from test.distributed._runtime import (
     distributed_session,
     forbid_object_collectives,
@@ -76,6 +79,58 @@ def _check_failed_transfer_ownership(group, device):
     assert _FAILED_TRANSFERS[-1]["send"] is send
     with pytest.raises(RuntimeError, match="fresh distributed session"):
         broken.reduce(0)
+
+
+def _check_cache_descriptor_transport(partition, device):
+    """Cache descriptors are typed and mismatched ranks fail together."""
+    size, local = partition.world_size, partition.rank
+    # Cache descriptors use tensor signatures; no object gather on
+    # fit/replay.
+    owner = ShardedColumnOffload(partition, chunk_bytes=32)
+    cache = Cache(
+        {
+            "row_embedding.col_block0": KVCacheEntry(
+                torch.arange(12, device=device).view(3, 4).t(),
+                torch.ones(7, device=device),
+            ),
+            "icl_block.layer0": KVCacheEntry(
+                torch.arange(5, device=device) + local,
+                torch.ones(5, device=device),
+            ),
+        }
+    ).freeze()
+    stored = owner.offload(cache, 0)
+    # Both the owned column slice and local ICL cache must be readable
+    # as soon as offload returns, before replay synchronizes the device.
+    assert stored.is_cpu
+    if device.type == "cuda":
+        assert stored.is_pinned()
+    icl = cast(KVCacheEntry, stored["icl_block.layer0"])
+    torch.testing.assert_close(icl.key, torch.arange(5) + local)
+    restored = owner.restore(stored, 0, device)
+    assert torch.equal(
+        cast(
+            torch.Tensor,
+            cast(KVCacheEntry, restored["row_embedding.col_block0"]).key,
+        ),
+        cast(
+            torch.Tensor,
+            cast(KVCacheEntry, cache["row_embedding.col_block0"]).key,
+        ),
+    )
+    bad_owner = ShardedColumnOffload(partition)
+    bad_cache = Cache(
+        {
+            "row_embedding.col_block0": KVCacheEntry(
+                torch.ones(3 + local, device=device),
+                torch.ones(7, device=device),
+            )
+        }
+    ).freeze()
+    if size > 1:
+        with pytest.raises(ValueError, match="metadata/order"):
+            bad_owner.offload(bad_cache, 0)
+        assert bad_owner.poisoned
 
 
 def _check_feature_payloads(partition, device):
@@ -153,7 +208,7 @@ def _check_control_messages(control, source, rank, local, size, device):
         control.broadcast(object() if rank == source else None, source)
 
 
-def worker(rank, world, path, backend, subgroup):
+def worker(rank, world, path, backend, subgroup, model):
     with distributed_session(
         rank, world, path, backend=backend, timeout_seconds=90
     ) as device:
@@ -173,18 +228,22 @@ def worker(rank, world, path, backend, subgroup):
         with forbid_object_collectives():
             _check_control_messages(control, source, rank, local, size, device)
             _check_feature_payloads(partition, device)
+            _check_cache_descriptor_transport(partition, device)
             _check_failed_transfer_ownership(group, device)
+        if model:
+            with forbid_object_collectives():
+                check_public_offload(rank, size, device)
 
 
 @pytest.mark.parametrize(
-    ("world", "subgroup"),
-    [(1, False), (2, False), (4, True)],
+    ("world", "subgroup", "model"),
+    [(1, False, True), (2, False, True), (4, True, False)],
 )
-def test_protocol(world, subgroup):
-    """Typed control and preprocessing run without object collectives."""
+def test_protocol_and_model(world, subgroup, model):
+    """Typed control and public offload run without object collectives."""
     backend = os.environ.get("STATUS_BACKEND", "gloo")
     assert backend in ("gloo", "nccl")
     if backend == "nccl":
         assert dist.is_nccl_available()
         assert torch.cuda.device_count() >= world
-    spawn_workers(worker, world, backend, subgroup)
+    spawn_workers(worker, world, backend, subgroup, model)

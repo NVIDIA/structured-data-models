@@ -1,21 +1,24 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Rank-local column files reproduce native fit and query transforms."""
+"""Rank-local column files preserve native preprocessing and predictions."""
 
+import os
 from dataclasses import replace
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 import pytest
 import torch
 
 from sdm import CategoricalTensor, Stype, TableTensor
 from sdm.distributed.layout import RowPartition
-from sdm.models.kumo.tabular.input import ColumnShard
+from sdm.models.kumo.tabular import ColumnShard, ContextParallelKumoTabular
+from sdm.models.kumo.tabular.model import KumoTabular
 from sdm.models.kumo.tabular.prepared import PreparedInputs
 from sdm.models.kumo.tabular.recipe import default_recipe
 from sdm.processing.execution import RecipeExecution
+from test.distributed._kumo import assert_public_predictions, tiny_model_config
 from test.distributed._runtime import distributed_session, spawn_workers
 
 
@@ -143,6 +146,54 @@ def _write_fixture(directory: Path, world: int) -> None:
         _write_expected_members(
             directory, rank, world, contexts, queries, generator
         )
+    with tiny_model_config():
+        for task in ("regression", "classification"):
+            targets = (
+                y
+                if task == "regression"
+                else torch.arange(61).reshape(-1, 1) % 12
+            )
+            reference = KumoTabular(task=task, size="small", pretrained=False)
+            generator = torch.Generator().manual_seed(37)
+            reference.fit(
+                x,
+                targets,
+                recipe=default_recipe(),
+                num_estimators=8,
+                generator=generator,
+            )
+            torch.save(
+                {
+                    "weights": reference.models[task].state_dict(),
+                    "output": reference.predict(query),
+                },
+                directory / f"model.{task}.pt",
+            )
+
+
+def _check_shard_model(
+    task, rank, device, context, query, y, weights, expected
+):
+    """Direct shards reproduce native first and shorter repeat predictions."""
+    targets = (
+        y if task == "regression" else torch.arange(61).reshape(-1, 1) % 12
+    )
+    model = ContextParallelKumoTabular(
+        task=task,
+        size="small",
+        pretrained=False,
+        device=device,
+    )
+    model.models[task].load_state_dict(weights)
+    model.fit(
+        context,
+        targets if rank == 0 else None,
+        recipe=default_recipe(),
+        num_estimators=8,
+        generator=torch.Generator(device=device).manual_seed(37),
+    )
+    small = replace(query, table=query.table[:1], row_ids=query.row_ids[:1])
+    assert_public_predictions(model, query, small, expected)
 
 
 def _parity(rank: int, partition: RowPartition, directory: Path) -> None:
@@ -190,6 +241,21 @@ def _parity(rank: int, partition: RowPartition, directory: Path) -> None:
         8,
         torch.Generator().manual_seed(37),
     )
+    with tiny_model_config():
+        for task in ("regression", "classification"):
+            reference = torch.load(
+                directory / f"model.{task}.pt", weights_only=False
+            )
+            _check_shard_model(
+                task,
+                rank,
+                torch.device("cpu"),
+                context,
+                query,
+                data["targets"],
+                reference["weights"],
+                reference["output"],
+            )
 
 
 def _invalid_context_shard(shard, targets, rank, partition, failure):
@@ -321,7 +387,7 @@ def _worker(rank: int, world: int, rendezvous: str, directory: str) -> None:
 
 @pytest.mark.parametrize("world", [2, 4])
 def test_prepartitioned_column_files(world: int, tmp_path: Path) -> None:
-    """Independent column files match native preprocessing and query replay."""
+    """Independent column files match native preprocessing and prediction."""
     threads = torch.get_num_threads()
     torch.set_num_threads(1)
     try:
@@ -329,3 +395,114 @@ def test_prepartitioned_column_files(world: int, tmp_path: Path) -> None:
     finally:
         torch.set_num_threads(threads)
     spawn_workers(_worker, world, str(tmp_path))
+
+
+def _cuda_reference_inputs(
+    rank: int,
+    partition: RowPartition,
+    device: torch.device,
+) -> tuple[PreparedInputs, list[Any], list[Any], torch.Tensor]:
+    # The reference alone loads the complete source-host table. Its local
+    # raw variables are released before workers load direct shard files.
+    x, query, y = _data() if rank == 0 else (None, None, None)
+    prepared = PreparedInputs(partition, device)
+    generator = torch.Generator(device=device).manual_seed(37)
+    contexts = prepared.fit(x, y, default_recipe(), 8, generator)
+    queries = prepared.transform(query)
+    return prepared, contexts, queries, generator.get_state()
+
+
+def _cuda_reference_model(
+    rank: int,
+    task: str,
+    device: torch.device,
+    weights: dict[str, Any],
+) -> TableTensor:
+    x, query, y = _data() if rank == 0 else (None, None, None)
+    if rank == 0 and task == "classification":
+        y = torch.arange(61).reshape(-1, 1) % 12
+    model = ContextParallelKumoTabular(
+        task=task,
+        size="small",
+        pretrained=False,
+        device=device,
+    )
+    model.models[task].load_state_dict(weights)
+    model.fit(
+        x,
+        y,
+        recipe=default_recipe(),
+        num_estimators=8,
+        generator=torch.Generator(device=device).manual_seed(37),
+    )
+    return model.predict(query)
+
+
+def _cuda_worker(
+    rank: int, world: int, rendezvous: str, directory: str
+) -> None:
+    with (
+        distributed_session(
+            rank, world, rendezvous, backend="nccl", timeout_seconds=90
+        ) as device,
+        tiny_model_config(),
+    ):
+        partition = RowPartition()
+        _, contexts, queries, state = _cuda_reference_inputs(
+            rank, partition, device
+        )
+        data = torch.load(
+            Path(directory) / f"input.rank{rank}.pt", weights_only=False
+        )
+        context, query, y = data["context"], data["query"], data["targets"]
+        prepared = PreparedInputs(partition, device)
+        generator = torch.Generator(device=device).manual_seed(37)
+        actual = prepared.fit(context, y, default_recipe(), 8, generator)
+        if rank == 0:
+            torch.testing.assert_close(generator.get_state(), state)
+        for member, reference in zip(actual, contexts, strict=True):
+            torch.testing.assert_close(
+                member.context.x.numerical,
+                reference.context.x.numerical,
+                equal_nan=True,
+                atol=2e-5,
+                rtol=2e-5,
+            )
+            torch.testing.assert_close(
+                member.mean, reference.mean, atol=2e-5, rtol=2e-5
+            )
+        for member, reference in zip(
+            prepared.transform(query), queries, strict=True
+        ):
+            torch.testing.assert_close(
+                member.x.numerical,
+                reference.x.numerical,
+                equal_nan=True,
+                atol=2e-5,
+                rtol=2e-5,
+            )
+        for task in ("regression", "classification"):
+            weights = torch.load(
+                Path(directory) / f"model.{task}.pt", weights_only=False
+            )["weights"]
+            expected = _cuda_reference_model(rank, task, device, weights)
+            _check_shard_model(
+                task, rank, device, context, query, y, weights, expected
+            )
+
+
+@pytest.mark.cuda
+@pytest.mark.skipif(
+    not torch.cuda.is_available() or torch.cuda.device_count() < 2,
+    reason="Requires two CUDA devices",
+)
+def test_prepartitioned_column_files_cuda(tmp_path: Path) -> None:
+    """NCCL column files match source-host CUDA preprocessing and models."""
+    world = int(os.environ.get("SDM_TEST_CUDA_WORLD_SIZE", "2"))
+    threads = torch.get_num_threads()
+    torch.set_num_threads(1)
+    try:
+        _write_fixture(tmp_path, world)
+    finally:
+        torch.set_num_threads(threads)
+    spawn_workers(_cuda_worker, world, str(tmp_path))

@@ -532,6 +532,13 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
         for value in self.values():
             yield from _iter_tensors(value)
 
+    def _with_items(self, items: Mapping[Hashable, object]) -> Self:
+        """Rebuild values while preserving this cache's class and metadata."""
+        out = self.__class__(items)
+        out._mode = self._mode
+        out._dims = dict(self._dims)
+        return out
+
     def _apply_tensor(self, fn: Callable[[Tensor], Tensor]) -> Self:
         def _apply(value: object) -> object:
             if isinstance(value, Tensor):
@@ -546,9 +553,6 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
                 return {key: _apply(item) for key, item in value.items()}
             return value
 
-        out = self.__class__(
+        return self._with_items(
             {key: _apply(value) for key, value in self.items()}
         )
-        out._mode = self._mode
-        out._dims = dict(self._dims)
-        return out

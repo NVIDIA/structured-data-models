@@ -5,7 +5,7 @@
 
 import copy
 import os
-from typing import cast
+from typing import Any, cast
 
 import pytest
 import torch
@@ -17,9 +17,16 @@ import sdm.processing as sp
 from sdm import CategoricalTensor, Recipe, Stype, TableTensor
 from sdm.distributed.layout import RowPartition
 from sdm.models.base.icl import _categorical_mask
+from sdm.models.kumo.tabular.distributed import ContextParallelKumoTabular
+from sdm.models.kumo.tabular.model import KumoTabular
 from sdm.models.kumo.tabular.prepared import PreparedInputs
 from sdm.models.kumo.tabular.recipe import default_recipe
 from sdm.processing.execution import RecipeExecution
+from test.distributed._kumo import (
+    assert_public_predictions,
+    initialize_parameters,
+    tiny_model_config,
+)
 from test.distributed._runtime import distributed_session, spawn_workers
 
 
@@ -203,6 +210,85 @@ def _preprocessing_parity(
                 )
 
 
+def _check_public_task(task, rank, device, x, query):
+    """Compare native and context-parallel fit, refit, predict and clear."""
+    reference = KumoTabular(
+        task=task,
+        size="small",
+        pretrained=False,
+        device=device,
+    )
+    with torch.no_grad():
+        initialize_parameters(reference, device)
+    targets = torch.arange(19).reshape(-1, 1)
+    y = targets % 12 if task == "classification" else targets.float().sin()
+    reference.fit(
+        x.to(device),
+        y.to(device),
+        num_estimators=8,
+        estimator_batch_size=2,
+        generator=torch.Generator(device=device).manual_seed(37),
+    )
+    expected = reference.predict(query.to(device))
+    model = ContextParallelKumoTabular(
+        task=task,
+        size="small",
+        pretrained=False,
+        device=device,
+    )
+    with pytest.raises(ValueError, match="does not support 'offload'"):
+        model.fit(
+            x if rank == 0 else None,
+            y if rank == 0 else None,
+            offload="cpu",
+        )
+    with pytest.raises(ValueError, match="context-only"):
+        model.fit(
+            x if rank == 0 else None,
+            y if rank == 0 else None,
+            context_only_columns=["x0"],
+        )
+    model.models[task].load_state_dict(reference.models[task].state_dict())
+    for _ in range(2):
+        model.fit(
+            x if rank == 0 else None,
+            y if rank == 0 else None,
+            num_estimators=8,
+            estimator_batch_size=2,
+            generator=torch.Generator(device=device).manual_seed(37),
+        )
+        assert_public_predictions(
+            model,
+            query if rank == 0 else None,
+            query[:1] if rank == 0 else None,
+            expected,
+        )
+    model.clear()
+    with pytest.raises(RuntimeError, match="Call fit"):
+        model.predict(query if rank == 0 else None)
+    with pytest.raises(RuntimeError, match=r"fit.*predict"):
+        model(x, y, query)
+
+
+def _lifecycle(
+    rank: int,
+    world: int,
+    device: torch.device | None = None,
+) -> None:
+    device = torch.device("cpu") if device is None else device
+    with tiny_model_config():
+        x = TableTensor.from_tensor(
+            torch.arange(19 * 17).reshape(19, 17).float().sin()
+        )
+        query = TableTensor.from_tensor(
+            torch.arange(51).reshape(3, 17).float().cos()
+        )
+        x.numerical[2, 0] = torch.nan
+        query.numerical[1, 0] = torch.nan
+        for task in ("regression", "classification"):
+            _check_public_task(task, rank, device, x, query)
+
+
 def _inject_preprocessing_failure(
     patch, partition, failure, original_route, encoder
 ):
@@ -346,12 +432,13 @@ def _worker(rank: int, world: int, rendezvous: str) -> None:
     ):
         partition = RowPartition()
         _preprocessing_parity(rank, partition)
+        _lifecycle(rank, world)
         _failure_propagation(rank, partition)
 
 
 @pytest.mark.parametrize("world", [2, 4])
 def test_distributed_preprocessing(world: int) -> None:
-    """Native parity and collective errors hold on CPU ranks."""
+    """Native parity, refits and collective errors hold on CPU ranks."""
     spawn_workers(_worker, world)
 
 
@@ -360,6 +447,7 @@ def _cuda_worker(rank: int, world: int, rendezvous: str) -> None:
         rank, world, rendezvous, backend="nccl", timeout_seconds=90
     ) as device:
         _preprocessing_parity(rank, RowPartition(), device)
+        _lifecycle(rank, world, device)
         if world == 4:
             parents = [
                 dist.new_group([0, 2], backend="nccl"),
@@ -379,3 +467,12 @@ def test_distributed_preprocessing_cuda() -> None:
     """CUDA preprocessing and public models preserve native behavior."""
     world = int(os.environ.get("SDM_TEST_CUDA_WORLD_SIZE", "2"))
     spawn_workers(_cuda_worker, world)
+
+
+def test_preprocessing_selector_removed() -> None:
+    """Removed compatibility modes cannot be silently requested."""
+    kwargs: dict[str, Any] = {"preprocessing": "replicated"}
+    with pytest.raises(
+        TypeError, match="unexpected keyword argument 'preprocessing'"
+    ):
+        ContextParallelKumoTabular(**kwargs)

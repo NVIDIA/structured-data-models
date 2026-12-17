@@ -3,6 +3,8 @@
 
 # ruff: noqa: D101, D102
 
+from collections.abc import Callable
+from functools import partial
 from typing import Any, cast
 
 import torch
@@ -67,6 +69,8 @@ class ICLBlock(torch.nn.Module):
         *,
         cache: Cache | None = None,
         train_size: Tensor | None = None,
+        _layer_call: Callable[..., Tensor | tuple[Tensor, KVCacheEntry]]
+        | None = None,
     ) -> Tensor:  # [..., R or R_test, out_channels]
         R_train = y.size(-1)
         context_mask = None
@@ -90,11 +94,14 @@ class ICLBlock(torch.nn.Module):
 
         for i, layer in enumerate(self.layers):
             assert isinstance(layer, KumoTabularTransformerBlock)
+            call = (
+                layer if _layer_call is None else partial(_layer_call, layer)
+            )
             cache_key = f"icl_block.layer{i}"
             last_layer = i == len(self.layers) - 1
 
             if self.kv_heads is None or cache is not None:
-                result = layer(
+                result = call(
                     query=x[..., R_train:, :]
                     if last_layer and train_size is None
                     else x,
@@ -113,19 +120,19 @@ class ICLBlock(torch.nn.Module):
                 )
 
                 if cache is not None and cache.is_recording:
-                    x_train = x[..., :R_train, :]
-                    x, entry = result
+                    x_next, entry = result
                     if last_layer and isinstance(entry.key, QuantizedTensor):
                         # The last layer only queries test rows, so take the
                         # query scale of the context rows here.
                         entry = entry._replace(
                             query_scale=layer._query_scale(
-                                x_train,
+                                x[..., :R_train, :],
                                 key_len=R_train
                                 if train_size is None
                                 else train_size.unsqueeze(-1),
                             )
                         )
+                    x = x_next
                     kv_heads = self.kv_heads
                     if kv_heads is not None and kv_heads < entry.key.size(-2):
                         # TODO: The query scale has one value per query head,
@@ -143,10 +150,11 @@ class ICLBlock(torch.nn.Module):
                     cache._record(cache_key, entry, dims={-3: -4, -2: -3})
                     del entry
                 else:
-                    x = result
+                    x = cast(Tensor, result)
                 del result
                 continue
 
+            # Temporary K/V is only used during native, uncached inference.
             x_context, entry = layer(
                 query=x
                 if train_size is not None
