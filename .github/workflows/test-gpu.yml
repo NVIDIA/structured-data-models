@@ -191,6 +191,7 @@ jobs:
 
       - name: Install package
         run: |
+          # TabArena requires SharedWeights, which AutoGluon 1.6.4 does not export.
           RAPIDS_INDEX_URL="${NV_GHA_RUNNERS_PYPI_ANACONDA_CACHE_URL:-https://pypi.nvidia.com}"
           uv pip install \
             --torch-backend=cu132 \
@@ -206,7 +207,7 @@ jobs:
             --exclude-newer-package='tabarena=0 days' \
             . \
             'TALENT@git+https://github.com/LAMDA-Tabular/TALENT.git@14869a7' \
-            'autogluon.tabular>=1.6.4b20261203,<=1.7.0' \
+            'autogluon.tabular>=1.6.4b20261215,!=1.6.4,<1.7.0' \
             'cudf-cu13>=26.6,<26.8' \
             'numpy<2.5' \
             'pandas<3' \
@@ -214,7 +215,7 @@ jobs:
             'pylibcugraph-cu13>=26.6,<26.8' \
             'relbench>=3.0.1' \
             scikit-learn \
-            'tabarena[data-foundry,plot,preprocessing]>=0.1.1.dev20261203085235,<=0.2.0' \
+            'tabarena[data-foundry,plot,preprocessing]>=0.1.1.dev20261215193153,<=0.2.0' \
             torchmetrics \
             tqdm
 

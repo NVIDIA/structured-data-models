@@ -11,9 +11,8 @@ import torch
 from torch import Tensor
 from torch.nn import Parameter
 
-from sdm.cache import KVCacheEntry
+from sdm._attention.kv_cache import KVCacheEntry
 from sdm.nn import TransformerBlock
-from sdm.nn.attention import _call_with_out
 
 
 class InducedTransformerBlock(torch.nn.Module):
@@ -65,17 +64,6 @@ class InducedTransformerBlock(torch.nn.Module):
             torch.empty(num_inducing_points, channels, **factory_kwargs)
         )
         torch.nn.init.trunc_normal_(self.inducing_points, std=0.02)
-
-    def __call__(
-        self,
-        *args: Any,
-        out: Tensor | None = None,
-        **kwargs: Any,
-    ) -> Any:
-        r""":meta private:"""  # noqa: D415
-        # Keeps `out` out of graphs compiled via `module.compile()`, see
-        # `_call_with_out`.
-        return _call_with_out(self, super().__call__, args, kwargs, out=out)
 
     @overload
     def forward(
@@ -135,7 +123,7 @@ class InducedTransformerBlock(torch.nn.Module):
                 channels.
             key_value: The key/value tensor with shape ``[..., KV, C]`` or
                 precomputed key/value projections as a
-                :class:`~sdm.cache.KVCacheEntry`.
+                :class:`~sdm._attention.kv_cache.KVCacheEntry`.
                 ``KV`` is the key/value sequence length.
                 If omitted, ``query`` is used for induced self-attention.
             seqused_key_value: Valid key/value lengths with shape ``[...]`` and
@@ -147,14 +135,12 @@ class InducedTransformerBlock(torch.nn.Module):
                 The final attention backend selects the cache format.
             batch_size_limit: Maximum number of batch elements processed at
                 once.
-            out: The output tensor. When the block is compiled in place via
-                :meth:`~torch.nn.Module.compile`, the compiled graph computes
-                its result functionally and ``out`` is filled outside of it.
+            out: The output tensor.
 
         Returns:
             Tensor with shape ``[..., Q, C]`` when ``return_key_value`` is
             ``False``. Otherwise, a tuple of the output tensor and a
-            :class:`~sdm.cache.KVCacheEntry`.
+            :class:`~sdm._attention.kv_cache.KVCacheEntry`.
         """
         if not isinstance(key_value, KVCacheEntry):
             if key_value is None:

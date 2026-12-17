@@ -3,23 +3,26 @@
 Attention Backends
 ==================
 
-.. autoclass:: sdm.nn.attention_backend.AttentionBackend
+.. autoclass:: sdm._attention.backends.base.AttentionBackend
     :members:
 
 Built-In Backends
 -----------------
 
-.. autoclass:: sdm.nn.attention_backend.TorchAttentionBackend
+.. autoclass:: sdm._attention.backends.TorchAttentionBackend
     :show-inheritance:
 
-.. autoclass:: sdm.nn.attention_backend.FlashAttention3Backend
+.. autoclass:: sdm._attention.backends.CuDNNAttentionBackend
     :show-inheritance:
 
-.. autoclass:: sdm.nn.attention_backend.FP8AttentionBackend
+.. autoclass:: sdm._attention.backends.FlashAttention3Backend
     :show-inheritance:
 
-.. autoclass:: sdm.nn.attention_backend.FP8QueryScaleAttentionBackend
+.. autoclass:: sdm._attention.backends.FP8AttentionBackend
     :show-inheritance:
 
-.. autoclass:: sdm.nn.attention_backend.SageAttentionBackend
+.. autoclass:: sdm._attention.backends.FP8QueryScaleAttentionBackend
+    :show-inheritance:
+
+.. autoclass:: sdm._attention.backends.SageAttentionBackend
     :show-inheritance:

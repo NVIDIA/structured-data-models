@@ -45,7 +45,13 @@ out = model.predict(x_query)
 
 The `"fp8"` backend scales each query batch separately. Check accuracy against `"torch"` on held-out queries at the batch sizes you plan to use.
 
-See {py:class}`~sdm.nn.attention_backend.AttentionBackend` for supported backends and GPU requirements.
+See {py:class}`~sdm._attention.backends.base.AttentionBackend` for supported backends and GPU requirements.
+
+## cuDNN Attention for Padded Inputs
+
+Install the `cudnn` extra and select `attention_backend="cudnn"` on the model.
+On CUDA, the backend uses cuDNN for supported FP16 and BF16 inference calls that supply valid key/value lengths. Calls outside those conditions use the Torch backend.
+Warm up the target shape before CUDA graph capture so cuDNN can build its execution plan.
 
 (compiled-predictions)=
 
