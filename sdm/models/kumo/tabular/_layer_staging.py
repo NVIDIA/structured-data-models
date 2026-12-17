@@ -7,7 +7,7 @@ from contextlib import contextmanager
 import torch
 from torch import Tensor
 
-from sdm.cache import KVCacheEntry
+from sdm._attention.kv_cache import KVCacheEntry
 
 
 def can_stage_layers(entries: Sequence[KVCacheEntry]) -> bool:

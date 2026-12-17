@@ -10,7 +10,15 @@ import torch
 from torch import Tensor
 from torch.nn import GELU, Linear, Sequential
 
-from sdm.cache import Float8Tensor, KVCacheEntry, _PackedFloat8Value
+from sdm._attention.backends import (
+    AttentionBackend,
+    FP8AttentionBackend,
+)
+from sdm._attention.kv_cache import (
+    Float8Tensor,
+    KVCacheEntry,
+    _PackedFloat8Value,
+)
 from sdm.nn import (
     SDPA,
     Attention,
@@ -19,10 +27,6 @@ from sdm.nn import (
     RMSNorm,
     RotaryEmbedding,
     TransformerBlock,
-)
-from sdm.nn.attention_backend import (
-    AttentionBackend,
-    FP8AttentionBackend,
 )
 
 _GROUPED_QUERY_MODULES = frozenset(

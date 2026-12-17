@@ -71,7 +71,7 @@ copybutton_prompt_is_regexp = True
 suppress_warnings = ["config.cache"]
 nitpick_ignore = [
     ("py:class", "QuantizedTensor"),
-    ("py:class", "sdm.cache.QuantizedTensor"),
+    ("py:class", "sdm._attention.kv_cache.QuantizedTensor"),
 ]
 intersphinx_mapping = {
     "cudf": ("https://docs.rapids.ai/api/cudf/stable", None),

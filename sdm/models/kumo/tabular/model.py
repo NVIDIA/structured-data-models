@@ -15,7 +15,17 @@ from torch.nn import Identity, Linear, ModuleDict
 from torch.nn.modules import module as torch_module
 
 from sdm import Recipe, RelatedTables, Stype, TableTensor, Task, TaskLike
-from sdm.cache import Cache, KVCacheEntry, _PackedFloat8Value
+from sdm._attention.backends import (
+    AttentionBackend,
+    FlashAttention3Backend,
+    FP8AttentionBackend,
+    FP8QueryScaleAttentionBackend,
+    SageAttentionBackend,
+    TorchAttentionBackend,
+    _per_group,
+)
+from sdm._attention.kv_cache import KVCacheEntry, _PackedFloat8Value
+from sdm.cache import Cache
 from sdm.models import ECOC, Callback, ICLModel
 from sdm.models._huggingface import download_checkpoint
 from sdm.models.kumo.tabular._layer_staging import (
@@ -27,15 +37,6 @@ from sdm.models.kumo.tabular.icl import ICLBlock
 from sdm.models.kumo.tabular.recipe import default_recipe
 from sdm.models.kumo.tabular.row_embedding import RowEmbedding
 from sdm.nn.attention import SDPA
-from sdm.nn.attention_backend import (
-    AttentionBackend,
-    FlashAttention3Backend,
-    FP8AttentionBackend,
-    FP8QueryScaleAttentionBackend,
-    SageAttentionBackend,
-    TorchAttentionBackend,
-    _per_group,
-)
 from sdm.processing.execution import RecipeExecution
 from sdm.tensor.table import TableSchema
 

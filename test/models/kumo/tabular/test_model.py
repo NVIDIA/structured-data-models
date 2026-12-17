@@ -18,14 +18,10 @@ from sdm import (
     TableTensor,
     Task,
 )
-from sdm.cache import (
-    Cache,
-    Float8PerHead,
-    Float8PerHeadPacked,
-    Float8Tensor,
-    KVCacheEntry,
-    QuantizedTensor,
-)
+from sdm._attention.backends import AttentionBackend, TorchAttentionBackend
+from sdm._attention.kv_cache import Float8Tensor, KVCacheEntry, QuantizedTensor
+from sdm._attention.kv_cache_formats import Float8PerHead, Float8PerHeadPacked
+from sdm.cache import Cache
 from sdm.models import ECOC, Callback, KumoTabular
 from sdm.models.base import model as base_model
 from sdm.models.kumo.tabular import model as tabular_model
@@ -33,7 +29,6 @@ from sdm.models.kumo.tabular._layer_staging import stage_layers
 from sdm.models.kumo.tabular.block import KumoTabularTransformerBlock
 from sdm.nn import LogScale
 from sdm.nn.attention import SDPA
-from sdm.nn.attention_backend import AttentionBackend, TorchAttentionBackend
 from sdm.testing import onlyCUDA, onlyMPS
 
 
