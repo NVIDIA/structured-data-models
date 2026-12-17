@@ -128,60 +128,70 @@ class PlanarRotation(torch.nn.Module):
         Returns:
             Tensor with shape ``[..., S, H, C]``.
         """
+        return self.rotate(x, rotation, layout=self.layout)
+
+    @staticmethod
+    def rotate(
+        x: Tensor,  # [..., S, H, C]
+        rotation: tuple[Tensor, Tensor],  # [..., S, H or 1, R]
+        layout: Literal["split_half", "interleaved"] = "split_half",
+    ) -> Tensor:  # [..., S, H, C]
+        """Rotate pairs of channels of attention heads.
+
+        Args:
+            x: Tensor with shape ``[..., S, H, C]``.
+                ``S`` is the sequence length, ``H`` is the number of
+                attention heads, and ``C`` is the channels per head.
+            rotation: Cosines and sines of the rotation angles, each with
+                shape ``[..., S, H or 1, R]``, where ``2 * R <= C``.
+            layout: The channel pairing layout, as in
+                :class:`PlanarRotation`.
+
+        Returns:
+            Tensor with shape ``[..., S, H, C]``.
+        """
+        cos, sin = rotation
         if not torch.compiler.is_compiling():
-            _check_rotation(rotation, x.size())
-            if 2 * rotation[0].size(-1) > x.size(-1):
+            # Per-head rotations need the number of dimensions of the heads,
+            # so that a missing head dimension cannot broadcast over the
+            # sequence when H == S:
+            if (
+                cos.size() != sin.size()
+                or cos.dim() > x.dim()
+                or (cos.size(-2) != 1 and cos.dim() != x.dim())
+                or cos.size(-2) not in (1, x.size(-2))
+                or cos.size(-3) not in (1, x.size(-3))
+            ):
+                raise ValueError(
+                    f"Expected a rotation with shape [..., {x.size(-3)} or 1, "
+                    f"{x.size(-2)} or 1, R] for heads of shape "
+                    f"{list(x.size())} (got {list(cos.size())} and "
+                    f"{list(sin.size())})"
+                )
+            if 2 * cos.size(-1) > x.size(-1):
                 raise ValueError(
                     f"Expected at most {x.size(-1) // 2} rotated channel "
-                    f"pairs (got {rotation[0].size(-1)})"
+                    f"pairs (got {cos.size(-1)})"
                 )
-        return _rotate(x, rotation, layout=self.layout)
 
+        cos, sin = cos.to(x.dtype), sin.to(x.dtype)
+        pairs = cos.size(-1)
 
-def _rotate(
-    x: Tensor,  # [..., S, H, C]
-    rotation: tuple[Tensor, Tensor],  # [..., S, H or 1, R]
-    layout: Literal["split_half", "interleaved"],
-) -> Tensor:  # [..., S, H, C]
-    cos, sin = (t.to(x.dtype) for t in rotation)
-    pairs = cos.size(-1)
+        rotary, rest = x[..., : 2 * pairs], x[..., 2 * pairs :]
+        if layout == "interleaved":
+            x1, x2 = rotary[..., 0::2], rotary[..., 1::2]
+        else:
+            assert layout == "split_half"
+            x1, x2 = rotary.split(pairs, dim=-1)
 
-    rotary, rest = x[..., : 2 * pairs], x[..., 2 * pairs :]
-    if layout == "interleaved":
-        x1, x2 = rotary[..., 0::2], rotary[..., 1::2]
-    else:
-        assert layout == "split_half"
-        x1, x2 = rotary.split(pairs, dim=-1)
+        # Fused multiply-adds (`value=1`) in both halves, so that every rotated
+        # channel rounds alike:
+        out1 = torch.addcmul(x1 * cos, x2, sin.neg())
+        out2 = torch.addcmul(x2 * cos, x1, sin)
 
-    # Fused multiply-adds (`value=1`) in both halves, so that every rotated
-    # channel rounds alike:
-    out1 = torch.addcmul(x1 * cos, x2, sin.neg())
-    out2 = torch.addcmul(x2 * cos, x1, sin)
-
-    if layout == "interleaved":
-        rotary = torch.stack((out1, out2), dim=-1).flatten(-2)
-        if rest.size(-1) == 0:
-            return rotary
-        return torch.cat((rotary, rest), dim=-1)
-    return torch.cat((out1, out2, rest), dim=-1)
-
-
-def _check_rotation(
-    rotation: tuple[Tensor, Tensor],  # [..., S, H or 1, R]
-    size: torch.Size,  # [..., S, H, C]
-) -> None:
-    # Per-head rotations need the number of dimensions of the heads, so that a
-    # missing head dimension cannot broadcast over the sequence when H == S:
-    cos, sin = rotation
-    if (
-        cos.size() != sin.size()
-        or cos.dim() > len(size)
-        or (cos.size(-2) != 1 and cos.dim() != len(size))
-        or cos.size(-2) not in (1, size[-2])
-        or cos.size(-3) not in (1, size[-3])
-    ):
-        raise ValueError(
-            f"Expected a rotation with shape [..., {size[-3]} or 1, "
-            f"{size[-2]} or 1, R] for heads of shape {list(size)} (got "
-            f"{list(cos.size())} and {list(sin.size())})"
-        )
+        if layout == "interleaved":
+            rotary = torch.stack((out1, out2), dim=-1).flatten(-2)
+            if rest.size(-1) == 0:
+                return rotary
+            return torch.cat((rotary, rest), dim=-1)
+        return torch.cat((out1, out2, rest), dim=-1)
