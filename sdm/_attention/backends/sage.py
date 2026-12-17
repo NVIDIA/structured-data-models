@@ -27,11 +27,6 @@ class SageAttentionBackend(_QuantizedAttentionBackend):
     capability 8.9, 9.0, 12.0 or 12.1 and 32, 64, 128 or 256 channels per
     head, and declines masks, padding, causal attention, dropout and
     gradients.
-
-    Args:
-        plain_kv: How to handle unquantized keys and values. By default,
-            quantize them for this call. Use ``"torch"`` to explicitly run
-            PyTorch on plain inputs or ``"error"`` to require quantized inputs.
     """  # noqa: D205
 
     _input_format = Int8KeyFloat8Value()

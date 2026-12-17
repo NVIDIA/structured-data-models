@@ -123,8 +123,6 @@ class TabICLv2(ICLModel):
             groups left out use ``"torch"``, and unknown groups raise a
             :class:`ValueError`. A call that the backend can't run raises a
             :class:`RuntimeError`.
-            The 16-channel heads in ``"row_embedding"`` are too small for
-            ``"fp8"``, ``"fp8_query_scale"`` and ``"sage"``.
         device: The device.
     """
 

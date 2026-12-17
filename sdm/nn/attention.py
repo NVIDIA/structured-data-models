@@ -46,9 +46,7 @@ class SDPA(torch.nn.Module):
             inputs, ``"fp8"`` or ``"fp8_query_scale"`` for FP8 attention
             on keys and values quantized with one scale per head, or
             ``"sage"`` for INT8/FP8 attention on keys and values quantized as
-            ``"int8_key_fp8_value"``. The quantized backends quantize plain
-            keys and values for this call and reuse compatible quantized
-            inputs directly.
+            ``"int8_key_fp8_value"``.
     """
 
     def __init__(

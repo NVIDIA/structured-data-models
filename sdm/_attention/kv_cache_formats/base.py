@@ -50,14 +50,6 @@ class KVCacheFormat(abc.ABC):
         return list(KVCacheFormat._registry)
 
     def matches(self, key: QuantizedTensor, value: QuantizedTensor) -> bool:
-        r"""Returns whether quantized keys and values match this format.
-
-        Override this method for formats that produce quantized projections.
-
-        Args:
-            key: Quantized keys with shape ``[..., KV, H, C]``.
-            value: Quantized values with shape ``[..., KV, H, Cv]``.
-        """
         return False
 
     @abc.abstractmethod

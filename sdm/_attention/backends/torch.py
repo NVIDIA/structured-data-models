@@ -14,13 +14,7 @@ _MAX_BATCH_SIZE = 65_535
 
 @AttentionBackend.register("torch")
 class TorchAttentionBackend(AttentionBackend):
-    r"""Attention backend using PyTorch's scaled dot-product attention.
-
-    Args:
-        kv_cache_format: Optional storage format for fitted keys and values.
-            With a quantized format, both fit and predict dequantize the
-            stored projections before running PyTorch attention.
-    """
+    r"""Attention backend using PyTorch's scaled dot-product attention."""
 
     def __init__(
         self, *, kv_cache_format: KVCacheFormat | None = None

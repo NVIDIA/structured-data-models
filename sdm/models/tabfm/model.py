@@ -79,10 +79,6 @@ class TabFM(ICLModel):
             groups left out use ``"torch"``, and unknown groups raise a
             :class:`ValueError`. A call that the backend can't run raises a
             :class:`RuntimeError`.
-            ``"fp8"``, ``"fp8_query_scale"`` and ``"sage"`` quantize plain keys
-            and values for each call and reuse fitted projections directly.
-            Pass a backend with ``plain_kv="torch"`` to run PyTorch on plain
-            inputs instead.
         device: The device.
     """
 

@@ -17,8 +17,6 @@ _DTYPES = {torch.float16, torch.bfloat16, torch.float32}
 
 
 class _QuantizedAttentionBackend(AttentionBackend):
-    """Run a quantized kernel with explicit handling of plain K/V."""
-
     _input_format: KVCacheFormat
     _available: bool
 

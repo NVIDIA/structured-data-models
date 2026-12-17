@@ -14,10 +14,6 @@ class FP8QueryScaleAttentionBackend(FP8AttentionBackend):
     Reusing per-head scales from context rows keeps query quantization
     independent of how prediction rows are batched. If no fitted scales are
     available, compute them per call.
-
-    Args:
-        plain_kv: How to handle plain keys and values, as in
-            :class:`FP8AttentionBackend`. Defaults to ``"quantize"``.
     """  # noqa: D205
 
     use_query_scale = True
