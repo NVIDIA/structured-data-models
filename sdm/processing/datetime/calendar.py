@@ -178,7 +178,7 @@ def _civil_from_days(days: Tensor) -> tuple[Tensor, Tensor, Tensor]:
     day_of_era = shifted - era * 146_097
     year_of_era = (
         day_of_era
-        - day_of_era.div(1_460, rounding_mode="floor")
+        - day_of_era.div(1460, rounding_mode="floor")
         + day_of_era.div(36_524, rounding_mode="floor")
         - day_of_era.div(146_096, rounding_mode="floor")
     ).div(365, rounding_mode="floor")

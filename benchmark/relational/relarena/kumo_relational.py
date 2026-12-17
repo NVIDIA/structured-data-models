@@ -50,7 +50,7 @@ NUM_NEIGHBORS = {
 }
 
 CONTEXT_SIZE = {
-    (CLASSIFICATION, "small"): 2_000,
+    (CLASSIFICATION, "small"): 2000,
     (CLASSIFICATION, "large"): 20_000,
     (REGRESSION, "small"): 20_000,
     (REGRESSION, "large"): 20_000,
@@ -335,14 +335,14 @@ def warmup() -> None:
     )
     labels = pd.DataFrame(
         {
-            "user_id": rng.choice(users, 2_000),
-            "time": pd.date_range("2020-01-01", periods=2_000, freq="h"),
-            "target": rng.integers(0, 2, 2_000),
+            "user_id": rng.choice(users, 2000),
+            "time": pd.date_range("2020-01-01", periods=2000, freq="h"),
+            "target": rng.integers(0, 2, 2000),
         }
     )
     train, test = (
         Table(labels[rows], fkey, time_col="time")
-        for rows in (slice(1_000), slice(1_000, None))
+        for rows in (slice(1000), slice(1000, None))
     )
     KumoRelationalModel.compile = True
     with torch.random.fork_rng():  # The sampler draws from the global RNG.

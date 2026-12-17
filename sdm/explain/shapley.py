@@ -79,7 +79,8 @@ class ShapleyExplainer:
     Args:
         kwargs: Additional keyword arguments passed to
             :class:`shapiq.explainer.TabularExplainer`, *e.g.*, ``imputer``,
-            ``index`` or ``max_order``.
+            ``index`` or ``max_order``. For ``max_order > 1``, ``index``
+            defaults to ``"k-SII"``.
     """
 
     def __init__(self, **kwargs: Any) -> None:
@@ -100,6 +101,8 @@ class ShapleyExplainer:
                 "'random_state' should be supplied by "
                 "'explainer(generator=...)'"
             )
+        if kwargs.get("max_order", 1) > 1:
+            kwargs.setdefault("index", "k-SII")
         self.kwargs = kwargs
 
     def __call__(

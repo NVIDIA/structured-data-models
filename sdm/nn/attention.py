@@ -12,14 +12,15 @@ import torch.nn.functional as F
 from torch import Tensor
 from torch.nn import Linear
 
-from sdm._memory import chunk_memory_limit
-from sdm.cache import (
+from sdm._attention.backends import AttentionBackend
+from sdm._attention.backends.base import _output_dtype
+from sdm._attention.kv_cache import (
     KVCacheEntry,
     QuantizedTensor,
     _fp8_scale,
 )
+from sdm._memory import chunk_memory_limit
 from sdm.nn import QueryScaling
-from sdm.nn.attention_backend import AttentionBackend, _output_dtype
 from sdm.nn.rope import _check_rotation
 
 
@@ -158,6 +159,10 @@ class SDPA(torch.nn.Module):
             the log-sum-exp with shape ``[..., Q, Hq]`` and
             :external+torch:ref:`torch.float32 <dtype-doc>` dtype, which is
             ``-inf`` for queries without keys.
+
+        Raises:
+            RuntimeError: If the selected backend cannot run the attention
+                call with the supplied key/value formats and options.
         """
         if query.numel() == 0:
             if return_lse:
@@ -252,21 +257,11 @@ class SDPA(torch.nn.Module):
         }
         backend = self.backend
         if not backend.supports(query, key, value, **kwargs):
-            device = query.device.type
-            dtype = (
-                torch.get_autocast_dtype(device)
-                if torch.is_autocast_enabled(device)
-                else query.dtype
+            raise RuntimeError(
+                f"{type(backend).__name__} does not support this SDPA call "
+                f"with {type(key).__name__} keys and {type(value).__name__} "
+                f"values on {query.device}."
             )
-            if isinstance(key, QuantizedTensor):
-                key = key.dequantize(dtype)
-            if isinstance(value, QuantizedTensor):
-                value = value.dequantize(dtype)
-            if not backend.supports(query, key, value, **kwargs):
-                raise RuntimeError(
-                    f"{type(backend).__name__} does not support "
-                    "this SDPA call."
-                )
 
         out = backend.forward(
             query=query,
@@ -439,7 +434,7 @@ class Attention(torch.nn.Module):
                 channels.
             key_value: The key/value tensor with shape ``[..., KV, C]`` or
                 precomputed key/value projections as a
-                :class:`~sdm.cache.KVCacheEntry`.
+                :class:`~sdm._attention.kv_cache.KVCacheEntry`.
                 ``KV`` is the key/value sequence length.
                 If omitted, ``query`` is used for self-attention.
             seqused_key_value: Valid key/value lengths with shape ``[...]`` and
@@ -464,13 +459,14 @@ class Attention(torch.nn.Module):
                 alongside the attention output. ``True`` uses the backend's
                 cache format. Use ``"temporary"`` for unquantized projections
                 reused within the current call. An existing
-                :class:`~sdm.cache.KVCacheEntry` is returned as is.
+                :class:`~sdm._attention.kv_cache.KVCacheEntry`
+                is returned as is.
 
         Returns:
             Tensor with shape ``[..., Q, C]`` when ``return_key_value`` is
             ``False``.
             Otherwise, a tuple of the output tensor and a
-            :class:`~sdm.cache.KVCacheEntry`.
+            :class:`~sdm._attention.kv_cache.KVCacheEntry`.
         """
         gate = self.gate(query) if self.gate is not None else None
 
@@ -811,7 +807,7 @@ class TransformerBlock(torch.nn.Module):
                 channels.
             key_value: The key/value tensor with shape ``[..., KV, C]`` or
                 precomputed key/value projections as a
-                :class:`~sdm.cache.KVCacheEntry`.
+                :class:`~sdm._attention.kv_cache.KVCacheEntry`.
                 ``KV`` is the key/value sequence length.
                 If omitted, ``query`` is used for self-attention.
             seqused_key_value: Valid key/value lengths with shape ``[...]`` and
@@ -845,7 +841,7 @@ class TransformerBlock(torch.nn.Module):
             Tensor with shape ``[..., Q, C]`` when ``return_key_value`` is
             ``False``.
             Otherwise, a tuple of the output tensor and a
-            :class:`~sdm.cache.KVCacheEntry`.
+            :class:`~sdm._attention.kv_cache.KVCacheEntry`.
         """
         if isinstance(key_value, KVCacheEntry):
             key_rotation = None
