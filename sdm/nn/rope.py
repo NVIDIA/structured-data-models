@@ -167,7 +167,7 @@ class PlanarRotation(torch.nn.Module):
         return torch.cat((rotary, rest), dim=-1)
 
 
-class _RotarySequential(Sequential):
+class _RotationSequential(Sequential):
     def forward(
         self,
         input: Tensor,  # noqa: A002
