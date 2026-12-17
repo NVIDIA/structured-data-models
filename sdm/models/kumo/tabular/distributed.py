@@ -239,6 +239,8 @@ class ContextParallelKumoTabular(KumoTabular):
                     else batch_cache
                 )
             )
+            # Release the GPU cache before recording the next estimator.
+            del batch_cache
         self._cache = cache.freeze()
         self._prepared_inputs = prepared
 
