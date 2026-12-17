@@ -22,6 +22,12 @@ parser.add_argument("--problem-type", choices=("binary", "multiclass", "regressi
 parser.add_argument("--num-classes", type=int, default=2)
 parser.add_argument("--num-estimators", type=int, default=16)
 parser.add_argument("--estimator-batch-size", type=int, default=1)
+parser.add_argument(
+    "--offload",
+    choices=("cpu",),
+    help="Offload activations to pinned CPU memory during fit "
+    "(requires --estimator-batch-size 1).",
+)
 parser.add_argument("--warmup", type=int, default=1)
 parser.add_argument("--measurements", type=int, default=5)
 parser.add_argument("--missing", type=float, default=0.0)
@@ -112,6 +118,7 @@ def run(
             recipe=model.default_recipe(),
             num_estimators=args.num_estimators,
             estimator_batch_size=args.estimator_batch_size,
+            offload=args.offload,
             generator=torch.Generator(device).manual_seed(0),
         )
     torch.cuda.synchronize()
