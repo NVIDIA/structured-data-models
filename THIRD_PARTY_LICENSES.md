@@ -32,6 +32,16 @@ Its weights are not bundled with this project and may be downloaded only after t
 
 The [`sdm/models/chronos2/`](sdm/models/chronos2/) implementation contains code derived from [`Chronos2`](https://github.com/amazon-science/chronos-forecasting).
 
+## Chronos-3
+
+- Source: https://github.com/amazon-science/chronos-forecasting (commit `e92ce1f306e69c4a2f734057178dc33b7d11e218`)
+- License: Apache License 2.0
+- License terms: [`sdm/models/chronos3/LICENSE`](sdm/models/chronos3/LICENSE)
+- Optional pretrained weights: https://huggingface.co/amazon/chronos-3-base (revision `82143e8cca0640097599f53020829e66423e1f20`)
+- Weights license: Apache License 2.0
+
+The [`sdm/models/chronos3/`](sdm/models/chronos3/) implementation contains code derived from [`Chronos3`](https://github.com/amazon-science/chronos-forecasting).
+
 ## TimesFM 3.0
 
 - Source: https://github.com/google-research/timesfm
