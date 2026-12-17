@@ -12,6 +12,9 @@ Built-In Backends
 .. autoclass:: sdm._attention.backends.TorchAttentionBackend
     :show-inheritance:
 
+.. autoclass:: sdm._attention.backends.CuDNNAttentionBackend
+    :show-inheritance:
+
 .. autoclass:: sdm._attention.backends.FlashAttention3Backend
     :show-inheritance:
 

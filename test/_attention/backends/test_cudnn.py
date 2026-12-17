@@ -7,9 +7,9 @@ import pytest
 import torch
 from torch import Tensor
 
+from sdm._attention.backends import AttentionBackend, CuDNNAttentionBackend
 from sdm._kernels import cudnn_attention
 from sdm.nn import SDPA
-from sdm.nn.attention_backend import AttentionBackend, CuDNNAttentionBackend
 from sdm.testing import onlyCUDA
 
 
