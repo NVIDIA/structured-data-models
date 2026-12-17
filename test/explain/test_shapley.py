@@ -57,6 +57,11 @@ def test_shapley_explainer(
             atol=1e-5,
         )
 
+    pairwise = ShapleyExplainer(imputer=imputer, max_order=2)
+    values = pairwise(model, x[:1], output=output, background=x[:4], budget=4)
+    assert values[0].index == "k-SII"
+    assert values[0].max_order == 2
+
 
 @withCUDA
 @pytest.mark.parametrize("dtype", [torch.int64, torch.float32])
