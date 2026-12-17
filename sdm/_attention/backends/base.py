@@ -116,6 +116,54 @@ class AttentionBackend(abc.ABC):
         """  # noqa: D205
 
 
+def _supports_quantized(
+    query: Tensor,
+    key: Tensor | QuantizedTensor,
+    value: Tensor | QuantizedTensor,
+    *,
+    kv_cache_format: KVCacheFormat,
+    attn_mask: Tensor | None,
+    seqused_key_value: Tensor | None,
+    is_causal: bool,
+    dropout_p: float,
+) -> bool:
+    dtypes = (torch.float16, torch.bfloat16, torch.float32)
+    if isinstance(key, Tensor) and isinstance(value, Tensor):
+        if key.dtype not in dtypes or value.dtype not in dtypes:
+            return False
+        if torch.is_grad_enabled() and (
+            key.requires_grad or value.requires_grad
+        ):
+            return False
+    elif isinstance(key, QuantizedTensor) and isinstance(
+        value, QuantizedTensor
+    ):
+        if not kv_cache_format.matches(key, value):
+            return False
+        if torch.is_grad_enabled() and (
+            key.qdata.requires_grad
+            or key.scale.requires_grad
+            or value.qdata.requires_grad
+            or value.scale.requires_grad
+        ):
+            return False
+    else:
+        return False
+
+    return (
+        query.is_cuda
+        and torch.cuda.get_device_capability(query.device)
+        in {(8, 9), (9, 0), (12, 0), (12, 1)}
+        and query.dtype in dtypes
+        and key.size(-1) == value.size(-1) == query.size(-1)
+        and attn_mask is None
+        and seqused_key_value is None
+        and not is_causal
+        and dropout_p == 0.0
+        and not (torch.is_grad_enabled() and query.requires_grad)
+    )
+
+
 def _output_dtype(query: Tensor) -> torch.dtype:
     device = query.device.type
     if torch.is_autocast_enabled(device):

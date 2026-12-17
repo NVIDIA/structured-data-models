@@ -109,7 +109,6 @@ def test_fp8_attention_backend(channels: int, context: int) -> None:
             query_scale=None,
             **options,
         )
-        assert isinstance(out, Tensor)
         expected = cast(
             Tensor,
             TorchAttentionBackend().forward(

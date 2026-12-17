@@ -5,15 +5,18 @@ from typing import cast
 
 from torch import Tensor
 
-from sdm._attention.backends.base import AttentionBackend, _output_dtype
-from sdm._attention.backends.quantized import _QuantizedAttentionBackend
-from sdm._attention.kv_cache import Float8Tensor, QuantizedTensor
+from sdm._attention.backends.base import (
+    AttentionBackend,
+    _output_dtype,
+    _supports_quantized,
+)
+from sdm._attention.kv_cache import Float8Tensor, KVCacheEntry, QuantizedTensor
 from sdm._attention.kv_cache_formats import Float8PerHead
 from sdm._kernels.fp8_attention import _triton_fp8_attention, fp8_attention
 
 
 @AttentionBackend.register("fp8")
-class FP8AttentionBackend(_QuantizedAttentionBackend):
+class FP8AttentionBackend(AttentionBackend):
     r"""Attention backend with FP8 (E4M3) matrix multiplications.
 
     It reads keys and values quantized with ``Float8PerHead``. It runs on
@@ -22,18 +25,56 @@ class FP8AttentionBackend(_QuantizedAttentionBackend):
     dropout and gradients.
     """
 
-    _input_format = Float8PerHead()
-    _available = _triton_fp8_attention is not None
+    kv_cache_format = Float8PerHead()
 
-    def _forward_quantized(
+    def supports(
         self,
         query: Tensor,
-        key: QuantizedTensor,
-        value: QuantizedTensor,
+        key: Tensor | QuantizedTensor,
+        value: Tensor | QuantizedTensor,
         *,
+        attn_mask: Tensor | None,
+        seqused_key_value: Tensor | None,
+        is_causal: bool,
+        dropout_p: float,
+        scale: float | None,
+        return_lse: bool,
+    ) -> bool:
+        return (
+            not return_lse
+            and _triton_fp8_attention is not None
+            and _supports_quantized(
+                query,
+                key,
+                value,
+                kv_cache_format=FP8AttentionBackend.kv_cache_format,
+                attn_mask=attn_mask,
+                seqused_key_value=seqused_key_value,
+                is_causal=is_causal,
+                dropout_p=dropout_p,
+            )
+            and query.size(-1) in {32, 64, 128, 256}
+        )
+
+    def forward(
+        self,
+        query: Tensor,  # [B, Q, Hq, C]
+        key: Tensor | QuantizedTensor,  # [B, KV, Hkv, C]
+        value: Tensor | QuantizedTensor,  # [B, KV, Hkv, C]
+        *,
+        attn_mask: Tensor | None,
+        seqused_key_value: Tensor | None,
+        is_causal: bool,
+        dropout_p: float,
         scale: float | None,
         query_scale: Tensor | None,
-    ) -> Tensor:
+        return_lse: bool,
+    ) -> Tensor:  # [B, Q, Hq, C]
+        if isinstance(key, Tensor) and isinstance(value, Tensor):
+            entry = FP8AttentionBackend.kv_cache_format.quantize(
+                KVCacheEntry(key=key, value=value)
+            )
+            key, value = entry.key, entry.value
         key, value = cast(Float8Tensor, key), cast(Float8Tensor, value)
         out = fp8_attention(
             query=query,
