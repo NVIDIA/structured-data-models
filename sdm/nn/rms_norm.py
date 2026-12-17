@@ -5,7 +5,7 @@ import torch
 from torch import Tensor
 
 from sdm._kernels import rms_norm_cast
-from sdm.nn.rope import _rotate
+from sdm.nn.rope import PlanarRotation
 
 
 class RMSNorm(torch.nn.RMSNorm):
@@ -53,7 +53,7 @@ class RMSNorm(torch.nn.RMSNorm):
                         sin.squeeze(-2).to(x.dtype),
                     )
                 else:
-                    x = _rotate(x, rotation, layout="split_half")
+                    x = PlanarRotation.rotate(x, rotation)
             eps = (
                 self.eps
                 if self.eps is not None
@@ -61,5 +61,5 @@ class RMSNorm(torch.nn.RMSNorm):
             )
             return rms_norm_cast(x, self.weight, eps, rope=cos_sin)
         if rotation is not None:
-            x = _rotate(x, rotation, layout="split_half")
+            x = PlanarRotation.rotate(x, rotation)
         return super().forward(x)
