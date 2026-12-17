@@ -129,7 +129,12 @@ class ClipSigma(Processor):
             strict=True,
         ):
             if self.method == "asinh":
-                torch.clamp(inp, self.lower_bound, self.upper_bound, out=clipped)
+                torch.clamp(
+                    input=inp,
+                    min=self.lower_bound,
+                    max=self.upper_bound,
+                    out=clipped,
+                )
                 excess = (inp - clipped).asinh_()
                 clipped.add_(excess)
                 del excess
