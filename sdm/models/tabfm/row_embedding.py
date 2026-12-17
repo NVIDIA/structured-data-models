@@ -119,7 +119,7 @@ class RowEmbedding(torch.nn.Module):
                 TabFMTransformerBlock(
                     channels=channels,
                     num_heads=num_row_heads,
-                    rotary=PlanarRotation("interleaved"),
+                    planar_rotation=PlanarRotation("interleaved"),
                     attention_backend=attention_backend,
                     **factory_kwargs,
                 )

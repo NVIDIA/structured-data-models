@@ -91,7 +91,7 @@ class RowEmbedding(torch.nn.Module):
                 num_heads=num_heads,
                 norm_bias=norm_bias,
                 qassmax=False,
-                rotary=PlanarRotation("split_half"),
+                planar_rotation=PlanarRotation("split_half"),
                 attention_backend=attention_backend,
                 **factory_kwargs,
             )

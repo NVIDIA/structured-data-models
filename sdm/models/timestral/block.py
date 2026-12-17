@@ -62,7 +62,7 @@ class TimestralTransformerBlock(TransformerBlock):
         channels: int,
         num_heads: int,
         hidden_channels: int | None,
-        rotary: PlanarRotation | None = None,
+        planar_rotation: PlanarRotation | None = None,
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:
@@ -73,8 +73,8 @@ class TimestralTransformerBlock(TransformerBlock):
             num_query_heads=num_heads,
             query_norm=norm,
             key_value_norm=norm,
-            query_transform=rotary,
-            key_transform=rotary,
+            query_transform=planar_rotation,
+            key_transform=planar_rotation,
             gate=Sequential(
                 Linear(channels, channels, bias=False, **factory_kwargs),
                 Sigmoid(),
