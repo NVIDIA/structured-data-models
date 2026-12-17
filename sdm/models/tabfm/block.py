@@ -31,7 +31,7 @@ from sdm.nn import (
     SwiGLU,
     TransformerBlock,
 )
-from sdm.nn.rope import _RotarySequential
+from sdm.nn.rope import _RotationSequential
 
 
 class TabFMTransformerBlock(TransformerBlock):
@@ -39,7 +39,7 @@ class TabFMTransformerBlock(TransformerBlock):
         self,
         channels: int,
         num_heads: int,
-        rotary: PlanarRotation | None = None,
+        planar_rotation: PlanarRotation | None = None,
         attention_backend: str | AttentionBackend = "torch",
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
@@ -57,9 +57,9 @@ class TabFMTransformerBlock(TransformerBlock):
         key_transforms: list[torch.nn.Module] = [
             RMSNorm(channels // num_heads, eps=1e-6, **factory_kwargs),
         ]
-        if rotary is not None:
-            query_transforms = [rotary, *query_transforms]
-            key_transforms = [rotary, *key_transforms]
+        if planar_rotation is not None:
+            query_transforms = [planar_rotation, *query_transforms]
+            key_transforms = [planar_rotation, *key_transforms]
 
         norm = RMSNorm(channels, eps=1e-6, **factory_kwargs)
         super().__init__(
@@ -73,8 +73,8 @@ class TabFMTransformerBlock(TransformerBlock):
             query_norm=norm,
             key_value_norm=norm,
             post_attn_norm=RMSNorm(channels, eps=1e-6, **factory_kwargs),
-            query_transform=_RotarySequential(*query_transforms),
-            key_transform=_RotarySequential(*key_transforms),
+            query_transform=_RotationSequential(*query_transforms),
+            key_transform=_RotationSequential(*key_transforms),
             scale=1.0,
             attention_backend=attention_backend,
             **factory_kwargs,

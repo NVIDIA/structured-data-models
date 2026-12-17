@@ -45,7 +45,7 @@ class ICLBlock(torch.nn.Module):
                 hidden_channels=None
                 if (i + 1) % column_every == 0
                 else hidden_channels,
-                rotary=PlanarRotation("split_half"),
+                planar_rotation=PlanarRotation("split_half"),
                 **factory_kwargs,
             )
             for i in range(num_layers)

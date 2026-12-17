@@ -11,7 +11,7 @@ from torch.nn import Linear, Sequential
 
 from sdm.models.kumo.tabular.block import KumoTabularTransformerBlock
 from sdm.nn import LogScale, PlanarRotation, RMSNorm, RotaryEmbedding
-from sdm.nn.rope import _RotarySequential
+from sdm.nn.rope import _RotationSequential
 from sdm.testing import withCUDA
 
 
@@ -55,11 +55,11 @@ def test_transformer_block_rope(
         cast(Linear, cast(Sequential, block.mlp)[-1]).weight.normal_(std=0.02)
 
     reference = copy.deepcopy(block)
-    reference.attn.query_transform = _RotarySequential(
+    reference.attn.query_transform = _RotationSequential(
         PlanarRotation("split_half"),
         cast(RMSNorm, reference.attn.query_transform),
     )
-    reference.attn.key_transform = _RotarySequential(
+    reference.attn.key_transform = _RotationSequential(
         PlanarRotation("split_half"),
         cast(RMSNorm, reference.attn.key_transform),
     )
@@ -78,8 +78,17 @@ def test_transformer_block_rope(
                 message=".*Cannot dispatch to fused implementation.*",
                 category=UserWarning,
             )
-        kwargs = {"query_rotation": rope(17), "key_rotation": rope(13)}
-        actual = block(query=query, key_value=key_value, **kwargs)
-        expected = reference(query=query, key_value=key_value, **kwargs)
+        actual = block(
+            query=query,
+            key_value=key_value,
+            query_rotation=rope(17),
+            key_rotation=rope(13),
+        )
+        expected = reference(
+            query=query,
+            key_value=key_value,
+            query_rotation=rope(17),
+            key_rotation=rope(13),
+        )
 
     torch.testing.assert_close(actual, expected, rtol=0, atol=0)

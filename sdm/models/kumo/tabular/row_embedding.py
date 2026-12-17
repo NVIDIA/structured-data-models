@@ -233,12 +233,12 @@ class RowEmbedding(torch.nn.Module):
                 x = result
             del result
 
+            last = i == len(self.row_blocks) - 1
             if buffer is None:
                 x = torch.cat(
                     [readout_token.to(x.dtype), x.transpose(-2, -3)],
                     dim=-2,
                 )
-                last = i == len(self.row_blocks) - 1
                 x = row_block(
                     query=x[..., :K, :] if last else x,
                     key_value=x,
@@ -248,7 +248,6 @@ class RowEmbedding(torch.nn.Module):
                     batch_size_limit="auto",
                 )
             else:
-                last = i == len(self.row_blocks) - 1
                 buffer = row_block(
                     query=buffer[..., :K, :] if last else buffer,
                     key_value=buffer,
@@ -256,9 +255,7 @@ class RowEmbedding(torch.nn.Module):
                     query_rotation=readout_rotation if last else rotation,
                     key_rotation=rotation,
                     batch_size_limit="auto",
-                    out=buffer[..., :K, :]
-                    if i == len(self.row_blocks) - 1
-                    else buffer,
+                    out=buffer[..., :K, :] if last else buffer,
                 )
 
         return self.norm(buffer if buffer is not None else x).flatten(-2)

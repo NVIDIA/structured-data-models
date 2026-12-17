@@ -20,7 +20,7 @@ from sdm.nn import (
     RotaryEmbedding,
     TransformerBlock,
 )
-from sdm.nn.rope import _RotarySequential
+from sdm.nn.rope import _RotationSequential
 
 
 class SeriesPhase(torch.nn.Module):
@@ -104,11 +104,11 @@ class Chronos3TransformerBlock(TransformerBlock):
             mlp=mlp,
             query_norm=norm,
             key_value_norm=norm,
-            query_transform=_RotarySequential(
+            query_transform=_RotationSequential(
                 RMSNorm(head_channels, eps=1e-6, **factory_kwargs),
                 PlanarRotation("split_half"),
             ),
-            key_transform=_RotarySequential(
+            key_transform=_RotationSequential(
                 RMSNorm(head_channels, eps=1e-6, **factory_kwargs),
                 PlanarRotation("split_half"),
             ),

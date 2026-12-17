@@ -24,7 +24,7 @@ import torch
 from torch.nn import Linear, ReLU, Sequential
 
 from sdm.nn import PlanarRotation, RMSNorm, SoftplusScale, TransformerBlock
-from sdm.nn.rope import _RotarySequential
+from sdm.nn.rope import _RotationSequential
 
 
 class TimesFM3TransformerBlock(TransformerBlock):
@@ -33,7 +33,7 @@ class TimesFM3TransformerBlock(TransformerBlock):
         channels: int,
         num_heads: int,
         mlp: torch.nn.Module | None,
-        rotary: PlanarRotation | None = None,
+        planar_rotation: PlanarRotation | None = None,
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:
@@ -50,9 +50,9 @@ class TimesFM3TransformerBlock(TransformerBlock):
         key_transforms: list[torch.nn.Module] = [
             RMSNorm(channels // num_heads, **factory_kwargs)
         ]
-        if rotary is not None:
-            query_transforms = [rotary, *query_transforms]
-            key_transforms = [rotary, *key_transforms]
+        if planar_rotation is not None:
+            query_transforms = [planar_rotation, *query_transforms]
+            key_transforms = [planar_rotation, *key_transforms]
 
         norm = RMSNorm(channels, **factory_kwargs)
         super().__init__(
@@ -62,8 +62,8 @@ class TimesFM3TransformerBlock(TransformerBlock):
             query_norm=norm,
             key_value_norm=norm,
             post_attn_norm=RMSNorm(channels, **factory_kwargs),
-            query_transform=_RotarySequential(*query_transforms),
-            key_transform=_RotarySequential(*key_transforms),
+            query_transform=_RotationSequential(*query_transforms),
+            key_transform=_RotationSequential(*key_transforms),
             scale=1.0,
             bias=False,
             **factory_kwargs,
