@@ -60,6 +60,7 @@ from sdm.processing.output import (
     Softmax,
     SortQuantiles,
     ClipNonnegative,
+    RoundIntegers,
 )
 from sdm.processing.recipe import Recipe
 
@@ -115,5 +116,6 @@ __all__ = [
     "Softmax",
     "SortQuantiles",
     "ClipNonnegative",
+    "RoundIntegers",
     "Recipe",
 ]
