@@ -11,15 +11,6 @@ from sdm.nn.rope import _rotate
 class RMSNorm(torch.nn.RMSNorm):
     """A :class:`torch.nn.RMSNorm` that dispatches to an efficient kernel."""
 
-    @staticmethod
-    def casts_to_autocast(x: Tensor) -> bool:
-        """Whether normalizing ``x`` may return the autocast dtype."""
-        return (
-            x.is_cuda
-            and torch.is_autocast_enabled("cuda")
-            and not torch.is_grad_enabled()
-        )
-
     def forward(
         self,
         x: Tensor,
@@ -36,7 +27,9 @@ class RMSNorm(torch.nn.RMSNorm):
                 :class:`~sdm.nn.PlanarRotation`.
         """
         if (
-            self.casts_to_autocast(x)
+            x.is_cuda
+            and torch.is_autocast_enabled("cuda")
+            and not torch.is_grad_enabled()
             and x.dtype in {torch.float16, torch.bfloat16, torch.float32}
             and x.shape[-1:] == self.normalized_shape
             and (
