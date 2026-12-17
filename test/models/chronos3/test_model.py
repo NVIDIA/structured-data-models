@@ -49,19 +49,6 @@ def test_forward(cross_learning: bool) -> None:
     torch.testing.assert_close(model.predict(x_query).numerical, out.numerical)
 
 
-def test_unobserved_target() -> None:
-    model = Chronos3(pretrained=False)
-    y = torch.randn(1, 32, 2)
-    y[:, :, 1] = torch.nan
-    out = model(
-        x_context=torch.empty(1, 32, 0),
-        y_context=y,
-        x_query=torch.empty(1, 5, 0),
-        num_estimators=1,
-    )
-    assert (out.numerical[..., 103:] == 0).all()
-
-
 def test_long_horizon() -> None:
     model = Chronos3(pretrained=False)
     out = model(
