@@ -16,6 +16,7 @@ from torch import Tensor
 from torch.nn import ModuleDict
 
 from sdm import Recipe, RelatedTables, Stype, TableTensor, Task, TaskLike
+from sdm._attention.backends import AttentionBackend, _per_group
 from sdm.cache import Cache
 from sdm.models import ICLModel
 from sdm.models._huggingface import download_checkpoint
@@ -23,7 +24,6 @@ from sdm.models.tabiclv2.ckpt import remap_ckpt
 from sdm.models.tabiclv2.icl import ICLBlock
 from sdm.models.tabiclv2.recipe import default_recipe
 from sdm.models.tabiclv2.row_embedding import RowEmbedding
-from sdm.nn.attention_backend import AttentionBackend, _per_group
 
 
 class TabICLv2(ICLModel):

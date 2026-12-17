@@ -30,12 +30,13 @@ from torch.nn import (
     Sequential,
 )
 
-from sdm.cache import Cache, KVCacheEntry
+from sdm._attention.backends import AttentionBackend
+from sdm._attention.kv_cache import KVCacheEntry
+from sdm.cache import Cache
 from sdm.models._token_buffer import TokenBuffer, run_column_layers
 from sdm.models.tabfm.block import TabFMTransformerBlock
 from sdm.models.tabfm.cell_embedding import CellEmbedding
 from sdm.nn import InducedTransformerBlock, RMSNorm, RotaryEmbedding
-from sdm.nn.attention_backend import AttentionBackend
 
 
 class RowEmbedding(torch.nn.Module):

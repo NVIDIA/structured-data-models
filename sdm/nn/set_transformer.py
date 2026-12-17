@@ -11,7 +11,7 @@ import torch
 from torch import Tensor
 from torch.nn import Parameter
 
-from sdm.cache import KVCacheEntry
+from sdm._attention.kv_cache import KVCacheEntry
 from sdm.nn import TransformerBlock
 from sdm.nn.attention import _call_with_out
 
@@ -135,7 +135,7 @@ class InducedTransformerBlock(torch.nn.Module):
                 channels.
             key_value: The key/value tensor with shape ``[..., KV, C]`` or
                 precomputed key/value projections as a
-                :class:`~sdm.cache.KVCacheEntry`.
+                :class:`~sdm._attention.kv_cache.KVCacheEntry`.
                 ``KV`` is the key/value sequence length.
                 If omitted, ``query`` is used for induced self-attention.
             seqused_key_value: Valid key/value lengths with shape ``[...]`` and
@@ -154,7 +154,7 @@ class InducedTransformerBlock(torch.nn.Module):
         Returns:
             Tensor with shape ``[..., Q, C]`` when ``return_key_value`` is
             ``False``. Otherwise, a tuple of the output tensor and a
-            :class:`~sdm.cache.KVCacheEntry`.
+            :class:`~sdm._attention.kv_cache.KVCacheEntry`.
         """
         if not isinstance(key_value, KVCacheEntry):
             if key_value is None:

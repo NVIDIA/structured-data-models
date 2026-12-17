@@ -4,8 +4,8 @@
 """When and how the tabular benchmarks run 8-bit attention."""
 
 import sdm
+from sdm._attention.backends import AttentionBackend
 from sdm.nn import SDPA
-from sdm.nn.attention_backend import AttentionBackend
 
 MIN_CONTEXT_ROWS = 4096
 
