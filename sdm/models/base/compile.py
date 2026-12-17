@@ -12,6 +12,9 @@ from torch import Tensor
 
 from sdm.cache import Cache
 
+# The dimensions of a table, `[E, R, D]`, counted from its last one.
+_DYNAMIC_DIMS = (-3, -2, -1)
+
 
 def _compile_kwargs(**kwargs: Any) -> dict[str, Any]:
     kwargs = {"dynamic": False, "isolate_recompiles": True} | kwargs
@@ -76,6 +79,6 @@ def _call_compiled_model(
         torch._dynamo.maybe_mark_dynamic(y, 0)
     if cache is not None:
         # Cache entries also have fixed axes, such as heads and channels.
-        cache._mark_dynamic((-3, -2, -1))
+        cache._mark_dynamic(_DYNAMIC_DIMS)
     out = model(x=x, y=y, cache=cache, **(kwargs | columns))
     return out.reshape(*batch, *out.size()[-2:])[..., :rows, :]
