@@ -60,7 +60,7 @@ class RotaryEmbedding(torch.nn.Module):
     def forward(
         self,
         pos: Tensor | int,  # [..., S]
-    ) -> tuple[Tensor, Tensor]:  # [..., S, 1, R]
+    ) -> tuple[Tensor, Tensor]:  # [..., S, 1, P]
         """The forward pass.
 
         Args:
@@ -69,12 +69,12 @@ class RotaryEmbedding(torch.nn.Module):
 
         Returns:
             Cosines and sines of the rotation angles, each with shape
-            ``[..., S, 1, R]``, where ``R = channels // 2``.
+            ``[..., S, 1, P]``, where ``P = channels // 2``.
         """
         if isinstance(pos, int):
             pos = torch.arange(pos, device=self.inv_freq.device)
-        freq = pos.float().unsqueeze(-1) * self.inv_freq  # [..., S, R]
-        freq = freq.unsqueeze(-2)  # [..., S, 1, R]
+        freq = pos.float().unsqueeze(-1) * self.inv_freq  # [..., S, P]
+        freq = freq.unsqueeze(-2)  # [..., S, 1, P]
         return freq.cos(), freq.sin()
 
 
@@ -84,8 +84,8 @@ class PlanarRotation(torch.nn.Module):
     :class:`~sdm.nn.Attention` with rotary embeddings.
 
     The rotation is given by the cosines and sines of its angles, *e.g.*,
-    from :class:`RotaryEmbedding`. It rotates the leading ``2 * R`` channels
-    of each head, where ``R`` is the number of angles, and passes the
+    from :class:`RotaryEmbedding`. It rotates the leading ``2 * P`` channels
+    of each head, where ``P`` is the number of angles, and passes the
     remaining channels through.
 
     Args:
@@ -104,7 +104,7 @@ class PlanarRotation(torch.nn.Module):
     def forward(
         self,
         x: Tensor,  # [..., S, H, C]
-        rotation: tuple[Tensor, Tensor],  # [..., S, H or 1, R]
+        rotation: tuple[Tensor, Tensor],  # [..., S, H or 1, P]
     ) -> Tensor:  # [..., S, H, C]
         """The forward pass.
 
@@ -113,7 +113,8 @@ class PlanarRotation(torch.nn.Module):
                 ``S`` is the sequence length, ``H`` is the number of
                 attention heads, and ``C`` is the channels per head.
             rotation: Cosines and sines of the rotation angles, each with
-                shape ``[..., S, H or 1, R]``, where ``2 * R <= C``.
+                shape ``[..., S, H or 1, P]``, where ``2 * P <= C``.
+                Per-head rotations have all dimensions of ``x``.
 
         Returns:
             Tensor with shape ``[..., S, H, C]``.
@@ -123,7 +124,7 @@ class PlanarRotation(torch.nn.Module):
     @staticmethod
     def rotate(
         x: Tensor,  # [..., S, H, C]
-        rotation: tuple[Tensor, Tensor],  # [..., S, H or 1, R]
+        rotation: tuple[Tensor, Tensor],  # [..., S, H or 1, P]
         layout: Literal["split_half", "interleaved"] = "split_half",
     ) -> Tensor:  # [..., S, H, C]
         """Rotate pairs of channels of attention heads.
@@ -133,7 +134,8 @@ class PlanarRotation(torch.nn.Module):
                 ``S`` is the sequence length, ``H`` is the number of
                 attention heads, and ``C`` is the channels per head.
             rotation: Cosines and sines of the rotation angles, each with
-                shape ``[..., S, H or 1, R]``, where ``2 * R <= C``.
+                shape ``[..., S, H or 1, P]``, where ``2 * P <= C``.
+                Per-head rotations have all dimensions of ``x``.
             layout: The channel pairing layout, as in
                 :class:`PlanarRotation`.
 
@@ -141,7 +143,7 @@ class PlanarRotation(torch.nn.Module):
             Tensor with shape ``[..., S, H, C]``.
         """
         cos, sin = rotation
-        # A per-head rotation without all dimensions of `x` would broadcast
+        # Without all dimensions of `x`, a per-head rotation could broadcast
         # its sequence axis over the heads:
         if (
             not torch.compiler.is_compiling()
@@ -177,7 +179,7 @@ class PlanarRotation(torch.nn.Module):
         return torch.cat((rotary, rest), dim=-1)
 
 
-class _RotarySequential(Sequential):
+class _RotationSequential(Sequential):
     def forward(
         self,
         input: Tensor,  # noqa: A002
@@ -185,8 +187,9 @@ class _RotarySequential(Sequential):
     ) -> Tensor:
         x = input
         for module in self:
-            if not isinstance(module, PlanarRotation):
-                x = module(x)
-            elif rotation is not None:
+            if isinstance(module, PlanarRotation):
+                assert rotation is not None
                 x = module(x, rotation=rotation)
+            else:
+                x = module(x)
         return x
