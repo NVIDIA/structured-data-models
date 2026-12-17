@@ -26,7 +26,7 @@ pip install . fev==0.10.0
   python -m benchmark.timeseries.fev_bench.main --model chronos3
   ```
 
-  `Chronos3` follows official evaluation with cross-learning across batches of up to 128 series, symmetric averaging over two estimators except for targets floored at zero, clipping of nonnegative targets, rounding of integer targets, and contexts truncated to 32,768 time steps. Unlike the official evaluation, context upsampling and trend differencing are not applied, and `torch.compile` is not used. As in the official evaluation, on CUDA we use `float16`.
+  `Chronos3` follows official evaluation with cross-learning across batches of up to 128 series, symmetric averaging over two estimators except for targets floored at zero, clipping of nonnegative targets, rounding of integer targets, zero forecasts for targets without observations, and contexts truncated to 32,768 time steps. Unlike the official evaluation, context upsampling and trend differencing are not applied, and `torch.compile` is not used. As in the official evaluation, on CUDA we use `float16`.
 
 - **`TimesFM3`**:
 

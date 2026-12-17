@@ -22,6 +22,9 @@ class ModelConfig:
     # Run one estimator if all targets have context minimum zero, as upstream
     # Chronos-3 skips its sign-flipped forecast then:
     single_estimator_at_zero_minimum: bool = False
+    # Forecast zero for targets without finite context values, as upstream
+    # Chronos-3 does by default:
+    zero_unobserved: bool = False
 
     def num_estimators_for(self, y: torch.Tensor) -> int:  # [..., R, Y]
         if self.single_estimator_at_zero_minimum:
@@ -52,6 +55,7 @@ MODEL_CONFIGS = {
         cross_learning=True,
         max_batch_series=128,
         single_estimator_at_zero_minimum=True,
+        zero_unobserved=True,
     ),
     "timesfm3": ModelConfig(
         name="TimesFM3",

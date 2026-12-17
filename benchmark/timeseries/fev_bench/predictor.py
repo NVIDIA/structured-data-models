@@ -162,6 +162,11 @@ class SDMPredictor(fev.ForecastingModel):
                         preds.append(pred)
 
                     pred = torch.cat(preds, dim=-2)[..., : y.size(-1), :]
+                    if self.config.zero_unobserved:
+                        unobserved = ~y.isfinite().any(dim=-2)  # [B, C]
+                        pred = pred.masked_fill(
+                            unobserved[:, None, :, None], 0
+                        )
                     pred = pred.cpu().numpy()  # [B, R, C, Q]
                     levels = out.numerical_columns[: pred.shape[-1]]
                     levels = [
