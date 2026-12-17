@@ -32,8 +32,8 @@ def _compile_kwargs(**kwargs: Any) -> dict[str, Any]:
 def _call_compiled_model(
     model: torch.nn.Module,
     x: Tensor,  # [..., R, C]
-    y: Tensor,  # [..., 0]
-    cache: Cache,
+    y: Tensor,  # [..., R_context]
+    cache: Cache | None = None,
     **kwargs: Any,
 ) -> Tensor:  # [..., R, *]
     # Compiled code assumes sizes of zero and one: a query without rows runs
@@ -63,7 +63,8 @@ def _call_compiled_model(
 
         x, y = flatten(x), flatten(y)
         columns = {key: flatten(value) for key, value in columns.items()}
-        cache = cache._apply_tensor(flatten)
+        if cache is not None:
+            cache = cache._apply_tensor(flatten)
 
     # Compiled code guards strides and dispatch keys: ECOC expands the query
     # of a single estimator with zero strides, and fitted tensors per column
@@ -76,7 +77,8 @@ def _call_compiled_model(
         torch._dynamo.maybe_mark_dynamic(tensor, list(range(tensor.ndim)))
     if y.ndim == 2:
         torch._dynamo.maybe_mark_dynamic(y, 0)
-    # Cache entries also have fixed axes, such as heads and channels.
-    cache._mark_dynamic((-3, -2, -1))
+    if cache is not None:
+        # Cache entries also have fixed axes, such as heads and channels.
+        cache._mark_dynamic((-3, -2, -1))
     out = model(x=x, y=y, cache=cache, **(kwargs | columns))
     return out.reshape(*batch, *out.size()[-2:])[..., :rows, :]
