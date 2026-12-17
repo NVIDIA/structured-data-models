@@ -22,6 +22,9 @@ class ShuffleCategories(EnsembleProcessor):
     are supported; use :class:`~sdm.processing.StypeDispatch` to apply this
     processor to the categorical block of a mixed table.
 
+    An explicit generator controls the sampling device. Fitted random state
+    is stored on the input table device.
+
     Args:
         method: Permutation strategy. ``"random"`` remaps codes
             with an independent permutation. ``"shift"`` uses a cyclic
@@ -55,7 +58,9 @@ class ShuffleCategories(EnsembleProcessor):
         unused_offsets: dict[tuple[str, int], Tensor],
         generator: torch.Generator | None = None,
     ) -> list[Tensor]:
-        device = table.categorical.device
+        device = (
+            table.categorical.device if generator is None else generator.device
+        )
         permutations: list[Tensor] = []
         for column_index, category in enumerate(table.categorical.categories):
             n_classes = category.numel()
@@ -112,7 +117,12 @@ class ShuffleCategories(EnsembleProcessor):
             if permutation_id is None:
                 permutation_id = len(permutations_by_id)
                 permutation_id_by_key[key] = permutation_id
-                permutations_by_id.append(permutations)
+                permutations_by_id.append(
+                    [
+                        permutation.to(ensemble_table[member_id].device)
+                        for permutation in permutations
+                    ]
+                )
             permutation_ids.append(permutation_id)
 
         self._permutations = BufferList(
