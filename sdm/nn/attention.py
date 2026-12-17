@@ -437,9 +437,9 @@ class Attention(torch.nn.Module):
                 For boolean masks, entries set to ``True`` participate in
                 attention. Floating-point masks act as additive bias.
             query_rotation: Query rotation cosines and sines, each with shape
-                ``[..., Q, Hq or 1, R]``, passed to ``query_transform``.
+                ``[..., Q, Hq or 1, P]``, passed to ``query_transform``.
             key_rotation: Key rotation cosines and sines, each with shape
-                ``[..., KV, Hkv or 1, R]``, passed to ``key_transform``.
+                ``[..., KV, Hkv or 1, P]``, passed to ``key_transform``.
             is_causal: Apply an upper-left causal attention mask.
             return_key_value: Whether to return the key and value projections
                 alongside the attention output. ``True`` uses the backend's
@@ -794,9 +794,9 @@ class TransformerBlock(torch.nn.Module):
                 For boolean masks, entries set to ``True`` participate in
                 attention. Floating-point masks act as additive bias.
             query_rotation: Query rotation cosines and sines, each with shape
-                ``[..., Q, Hq or 1, R]``, passed to ``query_transform``.
+                ``[..., Q, Hq or 1, P]``, passed to ``query_transform``.
             key_rotation: Key rotation cosines and sines, each with shape
-                ``[..., KV, Hkv or 1, R]``, passed to ``key_transform``.
+                ``[..., KV, Hkv or 1, P]``, passed to ``key_transform``.
             is_causal: Apply an upper-left causal attention mask.
             return_key_value: Whether to return the computed key and value
                 projections alongside the block output. ``True`` uses the
@@ -896,7 +896,7 @@ class TransformerBlock(torch.nn.Module):
                 out=out,
             )
 
-        # A per-head rotation without all dimensions of the heads would
+        # Without all dimensions of the heads, a per-head rotation could
         # broadcast its sequence axis over the heads:
         for rotation, source in (
             (query_rotation, query),

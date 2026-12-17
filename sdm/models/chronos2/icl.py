@@ -40,7 +40,7 @@ class ICLBlock(torch.nn.Module):
                 channels=channels,
                 num_heads=num_heads,
                 mlp=None,
-                rotary=PlanarRotation("split_half"),
+                planar_rotation=PlanarRotation("split_half"),
                 **factory_kwargs,
             )
             for _ in range(num_layers)
