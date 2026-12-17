@@ -216,7 +216,6 @@ class KumoTabular(ICLModel):
                 key.replace(".sdpa.query_scaling.", ".query_scaling."): value
                 for key, value in ckpt.items()
             }
-            # Row blocks share one rotary embedding:
             for key in [key for key in ckpt if key.endswith(".0.inv_freq")]:
                 prefix = key.split("row_blocks.")[0]
                 ckpt[f"{prefix}rope.inv_freq"] = ckpt.pop(key)

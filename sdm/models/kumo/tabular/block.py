@@ -33,8 +33,6 @@ class KumoTabularTransformerBlock(TransformerBlock):
         torch.nn.init.zeros_(cast(Linear, mlp[-1]).weight)
         torch.nn.init.zeros_(cast(Linear, mlp[-1]).bias)
 
-        # Query and key heads are rotated, if given a rotation, and then
-        # normalized; `RMSNorm` fuses both:
         super().__init__(
             channels=channels,
             num_query_heads=num_heads,
