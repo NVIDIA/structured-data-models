@@ -6,18 +6,17 @@ from typing import cast
 import pytest
 import torch
 
-from sdm.cache import (
-    Cache,
-    Float8PerHead,
+from sdm._attention.backends import TorchAttentionBackend
+from sdm._attention.kv_cache import (
     Float8Tensor,
-    Int8KeyFloat8Value,
     Int8Tensor,
     KVCacheEntry,
     QuantizedTensor,
 )
+from sdm._attention.kv_cache_formats import Int8KeyFloat8Value
+from sdm.cache import Cache
 from sdm.models.kumo.tabular.icl import ICLBlock
-from sdm.nn.attention_backend import TorchAttentionBackend
-from sdm.testing import withCUDA
+from sdm.testing import onlyCUDA, withCUDA
 
 
 @withCUDA
@@ -92,39 +91,34 @@ def test_icl_block(
     torch.testing.assert_close(replayed, out, atol=1e-4, rtol=1e-4)
 
 
-@pytest.mark.parametrize("train_size", [None, [3, 5]])
-def test_icl_block_fp8_query_scales(train_size: list[int] | None) -> None:
-    backend = TorchAttentionBackend()
-    backend.kv_cache_format = Float8PerHead()
-    backend.use_query_scale = True
+@onlyCUDA
+def test_icl_block_fp8_query_scales() -> None:
+    pytest.importorskip("triton")
+    capability = torch.cuda.get_device_capability()
+    if capability not in {(8, 9), (9, 0), (12, 0), (12, 1)}:
+        pytest.skip("FP8 attention does not support this GPU")
     blocks = [
         ICLBlock(
             num_classes=3,
             out_channels=4,
-            channels=8,
+            channels=64,
             num_layers=num_layers,
             num_heads=2,
             num_key_value_heads_for_query=1,
-            attention_backend=backend,
+            attention_backend="fp8_query_scale",
+            device="cuda",
         )
         for num_layers in (2, 3)
     ]
     for parameter in blocks[0].parameters():
         torch.nn.init.normal_(parameter, std=0.1)
     blocks[1].load_state_dict(blocks[0].state_dict(), strict=False)
-    x = torch.randn(2, 8, 8)
-    y = torch.randint(3, (2, 8))
+    x = torch.randn(2, 8, 64, device="cuda")
+    y = torch.randint(3, (2, 8), device="cuda")
     caches = [Cache() for _ in blocks]
     with torch.no_grad():
         for block, cache in zip(blocks, caches, strict=True):
-            block(
-                x.clone(),
-                y,
-                cache=cache,
-                train_size=None
-                if train_size is None
-                else torch.tensor(train_size, dtype=torch.int32),
-            )
+            block(x.clone(), y, cache=cache)
 
     # The last layer stores the scale it stores as a middle layer.
     assert len(caches[0]) == 2

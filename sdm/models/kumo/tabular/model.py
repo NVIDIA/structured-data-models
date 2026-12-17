@@ -14,13 +14,13 @@ from torch import Tensor
 from torch.nn import Identity, Linear, ModuleDict
 
 from sdm import Recipe, RelatedTables, Stype, TableTensor, Task, TaskLike
+from sdm._attention.backends import AttentionBackend, _per_group
 from sdm.cache import Cache
 from sdm.models import ECOC, ICLModel
 from sdm.models._huggingface import download_checkpoint
 from sdm.models.kumo.tabular.icl import ICLBlock
 from sdm.models.kumo.tabular.recipe import default_recipe
 from sdm.models.kumo.tabular.row_embedding import RowEmbedding
-from sdm.nn.attention_backend import AttentionBackend, _per_group
 
 MODEL_KWARGS: dict[str, dict[str, Any]] = {
     "small": {
