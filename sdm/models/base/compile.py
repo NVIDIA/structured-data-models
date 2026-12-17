@@ -72,13 +72,11 @@ def _call_compiled_model(
     x = x.contiguous()
     columns = {key: value.clone() for key, value in columns.items()}
 
-    # All query and column axes vary. Empty targets vary only by estimator.
     for tensor in (x, *columns.values()):
         torch._dynamo.maybe_mark_dynamic(tensor, list(range(tensor.ndim)))
     if y.ndim == 2:
         torch._dynamo.maybe_mark_dynamic(y, 0)
     if cache is not None:
-        # Cache entries also have fixed axes, such as heads and channels.
         cache._mark_dynamic(_DYNAMIC_DIMS)
     out = model(x=x, y=y, cache=cache, **(kwargs | columns))
     return out.reshape(*batch, *out.size()[-2:])[..., :rows, :]
