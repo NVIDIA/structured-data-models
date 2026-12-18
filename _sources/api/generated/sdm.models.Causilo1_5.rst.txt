@@ -1,0 +1,156 @@
+﻿Causilo1\_5
+===========
+
+.. currentmodule:: sdm.models
+
+
+
+.. list-table::
+   :header-rows: 1
+
+   * - Release Date
+     - Parameter Count
+     - Code License
+     - Weights License
+   * - 2026-11-25
+     - 275.04M-277.05M
+     - `Apache-2.0 <https://github.com/nums-ai/causilo/blob/9507adc1a700b8f39a80355f7e18be3eb232b85c/LICENSE>`__
+     - `Nums AI Model License <https://huggingface.co/nums-ai/causilo-1.5/blob/4ca2275bae85014a19422e8c18fcf8f24c5c14e1/LICENSE>`__
+
+.. autoclass:: Causilo1_5
+   :members:
+   :show-inheritance:
+   :exclude-members: supported_feature_stypes, supported_target_stypes, supported_tasks, supports_multi_target, supports_context_only_columns, supports_related_tables, default_recipe, paper, source, release_date, parameter_count, code_license, weights_license, metadata
+
+Capabilities
+------------
+
+.. list-table::
+
+   * - **Supported Input Semantic Types**
+     - ``numerical``
+
+   * - **Supported Target Semantic Types**
+     - ``categorical``, ``numerical``
+
+
+   * - **Supported Prediction Tasks**
+     - ``classification``, ``regression``
+
+
+   * - **Multi-Target Support**
+     - ❌
+
+
+   * - **Context-only Column Support**
+     - ❌
+
+
+   * - **Related Table Support**
+     - ❌
+
+
+
+Model Details
+-------------
+
+.. list-table::
+
+
+   * - **Classification Output**
+     - Class probabilities; ECOC for more than 10 classes
+
+   * - **Regression Output**
+     - 999 quantiles named ``"q001"`` through ``"q999"``
+
+   * - **Missing Values**
+     - Handled natively
+
+   * - **Pretraining Scope**
+     - Unknown
+
+
+
+Default Recipe
+--------------
+
+
+Return the default processing recipe for this model.
+
+.. code-block:: python
+
+   Recipe(
+     features=Sequential(
+       StypeDispatch(
+         categorical=Sequential(
+           AlignCategories(sort_by='value'),
+           AddCategoryCounts(min_cardinality=50),
+           ToNumerical(),
+         ),
+       ),
+       Cast(torch.float64),
+       DropConstantColumns(),
+       Choice(
+         Standardize(eps=1e-06),
+         Sequential(
+           Standardize(eps=1e-06),
+           RobustScale(quantile_range=(25.0, 75.0)),
+           Clip(-3.0, 3.0, method='saturate'),
+         ),
+         Sequential(
+           Standardize(eps=1e-06),
+           RobustScale(quantile_range=(25.0, 75.0)),
+           Clip(-3.0, 3.0, method='saturate'),
+         ),
+         Standardize(eps=1e-06),
+         Standardize(eps=1e-06),
+         Standardize(eps=1e-06),
+         Sequential(
+           RankGaussian(max_knots=None),
+           Standardize(),
+         ),
+         Sequential(
+           RankGaussian(max_knots=None),
+           Standardize(),
+         ),
+         method='round_robin',
+       ),
+       ClipSigma(threshold=4.0, method='asinh'),
+       Cast(torch.float32),
+       Choice(
+         Identity(),
+         FlipSign(probability=0.5),
+         FlipSign(probability=0.5),
+         FlipSign(probability=0.5),
+         FlipSign(probability=0.5),
+         FlipSign(probability=0.5),
+         FlipSign(probability=0.5),
+         FlipSign(probability=0.5),
+         method='round_robin',
+       ),
+     ),
+     target=StypeDispatch(
+       numerical=Sequential(
+         Standardize(),
+         Choice(
+           Identity(),
+           FlipSign(probability=1.0),
+           method='round_robin',
+         ),
+       ),
+       categorical=Sequential(
+         AlignCategories(sort_by='value'),
+         ShuffleCategories(method='shift'),
+       ),
+     ),
+     output=TaskDispatch(
+       classification=Sequential(
+         AverageEstimators(),
+         Softmax(),
+       ),
+       regression=Sequential(
+         SortQuantiles(),
+         AverageEstimators(trim_fraction=0.25),
+       ),
+     ),
+   )
