@@ -106,7 +106,7 @@ class SDMPredictor(Predictor):
                             size=(x.size(0), self.prediction_length),
                             device=self.device,
                         ),
-                        num_estimators=self.config.num_estimators,
+                        num_estimators=self.config.num_estimators_for(y_i),
                         cross_learning=self.config.cross_learning,
                     )
                 pred = out.numerical
