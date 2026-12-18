@@ -31,27 +31,14 @@ class Causilo1_5(ICLModel):
     r"""The tabular foundation model from the `"Causilo 1.5 Technical Report"
     <https://arxiv.org/abs/2612.08668>`__ paper.
 
-    Causilo 1.5 predicts targets for query rows from labeled context rows.
-    The encoder embeds each cell using its value and its rank among the
-    context values in the same column. It adds label embeddings to context
-    rows, then alternates two attention steps:
-
-    * **Column-wise:** For each column, learned inducing tokens summarize
-      the context cells. Cells in both context and query rows attend to
-      that summary.
-    * **Row-wise:** Within each row, learned readout tokens gather information
-      from the cells. In intermediate layers the cells then attend to those
-      tokens. The last layer updates only the readout tokens and concatenates
-      them into a fixed-size row embedding.
-
-    An in-context learning transformer lets the query rows attend to the
-    labeled context rows. It returns class probabilities for classification
-    or 999 quantiles for regression.
-
-    Ported from `Causilo v1.5.1 (9507adc) <https://github.com/nums-ai/causilo/
-    tree/9507adc1a700b8f39a80355f7e18be3eb232b85c>`__, with weights from
-    `nums-ai/causilo-1.5 (4ca2275) <https://huggingface.co/nums-ai/causilo-1.5/
-    tree/4ca2275bae85014a19422e8c18fcf8f24c5c14e1>`__.
+    :class:`Causilo1_5` embeds each cell from Fourier features of its value
+    and of its rank among the column's context values, plus a learned
+    missing-value embedding. Eight pairs of column and row layers follow:
+    column layers attend across rows through induced set attention over the
+    context rows, and row layers gather each row's cells into learnable readout
+    tokens and broadcast them back. A dataset-wise in-context learning
+    transformer then predicts each query row from the labeled context rows,
+    giving logits for up to 10 classes or 999 regression quantiles.
 
     .. note::
         :class:`Causilo1_5` model weights are distributed under the
