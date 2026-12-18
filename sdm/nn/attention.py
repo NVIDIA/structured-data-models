@@ -17,7 +17,7 @@ from sdm.cache import (
     QuantizedTensor,
     _fp8_scale,
 )
-from sdm.nn import QueryScaling
+from sdm.nn import QueryScaling, RMSNorm
 from sdm.nn.attention_backend import AttentionBackend
 
 
@@ -943,7 +943,8 @@ class TransformerBlock(torch.nn.Module):
             not torch.compiler.is_compiling()
             and not torch.is_grad_enabled()
             and isinstance(key_value, Tensor)
-            and self.query_norm is not None
+            and isinstance(self.query_norm, (torch.nn.LayerNorm, RMSNorm))
+            and self.query_norm.normalized_shape == (query.size(-1),)
             and self.query_norm is self.key_value_norm
             and query.device == key_value.device
             and query.dtype == key_value.dtype
