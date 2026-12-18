@@ -3,6 +3,7 @@
 
 """Attention modules for structured tensor models."""
 
+import itertools
 import math
 from typing import Any, Literal, overload
 
@@ -11,12 +12,14 @@ import torch.nn.functional as F
 from torch import Tensor
 from torch.nn import Linear
 
-from sdm._memory import chunk_memory_limit
-from sdm.cache import (
+from sdm._attention.backends import AttentionBackend
+from sdm._attention.backends.base import _output_dtype
+from sdm._attention.kv_cache import (
     KVCacheEntry,
     QuantizedTensor,
     _fp8_scale,
 )
+from sdm._memory import chunk_memory_limit
 from sdm.nn import QueryScaling, RMSNorm
 from sdm.nn.attention_backend import AttentionBackend
 
@@ -156,6 +159,10 @@ class SDPA(torch.nn.Module):
             the log-sum-exp with shape ``[..., Q, Hq]`` and
             :external+torch:ref:`torch.float32 <dtype-doc>` dtype, which is
             ``-inf`` for queries without keys.
+
+        Raises:
+            RuntimeError: If the selected backend cannot run the attention
+                call with the supplied key/value formats and options.
         """
         if query.numel() == 0:
             if return_lse:
@@ -250,21 +257,11 @@ class SDPA(torch.nn.Module):
         }
         backend = self.backend
         if not backend.supports(query, key, value, **kwargs):
-            device = query.device.type
-            dtype = (
-                torch.get_autocast_dtype(device)
-                if torch.is_autocast_enabled(device)
-                else query.dtype
+            raise RuntimeError(
+                f"{type(backend).__name__} does not support this SDPA call "
+                f"with {type(key).__name__} keys and {type(value).__name__} "
+                f"values on {query.device}."
             )
-            if isinstance(key, QuantizedTensor):
-                key = key.dequantize(dtype)
-            if isinstance(value, QuantizedTensor):
-                value = value.dequantize(dtype)
-            if not backend.supports(query, key, value, **kwargs):
-                raise RuntimeError(
-                    f"{type(backend).__name__} does not support "
-                    "this SDPA call."
-                )
 
         out = backend.forward(
             query=query,
@@ -431,7 +428,7 @@ class Attention(torch.nn.Module):
                 channels.
             key_value: The key/value tensor with shape ``[..., KV, C]`` or
                 precomputed key/value projections as a
-                :class:`~sdm.cache.KVCacheEntry`.
+                :class:`~sdm._attention.kv_cache.KVCacheEntry`.
                 ``KV`` is the key/value sequence length.
                 If omitted, ``query`` is used for self-attention.
             seqused_key_value: Valid key/value lengths with shape ``[...]`` and
@@ -449,13 +446,14 @@ class Attention(torch.nn.Module):
                 alongside the attention output. ``True`` uses the backend's
                 cache format. Use ``"temporary"`` for unquantized projections
                 reused within the current call. An existing
-                :class:`~sdm.cache.KVCacheEntry` is returned as is.
+                :class:`~sdm._attention.kv_cache.KVCacheEntry`
+                is returned as is.
 
         Returns:
             Tensor with shape ``[..., Q, C]`` when ``return_key_value`` is
             ``False``.
             Otherwise, a tuple of the output tensor and a
-            :class:`~sdm.cache.KVCacheEntry`.
+            :class:`~sdm._attention.kv_cache.KVCacheEntry`.
         """
         gate = self.gate(query) if self.gate is not None else None
 
@@ -477,13 +475,7 @@ class Attention(torch.nn.Module):
             )
         else:
             query = self._project_query(query)
-            key, value = F.linear(
-                key_value,
-                weight=self.qkv_lin.weight[self.q_dim :],
-                bias=self.qkv_lin.bias[self.q_dim :]
-                if self.qkv_lin.bias is not None
-                else None,
-            ).chunk(2, -1)
+            key, value = self._project_key_value(key_value)
 
         # [..., S, C] -> [..., S, H, C // H], with separate query/kv heads.
         query = self._transform_query(query, query_pos=query_pos)
@@ -555,24 +547,76 @@ class Attention(torch.nn.Module):
             query_scale=entry.query_scale,  # [..., 1, Hq, 1]
         )  # [..., Q, Hq, C // Hq]
 
-        out = out.flatten(-2, -1)  # [..., Q, C]
-        if gate is not None:
-            out = out * gate
-        out = self.out_lin(out)  # [..., Q, C]
+        out = self._output(out, gate)  # [..., Q, C]
         if return_key_value:
             return out, entry
         return out
+
+    def partial(
+        self,
+        query: Tensor,  # [..., Q, C]
+        key_value: Tensor,  # [..., KV, C]
+        *,
+        key_len: int,
+    ) -> tuple[Tensor, Tensor]:  # [..., Q, Hq, C // Hq], [..., Q, Hq]
+        r""":meta private:"""  # noqa: D415
+        query = self._scaled_query(query, key_len=key_len)
+        key, value = self._project_key_value(key_value)
+        key = key.unflatten(-1, [self.num_key_value_heads, self.head_dim])
+        value = value.unflatten(-1, [self.num_key_value_heads, self.head_dim])
+        if self.key_transform is not None:
+            key = self.key_transform(key)
+        return self.sdpa(query=query, key=key, value=value, return_lse=True)
+
+    def finish(
+        self,
+        query: Tensor,  # [..., Q, C]
+        out: Tensor,  # [..., Q, Hq, C // Hq]
+    ) -> Tensor:  # [..., Q, C]
+        r""":meta private:"""  # noqa: D415
+        gate = self.gate(query) if self.gate is not None else None
+        return self._output(out.to(_output_dtype(query)), gate)
+
+    def _output(
+        self,
+        out: Tensor,  # [..., Q, Hq, C // Hq]
+        gate: Tensor | None,  # [..., Q, C]
+    ) -> Tensor:  # [..., Q, C]
+        out = out.flatten(-2, -1)
+        if gate is not None:
+            out = out * gate
+        return self.out_lin(out)
 
     def _query_scale(
         self,
         query: Tensor,  # [..., Q, C]
         key_len: Tensor | int,
     ) -> Tensor:  # [..., 1, Hq, 1]
+        query = self._scaled_query(query, key_len=key_len)
+        return _fp8_scale(query, dim=(-3, -1)).float()
+
+    def _scaled_query(
+        self,
+        query: Tensor,  # [..., Q, C]
+        key_len: Tensor | int,
+    ) -> Tensor:  # [..., Q, Hq, C // Hq]
         query = self._project_query(query)
         query = self._transform_query(query, query_pos=None)
         if self.query_scaling is not None:
             query = self.query_scaling(query, key_len=key_len)
-        return _fp8_scale(query, dim=(-3, -1)).float()
+        return query
+
+    def _project_key_value(
+        self,
+        key_value: Tensor,  # [..., KV, C]
+    ) -> tuple[Tensor, Tensor]:  # [..., KV, Hkv * C // Hq] each
+        bias = self.qkv_lin.bias
+        key, value = F.linear(
+            key_value,
+            weight=self.qkv_lin.weight[self.q_dim :],
+            bias=None if bias is None else bias[self.q_dim :],
+        ).chunk(2, dim=-1)
+        return key, value
 
     def _project_query(self, query: Tensor) -> Tensor:  # [..., Q, C]
         return F.linear(
@@ -741,7 +785,7 @@ class TransformerBlock(torch.nn.Module):
                 channels.
             key_value: The key/value tensor with shape ``[..., KV, C]`` or
                 precomputed key/value projections as a
-                :class:`~sdm.cache.KVCacheEntry`.
+                :class:`~sdm._attention.kv_cache.KVCacheEntry`.
                 ``KV`` is the key/value sequence length.
                 If omitted, ``query`` is used for self-attention.
             seqused_key_value: Valid key/value lengths with shape ``[...]`` and
@@ -768,7 +812,7 @@ class TransformerBlock(torch.nn.Module):
             Tensor with shape ``[..., Q, C]`` when ``return_key_value`` is
             ``False``.
             Otherwise, a tuple of the output tensor and a
-            :class:`~sdm.cache.KVCacheEntry`.
+            :class:`~sdm._attention.kv_cache.KVCacheEntry`.
         """
         if isinstance(key_value, KVCacheEntry):
             key_pos = None
@@ -853,74 +897,46 @@ class TransformerBlock(torch.nn.Module):
                 out=out,
             )
 
-        flat_out: Tensor | None = None
-        flat_kv: KVCacheEntry | None = None
-
-        if out is not None and (out.dim() <= 3 or out.is_contiguous()):
-            flat_out = out.view(batch_size, *query.size()[-2:])
-
-        for start in range(0, batch_size, batch_size_limit):
-            end = min(start + batch_size_limit, batch_size)
-
+        entries: KVCacheEntry | None = None
+        for index in _batch_chunks(batch_shape, batch_size_limit):
             result = self._forward(
-                query=_chunk(query, batch_shape, 2, start, end),
-                key_value=_chunk(key_value, batch_shape, 2, start, end),
+                query=_chunk(query, batch_shape, 2, index),
+                key_value=_chunk(key_value, batch_shape, 2, index),
                 seqused_key_value=_chunk(
-                    seqused_key_value,
-                    batch_shape,
-                    trailing_dims=0,
-                    start=start,
-                    end=end,
+                    seqused_key_value, batch_shape, 0, index
                 ),
-                attn_mask=_chunk(attn_mask, batch_shape, 3, start, end),
-                query_pos=_chunk(query_pos, batch_shape, 1, start, end),
-                key_pos=_chunk(key_pos, batch_shape, 1, start, end),
+                attn_mask=_chunk(attn_mask, batch_shape, 3, index),
+                query_pos=_chunk(query_pos, batch_shape, 1, index),
+                key_pos=_chunk(key_pos, batch_shape, 1, index),
                 is_causal=is_causal,
                 return_key_value=return_key_value,
-                out=flat_out[start:end] if flat_out is not None else None,
+                out=None if out is None else out[index],
             )
 
             if isinstance(result, tuple):
                 chunk, chunk_kv = result
-
-                if flat_kv is None:
-                    flat_kv = chunk_kv._apply_tensor(
-                        lambda t: _new_like(t, batch_size)
-                    )
-                for flat, kv in zip(
-                    flat_kv._tensors(), chunk_kv._tensors(), strict=True
+                if entries is None:
+                    entries = _new_entry_like(chunk_kv, batch_shape)
+                for full, part in zip(
+                    entries._tensors(), chunk_kv._tensors(), strict=True
                 ):
-                    flat[start:end] = kv
-
+                    full[index] = part
                 del chunk_kv
-
             else:
                 chunk = result
 
-            if flat_out is None and out is not None:
-                flat_index = torch.arange(start, end, device=out.device)
-                batch_indices: list[Tensor] = []
-                for size in reversed(batch_shape):
-                    batch_indices.append(flat_index % size)
-                    flat_index = flat_index // size
-                out[tuple(reversed(batch_indices))] = chunk.to(out.dtype)
-            elif flat_out is None:
-                flat_out = chunk.new_empty((batch_size, *query.size()[-2:]))
-                flat_out[start:end] = chunk
+            if out is None:
+                out = chunk.new_empty(batch_shape + query.size()[-2:])
+                out[index] = chunk
 
             del chunk, result
 
-        if out is None:
-            assert flat_out is not None
-            out = flat_out.view(*batch_shape, *query.size()[-2:])
-
+        assert out is not None
         if not return_key_value:
             return out
 
-        assert flat_kv is not None
-        return out, flat_kv._apply_tensor(
-            lambda t: t.view(*batch_shape, *t.size()[-3:])
-        )
+        assert entries is not None
+        return out, entries
 
     def _forward(
         self,
@@ -989,6 +1005,94 @@ class TransformerBlock(torch.nn.Module):
         else:
             attn_out = result
 
+        out = self._residual(query, attn_out, out=out)
+        return (out, kv) if return_key_value else out
+
+    def partial(
+        self,
+        query: Tensor,  # [..., Q, C]
+        key_value: Tensor,  # [..., KV, C]
+        *,
+        key_len: int,
+        batch_size_limit: int | Literal["auto"] | None = None,
+    ) -> tuple[Tensor, Tensor]:  # [..., Q, Hq, C // Hq], [..., Q, Hq]
+        r"""Attention over one chunk of a longer key/value sequence.
+
+        Returns the attention output over the chunk, before the output
+        projection, together with the log-sum-exp of its attention logits.
+        :meth:`finish` completes the block from outputs merged over all
+        chunks.
+
+        Args:
+            query: The query tensor with shape ``[..., Q, C]``.
+            key_value: The key/value chunk with shape ``[..., KV, C]``.
+            key_len: The length of the whole key/value sequence.
+            batch_size_limit: Maximum number of batch elements processed at
+                once.
+        """
+        if batch_size_limit == "auto":
+            batch_size_limit = self.auto_batch_size_limit(
+                device=query.device,
+                element_size=_output_dtype(query).itemsize,
+                query_length=query.size(-2),
+                key_value_length=key_value.size(-2),
+            )
+        batch_shape = torch.broadcast_shapes(
+            query.size()[:-2], key_value.size()[:-2]
+        )
+
+        def compute(q: Tensor, kv: Tensor) -> tuple[Tensor, Tensor]:
+            return self.attn.partial(
+                query=q if self.query_norm is None else self.query_norm(q),
+                key_value=kv
+                if self.key_value_norm is None
+                else self.key_value_norm(kv),
+                key_len=key_len,
+            )
+
+        batch_size = math.prod(batch_shape)
+        if batch_size_limit is None or batch_size <= batch_size_limit:
+            return compute(query, key_value)
+
+        out: Tensor | None = None
+        lse: Tensor | None = None
+        for index in _batch_chunks(batch_shape, batch_size_limit):
+            chunk_out, chunk_lse = compute(
+                q=_chunk(query, batch_shape, 2, index),
+                kv=_chunk(key_value, batch_shape, 2, index),
+            )
+            if out is None or lse is None:
+                out = chunk_out.new_empty(batch_shape + chunk_out.size()[-3:])
+                lse = chunk_lse.new_empty(batch_shape + chunk_lse.size()[-2:])
+            out[index] = chunk_out
+            lse[index] = chunk_lse
+        assert out is not None
+        assert lse is not None
+        return out, lse
+
+    def finish(
+        self,
+        query: Tensor,  # [..., Q, C]
+        out: Tensor,  # [..., Q, Hq, C // Hq]
+    ) -> Tensor:  # [..., Q, C]
+        r"""Complete the block from attention outputs merged over chunks.
+
+        Args:
+            query: The query tensor passed to :meth:`partial`.
+            out: The attention output over the whole key/value sequence.
+        """
+        attn_out = self.attn.finish(
+            query=query if self.query_norm is None else self.query_norm(query),
+            out=out,
+        )
+        return self._residual(query, attn_out)
+
+    def _residual(
+        self,
+        query: Tensor,  # [..., Q, C]
+        attn_out: Tensor,  # [..., Q, C]
+        out: Tensor | None = None,
+    ) -> Tensor:  # [..., Q, C]
         if self.post_attn_norm is not None:
             attn_out = self.post_attn_norm(attn_out)
 
@@ -999,13 +1103,12 @@ class TransformerBlock(torch.nn.Module):
                 # hidden layer to view it as 2-D.
                 tmp += self.mlp(tmp.flatten(0, -2)).view_as(tmp)
             out.copy_(tmp)
-        else:
-            tmp = torch.add(attn_out, query, out=out)
-            if self.mlp is not None:
-                tmp = torch.add(tmp, self.mlp(tmp), out=out)
-            out = tmp
+            return out
 
-        return (out, kv) if return_key_value else out
+        tmp = torch.add(attn_out, query, out=out)
+        if self.mlp is not None:
+            tmp = torch.add(tmp, self.mlp(tmp), out=out)
+        return tmp
 
     def _query_scale(
         self,
@@ -1046,6 +1149,20 @@ class TransformerBlock(torch.nn.Module):
         return max(limit, 1)
 
 
+def _new_entry_like(
+    entry: KVCacheEntry, batch_shape: tuple[int, ...]
+) -> KVCacheEntry:
+    dense = isinstance(entry.key, Tensor) and isinstance(entry.value, Tensor)
+
+    def allocate(tensor: Tensor) -> Tensor:
+        if dense:
+            return tensor.new_empty(*batch_shape, *tensor.size()[-3:])
+        flat = _new_like(tensor.flatten(0, -4), math.prod(batch_shape))
+        return flat.unflatten(0, batch_shape)
+
+    return entry._apply_tensor(allocate)
+
+
 def _new_like(tensor: Tensor, batch_size: int) -> Tensor:
     if tensor.is_contiguous():
         return tensor.new_empty(batch_size, *tensor.size()[1:])
@@ -1066,6 +1183,24 @@ def _flatten(tensor: Tensor | QuantizedTensor, batch_shape: torch.Size) -> Any:
         return tensor._apply_tensor(lambda t: _flatten(t, batch_shape))
     size = tensor.size()[-3:]
     return tensor.expand(batch_shape + size).reshape(-1, *size)
+
+
+def _batch_chunks(
+    batch_shape: torch.Size,
+    batch_size_limit: int,
+) -> list[tuple[int | slice, ...]]:
+    # Slice batch dimension `dim` and take later batch dimensions whole,
+    # so that every chunk is a view of up to `batch_size_limit` elements.
+    dim, inner = len(batch_shape) - 1, 1
+    while inner * batch_shape[dim] <= batch_size_limit:
+        inner *= batch_shape[dim]
+        dim -= 1
+    step = batch_size_limit // inner
+    return [
+        (*index, slice(start, min(start + step, batch_shape[dim])))
+        for index in itertools.product(*map(range, batch_shape[:dim]))
+        for start in range(0, batch_shape[dim], step)
+    ]
 
 
 def _batch_shape(
@@ -1096,8 +1231,7 @@ def _chunk(
     tensor: Tensor,
     batch_shape: torch.Size,
     trailing_dims: int,
-    start: int,
-    end: int,
+    index: tuple[int | slice, ...],
 ) -> Tensor: ...
 
 
@@ -1106,8 +1240,7 @@ def _chunk(
     tensor: KVCacheEntry,
     batch_shape: torch.Size,
     trailing_dims: int,
-    start: int,
-    end: int,
+    index: tuple[int | slice, ...],
 ) -> KVCacheEntry: ...
 
 
@@ -1116,8 +1249,7 @@ def _chunk(
     tensor: None,
     batch_shape: torch.Size,
     trailing_dims: int,
-    start: int,
-    end: int,
+    index: tuple[int | slice, ...],
 ) -> None: ...
 
 
@@ -1125,26 +1257,14 @@ def _chunk(
     tensor: Tensor | KVCacheEntry | None,
     batch_shape: torch.Size,
     trailing_dims: int,
-    start: int,
-    end: int,
+    index: tuple[int | slice, ...],
 ) -> Tensor | KVCacheEntry | None:
 
     if tensor is None:
         return None
 
     if isinstance(tensor, KVCacheEntry):
-        return tensor._apply_tensor(
-            lambda t: _chunk(t, batch_shape, 3, start, end)
-        )
+        return tensor._apply_tensor(lambda t: _chunk(t, batch_shape, 3, index))
 
     trailing_shape = tensor.size()[-trailing_dims:] if trailing_dims else ()
-    tensor = tensor.expand(batch_shape + trailing_shape)
-    if len(batch_shape) == 1:
-        return tensor[start:end]
-
-    flat_index = torch.arange(start, end, device=tensor.device)
-    batch_indices: list[Tensor] = []
-    for size in reversed(batch_shape):
-        batch_indices.append(flat_index % size)
-        flat_index = flat_index // size
-    return tensor[tuple(reversed(batch_indices))]
+    return tensor.expand(batch_shape + trailing_shape)[index]

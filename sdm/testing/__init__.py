@@ -3,12 +3,21 @@
 
 """Testing utilities."""
 
-from sdm.testing.decorators import onlyCUDA, withCUDA, onlyMPS, onlyFullTest
+from sdm.testing.decorators import (
+    onlyCUDA,
+    withCUDA,
+    onlyMPS,
+    withMPS,
+    withDevice,
+    onlyFullTest,
+)
 
 
 __all__ = [
     "onlyCUDA",
     "withCUDA",
     "onlyMPS",
+    "withMPS",
+    "withDevice",
     "onlyFullTest",
 ]

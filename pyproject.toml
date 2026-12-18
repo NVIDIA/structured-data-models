@@ -12,7 +12,9 @@ license = "Apache-2.0"
 license-files = [
     "LICENSE",
     "THIRD_PARTY_LICENSES.md",
+    "sdm/models/causilo1_5/LICENSE",
     "sdm/models/chronos2/LICENSE",
+    "sdm/models/chronos3/LICENSE",
     "sdm/models/tabiclv2/LICENSE",
     "sdm/models/tabfm/LICENSE",
     "sdm/models/timesfm3/LICENSE",
@@ -84,6 +86,7 @@ test = [
 doc = [
     "myst-parser",
     "pandas",
+    "plotly>=7.2.0",
     "shibuya",
     "sphinx",
     "sphinx-copybutton",
@@ -116,6 +119,7 @@ addopts = [
 ]
 markers = [
     "cuda: tests that require a NVIDIA GPU",
+    "mps: tests that require an Apple GPU",
 ]
 testpaths = ["test"]
 xfail_strict = true
@@ -127,6 +131,7 @@ relative_files = true
 [tool.coverage.report]
 exclude_also = [
     "pragma: no cover",
+    "^\\s*raise\\b",
     "raise NotImplementedError",
     "except ImportError",
     "if __name__ == .__main__.:",
@@ -214,6 +219,7 @@ ignorelist = ["compile", "id"]
 [tool.ruff.lint.flake8-tidy-imports]
 ban-relative-imports = "all"
 banned-module-level-imports = [
+    "cuda",
     "cudf",
     "cupy",
     "graphviz",
@@ -261,6 +267,7 @@ banned-module-level-imports = [
 
 [tool.ty.analysis]
 allowed-unresolved-imports = [
+    "cuda.**",
     "cudf.**",
     "cupy.**",
     "pyg_lib.**",

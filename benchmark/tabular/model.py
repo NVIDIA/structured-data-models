@@ -371,12 +371,12 @@ class SDMModel(AbstractTorchModel, abc.ABC):
         if not params["kv_cache"]:
             # Uncached inference processes context and query rows together.
             num_rows += x.size(-2)
-            if num_rows > 3_000 or num_rows * num_cols > 50_000:
+            if num_rows > 3000 or num_rows * num_cols > 50_000:
                 return 1
             return self._num_estimators
 
         num_rows = max(num_rows, x.size(-2))
-        if num_rows > 2_000 or num_rows * num_cols >= 50_000:
+        if num_rows > 2000 or num_rows * num_cols >= 50_000:
             return 1
         return self._num_estimators
 

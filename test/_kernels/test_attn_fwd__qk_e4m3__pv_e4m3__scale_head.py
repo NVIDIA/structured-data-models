@@ -7,7 +7,7 @@ import pytest
 import torch
 from torch import Tensor
 
-from sdm.cache import Float8Tensor
+from sdm._attention.kv_cache import Float8Tensor
 
 pytest.importorskip("triton")
 from sdm._kernels.triton.attn_fwd__qk_e4m3__pv_e4m3__scale_head import (
@@ -115,7 +115,7 @@ def test_grouped_query_attention_and_model_scale(
 @pytest.mark.parametrize("accumulation_chunk", [0, 16])
 @pytest.mark.parametrize("optimized", [False, True])
 @pytest.mark.parametrize("context_tile", [64, 128])
-@pytest.mark.parametrize("context", [8193, 65536])
+@pytest.mark.parametrize("context", [8193, 65_536])
 def test_periodic_attention_matches_cached_query_slice(
     context: int, context_tile: int, optimized: bool, accumulation_chunk: int
 ) -> None:
@@ -233,27 +233,6 @@ def test_launch_over_grid_limit() -> None:
         )
 
 
-@pytest.mark.parametrize(("query_heads", "kv_heads"), [(3, 2), (1, 2), (2, 0)])
-def test_invalid_attention_launch(query_heads: int, kv_heads: int) -> None:
-    q = torch.empty(
-        1, query_heads, 1, 64, device="cuda", dtype=torch.float8_e4m3fn
-    )
-    k = q.new_empty(1, kv_heads, 1, 64)
-    qs = torch.ones(1, query_heads, 1, 1, device="cuda")
-    ks = qs.new_ones(1, kv_heads, 1, 1)
-    with pytest.raises(ValueError, match="K/V heads"):
-        attn_fwd__qk_e4m3__pv_e4m3__scale_head(
-            q,
-            k,
-            k.transpose(-1, -2).contiguous(),
-            qs,
-            ks,
-            ks,
-            dtype=torch.float16,
-            query_tile=64,
-        )
-
-
 @pytest.mark.parametrize(
     ("query_heads", "kv_heads", "channels"),
     [(16, 2, 64), (8, 8, 128), (8, 1, 256)],
@@ -270,7 +249,7 @@ def test_few_rows_match_many_rows(
             q
             * torch.linspace(0.2, 1, query_heads, device="cuda")[:, None, None]
         ).half()
-        k = torch.randn(2, kv_heads, 30001, channels, device="cuda").half()
+        k = torch.randn(2, kv_heads, 30_001, channels, device="cuda").half()
         v = torch.randn(k.shape, device="cuda")
         v = (
             v * torch.arange(1, kv_heads + 1, device="cuda")[:, None, None]

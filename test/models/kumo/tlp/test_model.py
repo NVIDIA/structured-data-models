@@ -12,7 +12,7 @@ from sdm import CategoricalTensor, StringTensor, Stype, TableTensor
 from sdm.models.kumo import KumoLabsTLP
 from sdm.models.kumo.tlp import lm as tlp_lm
 from sdm.models.kumo.tlp import model as tlp_model
-from sdm.testing import withCUDA
+from sdm.testing import withDevice
 
 
 @pytest.fixture
@@ -79,7 +79,7 @@ def _with_text(x: TableTensor, texts: list[str | None]) -> TableTensor:
     )
 
 
-@withCUDA
+@withDevice
 @torch.inference_mode()
 def test_predicts_class_probabilities(
     model: KumoLabsTLP, device: torch.device
@@ -120,7 +120,7 @@ def test_prediction_depends_on_context_labels(model: KumoLabsTLP) -> None:
     assert not torch.equal(out.numerical, shuffled_out.numerical)
 
 
-@withCUDA
+@withDevice
 @torch.inference_mode()
 def test_fit_then_predict_matches_one_shot(
     model: KumoLabsTLP, device: torch.device
@@ -155,7 +155,7 @@ def test_fitted_context_is_reused_across_predictions(
     torch.testing.assert_close(again.numerical, out.numerical)
 
 
-@withCUDA
+@withDevice
 @pytest.mark.parametrize("max_tokens", [1, 9, 20, 1024])
 @torch.inference_mode()
 def test_prefix_cache_matches_full_sequence(
@@ -251,7 +251,7 @@ def test_query_rows_show_values_percentiles_and_missing(
     x_query = _x(
         [
             [2.5, 25.0],  # 2 of 5 context values are below
-            [12345.6, float("nan")],  # above the maximum, missing
+            [12_345.6, float("nan")],  # above the maximum, missing
             [0.000123456, float("inf")],  # below the minimum, non-finite
         ],
         [1, 0, 0],

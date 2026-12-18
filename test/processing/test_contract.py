@@ -123,6 +123,7 @@ PROCESSOR_CASES = (
     ProcessorCase(sp.ClipSigma()),
     ProcessorCase(sp.Clip(-3.0, 3.0, method="saturate")),
     ProcessorCase(sp.ClipSigma(method="log")),
+    ProcessorCase(sp.ClipSigma(method="asinh")),
     ProcessorCase(sp.ImputeMean(), _make_impute_mean_table),
     ProcessorCase(sp.ImputeConstant(fill_value=0.0), _make_impute_mean_table),
     ProcessorCase(sp.PowerTransform()),
@@ -243,6 +244,7 @@ def test_all_public_processors_have_contract_cases() -> None:
         sp.Detrend,
         sp.Interpolate,
         sp.ClipNonnegative,
+        sp.RoundIntegers,
     }
     assert public_processors == covered_processors | specialized_processors
 

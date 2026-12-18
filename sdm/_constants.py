@@ -3,4 +3,4 @@
 
 from typing import Final
 
-NaT: Final[int] = -9223372036854775808  # torch.iinfo(torch.int64).min
+NaT: Final[int] = -9_223_372_036_854_775_808  # torch.iinfo(torch.int64).min

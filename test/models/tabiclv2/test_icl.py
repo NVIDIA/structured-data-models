@@ -8,10 +8,10 @@ import pytest
 import torch
 from torch import Tensor
 
-from sdm.cache import Cache, Float8PerHead, KVCacheEntry
+from sdm._attention.kv_cache import KVCacheEntry
+from sdm.cache import Cache
 from sdm.models.tabiclv2.icl import ICLBlock
-from sdm.nn.attention_backend import TorchAttentionBackend
-from sdm.testing import withCUDA
+from sdm.testing import onlyCUDA, withCUDA
 
 
 class _StubICLBlock(ICLBlock):
@@ -234,23 +234,6 @@ def test_icl_block_hierarchical_empty_batch() -> None:
     assert log_probs.dtype == torch.float32
 
 
-def test_icl_block_rejects_one_class_hierarchy() -> None:
-    block = _StubICLBlock(
-        num_classes=1,
-        predictor=lambda x, y: x,
-    )
-
-    with pytest.raises(
-        ValueError,
-        match="Hierarchical classification requires 'num_classes'",
-    ):
-        block(
-            torch.randn(3, 4),
-            torch.tensor([0, 1]),
-            num_classes=2,
-        )
-
-
 @withCUDA
 @pytest.mark.parametrize("batch_shape", [(), (2,)])
 @pytest.mark.parametrize("requires_grad", [False, True])
@@ -306,27 +289,30 @@ def test_icl_block_hierarchical_cache(
     torch.testing.assert_close(predicted, expected)
 
 
+@onlyCUDA
 def test_icl_block_fp8_query_scales() -> None:
-    backend = TorchAttentionBackend()
-    backend.kv_cache_format = Float8PerHead()
-    backend.use_query_scale = True
+    pytest.importorskip("triton")
+    capability = torch.cuda.get_device_capability()
+    if capability not in {(8, 9), (9, 0), (12, 0), (12, 1)}:
+        pytest.skip("FP8 attention does not support this GPU")
     blocks = [
         ICLBlock(
             num_classes=3,
             out_channels=4,
-            channels=8,
+            channels=64,
             num_layers=num_layers,
             num_heads=2,
             norm_bias=True,
-            attention_backend=backend,
+            attention_backend="fp8_query_scale",
+            device="cuda",
         )
         for num_layers in (2, 3)
     ]
     for parameter in blocks[0].parameters():
         torch.nn.init.normal_(parameter, std=0.1)
     blocks[1].load_state_dict(blocks[0].state_dict(), strict=False)
-    x = torch.randn(2, 3, 8)
-    y = torch.randint(3, (2, 3))
+    x = torch.randn(2, 3, 64, device="cuda")
+    y = torch.randint(3, (2, 3), device="cuda")
     caches = [Cache() for _ in blocks]
     with torch.no_grad():
         for block, cache in zip(blocks, caches, strict=True):

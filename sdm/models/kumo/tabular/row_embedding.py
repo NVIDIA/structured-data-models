@@ -3,13 +3,16 @@
 
 # ruff: noqa: D101, D102
 
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 import torch
 from torch import Tensor
 from torch.nn import Embedding, Linear, ModuleList, Parameter
 
-from sdm.cache import Cache, KVCacheEntry
+from sdm._attention.backends import AttentionBackend
+from sdm._attention.kv_cache import KVCacheEntry
+from sdm.cache import Cache
+from sdm.models._token_buffer import TokenBuffer
 from sdm.models.kumo.tabular.block import KumoTabularTransformerBlock
 from sdm.models.kumo.tabular.cell_embedding import CellEmbedding
 from sdm.nn import (
@@ -19,7 +22,6 @@ from sdm.nn import (
     RMSNorm,
     RotaryEmbedding,
 )
-from sdm.nn.attention_backend import AttentionBackend
 
 
 class RowEmbedding(torch.nn.Module):
@@ -120,6 +122,7 @@ class RowEmbedding(torch.nn.Module):
         cache: Cache | None = None,
         num_columns: Tensor | None = None,
         train_size: Tensor | None = None,
+        offload: Literal["cpu"] | None = None,
     ) -> Tensor:  # [..., R, K * D]
 
         *B, R, C = x.size()
@@ -131,6 +134,33 @@ class RowEmbedding(torch.nn.Module):
             if num_columns is None
             else (K + num_columns).unsqueeze(-1).to(torch.int32)
         )
+
+        y_emb: Tensor | None = None  # [..., R_train, D]
+        if y.numel() > 0:
+            if self.y_emb is not None:
+                y_emb = self.y_emb(y)
+            else:
+                assert self.y_lin is not None
+                y_emb = self.y_lin(y.unsqueeze(-1))
+            if train_size is not None:
+                context = torch.arange(R_train, device=y.device)
+                context = context < train_size[..., None]
+                y_emb = y_emb.masked_fill(~context[..., None], 0)
+
+        if offload is not None:
+            if torch.is_grad_enabled() or train_size is not None:
+                raise RuntimeError(
+                    "'offload' is only supported when gradients are disabled"
+                )
+            if y_emb is not None:
+                return self._forward_offload(
+                    x=x,
+                    y_emb=y_emb,
+                    categorical_mask=categorical_mask,
+                    cache=cache,
+                    num_columns=num_columns,
+                    row_key_lengths=row_key_lengths,
+                )
 
         buffer: Tensor | None = None
         if torch.is_grad_enabled() or train_size is not None:
@@ -160,17 +190,8 @@ class RowEmbedding(torch.nn.Module):
                 out=buffer[..., K:, :],
             )
 
-        if y.numel() > 0:
-            if self.y_emb is not None:
-                y_emb = self.y_emb(y).unsqueeze(-2)  # [..., R_train, 1, D]
-            else:
-                assert self.y_lin is not None
-                y_emb = self.y_lin(y.unsqueeze(-1)).unsqueeze(-2)
-            if train_size is not None:
-                context = torch.arange(R_train, device=y.device)
-                context = context < train_size[..., None]
-                y_emb = y_emb.masked_fill(~context[..., None, None], 0)
-            x[..., :R_train, :, :] += y_emb.to(x.dtype)
+        if y_emb is not None:
+            x[..., :R_train, :, :] += y_emb.unsqueeze(-2).to(x.dtype)
 
         if buffer is not None:
             x = x.transpose(-2, -3)  # [..., C, R, D]
@@ -238,3 +259,119 @@ class RowEmbedding(torch.nn.Module):
                 )
 
         return self.norm(buffer if buffer is not None else x).flatten(-2)
+
+    def _forward_offload(
+        self,
+        x: Tensor,  # [..., R, C]
+        y_emb: Tensor,  # [..., R_train, D]
+        categorical_mask: Tensor,  # [..., C]
+        *,
+        cache: Cache | None,
+        num_columns: Tensor | None,
+        row_key_lengths: Tensor | None,
+    ) -> Tensor:  # [..., R, K * D]
+        *B, R, C = x.size()
+        R_train = y_emb.size(-2)
+        K = self.readout_token.size(-2)
+        D = self.channels
+        impute_mean = self.cell_embedding.impute_mean(
+            x,
+            train_size=R_train,
+            cache=cache,
+        )
+        buffer = TokenBuffer(
+            (*B, R, K + C, D),
+            dtype=torch.get_autocast_dtype(x.device.type)
+            if torch.is_autocast_enabled(x.device.type)
+            else x.dtype,
+            device=x.device,
+            offload="cpu",
+        )
+
+        def embed(tokens: Tensor, rows: slice) -> None:  # [..., N, K + C, D]
+            tokens[..., :K, :] = self.readout_token.to(tokens.dtype)
+            self.cell_embedding(
+                x=x[..., rows, :],
+                categorical_mask=categorical_mask,
+                impute_mean=impute_mean,
+                num_columns=num_columns,
+                batch_size_limit="auto",
+                out=tokens[..., K:, :],
+            )
+            stop = min(rows.stop, R_train)
+            if stop > rows.start:
+                tokens[..., : stop - rows.start, K:, :] += y_emb[
+                    ..., rows.start : stop, None, :
+                ].to(tokens.dtype)
+
+        # Column block `i` lets every cell attend to `H_i`, its column's
+        # inducing points after attending to the column's context cells. Only
+        # `H_i` needs whole columns, and since attention over the context rows
+        # can be accumulated chunk by chunk (`summarize` merges chunks by
+        # log-sum-exp), it can be built during a row pass. So instead of
+        # alternating column and row passes (`2 * L` passes), pass `i`
+        # streams the buffer once and, for each row chunk:
+        #   1. completes column block `i - 1` with `H_{i-1}` (pass 0 embeds
+        #      the cells instead),
+        #   2. runs row block `i - 1` (none in pass 0), and
+        #   3. accumulates the chunk's context rows into `H_i` (none in the
+        #      last pass).
+        # `H_i` is complete when pass `i` ends, ready for pass `i + 1`, which
+        # gives `L + 1` passes in total.
+        L = len(self.row_blocks)
+        col_blocks = cast(list[InducedTransformerBlock], self.col_blocks)
+        recording = cache is not None and cache.is_recording
+        with buffer:
+            readout = buffer.readout(K)  # [..., R, K, D]
+            key_value: KVCacheEntry | None = None
+            for i in range(L + 1):
+                summary: tuple[Tensor, Tensor] | None = None
+
+                def update(
+                    tokens: Tensor,  # [..., N, K + C, D]
+                    rows: slice,
+                    i: int = i,
+                    key_value: KVCacheEntry | None = key_value,
+                ) -> None:
+                    nonlocal summary
+                    if i == 0:
+                        embed(tokens, rows)
+                    else:
+                        cells = tokens[..., K:, :].transpose(-2, -3)
+                        col_blocks[i - 1](
+                            query=cells,  # [..., C, N, D]
+                            key_value=key_value,
+                            batch_size_limit="auto",
+                            out=cells,
+                        )
+                        self.row_blocks[i - 1](
+                            query=tokens[..., :K, :] if i == L else tokens,
+                            key_value=tokens,
+                            seqused_key_value=row_key_lengths,
+                            batch_size_limit="auto",
+                            out=readout[..., rows, :, :] if i == L else tokens,
+                        )
+                    stop = min(rows.stop, R_train) - rows.start
+                    if i < L and stop > 0:
+                        summary = col_blocks[i].summarize(
+                            tokens[..., :stop, K:, :].transpose(-2, -3),
+                            key_len=R_train,
+                            summary=summary,
+                            batch_size_limit="auto",
+                        )
+
+                buffer.rows(update, load=i > 0, store=i < L)
+                if i < L:
+                    assert summary is not None
+                    key_value = col_blocks[i].induced_key_value(
+                        summary,
+                        return_key_value=True if recording else "temporary",
+                    )
+                    if cache is not None and cache.is_recording:
+                        cache._record(
+                            f"row_embedding.col_block{i}",
+                            key_value,
+                            dims={-3: -5, -1: -4},
+                        )
+
+        return self.norm(readout).flatten(-2)

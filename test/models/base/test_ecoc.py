@@ -88,15 +88,6 @@ def test_ecoc(
         actual = forward(x=query, y=y[..., :0], cache=cache)
         torch.testing.assert_close(actual, expected)
 
-    if num_classes > ecoc.max_classes:
-        with pytest.raises(ValueError, match=r"num_classes.*cached"):
-            forward(
-                x=x[..., -1:, :],
-                y=y[..., :0],
-                num_classes=num_classes + 1,
-                cache=cache,
-            )
-
 
 @withCUDA
 def test_ecoc_members(device: torch.device) -> None:

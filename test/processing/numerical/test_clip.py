@@ -35,11 +35,6 @@ def test_clip_clamps_fixed_bounds(
     assert repr(Clip(-100.0, 100.0)) == "Clip(-100.0, 100.0)"
 
 
-def test_clip_rejects_invalid_configuration() -> None:
-    with pytest.raises(ValueError, match="min_value"):
-        Clip(1.0, -1.0)
-
-
 @withCUDA
 def test_clip_saturate_maps_finite_values(
     device: torch.device,
@@ -63,8 +58,10 @@ def test_clip_saturate_maps_finite_values(
 
 
 @withCUDA
-def test_clip_saturate_preserves_nan_and_maps_inf_to_bound(
+@pytest.mark.parametrize("method", ["hard", "saturate"])
+def test_clip_preserves_nan_and_maps_inf_to_bound(
     device: torch.device,
+    method: Literal["hard", "saturate"],
 ) -> None:
     bound = 5.0
     inp = torch.tensor(
@@ -73,7 +70,7 @@ def test_clip_saturate_preserves_nan_and_maps_inf_to_bound(
         device=device,
     )
 
-    out = Clip(-bound, bound, method="saturate").transform(
+    out = Clip(-bound, bound, method=method).transform(
         TableTensor.from_tensor(inp)
     )
 

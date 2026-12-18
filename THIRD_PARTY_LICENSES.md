@@ -23,6 +23,17 @@ The [`sdm/models/tabiclv2/`](sdm/models/tabiclv2/) and [`sdm/models/kumo/relatio
 The [`sdm/models/tabfm/`](sdm/models/tabfm/) implementation contains code derived from [`TabFM`](https://github.com/google-research/tabfm).
 Its weights are not bundled with this project and may be downloaded only after the user accepts their separate license.
 
+## Causilo 1.5
+
+- Source: https://github.com/nums-ai/causilo
+- Code license: Apache License 2.0
+- License terms: [`sdm/models/causilo1_5/LICENSE`](sdm/models/causilo1_5/LICENSE)
+- Optional pretrained weights: https://huggingface.co/nums-ai/causilo-1.5
+- Weights license: [Nums AI Model License](https://huggingface.co/nums-ai/causilo-1.5/blob/main/LICENSE)
+
+[`sdm/models/causilo1_5/`](sdm/models/causilo1_5/) and [`sdm/nn/scaling.py`](sdm/nn/scaling.py) contain code derived from [`Causilo`](https://github.com/nums-ai/causilo), copyright 2026 Nums AI Inc.
+Its weights are not bundled with this project and may be downloaded only after the user accepts their separate license.
+
 ## Chronos-2
 
 - Source: https://github.com/amazon-science/chronos-forecasting
@@ -31,6 +42,16 @@ Its weights are not bundled with this project and may be downloaded only after t
 - Optional pretrained weights: https://huggingface.co/amazon/chronos-2
 
 The [`sdm/models/chronos2/`](sdm/models/chronos2/) implementation contains code derived from [`Chronos2`](https://github.com/amazon-science/chronos-forecasting).
+
+## Chronos-3
+
+- Source: https://github.com/amazon-science/chronos-forecasting (commit `e92ce1f306e69c4a2f734057178dc33b7d11e218`)
+- License: Apache License 2.0
+- License terms: [`sdm/models/chronos3/LICENSE`](sdm/models/chronos3/LICENSE)
+- Optional pretrained weights: https://huggingface.co/amazon/chronos-3-base (revision `82143e8cca0640097599f53020829e66423e1f20`)
+- Weights license: Apache License 2.0
+
+The [`sdm/models/chronos3/`](sdm/models/chronos3/) implementation contains code derived from [`Chronos3`](https://github.com/amazon-science/chronos-forecasting).
 
 ## TimesFM 3.0
 

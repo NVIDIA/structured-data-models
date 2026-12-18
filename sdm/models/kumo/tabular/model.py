@@ -14,13 +14,13 @@ from torch import Tensor
 from torch.nn import Identity, Linear, ModuleDict
 
 from sdm import Recipe, RelatedTables, Stype, TableTensor, Task, TaskLike
+from sdm._attention.backends import AttentionBackend, _per_group
 from sdm.cache import Cache
 from sdm.models import ECOC, ICLModel
 from sdm.models._huggingface import download_checkpoint
 from sdm.models.kumo.tabular.icl import ICLBlock
 from sdm.models.kumo.tabular.recipe import default_recipe
 from sdm.models.kumo.tabular.row_embedding import RowEmbedding
-from sdm.nn.attention_backend import AttentionBackend, _per_group
 
 MODEL_KWARGS: dict[str, dict[str, Any]] = {
     "small": {
@@ -122,6 +122,7 @@ class KumoTabular(ICLModel):
     supports_multi_target: ClassVar[bool] = False
     supports_context_only_columns: ClassVar[bool] = False
     supports_related_tables: ClassVar[bool] = False
+    _supports_offload: ClassVar[bool] = True
     attention_groups: ClassVar[tuple[str, ...]] = ("icl", "row_embedding")
 
     paper: ClassVar[str] = "https://arxiv.org/abs/2611.23001"
@@ -231,6 +232,7 @@ class KumoTabular(ICLModel):
         generator: torch.Generator | None,
         *,
         categorical_mask: Tensor,
+        offload: Literal["cpu"] | None = None,
         **kwargs: Any,
     ) -> TableTensor:  # [..., R_query, num_classes or 999]
 
@@ -266,6 +268,7 @@ class KumoTabular(ICLModel):
                 y=y,
                 categorical_mask=categorical_mask,
                 cache=cache,
+                offload=offload,
             )
             return TableTensor(
                 columns={Stype.numerical: _QUANTILE_COLUMNS},
@@ -281,6 +284,7 @@ class KumoTabular(ICLModel):
             cache=cache,
             generator=generator,
             categorical_mask=categorical_mask,
+            offload=offload,
         )
         if cache is not None and cache.is_replaying:
             columns = cast(tuple[str, ...], cache["class_columns"])
@@ -367,8 +371,15 @@ class _KumoTabular(torch.nn.Module):
         categorical_mask: Tensor,  # [..., C]
         *,
         cache: Cache | None = None,
+        offload: Literal["cpu"] | None = None,
     ) -> Tensor:  # [..., R_test, num_classes or num_quantiles]
-        x = self.row_embedding(x, y, categorical_mask, cache=cache)
+        x = self.row_embedding(
+            x,
+            y,
+            categorical_mask,
+            cache=cache,
+            offload=offload,
+        )
         x = self.row_project(x)
         return self.icl_block(x=x, y=y, cache=cache)
 
