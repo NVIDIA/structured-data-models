@@ -7,7 +7,6 @@ from typing import Any, Literal
 
 import torch
 from torch import Tensor
-from torch.nn import Sequential
 
 
 class RotaryEmbedding(torch.nn.Module):
@@ -67,9 +66,7 @@ class RotaryEmbedding(torch.nn.Module):
 
 
 class PlanarRotation(torch.nn.Module):
-    r"""Rotates pairs of channels of attention heads in their planes, *e.g.*,
-    as ``query_transform`` and ``key_transform`` of
-    :class:`~sdm.nn.Attention` with rotary embeddings.
+    r"""Rotates pairs of channels of attention heads in their planes.
 
     The rotation is given by the cosines and sines of its angles, *e.g.*,
     from :class:`RotaryEmbedding`. It rotates the leading ``2 * P`` channels
@@ -165,19 +162,3 @@ class PlanarRotation(torch.nn.Module):
         if rest.size(-1) == 0:
             return rotary
         return torch.cat((rotary, rest), dim=-1)
-
-
-class _RotationSequential(Sequential):
-    def forward(
-        self,
-        input: Tensor,  # noqa: A002
-        rotation: tuple[Tensor, Tensor] | None = None,
-    ) -> Tensor:
-        x = input
-        for module in self:
-            if isinstance(module, PlanarRotation):
-                assert rotation is not None
-                x = module(x, rotation=rotation)
-            else:
-                x = module(x)
-        return x

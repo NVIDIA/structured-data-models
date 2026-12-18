@@ -10,7 +10,7 @@ from typing import Any, Literal, overload
 import torch
 import torch.nn.functional as F
 from torch import Tensor
-from torch.nn import Linear
+from torch.nn import Linear, Sequential
 
 from sdm._attention.backends import AttentionBackend
 from sdm._attention.backends.base import _output_dtype
@@ -20,7 +20,7 @@ from sdm._attention.kv_cache import (
     _fp8_scale,
 )
 from sdm._memory import chunk_memory_limit
-from sdm.nn import QueryScaling
+from sdm.nn import PlanarRotation, QueryScaling
 
 
 class SDPA(torch.nn.Module):
@@ -437,9 +437,13 @@ class Attention(torch.nn.Module):
                 For boolean masks, entries set to ``True`` participate in
                 attention. Floating-point masks act as additive bias.
             query_rotation: Query rotation cosines and sines, each with shape
-                ``[..., Q, Hq or 1, P]``, passed to ``query_transform``.
+                ``[..., Q, Hq or 1, P]``, passed to
+                ``query_transform``, or to its :class:`PlanarRotation`
+                members if it is a :class:`~torch.nn.Sequential`.
             key_rotation: Key rotation cosines and sines, each with shape
-                ``[..., KV, Hkv or 1, P]``, passed to ``key_transform``.
+                ``[..., KV, Hkv or 1, P]``, passed to
+                ``key_transform``, or to its :class:`PlanarRotation`
+                members if it is a :class:`~torch.nn.Sequential`.
             is_causal: Apply an upper-left causal attention mask.
             return_key_value: Whether to return the key and value projections
                 alongside the attention output. ``True`` uses the backend's
@@ -488,10 +492,7 @@ class Attention(torch.nn.Module):
             not isinstance(key_value, KVCacheEntry)
             and self.key_transform is not None
         ):
-            if key_rotation is None:
-                key = self.key_transform(key)
-            else:
-                key = self.key_transform(key, rotation=key_rotation)
+            key = _transform(self.key_transform, key, rotation=key_rotation)
 
         if isinstance(key_value, KVCacheEntry):
             entry = key_value
@@ -634,9 +635,24 @@ class Attention(torch.nn.Module):
         query = query.unflatten(-1, [self.num_query_heads, self.head_dim])
         if self.query_transform is None:
             return query
-        if rotation is None:
-            return self.query_transform(query)
-        return self.query_transform(query, rotation=rotation)
+        return _transform(self.query_transform, query, rotation=rotation)
+
+
+def _transform(
+    transform: torch.nn.Module,
+    x: Tensor,  # [..., S, H, C]
+    rotation: tuple[Tensor, Tensor] | None,
+) -> Tensor:  # [..., S, H, C]
+    if rotation is None:
+        return transform(x)
+    if not isinstance(transform, Sequential):
+        return transform(x, rotation=rotation)
+    for module in transform:
+        if isinstance(module, PlanarRotation):
+            x = module(x, rotation=rotation)
+        else:
+            x = module(x)
+    return x
 
 
 class TransformerBlock(torch.nn.Module):
@@ -794,9 +810,13 @@ class TransformerBlock(torch.nn.Module):
                 For boolean masks, entries set to ``True`` participate in
                 attention. Floating-point masks act as additive bias.
             query_rotation: Query rotation cosines and sines, each with shape
-                ``[..., Q, Hq or 1, P]``, passed to ``query_transform``.
+                ``[..., Q, Hq or 1, P]``, passed to
+                ``query_transform``, or to its :class:`PlanarRotation`
+                members if it is a :class:`~torch.nn.Sequential`.
             key_rotation: Key rotation cosines and sines, each with shape
-                ``[..., KV, Hkv or 1, P]``, passed to ``key_transform``.
+                ``[..., KV, Hkv or 1, P]``, passed to
+                ``key_transform``, or to its :class:`PlanarRotation`
+                members if it is a :class:`~torch.nn.Sequential`.
             is_causal: Apply an upper-left causal attention mask.
             return_key_value: Whether to return the computed key and value
                 projections alongside the block output. ``True`` uses the
