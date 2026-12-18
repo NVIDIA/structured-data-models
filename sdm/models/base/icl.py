@@ -597,25 +597,20 @@ class ICLModel(Model):
 
     # Compiled Inference ######################################################
 
-    def compile(self, **torch_compile_kwargs: Any) -> None:
-        r"""Enable compilation of the task networks in place.
-
-        For tabular models, :meth:`forward` and :meth:`predict` share weights
-        but compile separately on first use. Calling only :meth:`predict`
-        does not compile the one-shot :meth:`forward` path.
-
-        Preprocessing, :meth:`fit`, and postprocessing run eagerly. Calls
-        that require gradients or CPU offloading also run eagerly.
+    def compile(self, **kwargs: Any) -> None:
+        r"""Compile the model for accelerated inference.
+      
+        While both :meth:`forward` and :meth:`predict` share the underlying
+        network and weights, :meth:`torch.compile` will create separate compiled
+        graphs for them. Compilation takes place just-in-time in each path the
+        first time you use it. Preprocessing, :meth:`fit`, and postprocessing
+        remain eager.
 
         Args:
-            **torch_compile_kwargs: Options for :func:`torch.compile`. By
-                default, SDM uses ``dynamic=False`` and marks selected input
-                dimensions as dynamic.
-
-        See :ref:`compiled-predictions` for examples.
+            **kwargs: Keyword arguments passed to :func:`torch.compile`.
         """
         for model in self.models.values():
-            model.compile(**_compile_kwargs(**torch_compile_kwargs))
+            model.compile(**_compile_kwargs(**kwargs))
         self._compiled = True
 
     def _call_model(
