@@ -597,14 +597,17 @@ class ICLModel(Model):
 
     # Compiled Inference ######################################################
 
-    def compile(self, **torch_compile_kwargs: Any) -> None:
-        """Compile the task networks for one-shot and cached inference.
+    def compile(self, **kwargs: Any) -> None:
+        r"""Compile the model for accelerated inference.
 
-        Processing and :meth:`fit` stay eager, as do forward calls that
-        require gradients or CPU offloading.
+        Fitting and preprocessing run eagerly. The first model call
+        triggers compilation.
+
+        Args:
+            **kwargs: Keyword arguments passed to :func:`torch.compile`.
         """
         for model in self.models.values():
-            model.compile(**_compile_kwargs(**torch_compile_kwargs))
+            model.compile(**_compile_kwargs(**kwargs))
         self._compiled = True
 
     def _call_model(
