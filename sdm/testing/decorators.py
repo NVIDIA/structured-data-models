@@ -18,6 +18,7 @@ def get_devices(  # noqa: D103
     import pytest
 
     devices = [pytest.param(torch.device("cpu"), id="cpu")]
+
     if cuda:
         device = pytest.param(
             torch.device("cuda:0"),
