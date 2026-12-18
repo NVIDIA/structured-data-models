@@ -10,7 +10,7 @@ import torch
 from torch.nn import Linear, Sequential
 
 from sdm.models.kumo.tabular.block import KumoTabularTransformerBlock
-from sdm.nn import LogScale, RotaryEmbedding
+from sdm.nn import LogScale, PlanarRotation, RMSNorm, RotaryEmbedding
 from sdm.testing import withCUDA
 
 
@@ -42,12 +42,11 @@ def test_transformer_block_rope(
         channels=channels,
         num_heads=4,
         query_scaling=LogScale(num_heads=4, device=device),
-        rope=RotaryEmbedding(
-            channels=channels // 4,
-            layout="split_half",
-            requires_grad=False,
-            device=device,
-        ),
+        device=device,
+    )
+    rope = RotaryEmbedding(
+        channels=channels // 4,
+        requires_grad=False,
         device=device,
     )
     with torch.no_grad():
@@ -56,10 +55,12 @@ def test_transformer_block_rope(
 
     reference = copy.deepcopy(block)
     reference.attn.query_transform = Sequential(
-        *cast(Sequential, reference.attn.query_transform)
+        PlanarRotation("split_half"),
+        cast(RMSNorm, reference.attn.query_transform),
     )
     reference.attn.key_transform = Sequential(
-        *cast(Sequential, reference.attn.key_transform)
+        PlanarRotation("split_half"),
+        cast(RMSNorm, reference.attn.key_transform),
     )
     block.load_state_dict(reference.state_dict(), strict=True)
     query = torch.randn(2, 17, channels, device=device, dtype=dtype)
@@ -76,7 +77,17 @@ def test_transformer_block_rope(
                 message=".*Cannot dispatch to fused implementation.*",
                 category=UserWarning,
             )
-        actual = block(query=query, key_value=key_value)
-        expected = reference(query=query, key_value=key_value)
+        actual = block(
+            query=query,
+            key_value=key_value,
+            query_rotation=rope(17),
+            key_rotation=rope(13),
+        )
+        expected = reference(
+            query=query,
+            key_value=key_value,
+            query_rotation=rope(17),
+            key_rotation=rope(13),
+        )
 
     torch.testing.assert_close(actual, expected, rtol=0, atol=0)

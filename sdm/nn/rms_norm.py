@@ -5,7 +5,7 @@ import torch
 from torch import Tensor
 
 from sdm._kernels import rms_norm_cast
-from sdm.nn.rope import RotaryEmbedding
+from sdm.nn.rope import PlanarRotation
 
 
 class RMSNorm(torch.nn.RMSNorm):
@@ -14,7 +14,7 @@ class RMSNorm(torch.nn.RMSNorm):
     def forward(
         self,
         x: Tensor,
-        rope: RotaryEmbedding | None = None,
+        rotation: tuple[Tensor, Tensor] | None = None,
     ) -> Tensor:
         """Apply optional rotary embeddings before normalization.
 
@@ -22,7 +22,8 @@ class RMSNorm(torch.nn.RMSNorm):
             x: Input with shape ``[..., C]``, or ``[..., S, H, C]`` with
                 rotary embeddings, where ``S`` is the sequence length,
                 ``H`` is the number of heads, and ``C`` is channels per head.
-            rope: Optional rotary embedding applied to the input.
+            rotation: Optional rotation cosines and sines applied to the
+                input.
         """
         if (
             x.is_cuda
@@ -37,23 +38,27 @@ class RMSNorm(torch.nn.RMSNorm):
             )
         ):
             cos_sin: tuple[Tensor, Tensor] | None = None
-            if rope is not None:
+            if rotation is not None:
+                cos, sin = rotation  # [S, 1, C // 2]
                 if (
                     not torch.compiler.is_compiling()
-                    and rope.layout == "split_half"
-                    and rope.rotary_channels == rope.channels == x.size(-1)
+                    and cos.dim() == 3
+                    and cos.size(-2) == 1
+                    and cos.size(0) == x.size(-3)
+                    and 2 * cos.size(-1) == x.size(-1)
                 ):
-                    seq = torch.arange(
-                        x.size(-3), device=x.device, dtype=torch.float32
+                    cos_sin = (
+                        cos.squeeze(-2).to(x.dtype),
+                        sin.squeeze(-2).to(x.dtype),
                     )
-                    freq = seq.view(-1, 1) * rope.inv_freq.view(1, -1)
-                    cos_sin = (freq.cos().to(x.dtype), freq.sin().to(x.dtype))
                 else:
-                    x = rope(x)
+                    x = PlanarRotation()(x, rotation)
             eps = (
                 self.eps
                 if self.eps is not None
                 else torch.finfo(torch.float32).eps
             )
             return rms_norm_cast(x, self.weight, eps, rope=cos_sin)
-        return super().forward(x if rope is None else rope(x))
+        if rotation is not None:
+            x = PlanarRotation()(x, rotation)
+        return super().forward(x)

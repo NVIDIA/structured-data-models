@@ -25,8 +25,8 @@ from torch.nn import Sequential
 
 from sdm._attention.backends import AttentionBackend
 from sdm.nn import (
+    PlanarRotation,
     RMSNorm,
-    RotaryEmbedding,
     SoftplusScale,
     SwiGLU,
     TransformerBlock,
@@ -38,7 +38,7 @@ class TabFMTransformerBlock(TransformerBlock):
         self,
         channels: int,
         num_heads: int,
-        rope: RotaryEmbedding | None = None,
+        rotate: bool = False,
         attention_backend: str | AttentionBackend = "torch",
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
@@ -56,9 +56,10 @@ class TabFMTransformerBlock(TransformerBlock):
         key_transforms: list[torch.nn.Module] = [
             RMSNorm(channels // num_heads, eps=1e-6, **factory_kwargs),
         ]
-        if rope is not None:
-            query_transforms = [rope, *query_transforms]
-            key_transforms = [rope, *key_transforms]
+        if rotate:
+            planar_rotation = PlanarRotation("interleaved")
+            query_transforms = [planar_rotation, *query_transforms]
+            key_transforms = [planar_rotation, *key_transforms]
 
         norm = RMSNorm(channels, eps=1e-6, **factory_kwargs)
         super().__init__(

@@ -29,9 +29,8 @@ class ICLBlock(torch.nn.Module):
         super().__init__()
         factory_kwargs: dict[str, Any] = {"device": device, "dtype": dtype}
 
-        rope = RotaryEmbedding(
+        self.rope = RotaryEmbedding(
             channels=channels // num_heads,
-            layout="split_half",
             theta=10_000,
             requires_grad=False,
             device=device,
@@ -41,7 +40,7 @@ class ICLBlock(torch.nn.Module):
                 channels=channels,
                 num_heads=num_heads,
                 mlp=None,
-                rope=rope,
+                rotate=True,
                 **factory_kwargs,
             )
             for _ in range(num_layers)
@@ -73,12 +72,14 @@ class ICLBlock(torch.nn.Module):
             time_attn_mask = ~patch_mask.unsqueeze(-2).unsqueeze(-2)
             var_attn_mask = time_attn_mask.transpose(-4, -1)
 
+        rotation = self.rope(x.size(-2))  # [N, 1, D // H // 2]
         for time_block, group_block in zip(
             self.time_blocks, self.group_blocks
         ):
             x = time_block(
                 query=x,
                 attn_mask=time_attn_mask,
+                query_rotation=rotation,
                 batch_size_limit="auto",
                 out=None if torch.is_grad_enabled() else x,
             )

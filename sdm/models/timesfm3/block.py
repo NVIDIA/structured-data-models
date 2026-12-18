@@ -23,7 +23,7 @@ from typing import Any
 import torch
 from torch.nn import Linear, ReLU, Sequential
 
-from sdm.nn import RMSNorm, RotaryEmbedding, SoftplusScale, TransformerBlock
+from sdm.nn import PlanarRotation, RMSNorm, SoftplusScale, TransformerBlock
 
 
 class TimesFM3TransformerBlock(TransformerBlock):
@@ -32,7 +32,7 @@ class TimesFM3TransformerBlock(TransformerBlock):
         channels: int,
         num_heads: int,
         mlp: torch.nn.Module | None,
-        rope: RotaryEmbedding | None = None,
+        rotate: bool = False,
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:
@@ -49,9 +49,10 @@ class TimesFM3TransformerBlock(TransformerBlock):
         key_transforms: list[torch.nn.Module] = [
             RMSNorm(channels // num_heads, **factory_kwargs)
         ]
-        if rope is not None:
-            query_transforms = [rope, *query_transforms]
-            key_transforms = [rope, *key_transforms]
+        if rotate:
+            planar_rotation = PlanarRotation("split_half")
+            query_transforms = [planar_rotation, *query_transforms]
+            key_transforms = [planar_rotation, *key_transforms]
 
         norm = RMSNorm(channels, **factory_kwargs)
         super().__init__(

@@ -142,7 +142,7 @@ The `[CLS]` tokens are initialized from a truncated normal distribution and refi
 Using multiple `[CLS]` tokens allows more information to pass through this bottleneck.
 Their four output vectors are flattened into a `4*D`-dimensional row embedding, which becomes a single token in the ICL stage.
 
-Furthermore, TabICLv2 applies {py:class}`sdm.nn.RotaryEmbedding` (RoPE) in row-wise attention to distinguish features by their column positions.
+Furthermore, TabICLv2 applies rotary positional embeddings (RoPE) in row-wise attention to distinguish features by their column positions: {py:class}`sdm.nn.RotaryEmbedding` computes the rotation of the token positions once, and {py:class}`sdm.nn.PlanarRotation` applies it to query and key heads.
 This helps resolve ambiguity between features with similar representations.
 
 ```python
@@ -157,18 +157,16 @@ class RowTransformer(torch.nn.Module):
         self.cls_tokens = torch.nn.Parameter(torch.empty(4, channels))
         torch.nn.init.trunc_normal_(self.cls_tokens, std=0.02)
 
-        rope = sdm.nn.RotaryEmbedding(
-            channels=channels // num_heads,
-            layout="split_half",
-        )
+        self.rope = sdm.nn.RotaryEmbedding(channels=channels // num_heads)
+        planar_rotation = sdm.nn.PlanarRotation(layout="split_half")
         self.blocks = torch.nn.ModuleList([
             sdm.nn.TransformerBlock(
                 channels=channels,
                 num_query_heads=num_heads,
                 query_norm=torch.nn.LayerNorm(channels),
                 key_value_norm=torch.nn.LayerNorm(channels),
-                query_transform=rope,
-                key_transform=rope,
+                query_transform=planar_rotation,
+                key_transform=planar_rotation,
                 mlp=MLP(channels, channels),
             ) for _ in range(3)
         ])
@@ -182,8 +180,9 @@ class RowTransformer(torch.nn.Module):
         cls = self.cls_tokens.expand(x.size(0), -1, -1)  # [R, 4, D]
         x = torch.cat([cls, x], dim=1)  # [R, 4 + C, D]
 
+        rotation = self.rope(x.size(1))  # [4 + C, 1, D // H // 2]
         for block in self.blocks:
-            x = block(x)
+            x = block(x, query_rotation=rotation)
         return x[:, :4, :].flatten(1)  # [R, 4*D]
 ```
 

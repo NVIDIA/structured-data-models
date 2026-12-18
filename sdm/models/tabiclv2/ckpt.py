@@ -4,8 +4,6 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-from itertools import product
-
 from torch import Tensor
 
 
@@ -106,11 +104,7 @@ def remap_ckpt(  # noqa: D103
                 out[new_key] = value
 
         elif key == "row_interactor.tf_row.rope.freqs":
-            for layer, side in product(range(3), ("query", "key")):
-                out[
-                    f"row_embedding.row_layers.{layer}.attn."
-                    f"{side}_transform.inv_freq"
-                ] = value
+            out["row_embedding.rope.inv_freq"] = value
 
         elif key.startswith("row_interactor.out_ln."):
             out[key.replace("row_interactor.out_ln", "row_embedding.norm")] = (

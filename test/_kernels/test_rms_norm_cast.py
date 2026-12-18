@@ -9,7 +9,7 @@ import torch
 import torch.nn.functional as F
 
 from sdm._kernels import rms_norm_cast
-from sdm.nn import RotaryEmbedding
+from sdm.nn import PlanarRotation, RotaryEmbedding
 from sdm.testing import onlyCUDA, withCUDA
 
 
@@ -141,7 +141,6 @@ def test_rms_norm_cast_rope(
 ) -> None:
     rope = RotaryEmbedding(
         channels=channels,
-        layout="split_half",
         requires_grad=False,
         device="cuda",
     )
@@ -163,9 +162,12 @@ def test_rms_norm_cast_rope(
 
     with torch.inference_mode(), torch.autocast("cuda", dtype=torch.float16):
         actual = rms_norm_cast(x, weight, 1e-6, rope=tables)
-        expected = F.rms_norm(rope(x), (channels,), weight, 1e-6).to(
-            torch.float16
-        )
+        expected = F.rms_norm(
+            PlanarRotation()(x, rope(x.size(-3))),
+            (channels,),
+            weight,
+            1e-6,
+        ).to(torch.float16)
 
     assert_close_ulp(actual, expected)
 
@@ -193,7 +195,6 @@ def test_rms_norm_cast_without_autocast(
     if rope_enabled:
         rope = RotaryEmbedding(
             channels=64,
-            layout="split_half",
             requires_grad=False,
             device=x.device,
         )
@@ -212,7 +213,10 @@ def test_rms_norm_cast_without_autocast(
     ):
         actual = rms_norm_cast(x, weight, 1e-6, rope=tables)
         expected = F.rms_norm(
-            x if rope is None else rope(x), (64,), weight, 1e-6
+            x if rope is None else PlanarRotation()(x, rope(x.size(-3))),
+            (64,),
+            weight,
+            1e-6,
         )
     if dtype == torch.float32:
         torch.testing.assert_close(actual, expected)

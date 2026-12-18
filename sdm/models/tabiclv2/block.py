@@ -12,7 +12,7 @@ import torch
 from torch.nn import GELU, LayerNorm, Linear, Sequential
 
 from sdm._attention.backends import AttentionBackend
-from sdm.nn import QASSMax, RotaryEmbedding, TransformerBlock
+from sdm.nn import PlanarRotation, QASSMax, TransformerBlock
 
 
 class TabICLv2TransformerBlock(TransformerBlock):
@@ -22,7 +22,7 @@ class TabICLv2TransformerBlock(TransformerBlock):
         num_heads: int,
         norm_bias: bool,
         qassmax: bool,
-        rope: RotaryEmbedding | None = None,
+        rotate: bool = False,
         attention_backend: str | AttentionBackend = "torch",
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
@@ -39,6 +39,7 @@ class TabICLv2TransformerBlock(TransformerBlock):
         torch.nn.init.zeros_(cast(Linear, mlp[-1]).weight)
         torch.nn.init.zeros_(cast(Linear, mlp[-1]).bias)
 
+        planar_rotation = PlanarRotation("split_half") if rotate else None
         super().__init__(
             channels=channels,
             num_query_heads=num_heads,
@@ -52,8 +53,8 @@ class TabICLv2TransformerBlock(TransformerBlock):
             )
             if qassmax
             else None,
-            query_transform=rope,
-            key_transform=rope,
+            query_transform=planar_rotation,
+            key_transform=planar_rotation,
             attention_backend=attention_backend,
             **factory_kwargs,
         )

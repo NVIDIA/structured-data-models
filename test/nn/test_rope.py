@@ -7,7 +7,7 @@ from typing import Literal
 import pytest
 import torch
 
-from sdm.nn import RotaryEmbedding
+from sdm.nn import PlanarRotation, RotaryEmbedding
 from sdm.testing import withCUDA
 
 
@@ -36,7 +36,7 @@ def test_rope(
             device=device,
         )
 
-    module = RotaryEmbedding(channels=4, layout=layout, device=device)
+    module = RotaryEmbedding(channels=4, device=device)
 
     with torch.no_grad():
         inv_freq = torch.tensor([math.pi / 2, 0], device=device)
@@ -51,7 +51,7 @@ def test_rope(
         device=device,
     )
 
-    out = module(x)
+    out = PlanarRotation(layout)(x, rotation=module(3))
     torch.testing.assert_close(out, expected)
 
 
@@ -61,22 +61,11 @@ def test_partial_rope(
     device: torch.device,
     layout: Literal["split_half", "interleaved"],
 ) -> None:
-    partial = RotaryEmbedding(
-        channels=16,
-        layout=layout,
-        theta=100,
-        partial_rotary_factor=0.25,
-        device=device,
-    )
-    reference = RotaryEmbedding(
-        channels=4,
-        layout=layout,
-        theta=100,
-        device=device,
-    )
+    rope = RotaryEmbedding(channels=4, theta=100, device=device)
+    rotary = PlanarRotation(layout)
     x = torch.randn(2, 5, 3, 16, device=device)
 
-    output = partial(x)
+    output = rotary(x, rotation=rope(5))
     assert torch.equal(output[..., 4:], x[..., 4:])
-    expected_prefix = reference(x[..., :4])
+    expected_prefix = rotary(x[..., :4], rotation=rope(5))
     torch.testing.assert_close(output[..., :4], expected_prefix)

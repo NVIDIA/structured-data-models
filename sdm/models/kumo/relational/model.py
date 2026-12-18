@@ -236,6 +236,11 @@ class KumoRelational(ICLModel):
                 key.replace(".sdpa.query_scaling.", ".query_scaling."): value
                 for key, value in ckpt.items()
             }
+            for key in [
+                key for key in ckpt if key.endswith("_transform.inv_freq")
+            ]:
+                prefix = key.split("row_layers.")[0]
+                ckpt[f"{prefix}rope.inv_freq"] = ckpt.pop(key)
             model.load_state_dict(ckpt, assign=True)
 
         return self

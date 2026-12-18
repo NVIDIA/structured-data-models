@@ -13,6 +13,7 @@ from sdm.nn import (
     SDPA,
     Attention,
     InducedTransformerBlock,
+    PlanarRotation,
     QASSMax,
     RotaryEmbedding,
     TransformerBlock,
@@ -66,16 +67,16 @@ def test_rotary_embedding_compile(
     device: torch.device,
     partial_rotary_factor: float,
 ) -> None:
-    module = RotaryEmbedding(
-        channels=16,
-        layout="split_half",
-        partial_rotary_factor=partial_rotary_factor,
+    rope = RotaryEmbedding(
+        channels=int(16 * partial_rotary_factor),
         device=device,
     )
+    module = PlanarRotation("split_half")
     x = torch.randn(2, 5, 3, 16, device=device)
 
-    expected = module(x)
-    out = fullgraph(module)(x)
+    rotation = fullgraph(rope)(5)
+    expected = module(x, rotation=rotation)
+    out = fullgraph(module)(x, rotation=rotation)
     torch.testing.assert_close(out, expected)
 
 

@@ -3,12 +3,11 @@
 
 import warnings
 from collections.abc import Callable
-from typing import Literal
 
 import pytest
 import torch
 
-from sdm.nn import RMSNorm, RotaryEmbedding
+from sdm.nn import PlanarRotation, RMSNorm, RotaryEmbedding
 from sdm.testing import withCUDA
 
 
@@ -86,10 +85,7 @@ def test_rms_norm(
 
 
 @withCUDA
-@pytest.mark.parametrize(
-    ("layout", "partial_rotary_factor"),
-    [("split_half", 1.0), ("split_half", 0.5), ("interleaved", 1.0)],
-)
+@pytest.mark.parametrize("partial_rotary_factor", [1.0, 0.5])
 @pytest.mark.parametrize(
     ("dtype", "autocast"),
     [
@@ -102,16 +98,13 @@ def test_rms_norm(
 @pytest.mark.parametrize("channels", [24, 32, 64])
 def test_rms_norm_rope(
     device: torch.device,
-    layout: Literal["split_half", "interleaved"],
     partial_rotary_factor: float,
     dtype: torch.dtype,
     autocast: bool,
     channels: int,
 ) -> None:
     rope = RotaryEmbedding(
-        channels=channels,
-        layout=layout,
-        partial_rotary_factor=partial_rotary_factor,
+        channels=int(channels * partial_rotary_factor),
         device=device,
     )
     norm = RMSNorm(channels, eps=1e-6, elementwise_affine=False, device=device)
@@ -122,21 +115,21 @@ def test_rms_norm_rope(
         torch.inference_mode(),
         torch.autocast(device.type, dtype=autocast_dtype, enabled=autocast),
     ):
-        actual = norm(x, rope=rope)
-        expected = norm(rope(x))
+        actual = norm(x, rotation=rope(17))
+        expected = norm(PlanarRotation()(x, rope(17)))
 
     torch.testing.assert_close(actual, expected, rtol=0, atol=0)
 
 
 @withCUDA
 def test_rms_norm_rope_grad(device: torch.device) -> None:
-    rope = RotaryEmbedding(channels=32, layout="split_half", device=device)
+    rope = RotaryEmbedding(channels=32, device=device)
     norm = RMSNorm(32, eps=1e-6, device=device)
     x = torch.randn(2, 5, 3, 32, device=device, requires_grad=True)
 
     with torch.autocast(device.type, dtype=torch.bfloat16):
-        actual = norm(x, rope=rope)
-        expected = norm(rope(x))
+        actual = norm(x, rotation=rope(5))
+        expected = norm(PlanarRotation()(x, rope(5)))
 
     inputs = (x, rope.inv_freq, norm.weight)
     actual_grads = torch.autograd.grad(actual.sum(), inputs)
@@ -147,12 +140,12 @@ def test_rms_norm_rope_grad(device: torch.device) -> None:
 
 @withCUDA
 def test_rms_norm_rope_empty(device: torch.device) -> None:
-    rope = RotaryEmbedding(channels=32, layout="split_half", device=device)
+    rope = RotaryEmbedding(channels=32, device=device)
     norm = RMSNorm(32, eps=1e-6, device=device)
     x = torch.empty(2, 0, 3, 32, device=device)
 
     with torch.inference_mode(), torch.autocast(device.type):
-        actual = norm(x, rope=rope)
-        expected = norm(rope(x))
+        actual = norm(x, rotation=rope(0))
+        expected = norm(PlanarRotation()(x, rope(0)))
 
     torch.testing.assert_close(actual, expected, rtol=0, atol=0)
