@@ -557,8 +557,10 @@ For small contexts or query batches, quantization can cost more time than it sav
 </section>
 <section id="compiled-predictions">
 <span id="torch-compile"></span><h2><code class="docutils literal notranslate"><span class="pre">torch.compile</span></code><a class="headerlink" href="#compiled-predictions" title="Link to this heading">#</a></h2>
-<p>For repeated predictions, call <code class="docutils literal notranslate"><span class="pre">model.compile()</span></code> once before <code class="docutils literal notranslate"><span class="pre">predict</span></code>. It accepts <a class="reference external" href="https://docs.pytorch.org/docs/stable/generated/torch.compile.html#torch.compile" title="(in PyTorch v2.16)"><code class="xref py py-func docutils literal notranslate"><span class="pre">torch.compile()</span></code></a> options.
-SDM compiles the prediction network. <code class="docutils literal notranslate"><span class="pre">fit</span></code> and preprocessing run eagerly.</p>
+<p>Call <code class="docutils literal notranslate"><span class="pre">model.compile()</span></code> once before inference. It accepts <a class="reference external" href="https://docs.pytorch.org/docs/stable/generated/torch.compile.html#torch.compile" title="(in PyTorch v2.16)"><code class="xref py py-func docutils literal notranslate"><span class="pre">torch.compile()</span></code></a> options.
+For tabular models, SDM compiles the network inside both <code class="docutils literal notranslate"><span class="pre">model(x_context,</span> <span class="pre">y_context,</span> <span class="pre">x_query)</span></code> and <code class="docutils literal notranslate"><span class="pre">model.predict(x_query)</span></code>.
+The two paths compile separately on first use. <code class="docutils literal notranslate"><span class="pre">fit</span></code>, preprocessing, and postprocessing run eagerly.
+One-shot calls that require gradients or CPU offloading also run eagerly.</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="kn">import</span><span class="w"> </span><span class="nn">sdm</span>
 </span><span data-line="2">
 </span><span data-line="3"><span class="n">model</span> <span class="o">=</span> <span class="n">sdm</span><span class="o">.</span><span class="n">models</span><span class="o">.</span><span class="n">KumoTabular</span><span class="p">(</span><span class="n">device</span><span class="o">=</span><span class="s2">"cuda"</span><span class="p">)</span>
@@ -702,7 +704,7 @@ Set <code class="docutils literal notranslate"><span class="pre">estimator_batch
   </main>
 </div>
 
-      <script src="_static/documentation_options.js?v=c2f0f41f"></script>
+      <script src="_static/documentation_options.js?v=4d8a0e78"></script>
       <script src="_static/doctools.js?v=fd6eb6e6"></script>
       <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
       <script src="_static/clipboard.min.js?v=a7894cd8"></script>

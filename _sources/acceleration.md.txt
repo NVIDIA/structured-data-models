@@ -51,8 +51,10 @@ See {py:class}`~sdm._attention.backends.base.AttentionBackend` for supported bac
 
 ## `torch.compile`
 
-For repeated predictions, call `model.compile()` once before `predict`. It accepts {py:func}`torch.compile` options.
-SDM compiles the prediction network. `fit` and preprocessing run eagerly.
+Call `model.compile()` once before inference. It accepts {py:func}`torch.compile` options.
+For tabular models, SDM compiles the network inside both `model(x_context, y_context, x_query)` and `model.predict(x_query)`.
+The two paths compile separately on first use. `fit`, preprocessing, and postprocessing run eagerly.
+One-shot calls that require gradients or CPU offloading also run eagerly.
 
 ```python
 import sdm
