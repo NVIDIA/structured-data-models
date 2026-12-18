@@ -22,6 +22,7 @@ from sdm._attention.kv_cache_formats import Float8PerHead
 from sdm.nn import (
     SDPA,
     Attention,
+    LogScale,
     QASSMax,
     SoftplusScale,
     TransformerBlock,
@@ -65,6 +66,35 @@ def test_attention_transforms(device: torch.device) -> None:
     query = torch.randn(2, 3, 4, device=device)
 
     assert module(query).shape == query.shape
+
+
+@withCUDA
+def test_attention_key_len(device: torch.device) -> None:
+    module = Attention(
+        channels=8,
+        num_query_heads=2,
+        query_scaling=LogScale(2, device=device),
+        device=device,
+    )
+    torch.nn.init.normal_(module.out_lin.weight)
+    query = torch.randn(2, 3, 8, device=device)
+    attn_mask = torch.rand(2, 1, 1, 3, device=device) > 0.3
+    attn_mask[..., 0] = True
+    key_len = attn_mask.sum(dim=-1).squeeze(-2)  # [2, 1]
+
+    expected = module(query, attn_mask=attn_mask)
+    assert torch.allclose(
+        module(query, attn_mask=attn_mask, key_len=key_len), expected
+    )
+    assert not torch.allclose(
+        module(query, attn_mask=attn_mask, key_len=key_len + 5), expected
+    )
+
+    # With explicit key lengths, additive masks support query scaling:
+    additive = torch.zeros(attn_mask.shape, device=device)
+    additive = additive.masked_fill(~attn_mask, -torch.inf)
+    out = module(query, attn_mask=additive, key_len=key_len)
+    assert torch.allclose(out, expected, atol=1e-6)
 
 
 @withCUDA
@@ -670,6 +700,23 @@ def test_transformer_block_batch_size_limit(
     handle.remove()
 
     assert batch_sizes == ([5] if requires_grad else [2, 2, 1])
+
+
+def test_transformer_block_chunked_key_len() -> None:
+    module = TransformerBlock(
+        channels=8,
+        num_query_heads=2,
+        mlp=None,
+        query_scaling=LogScale(2),
+    )
+    torch.nn.init.normal_(module.attn.out_lin.weight)
+    query = torch.randn(5, 3, 8)
+    key_len = torch.randint(1, 10, (5, 3))
+    with torch.no_grad():
+        expected = module(query, key_len=key_len)
+        out = module(query, key_len=key_len, batch_size_limit=2)
+    assert torch.allclose(out, expected, atol=1e-6)
+    assert not torch.allclose(out, module(query), atol=1e-3)
 
 
 @withCUDA
