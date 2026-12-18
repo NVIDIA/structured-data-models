@@ -595,12 +595,22 @@ class ICLModel(Model):
         """
         return self._recipe_execution.recipe
 
-    # Compiled Predictions ####################################################
+    # Compiled Inference ######################################################
 
-    def compile(self, **torch_compile_kwargs: Any) -> None:
-        """"""  # noqa: D419
+    def compile(self, **kwargs: Any) -> None:
+        r"""Compile the model for accelerated inference.
+
+        While both :meth:`forward` and :meth:`predict` share the underlying
+        network and weights, :func:`torch.compile` will create separate
+        compiled graphs for them. Compilation takes place just-in-time in each
+        path the first time you use it. Preprocessing, :meth:`fit`, and
+        postprocessing remain eager.
+
+        Args:
+            **kwargs: Keyword arguments passed to :func:`torch.compile`.
+        """
         for model in self.models.values():
-            model.compile(**_compile_kwargs(**torch_compile_kwargs))
+            model.compile(**_compile_kwargs(**kwargs))
         self._compiled = True
 
     def _call_model(
@@ -614,9 +624,9 @@ class ICLModel(Model):
         model = self.models[task]
         if (
             self._compiled
-            and cache is not None
-            and cache.is_replaying
             and not torch.is_grad_enabled()
+            and (cache is None or cache.is_replaying)
+            and kwargs.get("offload") is None
         ):
             return _call_compiled_model(model, x, y, cache, **kwargs)
         # Compiled in place: `model(...)` would compile fits and grad calls.

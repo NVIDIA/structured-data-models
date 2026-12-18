@@ -310,7 +310,7 @@ class RowEmbedding(torch.nn.Module):
             last = i == len(self.row_layers) - 1
             x = row_layer(
                 query=x[..., :K, :] if last else x,
-                key_value=x,  # [..., R, K + C, D]
+                key_value=x if last else None,
                 query_rotation=readout_rotation if last else rotation,
                 key_rotation=rotation,
                 batch_size_limit="auto",
