@@ -116,7 +116,7 @@ def test_rms_norm_rope(
         torch.autocast(device.type, dtype=autocast_dtype, enabled=autocast),
     ):
         actual = norm(x, rotation=rope(17))
-        expected = norm(PlanarRotation.rotate(x, rope(17)))
+        expected = norm(PlanarRotation()(x, rope(17)))
 
     torch.testing.assert_close(actual, expected, rtol=0, atol=0)
 
@@ -129,7 +129,7 @@ def test_rms_norm_rope_grad(device: torch.device) -> None:
 
     with torch.autocast(device.type, dtype=torch.bfloat16):
         actual = norm(x, rotation=rope(5))
-        expected = norm(PlanarRotation.rotate(x, rope(5)))
+        expected = norm(PlanarRotation()(x, rope(5)))
 
     inputs = (x, rope.inv_freq, norm.weight)
     actual_grads = torch.autograd.grad(actual.sum(), inputs)
@@ -146,6 +146,6 @@ def test_rms_norm_rope_empty(device: torch.device) -> None:
 
     with torch.inference_mode(), torch.autocast(device.type):
         actual = norm(x, rotation=rope(0))
-        expected = norm(PlanarRotation.rotate(x, rope(0)))
+        expected = norm(PlanarRotation()(x, rope(0)))
 
     torch.testing.assert_close(actual, expected, rtol=0, atol=0)
