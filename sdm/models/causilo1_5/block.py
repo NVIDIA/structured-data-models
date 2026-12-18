@@ -61,9 +61,6 @@ class Causilo1_5TransformerBlock(TransformerBlock):
         key_value_length: int | None = None,
     ) -> int:
         r""":meta private:"""  # noqa: D415
-        # On an L4, this was within 1% of column broadcast at 8,192 rows
-        # in FP32 and under FP16/BF16 autocast. Row attention and column
-        # gather had headroom.
         length = max(query_length, key_value_length or 0)
         return 9 * length * element_size * self.attn.q_dim
 
