@@ -428,6 +428,199 @@ def test_align_categories_all_missing_context_has_empty_vocabulary() -> None:
     assert output.categorical.code.squeeze(-1).tolist() == [-1, -1, -1]
 
 
+@withCUDA
+def test_align_wide_binary_preserves_large_integer_values(
+    device: torch.device,
+) -> None:
+    limit = torch.iinfo(torch.int64).max
+    codes = torch.tensor([[0, 1, -1], [1, 0, 1]], device=device)
+    context = TableTensor(
+        categorical=CategoricalTensor(
+            code=codes.repeat(1, 24),
+            categories=(
+                torch.tensor([limit, limit - 1], device=device),
+                torch.tensor([-limit, limit], device=device),
+                torch.tensor([limit - 1, limit - 2], device=device),
+            )
+            * 24,
+        )
+    )
+    aligned = AlignCategories(sort_by="value").fit_transform(context)
+    fitted = AlignCategories(sort_by="value").fit(context)
+    query = fitted.transform(context)
+    expected = torch.tensor([[1, 1, -1], [0, 0, 0]], device=device)
+    assert torch.equal(aligned.categorical.code, expected.repeat(1, 24))
+    assert torch.equal(query.categorical.code, aligned.categorical.code)
+    assert [c.tolist() for c in query.categorical.categories[:3]] == [
+        [limit - 1, limit],
+        [-limit, limit],
+        [limit - 2],
+    ]
+    if device.type == "cuda":
+        batch = context.categorical.code.unsqueeze(0)
+        result = fitted._fit_binary_columns(
+            batch, context.categorical.categories, align_codes=True
+        )
+        assert result is not None
+        _, output_codes = result
+        assert output_codes is not None
+        assert torch.equal(output_codes.squeeze(0), aligned.categorical.code)
+
+
+@withCUDA
+@pytest.mark.parametrize("category_dtype", [torch.int8, torch.uint8])
+def test_align_wide_binary_columns(
+    device: torch.device,
+    category_dtype: torch.dtype,
+) -> None:
+    values = torch.tensor(
+        [[0, 0, 0, -1], [1, 1, 0, -2], [0, 1, -1, -1], [1, -1, -1, -1]],
+        dtype=torch.int32,
+        device=device,
+    ).repeat(1, 16)
+    backing = values.new_empty((4, 128))
+    codes = backing[:, ::2].copy_(values)
+    categories = (
+        tuple(
+            torch.tensor(category, dtype=category_dtype, device=device)
+            for category in ([9, 2], [7, 1], [4], [8, 3])
+        )
+        * 16
+    )
+    table = TableTensor(
+        categorical=CategoricalTensor(code=codes, categories=categories)
+    )
+    expected = torch.tensor(
+        [[1, -1, 0, -1], [0, 0, 0, -1], [1, 0, -1, -1], [0, -1, -1, -1]],
+        dtype=torch.int32,
+        device=device,
+    ).repeat(1, 16)
+    fused = AlignCategories(sort_by="value", min_frequency=2).fit_transform(
+        table
+    )
+    separate = AlignCategories(sort_by="value", min_frequency=2).fit(table)
+    for output in (fused, separate.transform(table)):
+        assert torch.equal(output.categorical.code, expected)
+        assert [
+            category.tolist() for category in output.categorical.categories
+        ] == [
+            [2, 9],
+            [1],
+            [4],
+            [],
+        ] * 16
+
+
+@withCUDA
+def test_align_wide_binary_loads_distinct_member_vocabularies(
+    device: torch.device,
+) -> None:
+    vocabulary = torch.tensor([7, 2], dtype=torch.uint8, device=device)
+
+    def ensemble(second_code: int) -> EnsembleTable:
+        codes = torch.tensor(
+            [[0, 0, -1], [second_code, second_code, -1]],
+            dtype=torch.int32,
+            device=device,
+        )
+        group = TableTensor(
+            categorical=CategoricalTensor(
+                code=codes.unsqueeze(-1).expand(-1, -1, 64).contiguous(),
+                categories=(vocabulary,) * 64,
+            ),
+        )
+        return EnsembleTable((group,), ((0, 0), (0, 1)))
+
+    replacement = ensemble(second_code=1)
+    fitted = AlignCategories(sort_by="value").fit_ensemble(ensemble(0))
+    state = AlignCategories(sort_by="value").fit_ensemble(replacement)
+    fitted.load_state_dict(state.state_dict())
+    output = fitted.transform_ensemble(replacement)
+
+    for i, value in enumerate((7, 2)):
+        assert output[i].categorical.categories[0].tolist() == [value]
+        assert output[i].categorical.code[:, 0].tolist() == [0, 0, -1]
+
+
+@withCUDA
+@pytest.mark.parametrize("code_dtype", [torch.int32, torch.int64])
+def test_align_wide_binary_honors_per_column_count_dtype(
+    device: torch.device,
+    code_dtype: torch.dtype,
+) -> None:
+    codes = torch.tensor([[0], [1], [-1]], dtype=code_dtype, device=device)
+    category = torch.tensor([9, 2], dtype=torch.uint8, device=device)
+    narrow = TableTensor(
+        categorical=CategoricalTensor(code=codes, categories=(category,))
+    )
+    wide = TableTensor(
+        categorical=CategoricalTensor(
+            code=codes.expand(-1, 64), categories=(category,) * 64
+        )
+    )
+    threshold = 2**31
+    expected = AlignCategories(
+        sort_by="value", min_frequency=threshold
+    ).fit_transform(narrow)
+    actual = AlignCategories(
+        sort_by="value", min_frequency=threshold
+    ).fit_transform(wide)
+    assert torch.equal(
+        actual.categorical.code, expected.categorical.code.expand(-1, 64)
+    )
+    assert all(
+        torch.equal(values, expected.categorical.categories[0])
+        for values in actual.categorical.categories
+    )
+
+
+@withCUDA
+@pytest.mark.parametrize("category_dtype", [torch.int8, torch.uint8])
+def test_transform_wide_binary_query(
+    device: torch.device,
+    category_dtype: torch.dtype,
+) -> None:
+    context_values = ([4, 7], [5, 3], [9], [2, 1])
+    query_values = ([7, 4], [5, 6], [9], [1, 2])
+    context_codes = [[0, 0, 0, -1], [1, 0, 0, -2], [1, 1, -1, -1]]
+    query_codes = [[0, 0, 0, 1], [1, 1, -2, 0], [-2, -1, 0, -1]]
+    context, query = (
+        TableTensor(
+            categorical=CategoricalTensor(
+                code=torch.tensor(codes, dtype=torch.int32, device=device)
+                .repeat(1, 16)
+                .repeat_interleave(2, dim=-1)[:, ::2],
+                categories=tuple(
+                    torch.tensor(values, dtype=category_dtype, device=device)
+                    for values in vocabulary
+                )
+                * 16,
+            )
+        )
+        for codes, vocabulary in (
+            (context_codes, context_values),
+            (query_codes, query_values),
+        )
+    )
+    output = (
+        AlignCategories(sort_by="value", min_frequency=2)
+        .fit(context)
+        .transform(query)
+    )
+    expected = torch.tensor(
+        [[0, 0, 0, -1], [-1, -1, -1, -1], [-1, -1, 0, -1]],
+        dtype=torch.int32,
+        device=device,
+    ).repeat(1, 16)
+    assert torch.equal(output.categorical.code, expected)
+    assert [c.tolist() for c in output.categorical.categories] == [
+        [7],
+        [5],
+        [9],
+        [],
+    ] * 16
+
+
 def test_align_categories_all_missing_pandas_context_accepts_strings() -> None:
     context = TableTensor.from_pandas(
         pd.DataFrame({"kind": [None, None]}),

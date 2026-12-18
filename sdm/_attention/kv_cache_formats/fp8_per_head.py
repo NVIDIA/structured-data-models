@@ -3,12 +3,17 @@
 
 # ruff: noqa: D205
 
+from dataclasses import replace
 from typing import cast
 
 import torch
 from torch import Tensor
 
-from sdm._attention.kv_cache import Float8Tensor, KVCacheEntry
+from sdm._attention.kv_cache import (
+    Float8Tensor,
+    KVCacheEntry,
+    _PackedFloat8Value,
+)
 from sdm._attention.kv_cache_formats.base import KVCacheFormat
 
 
@@ -32,3 +37,31 @@ class Float8PerHead(KVCacheFormat):
         value = Float8Tensor.quantize(value, dim=(-3, -1))  # [..., 1, H, 1]
         entry = entry._replace(key=key, value=value)
         return entry._apply_tensor(lambda tensor: tensor.contiguous())
+
+
+@KVCacheFormat.register("fp8_per_head_packed")
+class Float8PerHeadPacked(Float8PerHead):
+    r"""Stores per-head FP8 projections in the fused attention layout."""
+
+    def quantize(self, entry: KVCacheEntry) -> KVCacheEntry:
+        entry = super().quantize(entry)
+        key = cast(Float8Tensor, entry.key)
+        value = cast(Float8Tensor, entry.value)
+        qkey = key.qdata.transpose(-3, -2).contiguous().transpose(-3, -2)
+        qvalue = value.qdata.movedim(-3, -1)
+        rows = qvalue.size(-1)
+        # Keep the logical view strided for both aligned and unaligned row
+        # counts. A single compiled graph can then handle both cases.
+        padding = 16 - rows % 16
+        padded = qvalue.new_empty(*qvalue.shape[:-1], rows + padding)
+        padded[..., :rows].copy_(qvalue)
+        padded[..., rows:].zero_()
+        padded_values = padded.movedim(-1, -3)
+        return entry._replace(
+            key=replace(key, qdata=qkey),
+            value=_PackedFloat8Value(
+                qdata=padded_values[..., :rows, :, :],
+                scale=value.scale,
+                padded_qdata=padded_values,
+            ),
+        )

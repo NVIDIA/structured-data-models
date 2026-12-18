@@ -17,7 +17,7 @@ from sdm.testing import onlyCUDA
 def test_fp8_attention_backend_query_scale() -> None:
     pytest.importorskip("triton")
     capability = torch.cuda.get_device_capability()
-    if capability not in {(8, 9), (9, 0), (12, 0), (12, 1)}:
+    if capability not in {(8, 9), (9, 0), (10, 7), (12, 0), (12, 1)}:
         pytest.skip("FP8QueryScaleAttentionBackend does not support this GPU")
     query = torch.randn(2, 129, 8, 64, device="cuda", dtype=torch.float16)
     key = torch.randn(2, 513, 2, 64, device="cuda", dtype=torch.float16)

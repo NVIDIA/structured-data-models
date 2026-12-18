@@ -125,11 +125,16 @@ def _supports_quantized(
     seqused_key_value: Tensor | None,
     is_causal: bool,
     dropout_p: float,
+    allow_rubin: bool = False,
 ) -> bool:
+    if not query.is_cuda:
+        return False
+    capability = torch.cuda.get_device_capability(query.device)
     return (
-        query.is_cuda
-        and torch.cuda.get_device_capability(query.device)
-        in {(8, 9), (9, 0), (12, 0), (12, 1)}
+        (
+            capability in {(8, 9), (9, 0), (12, 0), (12, 1)}
+            or (allow_rubin and capability == (10, 7))
+        )
         and value.size(-1) == query.size(-1)
         and attn_mask is None
         and seqused_key_value is None

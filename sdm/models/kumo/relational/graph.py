@@ -83,7 +83,14 @@ class HomogeneousGraph:  # noqa: D101
             col = torch.cat(cols, dim=0)
             edge_type = torch.cat(edge_types, dim=0)
 
-            col, perm = col.sort()
+            # Join backends can return ties in a different order. Order by
+            # source within each destination before reducing its messages.
+            if start <= 2**31:
+                perm = (col * start).add_(row).argsort(stable=True)
+            else:
+                perm = row.argsort(stable=True)
+                perm = perm[col[perm].argsort(stable=True)]
+            col = col[perm]
             row = row[perm]
             edge_type = edge_type[perm]
             colptr = torch._convert_indices_from_coo_to_csr(

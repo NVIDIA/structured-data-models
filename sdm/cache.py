@@ -16,7 +16,7 @@ from typing import Self, cast
 import torch
 from torch import Tensor
 
-from sdm._attention.kv_cache import KVCacheEntry
+from sdm._attention.kv_cache import KVCacheEntry, _PackedFloat8Value
 from sdm._memory import set_pinned_max_round_threshold
 from sdm.tensor.mixin import DeviceMixin
 
@@ -149,6 +149,10 @@ class Cache(MutableMapping[Hashable, object], DeviceMixin):
             )
             for tensor in tensors:
                 _mark_dynamic(tensor, dims, dynamic_dims)
+            if isinstance(value, KVCacheEntry) and isinstance(
+                value.value, _PackedFloat8Value
+            ):
+                _mark_dynamic(value.value.qdata, dims, dynamic_dims)
 
     def __setitem__(self, key: Hashable, value: object) -> None:
         if not self.is_recording:

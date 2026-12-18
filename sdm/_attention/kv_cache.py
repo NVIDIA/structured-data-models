@@ -145,6 +145,26 @@ class Float8Tensor(QuantizedTensor):
 
 
 @dataclass(frozen=True, eq=False)
+class _PackedFloat8Value(Float8Tensor):
+    # The logical view keeps the row count symbolic. Move the full buffer
+    # across devices so copies keep the alignment of every head.
+    padded_qdata: Tensor
+
+    def _tensors(self) -> Iterator[Tensor]:
+        yield self.padded_qdata
+        yield self.scale
+
+    def _apply_tensor(self, fn: Callable[[Tensor], Tensor]) -> Self:
+        padded = fn(self.padded_qdata)
+        return replace(
+            self,
+            qdata=padded[..., : self.qdata.size(-3), :, :],
+            scale=fn(self.scale),
+            padded_qdata=padded,
+        )
+
+
+@dataclass(frozen=True, eq=False)
 class Int8Tensor(QuantizedTensor):
     r"""A tensor stored as INT8 values and FP32 scales.
 

@@ -28,6 +28,7 @@ def _attn_fwd__qk_e4m3__pv_e4m3__scale_head_kernel(
     out_ptr,
     n_q_heads: tl.constexpr,
     n_kv_heads: tl.constexpr,
+    shared_kv: tl.constexpr,
     n_queries,
     n_context,
     # V may have zero rows past n_context for aligned loads; partial tiles
@@ -53,9 +54,9 @@ def _attn_fwd__qk_e4m3__pv_e4m3__scale_head_kernel(
     batch = batch_query_head // n_q_heads
     query_head = batch_query_head % n_q_heads
     # Grouped-query attention shares K/V heads when n_q_heads > n_kv_heads.
-    batch_kv_head = batch * n_kv_heads + query_head // (
-        n_q_heads // n_kv_heads
-    )
+    batch_kv_head = query_head // (n_q_heads // n_kv_heads)
+    if not shared_kv:
+        batch_kv_head += batch * n_kv_heads
     # Tensors may exceed 2**31 elements, so widen per-head offsets to int64.
     q_offset = batch_query_head.to(tl.int64) * n_queries * head_dim
     k_offset = batch_kv_head.to(tl.int64) * n_context * head_dim
@@ -212,6 +213,7 @@ def _attn_fwd_split__qk_e4m3__pv_e4m3__scale_head_kernel(
     partial_sum_ptr,
     n_q_heads: tl.constexpr,
     n_kv_heads: tl.constexpr,
+    shared_kv: tl.constexpr,
     n_queries,
     n_context,
     v_stride,
@@ -230,6 +232,7 @@ def _attn_fwd_split__qk_e4m3__pv_e4m3__scale_head_kernel(
     )
     batch = batch_kv_head // n_kv_heads
     kv_head = batch_kv_head % n_kv_heads
+    cache_head = kv_head if shared_kv else batch_kv_head
     group: tl.constexpr = n_q_heads // n_kv_heads
     rows = tl.arange(0, block_q)
     queries = query_block * (block_q // group) + rows // group
@@ -245,12 +248,12 @@ def _attn_fwd_split__qk_e4m3__pv_e4m3__scale_head_kernel(
     )
     score_scale = (
         tl.load(q_scale_ptr + batch_query_heads, mask=row_mask, other=1.0)
-        * tl.load(k_scale_ptr + batch_kv_head)
+        * tl.load(k_scale_ptr + cache_head)
         * attn_scale
         * 1.4426950408889634
     )
-    k_ptr += batch_kv_head.to(tl.int64) * n_context * head_dim
-    v_ptr += batch_kv_head.to(tl.int64) * v_stride * head_dim
+    k_ptr += cache_head.to(tl.int64) * n_context * head_dim
+    v_ptr += cache_head.to(tl.int64) * v_stride * head_dim
     first = chunk * chunk_tiles
     last = tl.minimum(first + chunk_tiles, tl.cdiv(n_context, block_kv))  # ty: ignore[invalid-argument-type]
     row_max = tl.full((block_q,), -float("inf"), tl.float32)
@@ -318,20 +321,65 @@ def attn_fwd__qk_e4m3__pv_e4m3__scale_head(
     b, h, m, d = q.shape
     if k.size(1) == 0 or h % k.size(1):
         raise ValueError("The number of K/V heads must divide the query heads")
+    kv_batch = k.size(0)
+    if kv_batch not in (1, b) or any(
+        tensor.size(0) != kv_batch for tensor in (v, ks, vs)
+    ):
+        raise ValueError("K/V batch size must match the query batch or be one")
+    shared_kv = kv_batch == 1 and b != 1
     n = k.size(-2)
-    # Q/K are [batch, heads, sequence, channels]; V is transposed.
-    output = q.new_empty(q.shape, dtype=dtype)
     # Calls with at most one query block per SM split the context into chunks.
     hkv = k.size(1)
     split_tile = (
         32 if d == 256 else min(128, 16 * triton.next_power_of_2(h // hkv))  # ty: ignore[invalid-argument-type]
     )
     n_tiles = triton.cdiv(n, context_tile)  # ty: ignore[invalid-argument-type]
-    chunks = max(1, min(n_tiles // 16, _num_sms(q.device) // 8))
+    sms = _num_sms(q.device)
+    chunks = max(1, min(n_tiles // 16, sms // 8))
+    blocks_per_batch = triton.cdiv(m, query_tile) * h  # ty: ignore[invalid-argument-type]
+    scratch_per_batch = h * m * (d + 2) * 4
+    scratch_limit = 1 << 30
+    if shared_kv and h // hkv <= split_tile and 0 < blocks_per_batch <= sms:
+        single_chunks = min(chunks, scratch_limit // scratch_per_batch)
+        if single_chunks > 1:
+            # Keep the split and its FP8 rounding identical to one query batch.
+            batch_limit = min(
+                sms // blocks_per_batch,
+                scratch_limit // (scratch_per_batch * single_chunks),
+            )
+            if b > batch_limit:
+                return torch.cat(
+                    [
+                        attn_fwd__qk_e4m3__pv_e4m3__scale_head(
+                            batch_queries,
+                            k,
+                            v,
+                            batch_scales,
+                            ks,
+                            vs,
+                            dtype,
+                            query_tile,
+                            scale,
+                            context_tile=context_tile,
+                            warps=warps,
+                            stages=stages,
+                            accumulation_chunk=accumulation_chunk,
+                            scale_weights_in_exp=scale_weights_in_exp,
+                            fuse_score_scale=fuse_score_scale,
+                        )
+                        for batch_queries, batch_scales in zip(
+                            q.split(batch_limit),
+                            qs.split(batch_limit),
+                            strict=True,
+                        )
+                    ]
+                )
+
+    # Q/K are [batch, heads, sequence, channels]; V is transposed.
+    output = q.new_empty(q.shape, dtype=dtype)
     # Cap the split scratch at 1 GiB:
-    chunks = min(chunks, (1 << 30) // max(1, b * h * m * (d + 2) * 4))
-    blocks = triton.cdiv(m, query_tile) * b * h  # ty: ignore[invalid-argument-type]
-    if chunks > 1 and h // hkv <= split_tile and blocks <= _num_sms(q.device):
+    chunks = min(chunks, scratch_limit // max(1, b * scratch_per_batch))
+    if chunks > 1 and h // hkv <= split_tile and b * blocks_per_batch <= sms:
         query_blocks = triton.cdiv(m, split_tile // (h // hkv))  # ty: ignore[invalid-argument-type]
         chunk_tiles = triton.cdiv(n_tiles, chunks)  # ty: ignore[invalid-argument-type]
         chunks = triton.cdiv(n_tiles, chunk_tiles)  # ty: ignore[invalid-argument-type]
@@ -355,6 +403,7 @@ def attn_fwd__qk_e4m3__pv_e4m3__scale_head(
                 partial_sum,
                 n_q_heads=h,
                 n_kv_heads=hkv,
+                shared_kv=shared_kv,
                 n_queries=m,
                 n_context=n,
                 v_stride=v.size(-1),
@@ -376,7 +425,7 @@ def attn_fwd__qk_e4m3__pv_e4m3__scale_head(
                 partial_max,
                 partial_sum,
                 # The combine kernel reads one value scale per channel.
-                vs.view(b, hkv, 1).expand(b, hkv, d).contiguous(),
+                vs.view(kv_batch, hkv, 1).expand(b, hkv, d).contiguous(),
                 output,
                 n_q_heads=h,
                 n_kv_heads=hkv,
@@ -394,17 +443,19 @@ def attn_fwd__qk_e4m3__pv_e4m3__scale_head(
     with torch.cuda.device(q.device):
         for start in range(0, b, batch_tile):
             batch = slice(start, start + batch_tile)
+            kv = slice(None) if shared_kv else batch
             grid = (triton.cdiv(m, query_tile), min(batch_tile, b - start) * h)  # ty: ignore[invalid-argument-type]
             cast(Any, _attn_fwd__qk_e4m3__pv_e4m3__scale_head_kernel)[grid](
                 q[batch],
-                k[batch],
-                v[batch],
+                k[kv],
+                v[kv],
                 qs[batch],
-                ks[batch],
-                vs[batch],
+                ks[kv],
+                vs[kv],
                 output[batch],
                 n_q_heads=h,
                 n_kv_heads=k.size(1),
+                shared_kv=shared_kv,
                 n_queries=m,
                 n_context=n,
                 v_stride=v.size(-1),
