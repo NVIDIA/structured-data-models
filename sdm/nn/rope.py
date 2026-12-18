@@ -106,29 +106,6 @@ class PlanarRotation(torch.nn.Module):
         Returns:
             Tensor with shape ``[..., S, H, C]``.
         """
-        return self.rotate(x, rotation, layout=self.layout)
-
-    @staticmethod
-    def rotate(
-        x: Tensor,  # [..., S, H, C]
-        rotation: tuple[Tensor, Tensor],  # [..., S, H or 1, P]
-        layout: Literal["split_half", "interleaved"] = "split_half",
-    ) -> Tensor:  # [..., S, H, C]
-        """Rotate pairs of channels of attention heads.
-
-        Args:
-            x: Tensor with shape ``[..., S, H, C]``.
-                ``S`` is the sequence length, ``H`` is the number of
-                attention heads, and ``C`` is the channels per head.
-            rotation: Cosines and sines of the rotation angles, each with
-                shape ``[..., S, H or 1, P]``, where ``2 * P <= C``.
-                Per-head rotations have all dimensions of ``x``.
-            layout: The channel pairing layout, as in
-                :class:`PlanarRotation`.
-
-        Returns:
-            Tensor with shape ``[..., S, H, C]``.
-        """
         cos, sin = rotation
         # Without all dimensions of `x`, a per-head rotation could broadcast
         # its sequence axis over the heads:
@@ -146,19 +123,19 @@ class PlanarRotation(torch.nn.Module):
         pairs = cos.size(-1)
 
         rotary, rest = x[..., : 2 * pairs], x[..., 2 * pairs :]
-        if layout == "interleaved":
+        if self.layout == "interleaved":
             x1, x2 = rotary[..., 0::2], rotary[..., 1::2]
         else:
-            assert layout == "split_half"
+            assert self.layout == "split_half"
             x1, x2 = rotary.split(pairs, dim=-1)
 
         out1 = x1 * cos - x2 * sin
         out2 = x2 * cos + x1 * sin
 
-        if layout == "interleaved":
+        if self.layout == "interleaved":
             rotary = torch.stack((out1, out2), dim=-1).flatten(-2)
         else:
-            assert layout == "split_half"
+            assert self.layout == "split_half"
             rotary = torch.cat((out1, out2), dim=-1)
 
         if rest.size(-1) == 0:
