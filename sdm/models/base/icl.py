@@ -598,10 +598,21 @@ class ICLModel(Model):
     # Compiled Inference ######################################################
 
     def compile(self, **torch_compile_kwargs: Any) -> None:
-        """Compile the task networks for one-shot and cached inference.
+        r"""Enable compilation of the task networks in place.
 
-        Processing and :meth:`fit` stay eager, as do forward calls that
-        require gradients or CPU offloading.
+        For tabular models, :meth:`forward` and :meth:`predict` share weights
+        but compile separately on first use. Calling only :meth:`predict`
+        does not compile the one-shot :meth:`forward` path.
+
+        Preprocessing, :meth:`fit`, and postprocessing run eagerly. Calls
+        that require gradients or CPU offloading also run eagerly.
+
+        Args:
+            **torch_compile_kwargs: Options for :func:`torch.compile`. By
+                default, SDM uses ``dynamic=False`` and marks selected input
+                dimensions as dynamic.
+
+        See :ref:`compiled-predictions` for examples.
         """
         for model in self.models.values():
             model.compile(**_compile_kwargs(**torch_compile_kwargs))

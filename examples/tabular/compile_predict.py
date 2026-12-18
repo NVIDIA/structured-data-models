@@ -15,7 +15,7 @@ table = sdm.TableTensor.from_pandas(
     device=device,
 )
 model = sdm.models.KumoTabular(device=device)
-model.compile()  # Compiles `predict`, like `torch.nn.Module.compile`.
+model.compile()  # Enable compilation in place. No graph is compiled yet.
 
 with torch.amp.autocast(device.type, torch.float16, enabled=table.is_cuda):
     model.fit(
@@ -23,13 +23,15 @@ with torch.amp.autocast(device.type, torch.float16, enabled=table.is_cuda):
         y=table[:300, "target"],
         num_estimators=2,
     )
-    model.predict(table[300:].drop_columns("target"))  # Compiles.
+    # The first prediction compiles the network for cached inference.
+    model.predict(table[300:].drop_columns("target"))
 
     # Other query sizes reuse the compiled model:
     model.predict(table[300:350].drop_columns("target"))
     model.predict(table[300:301].drop_columns("target"))
 
-    # So do fits on other numbers of context rows:
+    # Refitting changes the cached context. The next prediction can reuse
+    # the compiled graph even with a different number of context rows.
     model.fit(
         x=table[:200].drop_columns("target"),
         y=table[:200, "target"],
@@ -37,7 +39,7 @@ with torch.amp.autocast(device.type, torch.float16, enabled=table.is_cuda):
     )
     model.predict(table[300:].drop_columns("target"))
 
-    # And on other numbers of columns:
+    # The same applies when the number of columns changes.
     model.fit(
         x=table[:300].drop_columns(["target", "mean radius"]),
         y=table[:300, "target"],

@@ -8,11 +8,11 @@ The examples assume the {ref}`context and query tensors <icl-interface>` are on 
 | Technique                                         | When to use it           | Fit                       | Predict                      | Peak GPU memory | Accuracy    |
 | ------------------------------------------------- | ------------------------ | ------------------------- | ---------------------------- | --------------- | ----------- |
 | {ref}`FP8 attention <attention-backends>`         | Large contexts           | ✅ Faster                 | ✅ Faster                    | ✅ Lower        | ⚠️ May drop |
-| {ref}`torch.compile <compiled-predictions>`       | Repeated predictions     | {abbr}`N/A (Unsupported)` | ✅ Faster\*                  | Varies          | Similar     |
+| {ref}`torch.compile <compiled-predictions>`       | Repeated inference       | {abbr}`N/A (Unsupported)` | ✅ Faster\*                  | Varies          | Similar     |
 | {ref}`CPU offloading <cpu-offloading>`            | `fit` runs out of memory | ❌ Slower                 | {abbr}`N/A (Not applicable)` | ✅ Lower        | Similar     |
 | {ref}`Estimator batching <acceleration-batching>` | Small tables             | ✅ Faster                 | ✅ Faster                    | ❌ Higher       | Similar     |
 
-\* Speedups apply after warm-up. The first `predict` call triggers just-in-time compilation.
+\* Speedups apply after warm-up. For tabular models, one-shot calls and `predict` compile separately on first use.
 
 ## Inference Performance
 
@@ -51,22 +51,37 @@ See {py:class}`~sdm._attention.backends.base.AttentionBackend` for supported bac
 
 ## `torch.compile`
 
-Call `model.compile()` once before inference. It accepts {py:func}`torch.compile` options.
-For tabular models, SDM compiles the network inside both `model(x_context, y_context, x_query)` and `model.predict(x_query)`.
-The two paths compile separately on first use. `fit`, preprocessing, and postprocessing run eagerly.
-One-shot calls that require gradients or CPU offloading also run eagerly.
+Call {py:meth}`~sdm.models.ICLModel.compile` once on the model instance. It accepts {py:func}`torch.compile` options and changes the model in place.
+SDM compiles the network. Preprocessing, `fit`, and postprocessing run eagerly.
 
 ```python
 import sdm
 
 model = sdm.models.KumoTabular(device="cuda")
 model.compile()
-model.fit(x_context, y_context)
-out = model.predict(x_query)
 ```
 
-Warm up with a representative query batch before measuring latency.
-To reuse compiled code across datasets, [call `fit` again on the same model](https://github.com/NVIDIA/structured-data-models/blob/main/examples/tabular/compile_predict.py).
+If the context changes with each query batch, pass it directly to the model:
+
+```python
+out = model(x_context, y_context, x_query)
+```
+
+If several query batches share the same context, call `fit` once and reuse the cached context:
+
+```python
+model.fit(x_context, y_context)
+outputs = [model.predict(batch) for batch in x_query.split(1024)]
+```
+
+One-shot inference and `predict` share weights but use separate compiled graphs because only `predict` reads the fitted cache.
+PyTorch compiles each path the first time you use it. Warm up each path you use before measuring latency.
+
+To [reuse compiled code across datasets](https://github.com/NVIDIA/structured-data-models/blob/main/examples/tabular/compile_predict.py), call `fit` again on the same instance.
+SDM can reuse a graph when the number of rows or columns changes. Other changes, such as a different input dtype, may trigger recompilation.
+
+Calls that require gradients and one-shot calls with `offload="cpu"` run eagerly.
+{py:class}`~sdm.models.KumoRelational` compiles selected steps of `predict` only.
 
 (cpu-offloading)=
 
