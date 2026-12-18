@@ -32,9 +32,21 @@ class Causilo1_5(ICLModel):
     <https://arxiv.org/abs/2612.08668>`__ paper.
 
     Causilo 1.5 predicts targets for query rows from labeled context rows.
-    It returns class probabilities for classification and 999 quantiles for
-    regression. Its encoder alternates attention across rows within each
-    column with attention through learned readout tokens within each row.
+    The encoder embeds each cell using its value and its rank among the
+    context values in the same column. It adds label embeddings to context
+    rows, then alternates two attention steps:
+
+    * **Column-wise:** For each column, learned inducing tokens summarize
+      the context cells. Cells in both context and query rows attend to
+      that summary.
+    * **Row-wise:** Within each row, learned readout tokens gather information
+      from the cells. In intermediate layers the cells then attend to those
+      tokens. The last layer updates only the readout tokens and concatenates
+      them into a fixed-size row embedding.
+
+    An in-context learning transformer lets the query rows attend to the
+    labeled context rows. It returns class probabilities for classification
+    or 999 quantiles for regression.
 
     Ported from `Causilo v1.5.1 (9507adc) <https://github.com/nums-ai/causilo/
     tree/9507adc1a700b8f39a80355f7e18be3eb232b85c>`__, with weights from

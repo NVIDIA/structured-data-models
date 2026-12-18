@@ -23,14 +23,14 @@ class RowLayer(torch.nn.Module):
         channels: int,
         num_heads: int,
         num_readout_tokens: int,
-        final: bool = False,
+        last: bool = False,
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:
         super().__init__()
         factory_kwargs: dict[str, Any] = {"device": device, "dtype": dtype}
         self.num_readout_tokens = num_readout_tokens
-        self.final = final
+        self.last = last
 
         def block() -> Causilo1_5TransformerBlock:
             return Causilo1_5TransformerBlock(
@@ -66,7 +66,7 @@ class RowLayer(torch.nn.Module):
         readout = x[..., :K, :]
 
         # The final layer reads the cells twice into the readout tokens.
-        first = self.broadcast if self.final else self.gather
+        first = self.broadcast if self.last else self.gather
         readout = first(
             query=readout,
             key_value=x,
@@ -76,7 +76,7 @@ class RowLayer(torch.nn.Module):
         if not inplace:
             x = torch.cat([readout, x[..., K:, :]], dim=-2)
 
-        if self.final:
+        if self.last:
             readout = self.gather(
                 query=readout,
                 key_value=x,
@@ -169,7 +169,7 @@ class RowEmbedding(torch.nn.Module):
                 channels=channels,
                 num_heads=num_row_heads,
                 num_readout_tokens=num_readout_tokens,
-                final=i == num_layers - 1,
+                last=i == num_layers - 1,
                 **factory_kwargs,
             )
             for i in range(num_layers)

@@ -65,7 +65,11 @@ class CellEmbedding(torch.nn.Module):
             ecdf = cast(Tensor, cache["cell_ecdf"])
         else:
             assert train_size is not None
-            ecdf = _fit_ecdf(x[..., :train_size, :])
+            dtype = torch.promote_types(x.dtype, torch.float32)
+            context = x[..., :train_size, :].to(dtype).mT
+            ecdf = context.masked_fill(~context.isfinite(), torch.inf)
+            del context
+            ecdf = ecdf.sort(dim=-1).values.contiguous()
 
         if cache is not None and cache.is_recording:
             cache["cell_ecdf"] = ecdf
@@ -142,7 +146,16 @@ class CellEmbedding(torch.nn.Module):
         F_r = self.num_rank_frequencies
 
         with torch.autocast(x.device.type, enabled=False):
-            ranks = _ecdf_ranks(x, ecdf, count)
+            queries = x.to(ecdf.dtype).mT.contiguous()  # [..., C, R]
+            finite = queries.isfinite()
+            queries = queries.masked_fill(~finite, 0.0)
+            left = torch.searchsorted(ecdf, queries)
+            right = torch.searchsorted(ecdf, queries, right=True)
+            # Average the lower and upper ranks to handle ties.
+            ranks = (left + right).to(ecdf.dtype) * 0.5 / count.clamp_min(1)
+            ranks = ranks.masked_fill(~finite | (count == 0), torch.nan)
+            del queries, finite, left, right
+
             x = x.to(weight.dtype).mT.contiguous()  # [..., C, R]
             missing = x.isnan()
             values = x.nan_to_num(nan=0.0, posinf=0.0, neginf=0.0)
@@ -187,26 +200,3 @@ class CellEmbedding(torch.nn.Module):
             out += bias
 
         return out
-
-
-def _fit_ecdf(
-    x: Tensor,  # [..., R_train, C]
-) -> Tensor:  # [..., C, R_train]
-    # Sorted context values of each column, non-finite values last.
-    dtype = torch.promote_types(x.dtype, torch.float32)
-    ecdf = x.to(dtype).mT
-    ecdf = ecdf.masked_fill(~ecdf.isfinite(), torch.inf)
-    return ecdf.sort(dim=-1).values.contiguous()
-
-
-def _ecdf_ranks(x: Tensor, ecdf: Tensor, count: Tensor) -> Tensor:
-    # Mid-ranks `(#less + #less-or-equal) / 2 / #finite` among a column's
-    # finite context values; NaN for non-finite values and for columns
-    # without a finite context value.
-    queries = x.to(ecdf.dtype).mT.contiguous()  # [..., C, R]
-    finite = queries.isfinite()
-    queries = queries.masked_fill(~finite, 0.0)
-    left = torch.searchsorted(ecdf, queries)
-    right = torch.searchsorted(ecdf, queries, right=True)
-    ranks = (left + right).to(ecdf.dtype) * 0.5 / count.clamp_min(1)
-    return ranks.masked_fill(~finite | (count == 0), torch.nan)  # [..., C, R]
