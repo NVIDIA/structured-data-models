@@ -38,6 +38,7 @@ labeled queries:
 
 ```{note}
 See [`examples/tabular/explain.py`](https://github.com/NVIDIA/structured-data-models/blob/main/examples/tabular/explain.py) for an example of all different methods.
+See [`examples/tabular/explain_quickstart.ipynb`](https://github.com/NVIDIA/structured-data-models/blob/main/examples/tabular/explain_quickstart.ipynb) for a short notebook tour of the explainers on one dataset.
 ```
 
 ## Shapley Values
