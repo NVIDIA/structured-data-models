@@ -1,4 +1,4 @@
-# Portions derived from Causilo and modified for SDM.
+# Adapted from Causilo 1.5.
 # Copyright 2026 Nums AI Inc.
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
