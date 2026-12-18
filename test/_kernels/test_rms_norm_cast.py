@@ -163,7 +163,7 @@ def test_rms_norm_cast_rope(
     with torch.inference_mode(), torch.autocast("cuda", dtype=torch.float16):
         actual = rms_norm_cast(x, weight, 1e-6, rope=tables)
         expected = F.rms_norm(
-            PlanarRotation.rotate(x, rope(x.size(-3))),
+            PlanarRotation()(x, rope(x.size(-3))),
             (channels,),
             weight,
             1e-6,
@@ -213,7 +213,7 @@ def test_rms_norm_cast_without_autocast(
     ):
         actual = rms_norm_cast(x, weight, 1e-6, rope=tables)
         expected = F.rms_norm(
-            x if rope is None else PlanarRotation.rotate(x, rope(x.size(-3))),
+            x if rope is None else PlanarRotation()(x, rope(x.size(-3))),
             (64,),
             weight,
             1e-6,

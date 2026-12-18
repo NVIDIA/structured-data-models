@@ -20,7 +20,6 @@ from sdm.nn import (
     RotaryEmbedding,
     TransformerBlock,
 )
-from sdm.nn.rope import _RotationSequential
 
 
 class SeriesPhase(torch.nn.Module):
@@ -104,11 +103,11 @@ class Chronos3TransformerBlock(TransformerBlock):
             mlp=mlp,
             query_norm=norm,
             key_value_norm=norm,
-            query_transform=_RotationSequential(
+            query_transform=Sequential(
                 RMSNorm(head_channels, eps=1e-6, **factory_kwargs),
                 PlanarRotation("split_half"),
             ),
-            key_transform=_RotationSequential(
+            key_transform=Sequential(
                 RMSNorm(head_channels, eps=1e-6, **factory_kwargs),
                 PlanarRotation("split_half"),
             ),
@@ -156,12 +155,13 @@ def _rotary_embedding(
     # Upstream rotates every other pair of one frequency ladder per head, the
     # even pairs by time and the odd pairs by series phase. The checkpoint
     # permutes channels so that these pairs lead (see ``remap_ckpt``):
-    return RotaryEmbedding(
+    rope = RotaryEmbedding(
         channels=channels // 2,
         requires_grad=False,
-        inv_freq=_pair_speeds(channels, theta=10_000)[parity::2],
         device=device,
     )
+    rope.inv_freq.copy_(_pair_speeds(channels, theta=10_000)[parity::2])
+    return rope
 
 
 if __name__ == "__main__":
