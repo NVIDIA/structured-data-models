@@ -18,8 +18,6 @@ class RotaryEmbedding(torch.nn.Module):
         channels: The number of rotated channels per attention head.
         theta: The base frequency used to initialize inverse frequencies.
         requires_grad: Whether inverse frequencies are learnable.
-        inv_freq: Inverse frequencies with shape ``[channels // 2]``. If
-            given, ``theta`` is ignored.
         device: The device.
         dtype: The dtype.
     """
@@ -29,7 +27,6 @@ class RotaryEmbedding(torch.nn.Module):
         channels: int,
         theta: float = 100_000,
         requires_grad: bool = True,
-        inv_freq: Tensor | None = None,
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:
@@ -39,18 +36,9 @@ class RotaryEmbedding(torch.nn.Module):
         if channels % 2 != 0:
             raise ValueError(f"'channels' must be even (got {channels})")
 
-        if inv_freq is None:
-            arange = torch.arange(0, channels, 2, **factory_kwargs)
-            inv_freq = 1.0 / (theta ** (arange / channels))
-        elif 2 * inv_freq.numel() != channels:
-            raise ValueError(
-                f"'inv_freq' must have {channels // 2} values "
-                f"(got {inv_freq.numel()})"
-            )
-        else:
-            inv_freq = inv_freq.to(**factory_kwargs)
-
         self.channels = channels
+        arange = torch.arange(0, channels, 2, **factory_kwargs)
+        inv_freq = 1.0 / (theta ** (arange / channels))
         self.inv_freq = torch.nn.Parameter(
             inv_freq,
             requires_grad=requires_grad,
