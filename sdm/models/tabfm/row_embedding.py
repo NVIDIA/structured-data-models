@@ -215,7 +215,7 @@ class RowEmbedding(torch.nn.Module):
                         for j, col_layer in enumerate(col_layers)
                     ],
                     tokens=slice(K if i == 0 else 0, K + C),
-                    key_rows=[slice(R_train)] * len(col_layers),
+                    key_rows=[slice(R_train) for _ in col_layers],
                     cache=cache,
                     embed=embed if i == 0 else None,
                     epilogue=lambda cells, col_proj=col_proj: cells.copy_(
