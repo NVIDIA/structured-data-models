@@ -303,7 +303,7 @@ class RowEmbedding(torch.nn.Module):
         for i, row_layer in enumerate(self.row_layers):
             x = row_layer(
                 query=x[..., :K, :] if i == len(self.row_layers) - 1 else x,
-                key_value=x,  # [..., R, K + C, D]
+                key_value=x if i == len(self.row_layers) - 1 else None,
                 batch_size_limit="auto",
             )  # [..., R, K + C, D] or [..., R, K, D]
 
