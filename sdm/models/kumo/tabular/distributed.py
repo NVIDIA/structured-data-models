@@ -171,8 +171,8 @@ class ContextParallelKumoTabular(KumoTabular):
         """Fit default preprocessing and cache this rank's context shards.
 
         Supply source-host tables on the first group rank and None on peers.
-        Estimators run individually; the inherited
-        estimator_batch_size argument does not combine them into batches.
+        Estimators run individually; estimator_batch_size does not combine
+        them into batches.
         Custom recipes, callbacks, related tables and context-only columns
         are unsupported. All ranks must call fit and predict in the same order.
         ``offload`` must be ``None``; other values raise before fitting starts.
