@@ -15,7 +15,6 @@ from sdm import Recipe, RelatedTables, TableTensor, TaskLike
 from sdm.cache import Cache
 from sdm.distributed.layout import RowPartition
 from sdm.models.base import Callback
-from sdm.models.kumo.tabular.input import ColumnShard
 from sdm.models.kumo.tabular.model import KumoTabular, _KumoTabular
 from sdm.models.kumo.tabular.parallel import _ContextParallelKumoTabular
 from sdm.models.kumo.tabular.prepared import PreparedInputs
@@ -28,8 +27,8 @@ class ContextParallelKumoTabular(KumoTabular):
     Initialize ``torch.distributed`` first. Every rank uses the same recipe
     and fit options. Raw columns are preprocessed on their owners' model
     devices, then exchanged as typed tensors on the model communicator.
-    Supply host inputs on the source rank only, or a ColumnShard on every
-    rank. Only the default recipe is supported; callbacks, related tables
+    Supply host inputs on the source rank only and None on other ranks.
+    Only the default recipe is supported; callbacks, related tables
     and context-only columns are unsupported.
     Call ``fit`` and ``predict`` collectively, in the same order. Weights are
     replicated and frozen, while context K/V is partitioned across ranks.
@@ -156,7 +155,7 @@ class ContextParallelKumoTabular(KumoTabular):
     @torch.inference_mode()
     def fit(
         self,
-        x: Tensor | TableTensor | ColumnShard | None,
+        x: Tensor | TableTensor | None,
         y: Tensor | TableTensor | None,
         related_tables: RelatedTables | None = None,
         *,
@@ -171,8 +170,8 @@ class ContextParallelKumoTabular(KumoTabular):
     ) -> None:
         """Fit default preprocessing and cache this rank's context shards.
 
-        Supply source-host tables on the first group rank (None on peers), or
-        a ColumnShard on every rank. Estimators run individually; the inherited
+        Supply source-host tables on the first group rank and None on peers.
+        Estimators run individually; the inherited
         estimator_batch_size argument does not combine them into batches.
         Custom recipes, callbacks, related tables and context-only columns
         are unsupported. All ranks must call fit and predict in the same order.
@@ -247,7 +246,7 @@ class ContextParallelKumoTabular(KumoTabular):
     @torch.inference_mode()
     def predict(
         self,
-        x: Tensor | TableTensor | ColumnShard | None,
+        x: Tensor | TableTensor | None,
         related_tables: RelatedTables | None = None,
         *,
         callbacks: Sequence[Callback] | None = None,

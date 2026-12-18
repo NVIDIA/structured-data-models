@@ -188,9 +188,6 @@ def _run_on_doctree_read(
 
 _reference_aliases = {
     "ContextParallelKumoTabular": "sdm.models.ContextParallelKumoTabular",
-    "sdm.models.kumo.tabular.input.ColumnShard": (
-        "sdm.models.kumo.tabular.ColumnShard"
-    ),
     "Tensor": "torch.Tensor",
     "pd.DataFrame": "pandas.DataFrame",
     "pa.Table": "pyarrow.Table",
