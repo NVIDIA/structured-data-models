@@ -5,7 +5,7 @@ import abc
 from collections.abc import Callable
 from typing import ClassVar, TypeVar
 
-from sdm._attention.kv_cache import KVCacheEntry
+from sdm._attention.kv_cache import KVCacheEntry, QuantizedTensor
 
 T = TypeVar("T", bound="KVCacheFormat")
 
@@ -48,6 +48,9 @@ class KVCacheFormat(abc.ABC):
     def list_registry() -> list[str | None]:
         r"""Returns the names of the registered storage formats."""
         return list(KVCacheFormat._registry)
+
+    def matches(self, key: QuantizedTensor, value: QuantizedTensor) -> bool:
+        return False
 
     @abc.abstractmethod
     def quantize(self, entry: KVCacheEntry) -> KVCacheEntry:

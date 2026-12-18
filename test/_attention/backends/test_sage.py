@@ -54,7 +54,7 @@ def test_sage_attention_backend(channels: int, context: int) -> None:
     }
     backend = SageAttentionBackend()
     fp8 = Float8PerHead().quantize(entry)
-    assert not backend.supports(query, key, value, **options)
+    assert backend.supports(query, key, value, **options)
     assert not backend.supports(query, fp8.key, fp8.value, **options)
     assert not backend.supports(
         query=query,

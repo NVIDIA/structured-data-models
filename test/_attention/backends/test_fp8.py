@@ -62,7 +62,7 @@ def test_fp8_attention_backend(channels: int, context: int) -> None:
         "return_lse": False,
     }
     backend = FP8AttentionBackend()
-    assert not backend.supports(query, key, value, **options)
+    assert backend.supports(query, key, value, **options)
     assert not backend.supports(query, quantized_key, value, **options)
     assert not backend.supports(
         query=query,

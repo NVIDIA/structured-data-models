@@ -10,7 +10,7 @@ from sdm._attention.backends.base import (
     _output_dtype,
     _supports_quantized,
 )
-from sdm._attention.kv_cache import Float8Tensor, QuantizedTensor
+from sdm._attention.kv_cache import Float8Tensor, KVCacheEntry, QuantizedTensor
 from sdm._attention.kv_cache_formats import Float8PerHead
 from sdm._kernels.fp8_attention import _triton_fp8_attention, fp8_attention
 
@@ -43,20 +43,16 @@ class FP8AttentionBackend(AttentionBackend):
         return (
             not return_lse
             and _triton_fp8_attention is not None
-            and isinstance(key, Float8Tensor)
-            and isinstance(value, Float8Tensor)
             and _supports_quantized(
                 query,
                 key,
                 value,
+                kv_cache_format=FP8AttentionBackend.kv_cache_format,
                 attn_mask=attn_mask,
                 seqused_key_value=seqused_key_value,
                 is_causal=is_causal,
                 dropout_p=dropout_p,
             )
-            and key.scale.size() == (*key.size()[:-3], 1, key.size(-2), 1)
-            and value.scale.size()
-            == (*value.size()[:-3], 1, value.size(-2), 1)
             and query.size(-1) in {32, 64, 128, 256}
         )
 
@@ -74,6 +70,11 @@ class FP8AttentionBackend(AttentionBackend):
         query_scale: Tensor | None,
         return_lse: bool,
     ) -> Tensor:  # [B, Q, Hq, C]
+        if isinstance(key, Tensor) and isinstance(value, Tensor):
+            entry = FP8AttentionBackend.kv_cache_format.quantize(
+                KVCacheEntry(key=key, value=value)
+            )
+            key, value = entry.key, entry.value
         key, value = cast(Float8Tensor, key), cast(Float8Tensor, value)
         out = fp8_attention(
             query=query,

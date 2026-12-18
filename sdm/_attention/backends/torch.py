@@ -1,13 +1,12 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-from typing import cast
-
 import torch
 from torch import Tensor
 
 from sdm._attention.backends.base import AttentionBackend, _output_dtype
 from sdm._attention.kv_cache import QuantizedTensor
+from sdm._attention.kv_cache_formats import KVCacheFormat
 from sdm._kernels.sdpa import sdpa
 
 _MAX_BATCH_SIZE = 65_535
@@ -16,6 +15,12 @@ _MAX_BATCH_SIZE = 65_535
 @AttentionBackend.register("torch")
 class TorchAttentionBackend(AttentionBackend):
     r"""Attention backend using PyTorch's scaled dot-product attention."""
+
+    def __init__(
+        self, *, kv_cache_format: KVCacheFormat | None = None
+    ) -> None:
+        if kv_cache_format is not None:
+            self.kv_cache_format = kv_cache_format
 
     def supports(
         self,
@@ -31,7 +36,13 @@ class TorchAttentionBackend(AttentionBackend):
         return_lse: bool,
     ) -> bool:
         if not isinstance(key, Tensor) or not isinstance(value, Tensor):
-            return False
+            return (
+                not return_lse
+                and self.kv_cache_format is not None
+                and isinstance(key, QuantizedTensor)
+                and isinstance(value, QuantizedTensor)
+                and self.kv_cache_format.matches(key, value)
+            )
         if not return_lse:
             return True
         return (
@@ -64,11 +75,30 @@ class TorchAttentionBackend(AttentionBackend):
         query_scale: Tensor | None,
         return_lse: bool,
     ) -> Tensor | tuple[Tensor, Tensor]:  # [B, Q, Hq, Cv], [B, Q, Hq]
-        key, value = cast(Tensor, key), cast(Tensor, value)
+        if isinstance(key, QuantizedTensor):
+            key = key.dequantize(_output_dtype(query))
+        if isinstance(value, QuantizedTensor):
+            value = value.dequantize(_output_dtype(query))
         if return_lse and query.is_cuda:
             return _efficient_attention(query, key, value, scale=scale)
         if return_lse:
             return _math_attention(query, key, value, scale=scale)
+
+        if (  # Softmax over a single key is one, so skip SDPA.
+            key.size(-3) == 1
+            and (attn_mask is None or attn_mask.dtype == torch.bool)
+            and seqused_key_value is None
+            and not torch.is_grad_enabled()
+            and dropout_p == 0.0
+        ):
+            if query.size(-2) != value.size(-2):
+                value = value.repeat_interleave(
+                    query.size(-2) // value.size(-2), dim=-2
+                )
+            out = value.expand(*query.size()[:-1], value.size(-1))
+            if attn_mask is not None:
+                out = out.masked_fill(~attn_mask.transpose(-3, -2), 0.0)
+            return out
 
         if seqused_key_value is not None:
             key_index = torch.arange(key.size(-3), device=key.device)
