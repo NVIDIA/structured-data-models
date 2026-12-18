@@ -31,6 +31,14 @@ class Causilo1_5(ICLModel):
     r"""The tabular foundation model from the `"Causilo 1.5 Technical Report"
     <https://arxiv.org/abs/2612.08668>`__ paper.
 
+    .. figure:: /images/causilo1_5_light.png
+        :figclass: light-only
+        :width: 100%
+
+    .. figure:: /images/causilo1_5_dark.png
+        :figclass: dark-only
+        :width: 100%
+
     :class:`Causilo1_5` embeds each cell from Fourier features of its value
     and of its rank among the column's context values, plus a learned
     missing-value embedding. Eight pairs of column and row layers follow:
