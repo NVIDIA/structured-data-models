@@ -488,7 +488,16 @@ class Attention(torch.nn.Module):
             not isinstance(key_value, KVCacheEntry)
             and self.key_transform is not None
         ):
-            key = _transform(self.key_transform, key, rotation=key_rotation)
+            if key_rotation is None:
+                key = self.key_transform(key)
+            elif not isinstance(self.key_transform, Sequential):
+                key = self.key_transform(key, rotation=key_rotation)
+            else:
+                for module in self.key_transform:
+                    if isinstance(module, PlanarRotation):
+                        key = module(key, rotation=key_rotation)
+                    else:
+                        key = module(key)
 
         if isinstance(key_value, KVCacheEntry):
             entry = key_value
@@ -631,24 +640,16 @@ class Attention(torch.nn.Module):
         query = query.unflatten(-1, [self.num_query_heads, self.head_dim])
         if self.query_transform is None:
             return query
-        return _transform(self.query_transform, query, rotation=rotation)
-
-
-def _transform(
-    transform: torch.nn.Module,
-    x: Tensor,  # [..., S, H, C]
-    rotation: tuple[Tensor, Tensor] | None,
-) -> Tensor:  # [..., S, H, C]
-    if rotation is None:
-        return transform(x)
-    if not isinstance(transform, Sequential):
-        return transform(x, rotation=rotation)
-    for module in transform:
-        if isinstance(module, PlanarRotation):
-            x = module(x, rotation=rotation)
-        else:
-            x = module(x)
-    return x
+        if rotation is None:
+            return self.query_transform(query)
+        if not isinstance(self.query_transform, Sequential):
+            return self.query_transform(query, rotation=rotation)
+        for module in self.query_transform:
+            if isinstance(module, PlanarRotation):
+                query = module(query, rotation=rotation)
+            else:
+                query = module(query)
+        return query
 
 
 class TransformerBlock(torch.nn.Module):
