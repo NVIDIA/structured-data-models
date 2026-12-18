@@ -221,7 +221,7 @@ class RowEmbedding(torch.nn.Module):
                         for j, col_layer in enumerate(col_layers)
                     ],
                     tokens=slice(K if i == 0 else 0, K + C),
-                    key_rows=[slice(R_train)] * len(col_layers),
+                    key_rows=[slice(R_train) for _ in col_layers],
                     cache=cache,
                     embed=embed if i == 0 else None,
                     epilogue=lambda cells, col_proj=col_proj: cells.copy_(
@@ -339,13 +339,15 @@ class RowEmbedding(torch.nn.Module):
 
             # Row-wise attention (B * R as the batch axis).
             for j, row_layer in enumerate(row_layers):
-                query, query_rotation = x, rotation
+                last_layer = False
                 if i == len(self.row_blocks) - 1 and j == len(row_layers) - 1:
-                    query, query_rotation = x[..., :K, :], readout_rotation
+                    last_layer = True
 
+                query = x[..., :K, :] if last_layer else x
+                query_rotation = readout_rotation if last_layer else rotation
                 x = row_layer(
                     query=query,  # [..., R, K + C, D] or [..., R, K, D]
-                    key_value=x,  # [..., R, K + C, D]
+                    key_value=x if last_layer else None,
                     query_rotation=query_rotation,
                     key_rotation=rotation,
                     batch_size_limit="auto",
