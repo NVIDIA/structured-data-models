@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from functools import partial
-from typing import Any, ClassVar, Literal, cast
+from typing import Any, ClassVar, Literal, Self, cast
 
 import torch
 from torch import Tensor
@@ -17,6 +17,7 @@ from sdm import Recipe, RelatedTables, Stype, TableTensor, Task, TaskLike
 from sdm.cache import Cache
 from sdm.models import ECOC, ICLModel
 from sdm.models._huggingface import download_checkpoint
+from sdm.models.kumo.tabular._batched_row_embedding import _Batching
 from sdm.models.kumo.tabular.icl import ICLBlock
 from sdm.models.kumo.tabular.recipe import default_recipe
 from sdm.models.kumo.tabular.row_embedding import RowEmbedding
@@ -180,6 +181,51 @@ class KumoTabular(ICLModel):
             self._load_from_pretrained(size, device=device)
 
         self.eval()
+
+    def use_batched_row_embeddings(
+        self,
+        batch_rows: int | None = 4096,
+        *,
+        gpu_cache_bytes: int | None = None,
+        host_cache_bytes: int = 0,
+    ) -> Self:
+        r"""Configure row batching for subsequent fits with ``offload="cpu"``.
+
+        Compute each layer's column summaries across the full context. Reuse
+        or recompute cell activations a batch at a time between layers.
+
+        Args:
+            batch_rows: Maximum rows in an encoder batch. Pass ``None`` to
+                restore the original CPU-offloaded encoder.
+            gpu_cache_bytes: Budget for cell activations retained on GPU.
+                Any explicit budget also allows a single batch to stay in
+                the scratch space. ``None`` recomputes batches that are
+                outside the host cache.
+            host_cache_bytes: Budget for cell activations retained in pinned
+                host memory. Cache budgets exclude scratch space, allocator
+                rounding, and the model's other tensors.
+
+        Returns:
+            The configured model.
+        """
+        if batch_rows is None:
+            if gpu_cache_bytes is not None or host_cache_bytes:
+                raise ValueError("Activation cache budgets require batch_rows")
+            batching = None
+        else:
+            if batch_rows <= 0:
+                raise ValueError("batch_rows must be positive")
+            if (
+                gpu_cache_bytes is not None and gpu_cache_bytes < 0
+            ) or host_cache_bytes < 0:
+                raise ValueError(
+                    "Activation cache budgets must be nonnegative"
+                )
+            batching = _Batching(batch_rows, gpu_cache_bytes, host_cache_bytes)
+
+        for model in self.models.values():
+            cast(_KumoTabular, model).row_embedding._batching = batching
+        return self
 
     def default_recipe(self) -> Recipe:
         r"""

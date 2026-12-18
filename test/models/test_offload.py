@@ -263,3 +263,55 @@ def test_fit_predict_offload(model_cls: Callable[..., ICLModel]) -> None:
             estimator_batch_size=None,
             offload="cpu",
         )
+
+
+@onlyCUDA
+@pytest.mark.parametrize("num_classes", [0, 2, 3])
+def test_fit_predict_batched_row_embeddings(num_classes: int) -> None:
+    device = torch.device("cuda")
+    model = KumoTabular(
+        task="classification" if num_classes else "regression",
+        size="small",
+        pretrained=False,
+        device=device,
+    )
+    _randomize(model)
+    x = TableTensor.from_tensor(torch.randn(64, 5, device=device))
+    if num_classes:
+        y = TableTensor(
+            columns={Stype.categorical: ("target",)},
+            categorical=CategoricalTensor(
+                code=(torch.arange(53, device=device) % num_classes)[:, None],
+                categories=(torch.arange(num_classes, device=device),),
+            ),
+        )
+    else:
+        y = TableTensor.from_tensor(torch.randn(53, 1, device=device))
+    recipe = sp.Recipe(
+        features=[sp.ToNumerical()], output=[sp.AverageEstimators()]
+    )
+
+    def fit_predict() -> Tensor:
+        model.fit(x[:53], y, recipe=recipe, num_estimators=1, offload="cpu")
+        return model.predict(x[53:]).numerical
+
+    with torch.inference_mode(), torch.autocast("cuda", dtype=torch.float16):
+        original = fit_predict()
+        model.use_batched_row_embeddings(batch_rows=53, gpu_cache_bytes=0)
+        torch.testing.assert_close(fit_predict(), original, atol=0, rtol=0)
+
+        model.use_batched_row_embeddings(batch_rows=17)
+        recomputed = fit_predict()
+        torch.testing.assert_close(recomputed, original, atol=5e-3, rtol=5e-3)
+
+        # Keep one full batch on each tier and recompute the rest, including
+        # the short final batch, with the same attention reduction boundaries.
+        model.use_batched_row_embeddings(
+            batch_rows=17,
+            gpu_cache_bytes=40 * 1024,
+            host_cache_bytes=40 * 1024,
+        )
+        torch.testing.assert_close(fit_predict(), recomputed, atol=0, rtol=0)
+
+        model.use_batched_row_embeddings(batch_rows=None)
+        torch.testing.assert_close(fit_predict(), original, atol=0, rtol=0)

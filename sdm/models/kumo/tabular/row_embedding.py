@@ -11,6 +11,10 @@ from torch.nn import Embedding, Linear, ModuleList, Parameter
 
 from sdm.cache import Cache, KVCacheEntry
 from sdm.models._token_buffer import TokenBuffer
+from sdm.models.kumo.tabular._batched_row_embedding import (
+    _batched_row_embedding,
+    _Batching,
+)
 from sdm.models.kumo.tabular.block import KumoTabularTransformerBlock
 from sdm.models.kumo.tabular.cell_embedding import CellEmbedding
 from sdm.nn import (
@@ -41,6 +45,7 @@ class RowEmbedding(torch.nn.Module):
         super().__init__()
         factory_kwargs: dict[str, Any] = {"device": device, "dtype": dtype}
         self.channels = channels
+        self._batching: _Batching | None = None
 
         self.cell_embedding = CellEmbedding(
             channels=channels,
@@ -152,6 +157,17 @@ class RowEmbedding(torch.nn.Module):
                     "'offload' is only supported when gradients are disabled"
                 )
             if y_emb is not None:
+                if self._batching is not None:
+                    return _batched_row_embedding(
+                        self,
+                        x=x,
+                        y_emb=y_emb,
+                        categorical_mask=categorical_mask,
+                        cache=cache,
+                        num_columns=num_columns,
+                        row_key_lengths=row_key_lengths,
+                        batching=self._batching,
+                    )
                 return self._forward_offload(
                     x=x,
                     y_emb=y_emb,
