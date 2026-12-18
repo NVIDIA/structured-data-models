@@ -1,20 +1,18 @@
-# Accelerating Inference
+# Accelerated Inference
 
-Tune latency, throughput, and peak GPU memory use for [in-context learning](icl) on NVIDIA GPUs.
-The examples assume the {ref}`context and query tensors <icl-interface>` are on the same GPU as the model.
+This package provides several optimizations to accelerate latency, throughput, and peak memory of [structured data models](api/models) on NVIDIA GPUs:
 
-## Cheat Sheet
+| Technique                                         | When to use                                            | {py:meth}`~sdm.models.ICLModel.fit` | {py:meth}`~sdm.models.ICLModel.predict` | Peak Memory | Accuracy |
+| ------------------------------------------------- | ------------------------------------------------------ | ----------------------------------- | --------------------------------------- | ----------- | -------- |
+| {ref}`FP8 Attention <attention-backends>`         | Large contexts                                         | ⚡                                  | ⚡                                      | ⬇️          | ⚠️       |
+| {ref}`Model Compilation <compiled-predictions>`   | Repeated inference                                     | {abbr}`N/A (Unsupported)`           | ⚡\*                                    | ⚠️          | ≈        |
+| {ref}`CPU Offloading <cpu-offloading>`            | {py:meth}`~sdm.models.ICLModel.fit` runs out of memory | 🐢                                  | {abbr}`N/A (Not applicable)`            | ⬇️          | ≈        |
+| {ref}`Estimator Batching <acceleration-batching>` | Small tables                                           | ⚡                                  | ⚡                                      | ⬆️          | ≈        |
 
-| Technique                                         | When to use it           | Fit                       | Predict                      | Peak GPU memory | Accuracy    |
-| ------------------------------------------------- | ------------------------ | ------------------------- | ---------------------------- | --------------- | ----------- |
-| {ref}`FP8 attention <attention-backends>`         | Large contexts           | ✅ Faster                 | ✅ Faster                    | ✅ Lower        | ⚠️ May drop |
-| {ref}`torch.compile <compiled-predictions>`       | Repeated predictions     | {abbr}`N/A (Unsupported)` | ✅ Faster\*                  | Varies          | Similar     |
-| {ref}`CPU offloading <cpu-offloading>`            | `fit` runs out of memory | ❌ Slower                 | {abbr}`N/A (Not applicable)` | ✅ Lower        | Similar     |
-| {ref}`Estimator batching <acceleration-batching>` | Small tables             | ✅ Faster                 | ✅ Faster                    | ❌ Higher       | Similar     |
+<small style="display: block; margin-top: -1.5rem">\* Speedups apply after warm-up. The first {py:meth}`~sdm.models.ICLModel.predict` call triggers just-in-time compilation.</small>
 
-\* Speedups apply after warm-up. The first `predict` call triggers just-in-time compilation.
-
-## Inference Performance
+The benchmarks below compare {ref}`FP8 attention <attention-backends>` and {ref}`model compilation <compiled-predictions>` against eager execution with 16-bit attention.
+Select a model, GPU, and workload to explore how the gains change with context size, query batch size, and number of columns:
 
 ```{raw} html
 {% from "benchmark.html.jinja" import chart with context %}
@@ -28,9 +26,10 @@ The examples assume the {ref}`context and query tensors <icl-interface>` are on 
 ## FP8 Attention
 
 FP8 attention stores cached keys and values in 8 bits and uses FP8 matrix multiplication.
-For small contexts or query batches, quantization can cost more time than it saves.
+For small context or query batches, quantization can cost more time than it saves.
 
-Enable `"fp8"` for attention across rows. The row encoder keeps the default `"torch"` backend.
+You can enable FP8 attention by customizing the attention backend a model uses.
+For example, to enable FP8 attention in the ICL blocks in {py:class}`~sdm.models.KumoTabular`, write:
 
 ```python
 import sdm
@@ -43,38 +42,41 @@ model.fit(x_context, y_context)
 out = model.predict(x_query)
 ```
 
-The `"fp8"` backend scales each query batch separately. Check accuracy against `"torch"` on held-out queries at the batch sizes you plan to use.
-
-See {py:class}`~sdm.nn.attention_backend.AttentionBackend` for supported backends and GPU requirements.
+The `"fp8"` backend computes query quantization scales separately for each query batch.
+Alternatively, `"fp8_query_scale"` to reuse per-head query scales fitted on the context rows during {py:meth}`~sdm.models.ICLModel.fit`, making query quantization independent of how prediction rows are batched.
+See {py:class}`~sdm._attention.backends.base.AttentionBackend` for supported backends and GPU requirements.
 
 (compiled-predictions)=
 
-## `torch.compile`
+## Model Compilation
 
-For repeated predictions, call `model.compile()` once before `predict`. It accepts {py:func}`torch.compile` options.
-SDM compiles the prediction network. `fit` and preprocessing run eagerly.
+For repeated calls to the same model, call {py:meth}`sdm.models.ICLModel.compile()` once to compile the underlying PyTorch model, enabling operation fusion and reducing execution overhead.
+Preprocessing, {py:meth}`~sdm.models.ICLModel.fit`, and postprocessing remain eager.
+It accepts all available options of {py:func}`torch.compile`:
 
 ```python
 import sdm
 
 model = sdm.models.KumoTabular(device="cuda")
 model.compile()
+out = model(x_context, y_context, x_query)
+# or
 model.fit(x_context, y_context)
 out = model.predict(x_query)
 ```
 
-Warm up with a representative query batch before measuring latency.
-To reuse compiled code across datasets, [call `fit` again on the same model](https://github.com/NVIDIA/structured-data-models/blob/main/examples/tabular/compile_predict.py).
+While both {py:meth}`~sdm.models.ICLModel.forward` and {py:meth}`~sdm.models.ICLModel.predict` share the underlying network and weights, {py:func}`torch.compile` will create separate compiled graphs for them.
+Compilation takes place just-in-time in each path the first time you use it.
+As such, warm up each path with representative inputs before measuring latency.
+Compiled models support varying number of rows or columns.
+Other changes, such as a different input dtype, may trigger recompilation.
 
 (cpu-offloading)=
 
 ## CPU Offloading
 
-{py:class}`~sdm.models.KumoTabular`, {py:class}`~sdm.models.TabFM`, and {py:class}`~sdm.models.TabICLv2` support `offload="cpu"` to reduce peak GPU memory usage during `fit`.
-With this option, SDM stores large intermediate tensors, such as per-cell embeddings, in pinned host memory and transfers them to the GPU in chunks.
-
-These transfers can slow down `fit`.
-On small tables, the GPU transfer buffers can use more memory than offloading saves.
+Use the `offload="cpu"` flag in {py:meth}`~sdm.models.ICLModel.fit` to reduce peak GPU memory usage and to scale to larger context sizes.
+This will offload large intermediate tensors, such as per-cell embeddings, in pinned host memory and transfer them to the GPU in chunks when requested:
 
 ```python
 import sdm
@@ -84,22 +86,22 @@ model.fit(x_context, y_context, offload="cpu")
 out = model.predict(x_query)
 ```
 
-Run `fit` on an NVIDIA GPU with `estimator_batch_size=1` (the default).
-For classification, offloading supports up to 10 classes.
+Offloading reduces GPU memory usage at the cost of runtime.
+Use it when {py:meth}`~sdm.models.ICLModel.fit` would otherwise run out of GPU memory.
 
 ```{raw} html
 {{ chart("offload", "Peak GPU memory during fit", ["GPU peak (GiB)"],
          setup="100 numerical columns · 1 estimator · BF16") }}
 ```
 
-If pinned memory allocation slows down `fit`, see [PyTorch’s CUDA memory settings](https://docs.pytorch.org/docs/stable/notes/cuda.html#memory-management).
+If pinned memory allocation slows down {py:meth}`~sdm.models.ICLModel.fit`, see [PyTorch’s CUDA memory settings](https://docs.pytorch.org/docs/stable/notes/cuda.html#memory-management) for options to tune these allocations.
 
 (acceleration-batching)=
 
 ## Estimator Batching
 
 On small tables, run several estimators together to keep the GPU busy.
-`num_estimators` sets the {ref}`ensemble <icl-ensembling>` size. `estimator_batch_size` limits how many estimators run together during `fit` and `predict`.
+The `estimator_batch_size` option in {py:meth}`~sdm.models.ICLModel.forward` and {py:meth}`~sdm.models.ICLModel.fit` controls how many estimators run together:
 
 ```python
 import sdm
@@ -109,5 +111,5 @@ model.fit(x_context, y_context, num_estimators=8, estimator_batch_size=4)
 out = model.predict(x_query)
 ```
 
-Keep `num_estimators` fixed. Increase `estimator_batch_size` from `1` (the default) until latency stops improving or you reach your GPU memory limit.
-Set `estimator_batch_size=None` to batch as many compatible estimators as possible. See {py:meth}`~sdm.models.ICLModel.fit` for compatibility rules.
+Increase `estimator_batch_size` from `1` (the default) until latency stops improving or you reach your GPU memory limit.
+Set `estimator_batch_size=None` to batch as many compatible estimators as possible.

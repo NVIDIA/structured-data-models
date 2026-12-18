@@ -30,12 +30,13 @@ from torch.nn import (
     Sequential,
 )
 
-from sdm.cache import Cache, KVCacheEntry
+from sdm._attention.backends import AttentionBackend
+from sdm._attention.kv_cache import KVCacheEntry
+from sdm.cache import Cache
 from sdm.models._token_buffer import TokenBuffer, run_column_layers
 from sdm.models.tabfm.block import TabFMTransformerBlock
 from sdm.models.tabfm.cell_embedding import CellEmbedding
 from sdm.nn import InducedTransformerBlock, RMSNorm, RotaryEmbedding
-from sdm.nn.attention_backend import AttentionBackend
 
 
 class RowEmbedding(torch.nn.Module):
@@ -214,7 +215,7 @@ class RowEmbedding(torch.nn.Module):
                         for j, col_layer in enumerate(col_layers)
                     ],
                     tokens=slice(K if i == 0 else 0, K + C),
-                    key_rows=[slice(R_train)] * len(col_layers),
+                    key_rows=[slice(R_train) for _ in col_layers],
                     cache=cache,
                     embed=embed if i == 0 else None,
                     epilogue=lambda cells, col_proj=col_proj: cells.copy_(
@@ -325,13 +326,14 @@ class RowEmbedding(torch.nn.Module):
 
             # Row-wise attention (B * R as the batch axis).
             for j, row_layer in enumerate(row_layers):
-                query = x
+                last_layer = False
                 if i == len(self.row_blocks) - 1 and j == len(row_layers) - 1:
-                    query = x[..., :K, :]
+                    last_layer = True
 
+                query = x[..., :K, :] if last_layer else x
                 x = row_layer(
                     query=query,  # [..., R, K + C, D] or [..., R, K, D]
-                    key_value=x,  # [..., R, K + C, D]
+                    key_value=x if last_layer else None,
                     batch_size_limit="auto",
                 )  # [..., R, K + C, D] or [..., R, K, D]
 

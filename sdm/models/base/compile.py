@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-"""The call of a compiled model in :meth:`~sdm.models.ICLModel.predict`."""
+"""Tensor inputs for compiled one-shot and cached inference."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from typing import Any
 import torch
 from torch import Tensor
 
-from sdm.cache import Cache, _mark_dynamic
+from sdm.cache import Cache
 
 # The dimensions of a table, `[E, R, D]`, counted from its last one.
 _DYNAMIC_DIMS = (-3, -2, -1)
@@ -38,15 +38,15 @@ def _call_compiled_model(
     y: Tensor,  # [..., R_context]
     cache: Cache | None = None,
     **kwargs: Any,
-) -> Tensor:  # [..., R, *]
-    # Compiled code assumes sizes of zero and one: a query without rows runs
-    # uncompiled, and a single row runs as two copies of it, as each row
-    # attends to the context only.
-    rows = x.size(-2)
-    if rows == 0:
+) -> Tensor:  # [..., R_query, *]
+    # One-shot inputs start with the context. On replay y is empty.
+    query_rows = x.size(-2) - y.size(-1)
+    if query_rows == 0:
         return model.forward(x=x, y=y, cache=cache, **kwargs)
-    if rows == 1:
-        x = torch.cat([x, x], dim=-2)
+    if query_rows == 1:
+        # Avoid specializing on one query. Only duplicate the query row,
+        # which attends to the context but not to other queries.
+        x = torch.cat([x, x[..., -1:, :]], dim=-2)
 
     batch = x.size()[:-2]
     columns = {
@@ -68,22 +68,17 @@ def _call_compiled_model(
         columns = {key: flatten(value) for key, value in columns.items()}
         if cache is not None:
             cache = cache._apply_tensor(flatten)
-    # Compiled code guards strides and dispatch keys: ECOC expands the query
-    # of a single estimator with zero strides, and fitted tensors per column
-    # are no inference tensors.
+
     x = x.contiguous()
     columns = {key: value.clone() for key, value in columns.items()}
-    # Each input marks the dimensions of the table it has, so that fits with
-    # other numbers of estimators (-3), rows (-2) or columns (-1) reuse the
-    # compiled model. The query is `[E, R, C]`:
-    _mark_dynamic(x, {-3: -3, -2: -2, -1: -1}, _DYNAMIC_DIMS)
-    # Its targets are empty, `[E, 0]`, as the cache holds the context:
-    _mark_dynamic(y, {-3: -2}, _DYNAMIC_DIMS)
-    # Tensors per column are `[E, C]`:
-    for value in columns.values():
-        _mark_dynamic(value, {-3: -2, -1: -1}, _DYNAMIC_DIMS)
-    # Cache entries mark the dimensions they were recorded with:
+
+    for tensor in (x, *columns.values()):
+        torch._dynamo.maybe_mark_dynamic(tensor, list(range(tensor.ndim)))
+    if y.ndim == 2:
+        torch._dynamo.maybe_mark_dynamic(y, 0)
+    if y.size(-1) > 0:
+        torch._dynamo.maybe_mark_dynamic(y, y.ndim - 1)
     if cache is not None:
         cache._mark_dynamic(_DYNAMIC_DIMS)
     out = model(x=x, y=y, cache=cache, **(kwargs | columns))
-    return out.reshape(*batch, *out.size()[-2:])[..., :rows, :]
+    return out.reshape(*batch, *out.size()[-2:])[..., :query_rows, :]

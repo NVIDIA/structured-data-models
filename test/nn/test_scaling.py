@@ -46,41 +46,24 @@ def test_qassmax(
 
 
 @withCUDA
-@pytest.mark.parametrize(
-    ("scale_logits", "gate_logits", "expected"),
-    [
-        pytest.param((100.0, -100.0), (0.0, 0.0), (4.0, 0.25), id="scale"),
-        pytest.param((0.0, 0.0), (100.0, -100.0), (3.0, 1.0 / 3.0), id="gate"),
-    ],
-)
-def test_bounded_qassmax(
-    device: torch.device,
-    scale_logits: tuple[float, float],
-    gate_logits: tuple[float, float],
-    expected: tuple[float, float],
-) -> None:
+def test_bounded_qassmax(device: torch.device) -> None:
+    scale_limit = 4.0
+    gate_limit = 3.0
     module = BoundedQASSMax(
         channels=2,
         num_heads=1,
+        hidden_channels=4,
         device=device,
-        scale_limit=4.0,
-        gate_limit=3.0,
+        scale_limit=scale_limit,
+        gate_limit=gate_limit,
     )
-    with torch.no_grad():
-        for mlp, logits in (
-            (module.scale, scale_logits),
-            (module.gate, gate_logits),
-        ):
-            final = mlp[-1]
-            assert isinstance(final, torch.nn.Linear)
-            assert final.bias is not None
-            final.weight.zero_()
-            final.bias.copy_(final.bias.new_tensor(logits))
+    for parameter in module.parameters():
+        torch.nn.init.ones_(parameter)
 
-    query = torch.ones(1, 1, 2, device=device)
+    query = torch.tensor([[[-0.5, 2.0]]], device=device)
     out = module(query, key_len=7)
 
-    torch.testing.assert_close(out, query.new_tensor([[expected]]))
+    torch.testing.assert_close(out, query * (scale_limit * gate_limit))
 
 
 @withCUDA

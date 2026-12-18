@@ -1,18 +1,5 @@
-# Portions derived from Causilo:
+# Adapted from Causilo 1.5.
 # Copyright 2026 Nums AI Inc.
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     https://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
-
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
@@ -74,9 +61,6 @@ class Causilo1_5TransformerBlock(TransformerBlock):
         key_value_length: int | None = None,
     ) -> int:
         r""":meta private:"""  # noqa: D415
-        # On an L4, this was within 1% of column broadcast at 8,192 rows
-        # in FP32 and under FP16/BF16 autocast. Row attention and column
-        # gather had headroom.
         length = max(query_length, key_value_length or 0)
         return 9 * length * element_size * self.attn.q_dim
 
@@ -91,6 +75,8 @@ if __name__ == "__main__":
             query_scaling=BoundedQASSMax(
                 channels=channels // num_heads,
                 num_heads=num_heads,
+                scale_limit=8.0,
+                gate_limit=2.0,
             ),
         ),
         channels_and_heads=[(256, 4), (256, 8), (1024, 8)],

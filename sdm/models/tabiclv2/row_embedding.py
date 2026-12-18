@@ -13,11 +13,12 @@ import torch
 from torch import Tensor
 from torch.nn import Embedding, LayerNorm, ModuleList, Parameter
 
-from sdm.cache import Cache, KVCacheEntry
+from sdm._attention.backends import AttentionBackend
+from sdm._attention.kv_cache import KVCacheEntry
+from sdm.cache import Cache
 from sdm.models._token_buffer import TokenBuffer, run_column_layers
 from sdm.models.tabiclv2.block import TabICLv2TransformerBlock
 from sdm.nn import InducedTransformerBlock, RotaryEmbedding
-from sdm.nn.attention_backend import AttentionBackend
 from sdm.nn.linear import Linear
 
 
@@ -302,7 +303,7 @@ class RowEmbedding(torch.nn.Module):
         for i, row_layer in enumerate(self.row_layers):
             x = row_layer(
                 query=x[..., :K, :] if i == len(self.row_layers) - 1 else x,
-                key_value=x,  # [..., R, K + C, D]
+                key_value=x if i == len(self.row_layers) - 1 else None,
                 batch_size_limit="auto",
             )  # [..., R, K + C, D] or [..., R, K, D]
 

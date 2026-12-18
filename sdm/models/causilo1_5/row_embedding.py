@@ -1,18 +1,5 @@
-# Portions derived from Causilo:
+# Adapted from Causilo 1.5.
 # Copyright 2026 Nums AI Inc.
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     https://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
-
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
@@ -36,14 +23,14 @@ class RowLayer(torch.nn.Module):
         channels: int,
         num_heads: int,
         num_readout_tokens: int,
-        final: bool = False,
+        last: bool = False,
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:
         super().__init__()
         factory_kwargs: dict[str, Any] = {"device": device, "dtype": dtype}
         self.num_readout_tokens = num_readout_tokens
-        self.final = final
+        self.last = last
 
         def block() -> Causilo1_5TransformerBlock:
             return Causilo1_5TransformerBlock(
@@ -52,6 +39,8 @@ class RowLayer(torch.nn.Module):
                 query_scaling=BoundedQASSMax(
                     channels=channels // num_heads,
                     num_heads=num_heads,
+                    scale_limit=8.0,
+                    gate_limit=2.0,
                     **factory_kwargs,
                 ),
                 mlp=False,
@@ -71,72 +60,44 @@ class RowLayer(torch.nn.Module):
         x: Tensor,  # [..., K + C, D], readout tokens first
         *,
         batch_size_limit: int | Literal["auto"] | None = None,
-        inplace: bool = False,
     ) -> Tensor:  # [..., K + C, D], or [..., K, D] in the final layer
-        if inplace:
-            return self._forward_inplace(x, batch_size_limit)
-
+        inplace = not torch.is_grad_enabled()
         K = self.num_readout_tokens
-        readout_token = x[..., :K, :]
-        if self.final:
-            # Gather twice into the readout tokens; the cells stay as they are.
-            for block in (self.broadcast, self.gather):
-                context = torch.cat([readout_token, x[..., K:, :]], dim=-2)
-                readout_token = block(
-                    query=readout_token,
-                    key_value=context,
-                    batch_size_limit=batch_size_limit,
-                )
-            return readout_token + self.mlp(readout_token)
+        readout = x[..., :K, :]
 
-        # Gather into the readout tokens from the readout tokens and cells,
-        # then broadcast the gathered readout tokens back to all of them.
-        readout_token = self.gather(
-            query=readout_token,
+        # The final layer reads the cells twice into the readout tokens.
+        first = self.broadcast if self.last else self.gather
+        readout = first(
+            query=readout,
             key_value=x,
             batch_size_limit=batch_size_limit,
+            out=readout if inplace else None,
         )
-        x = torch.cat([readout_token, x[..., K:, :]], dim=-2)
-        x = self.broadcast(
-            query=x,
-            key_value=readout_token,
-            batch_size_limit=batch_size_limit,
-        )
-        readout_token = x[..., :K, :]
-        readout_token = readout_token + self.mlp(readout_token)
-        return torch.cat([readout_token, x[..., K:, :]], dim=-2)
+        if not inplace:
+            x = torch.cat([readout, x[..., K:, :]], dim=-2)
 
-    def _forward_inplace(
-        self,
-        x: Tensor,  # [..., K + C, D]
-        batch_size_limit: int | Literal["auto"] | None,
-    ) -> Tensor:
-        # The same steps, writing into `x`. Each block projects its keys and
-        # values before it writes its output.
-        readout_token = x[..., : self.num_readout_tokens, :]
-        if self.final:
-            for block in (self.broadcast, self.gather):
-                block(
-                    query=readout_token,
-                    key_value=x,
-                    batch_size_limit=batch_size_limit,
-                    out=readout_token,
-                )
-        else:
-            self.gather(
-                query=readout_token,
+        if self.last:
+            readout = self.gather(
+                query=readout,
                 key_value=x,
                 batch_size_limit=batch_size_limit,
-                out=readout_token,
+                out=readout if inplace else None,
             )
-            self.broadcast(
-                query=x,
-                key_value=readout_token,
-                batch_size_limit=batch_size_limit,
-                out=x,
-            )
-        readout_token += self.mlp(readout_token)
-        return readout_token if self.final else x
+            update = self.mlp(readout)
+            return readout.add_(update) if inplace else readout + update
+
+        x = self.broadcast(
+            query=x,
+            key_value=readout,
+            batch_size_limit=batch_size_limit,
+            out=x if inplace else None,
+        )
+        readout = x[..., :K, :]
+        update = self.mlp(readout)
+        if inplace:
+            readout.add_(update)
+            return x
+        return torch.cat([readout + update, x[..., K:, :]], dim=-2)
 
 
 class RowEmbedding(torch.nn.Module):
@@ -187,6 +148,8 @@ class RowEmbedding(torch.nn.Module):
                     query_scaling=BoundedQASSMax(
                         channels=channels // num_col_heads,
                         num_heads=num_col_heads,
+                        scale_limit=8.0,
+                        gate_limit=2.0,
                         **factory_kwargs,
                     ),
                     **factory_kwargs,
@@ -206,7 +169,7 @@ class RowEmbedding(torch.nn.Module):
                 channels=channels,
                 num_heads=num_row_heads,
                 num_readout_tokens=num_readout_tokens,
-                final=i == num_layers - 1,
+                last=i == num_layers - 1,
                 **factory_kwargs,
             )
             for i in range(num_layers)
@@ -228,8 +191,7 @@ class RowEmbedding(torch.nn.Module):
         # Without gradients, write every stage into one preallocated buffer.
         inplace = not torch.is_grad_enabled()
         if inplace:
-            # Unlike Kumo, keep the buffer in the input dtype under autocast:
-            # upstream carries its residual stream in float32 between stages.
+            # Preserve the input dtype between layers under autocast.
             buffer = x.new_empty((*B, R, K + C, D))
             buffer[..., :K, :] = self.readout_token.to(buffer.dtype)
             self.cell_embedding(
@@ -275,7 +237,7 @@ class RowEmbedding(torch.nn.Module):
 
             if not inplace:
                 x = torch.cat([x[..., :K, :], cells.transpose(-2, -3)], dim=-2)
-            x = row_block(x, batch_size_limit="auto", inplace=inplace)
+            x = row_block(x, batch_size_limit="auto")
 
         # Keep float32 readout tokens in float32 for the prediction layers.
         with torch.autocast(x.device.type, enabled=False):

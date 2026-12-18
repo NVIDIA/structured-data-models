@@ -14,6 +14,7 @@ license-files = [
     "THIRD_PARTY_LICENSES.md",
     "sdm/models/causilo1_5/LICENSE",
     "sdm/models/chronos2/LICENSE",
+    "sdm/models/chronos3/LICENSE",
     "sdm/models/tabiclv2/LICENSE",
     "sdm/models/tabfm/LICENSE",
     "sdm/models/timesfm3/LICENSE",
@@ -118,6 +119,7 @@ addopts = [
 ]
 markers = [
     "cuda: tests that require a NVIDIA GPU",
+    "mps: tests that require an Apple GPU",
 ]
 testpaths = ["test"]
 xfail_strict = true

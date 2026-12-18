@@ -1,18 +1,5 @@
-# Portions derived from Causilo:
+# Adapted from Causilo 1.5.
 # Copyright 2026 Nums AI Inc.
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     https://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
-
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
@@ -24,6 +11,7 @@ from collections.abc import Iterable, Mapping
 from typing import Any, ClassVar, cast
 
 import torch
+from safetensors.torch import load_file
 from torch import Tensor
 from torch.nn import ModuleDict
 
@@ -37,11 +25,6 @@ from sdm.models.causilo1_5.recipe import default_recipe
 from sdm.models.causilo1_5.row_embedding import RowEmbedding
 
 _QUANTILE_COLUMNS = tuple(f"q{i:03d}" for i in range(1, 1000))
-_WEIGHTS_REVISION = "4ca2275bae85014a19422e8c18fcf8f24c5c14e1"
-_WEIGHTS_LICENSE_URL = (
-    "https://huggingface.co/nums-ai/causilo-1.5/blob/"
-    f"{_WEIGHTS_REVISION}/LICENSE"
-)
 
 
 class Causilo1_5(ICLModel):
@@ -56,11 +39,6 @@ class Causilo1_5(ICLModel):
     tokens and broadcast them back. A dataset-wise in-context learning
     transformer then predicts each query row from the labeled context rows,
     giving logits for up to 10 classes or 999 regression quantiles.
-
-    Ported from `Causilo v1.5.1 (9507adc) <https://github.com/nums-ai/causilo/
-    tree/9507adc1a700b8f39a80355f7e18be3eb232b85c>`__, with weights from
-    `nums-ai/causilo-1.5 (4ca2275) <https://huggingface.co/nums-ai/causilo-1.5/
-    tree/4ca2275bae85014a19422e8c18fcf8f24c5c14e1>`__.
 
     .. note::
         :class:`Causilo1_5` model weights are distributed under the
@@ -102,7 +80,8 @@ class Causilo1_5(ICLModel):
     )
     weights_license: ClassVar[tuple[str, str]] = (
         "Nums AI Model License",
-        _WEIGHTS_LICENSE_URL,
+        "https://huggingface.co/nums-ai/causilo-1.5/blob/"
+        "4ca2275bae85014a19422e8c18fcf8f24c5c14e1/LICENSE",
     )
     metadata: ClassVar[Mapping[str, str]] = {
         "Classification Output": (
@@ -148,12 +127,10 @@ class Causilo1_5(ICLModel):
         accept_license: bool,
         device: torch.device | str | None,
     ) -> Causilo1_5:
-        from safetensors.torch import load_file  # noqa: PLC0415
-
-        CAUSILO_LICENSE_PROMPT = (
+        license_prompt = (
             "Causilo 1.5 pretrained weights are distributed under the Nums AI "
             "Model License and may be used only for non-commercial purposes. "
-            f"Review the license at '{_WEIGHTS_LICENSE_URL}' "
+            f"Review the license at '{self.weights_license[1]}' "
             "before downloading."
         )
 
@@ -169,10 +146,8 @@ class Causilo1_5(ICLModel):
             path = download_checkpoint(
                 repo_id="nums-ai/causilo-1.5",
                 filename=f"{folder}/model.safetensors",
-                revision=_WEIGHTS_REVISION,
-                license_prompt=None
-                if accept_license
-                else CAUSILO_LICENSE_PROMPT,
+                revision="4ca2275bae85014a19422e8c18fcf8f24c5c14e1",
+                license_prompt=None if accept_license else license_prompt,
                 config_filename=f"{folder}/config.json",
             )
             ckpt = load_file(path, device=str(device))
