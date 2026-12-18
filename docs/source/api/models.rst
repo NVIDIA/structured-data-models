@@ -49,6 +49,7 @@ Model API
    ~sdm.models.ICLModel
    ~sdm.models.Callback
    ~sdm.models.ECOC
+   ~sdm.models.kumo.tabular.ColumnShard
 
 Models
 ------

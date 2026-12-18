@@ -12,6 +12,9 @@ from sdm.processing import EnsembleInvertibleMixin, EnsembleProcessor
 class FlipSign(EnsembleProcessor, EnsembleInvertibleMixin):
     """Randomly negate numerical columns.
 
+    An explicit generator controls the sampling device. Fitted random state
+    is stored on the input table device.
+
     Args:
         probability: Probability of negating each numerical column.
     """
@@ -36,12 +39,16 @@ class FlipSign(EnsembleProcessor, EnsembleInvertibleMixin):
         signs = []
         for member_id in range(len(ensemble_table)):
             numerical = ensemble_table[member_id].numerical
-            sign = numerical.new_empty(
-                (*numerical.size()[:-2], 1, numerical.size(-1))
+            sign = torch.empty(
+                (*numerical.size()[:-2], 1, numerical.size(-1)),
+                dtype=numerical.dtype,
+                device=(
+                    numerical.device if generator is None else generator.device
+                ),
             )
             sign.bernoulli_(self.probability, generator=generator)
             sign.mul_(-2).add_(1)
-            signs.append(sign)
+            signs.append(sign.to(numerical.device))
         self._signs = BufferList(signs)
 
     def _transform_ensemble(

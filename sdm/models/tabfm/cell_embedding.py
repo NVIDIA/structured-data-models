@@ -69,36 +69,69 @@ class CellEmbedding(torch.nn.Module):
             )
 
         *B, R, C = x.size()
-        index = torch.arange(C, device=x.device)[columns]
-        N = index.size(0)
+        index = self._group_indices(C, columns, num_columns, x.device)
+        N = index.size(-2)
         if out is not None and out.size() != (*B, R, N, self.channels):
             raise ValueError("'out' has an incorrect shape")
 
-        # Feature grouping:
-        shift = 2 ** torch.arange(self.group_size, device=x.device) - 1
-        index = index.view(N, 1) + shift.view(1, self.group_size)
-        if num_columns is None:
-            # With at most two wraps, compiled code with a dynamic number of
-            # columns subtracts instead of dividing per element.
-            max_shift = 2 ** (self.group_size - 1) - 1
-            if max_shift <= 2 * C:
-                index = torch.where(index < C, index, index - C)
-                index = torch.where(index < C, index, index - C)
-            else:
-                index = index % C
-            x = x[..., index]  # [..., R, N, G]
+        return self._forward_indexed(
+            x=x,
+            categorical_mask=categorical_mask,
+            index=index,
+            batch_size_limit=batch_size_limit,
+            out=out,
+            extra_bytes_per_cell=0,
+            **kwargs,
+        )
+
+    def _group_indices(
+        self,
+        columns_count: int,
+        columns: slice,
+        num_columns: Tensor | None,
+        device: torch.device,
+    ) -> Tensor:
+        index = torch.arange(columns_count, device=device)[columns]
+        shift = 2 ** torch.arange(self.group_size, device=device) - 1
+        index = index[:, None] + shift[None, :]
+        if num_columns is not None:
+            return index % num_columns[..., None, None]
+        max_shift = 2 ** (self.group_size - 1) - 1
+        if max_shift <= 2 * columns_count:
+            index = torch.where(
+                index < columns_count, index, index - columns_count
+            )
+            return torch.where(
+                index < columns_count, index, index - columns_count
+            )
+        return index % columns_count
+
+    def _forward_indexed(
+        self,
+        x: Tensor,
+        categorical_mask: Tensor,
+        index: Tensor,  # [..., N, G], indices into the received columns
+        *,
+        batch_size_limit: int | Literal["auto"] | None = None,
+        out: Tensor | None = None,
+        extra_bytes_per_cell: int = 0,
+        **kwargs: Tensor,
+    ) -> Tensor:
+        """Project column groups, optionally into an existing buffer."""
+        *B, R, C = x.shape
+        N = index.size(-2)
+        if index.dim() == 2:
+            x = x[..., index]
             kwargs = {key: value[..., index] for key, value in kwargs.items()}
             categorical_mask = categorical_mask[..., None, index]
         else:
-            # Circular groups wrap around each table's valid column prefix.
-            index = index % num_columns[..., None, None]
             index = index.flatten(-2)
             row_index = index.unsqueeze(-2).expand(*B, R, -1)
             x = x.gather(-1, row_index).unflatten(-1, (N, self.group_size))
             kwargs = {
-                key: value.gather(-1, row_index).unflatten(
-                    -1, (N, self.group_size)
-                )
+                key: value.expand(*B, value.size(-2), C)
+                .gather(-1, index.unsqueeze(-2).expand(*B, value.size(-2), -1))
+                .unflatten(-1, (N, self.group_size))
                 for key, value in kwargs.items()
             }
             categorical_mask = categorical_mask.expand(*B, C).gather(-1, index)
@@ -155,6 +188,7 @@ class CellEmbedding(torch.nn.Module):
 
                 bytes_per_example = (
                     2 * self.group_size * self.num_frequencies * element_size
+                    + extra_bytes_per_cell
                     + 2 * self.channels * element_size
                 )
 
@@ -189,7 +223,9 @@ class CellEmbedding(torch.nn.Module):
                 bias=bias,
                 out=out[..., start : start + rows_per_chunk, :, :],
                 **{
-                    key: value[..., start : start + rows_per_chunk, :, :]
+                    key: value
+                    if value.size(-3) == 1
+                    else value[..., start : start + rows_per_chunk, :, :]
                     for key, value in kwargs.items()
                 },
             )
