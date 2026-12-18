@@ -390,7 +390,7 @@ class KumoLabsTLP(ICLModel):
         return {
             "classes": classes,
             "summary": summary,
-            "context": x_context.numerical.double().T.sort(dim=-1).values,
+            "context": x_context.numerical.T.sort(dim=-1).values,
             "prefix_state": self._prefill(summary),
         }
 
@@ -484,9 +484,9 @@ def _render_rows(
     context: Tensor,  # [D_numerical, R_context]
     columns: list[str],
 ) -> list[str]:
-    numerical = x.numerical.double().cpu().numpy()
+    numerical = x.numerical.cpu().double().numpy()
     percentiles = _percentiles(
-        context=context.double().cpu().numpy(),
+        context=context.cpu().double().numpy(),
         query=numerical,
     )
 
