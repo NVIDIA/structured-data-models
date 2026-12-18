@@ -59,7 +59,9 @@ class RotaryEmbedding(torch.nn.Module):
             ``[..., S, 1, P]``, where ``P = channels // 2``.
         """
         if isinstance(pos, int):
-            pos = torch.arange(pos, device=self.inv_freq.device)
+            pos = torch.arange(
+                pos, device=self.inv_freq.device, dtype=torch.float
+            )
         freq = pos.float().unsqueeze(-1) * self.inv_freq  # [..., S, P]
         freq = freq.unsqueeze(-2)  # [..., S, 1, P]
         return freq.cos(), freq.sin()

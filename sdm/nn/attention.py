@@ -909,26 +909,6 @@ class TransformerBlock(torch.nn.Module):
                 out=out,
             )
 
-        # Without all dimensions of the heads, a per-head rotation could
-        # broadcast its sequence axis over the heads:
-        for rotation, source in (
-            (query_rotation, query),
-            (
-                key_rotation,
-                key_value if isinstance(key_value, Tensor) else query,
-            ),
-        ):
-            if (
-                rotation is not None
-                and not torch.compiler.is_compiling()
-                and rotation[0].size(-2) != 1
-                and rotation[0].dim() != source.dim() + 1
-            ):
-                raise ValueError(
-                    f"Expected a per-head rotation with {source.dim() + 1} "
-                    f"dimensions (got shape {list(rotation[0].size())})"
-                )
-
         entries: KVCacheEntry | None = None
         for index in _batch_chunks(batch_shape, batch_size_limit):
             result = self._forward(
