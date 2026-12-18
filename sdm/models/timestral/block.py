@@ -62,12 +62,13 @@ class TimestralTransformerBlock(TransformerBlock):
         channels: int,
         num_heads: int,
         hidden_channels: int | None,
-        planar_rotation: PlanarRotation | None = None,
+        rotate: bool = False,
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> None:
         factory_kwargs: dict[str, Any] = {"device": device, "dtype": dtype}
         norm = RMSNorm(channels, eps=1e-6, **factory_kwargs)
+        planar_rotation = PlanarRotation("split_half") if rotate else None
         super().__init__(
             channels=channels,
             num_query_heads=num_heads,

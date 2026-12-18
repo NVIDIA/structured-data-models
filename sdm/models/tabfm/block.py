@@ -31,7 +31,6 @@ from sdm.nn import (
     SwiGLU,
     TransformerBlock,
 )
-from sdm.nn.rope import _RotationSequential
 
 
 class TabFMTransformerBlock(TransformerBlock):
@@ -39,7 +38,7 @@ class TabFMTransformerBlock(TransformerBlock):
         self,
         channels: int,
         num_heads: int,
-        planar_rotation: PlanarRotation | None = None,
+        rotate: bool = False,
         attention_backend: str | AttentionBackend = "torch",
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
@@ -57,7 +56,8 @@ class TabFMTransformerBlock(TransformerBlock):
         key_transforms: list[torch.nn.Module] = [
             RMSNorm(channels // num_heads, eps=1e-6, **factory_kwargs),
         ]
-        if planar_rotation is not None:
+        if rotate:
+            planar_rotation = PlanarRotation("interleaved")
             query_transforms = [planar_rotation, *query_transforms]
             key_transforms = [planar_rotation, *key_transforms]
 
@@ -73,8 +73,8 @@ class TabFMTransformerBlock(TransformerBlock):
             query_norm=norm,
             key_value_norm=norm,
             post_attn_norm=RMSNorm(channels, eps=1e-6, **factory_kwargs),
-            query_transform=_RotationSequential(*query_transforms),
-            key_transform=_RotationSequential(*key_transforms),
+            query_transform=Sequential(*query_transforms),
+            key_transform=Sequential(*key_transforms),
             scale=1.0,
             attention_backend=attention_backend,
             **factory_kwargs,

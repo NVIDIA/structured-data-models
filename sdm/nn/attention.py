@@ -10,7 +10,7 @@ from typing import Any, Literal, overload
 import torch
 import torch.nn.functional as F
 from torch import Tensor
-from torch.nn import Linear
+from torch.nn import Linear, Sequential
 
 from sdm._attention.backends import AttentionBackend
 from sdm._attention.backends.base import _output_dtype
@@ -20,7 +20,7 @@ from sdm._attention.kv_cache import (
     _fp8_scale,
 )
 from sdm._memory import chunk_memory_limit
-from sdm.nn import QueryScaling
+from sdm.nn import PlanarRotation, QueryScaling
 
 
 class SDPA(torch.nn.Module):
@@ -497,8 +497,14 @@ class Attention(torch.nn.Module):
         ):
             if key_rotation is None:
                 key = self.key_transform(key)
-            else:
+            elif not isinstance(self.key_transform, Sequential):
                 key = self.key_transform(key, rotation=key_rotation)
+            else:
+                for module in self.key_transform:
+                    if isinstance(module, PlanarRotation):
+                        key = module(key, rotation=key_rotation)
+                    else:
+                        key = module(key)
 
         if isinstance(key_value, KVCacheEntry):
             entry = key_value
@@ -646,7 +652,14 @@ class Attention(torch.nn.Module):
             return query
         if rotation is None:
             return self.query_transform(query)
-        return self.query_transform(query, rotation=rotation)
+        if not isinstance(self.query_transform, Sequential):
+            return self.query_transform(query, rotation=rotation)
+        for module in self.query_transform:
+            if isinstance(module, PlanarRotation):
+                query = module(query, rotation=rotation)
+            else:
+                query = module(query)
+        return query
 
 
 class TransformerBlock(torch.nn.Module):
@@ -915,26 +928,6 @@ class TransformerBlock(torch.nn.Module):
                 return_key_value=return_key_value,
                 out=out,
             )
-
-        # Without all dimensions of the heads, a per-head rotation could
-        # broadcast its sequence axis over the heads:
-        for rotation, source in (
-            (query_rotation, query),
-            (
-                key_rotation,
-                key_value if isinstance(key_value, Tensor) else query,
-            ),
-        ):
-            if (
-                rotation is not None
-                and not torch.compiler.is_compiling()
-                and rotation[0].size(-2) != 1
-                and rotation[0].dim() != source.dim() + 1
-            ):
-                raise ValueError(
-                    f"Expected a per-head rotation with {source.dim() + 1} "
-                    f"dimensions (got shape {list(rotation[0].size())})"
-                )
 
         entries: KVCacheEntry | None = None
         for index in _batch_chunks(batch_shape, batch_size_limit):
