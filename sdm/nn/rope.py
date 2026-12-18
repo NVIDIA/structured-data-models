@@ -103,12 +103,11 @@ class RotaryEmbedding(torch.nn.Module):
         out1 = x1 * cos - x2 * sin
         out2 = x2 * cos + x1 * sin
 
+        rest = x[..., self.rotary_channels :]
         if self.layout == "interleaved":
             rotary = torch.stack((out1, out2), dim=-1).flatten(-2)
-        else:
-            assert self.layout == "split_half"
-            rotary = torch.cat((out1, out2), dim=-1)
-
-        if self.rotary_channels == self.channels:
-            return rotary
-        return torch.cat((rotary, x[..., self.rotary_channels :]), dim=-1)
+            if rest.size(-1) == 0:
+                return rotary
+            return torch.cat((rotary, rest), dim=-1)
+        assert self.layout == "split_half"
+        return torch.cat((out1, out2, rest), dim=-1)
