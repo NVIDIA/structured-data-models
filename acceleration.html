@@ -557,7 +557,7 @@ For small contexts or query batches, quantization can cost more time than it sav
 </section>
 <section id="compiled-predictions">
 <span id="torch-compile"></span><h2><code class="docutils literal notranslate"><span class="pre">torch.compile</span></code><a class="headerlink" href="#compiled-predictions" title="Link to this heading">#</a></h2>
-<p>For repeated predictions, call <code class="docutils literal notranslate"><span class="pre">model.compile()</span></code> once before <code class="docutils literal notranslate"><span class="pre">predict</span></code>. It accepts <a class="reference external" href="https://docs.pytorch.org/docs/stable/generated/torch.compile.html#torch.compile" title="(in PyTorch v2.15)"><code class="xref py py-func docutils literal notranslate"><span class="pre">torch.compile()</span></code></a> options.
+<p>For repeated predictions, call <code class="docutils literal notranslate"><span class="pre">model.compile()</span></code> once before <code class="docutils literal notranslate"><span class="pre">predict</span></code>. It accepts <a class="reference external" href="https://docs.pytorch.org/docs/stable/generated/torch.compile.html#torch.compile" title="(in PyTorch v2.16)"><code class="xref py py-func docutils literal notranslate"><span class="pre">torch.compile()</span></code></a> options.
 SDM compiles the prediction network. <code class="docutils literal notranslate"><span class="pre">fit</span></code> and preprocessing run eagerly.</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="kn">import</span><span class="w"> </span><span class="nn">sdm</span>
 </span><span data-line="2">
@@ -702,7 +702,7 @@ Set <code class="docutils literal notranslate"><span class="pre">estimator_batch
   </main>
 </div>
 
-      <script src="_static/documentation_options.js?v=a0d6246d"></script>
+      <script src="_static/documentation_options.js?v=c2f0f41f"></script>
       <script src="_static/doctools.js?v=fd6eb6e6"></script>
       <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
       <script src="_static/clipboard.min.js?v=a7894cd8"></script>
