@@ -497,7 +497,7 @@ class Attention(torch.nn.Module):
         ):
             if key_rotation is None:
                 key = self.key_transform(key)
-            elif not isinstance(self.key_transform, Sequential):
+            elif type(self.key_transform) is not Sequential:
                 key = self.key_transform(key, rotation=key_rotation)
             else:
                 for module in self.key_transform:
@@ -652,7 +652,7 @@ class Attention(torch.nn.Module):
             return query
         if rotation is None:
             return self.query_transform(query)
-        if not isinstance(self.query_transform, Sequential):
+        if type(self.query_transform) is not Sequential:
             return self.query_transform(query, rotation=rotation)
         for module in self.query_transform:
             if isinstance(module, PlanarRotation):
