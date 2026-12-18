@@ -918,14 +918,14 @@ class TransformerBlock(torch.nn.Module):
                     seqused_key_value, batch_shape, 0, index
                 ),
                 attn_mask=_chunk(attn_mask, batch_shape, 3, index),
-                query_rotation=None
-                if query_rotation is None
+                query_rotation=query_rotation
+                if query_rotation is None or query_rotation[0].dim() == 3
                 else (
                     _chunk(query_rotation[0], batch_shape, 3, index),
                     _chunk(query_rotation[1], batch_shape, 3, index),
                 ),
-                key_rotation=None
-                if key_rotation is None
+                key_rotation=key_rotation
+                if key_rotation is None or key_rotation[0].dim() == 3
                 else (
                     _chunk(key_rotation[0], batch_shape, 3, index),
                     _chunk(key_rotation[1], batch_shape, 3, index),
