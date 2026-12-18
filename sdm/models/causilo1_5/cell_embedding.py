@@ -151,13 +151,25 @@ class CellEmbedding(torch.nn.Module):
             features = x.new_empty((*B, C, R, 2 * F + 1 + 2 * F_r + 1))
             waves = features[..., : 2 * F]
             rank_waves = features[..., 2 * F + 1 : 2 * F + 1 + 2 * F_r]
-            _fourier(values, self.freq, out=waves)
-            _fourier(ranks.nan_to_num(), self.rank_freq, out=rank_waves)
-            waves.masked_fill_(missing.unsqueeze(-1), 0.0)
-            rank_waves.masked_fill_(~ranks.isfinite().unsqueeze(-1), 0.0)
+            invalid_ranks = ~ranks.isfinite()
+            ranks.nan_to_num_()
+            for wave_input, freq, invalid, wave_out in (
+                (values, self.freq, missing, waves),
+                (ranks, self.rank_freq, invalid_ranks, rank_waves),
+            ):
+                phases = 2 * math.pi * wave_input.unsqueeze(-1) * freq
+                n = freq.numel()
+                if torch.is_grad_enabled() or torch.compiler.is_compiling():
+                    wave_out[..., :n] = phases.sin()
+                    wave_out[..., n:] = phases.cos()
+                else:
+                    torch.sin(phases, out=wave_out[..., :n])
+                    torch.cos(phases, out=wave_out[..., n:])
+                wave_out.masked_fill_(invalid.unsqueeze(-1), 0.0)
+                del phases, wave_input, invalid, wave_out
             features[..., 2 * F] = values
             features[..., 2 * F + 1 + 2 * F_r] = missing
-            del waves, rank_waves, values, ranks, missing
+            del waves, rank_waves, values, ranks, missing, invalid_ranks
 
             if (
                 out is None
@@ -198,19 +210,3 @@ def _ecdf_ranks(x: Tensor, ecdf: Tensor, count: Tensor) -> Tensor:
     right = torch.searchsorted(ecdf, queries, right=True)
     ranks = (left + right).to(ecdf.dtype) * 0.5 / count.clamp_min(1)
     return ranks.masked_fill(~finite | (count == 0), torch.nan)  # [..., C, R]
-
-
-def _fourier(
-    x: Tensor,  # [...]
-    freq: Tensor,  # [F]
-    *,
-    out: Tensor,  # [..., 2F]
-) -> None:
-    phases = 2 * math.pi * x.unsqueeze(-1) * freq  # [..., F]
-    F = freq.size(-1)
-    if torch.is_grad_enabled() or torch.compiler.is_compiling():
-        out[..., :F] = phases.sin()
-        out[..., F:] = phases.cos()
-    else:
-        torch.sin(phases, out=out[..., :F])
-        torch.cos(phases, out=out[..., F:])
