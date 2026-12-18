@@ -648,6 +648,31 @@ class SDMTabFMFinetunedModel(_FinetunedMixin, SDMTabFMModel):
     ag_name = "SDMTabFMFT"
 
 
+class SDMCausilo15Model(SDMModel):
+    ag_key = "SDM-CAUSILO-1.5"
+    ag_name = "SDMCausilo15"
+    default_num_estimators = 4
+    autocast_dtype = torch.float16
+
+    def _set_default_params(self) -> None:
+        if self.problem_type == REGRESSION:
+            self._set_default_param_value("num_estimators", 8)
+        super()._set_default_params()
+
+    @staticmethod
+    def _create_model(
+        task: Task,
+        device: torch.device,
+        compile: bool = False,
+    ) -> sdm.models.Causilo1_5:
+        model = sdm.models.Causilo1_5(
+            task=task, accept_license=True, device=device
+        )
+        if compile:
+            model.compile()
+        return model
+
+
 @dataclass(frozen=True)
 class ModelConfig:
     name: str
@@ -698,5 +723,9 @@ MODEL_CONFIGS = {
     "tabfm-ft": ModelConfig(
         name="TabFMFT",
         model_cls=SDMTabFMFinetunedModel,
+    ),
+    "causilo1_5": ModelConfig(
+        name="Causilo1_5",
+        model_cls=SDMCausilo15Model,
     ),
 }
