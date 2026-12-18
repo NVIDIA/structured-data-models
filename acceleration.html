@@ -373,7 +373,7 @@ data-aria-dark="Switch to auto color mode">
 <td><p>⚠️</p></td>
 </tr>
 <tr class="row-odd"><td><p><a class="reference internal" href="#compiled-predictions"><span class="std std-ref">Model Compilation</span></a></p></td>
-<td><p>Repeated predictions</p></td>
+<td><p>Repeated inference</p></td>
 <td><p><abbr title="Unsupported">N/A</abbr></p></td>
 <td><p>⚡*</p></td>
 <td><p>⚠️</p></td>
@@ -553,6 +553,7 @@ See <a class="reference internal" href="api/internal/attention_backend.html#sdm.
 <section id="compiled-predictions">
 <span id="model-compilation"></span><h2>Model Compilation<a class="headerlink" href="#compiled-predictions" title="Link to this heading">#</a></h2>
 <p>For repeated calls to the same model, call <a class="reference internal" href="api/generated/sdm.models.ICLModel.html#sdm.models.ICLModel.compile" title="sdm.models.ICLModel.compile"><code class="xref py py-meth docutils literal notranslate"><span class="pre">sdm.models.ICLModel.compile()</span></code></a> once to compile the underlying PyTorch model, enabling operation fusion and reducing execution overhead.
+Preprocessing, <a class="reference internal" href="api/generated/sdm.models.ICLModel.html#sdm.models.ICLModel.fit" title="sdm.models.ICLModel.fit"><code class="xref py py-meth docutils literal notranslate"><span class="pre">fit()</span></code></a>, and postprocessing remain eager.
 It accepts all available options of <a class="reference external" href="https://docs.pytorch.org/docs/stable/generated/torch.compile.html#torch.compile" title="(in PyTorch v2.16)"><code class="xref py py-func docutils literal notranslate"><span class="pre">torch.compile()</span></code></a>:</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="kn">import</span><span class="w"> </span><span class="nn">sdm</span>
 </span><span data-line="2">
@@ -564,7 +565,11 @@ It accepts all available options of <a class="reference external" href="https://
 </span><span data-line="8"><span class="n">out</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">predict</span><span class="p">(</span><span class="n">x_query</span><span class="p">)</span>
 </span></pre></div>
 </div>
-<p>Warm up with representative inputs before measuring latency.</p>
+<p>While both <a class="reference internal" href="api/generated/sdm.models.ICLModel.html#sdm.models.ICLModel.forward" title="sdm.models.ICLModel.forward"><code class="xref py py-meth docutils literal notranslate"><span class="pre">forward()</span></code></a> and <a class="reference internal" href="api/generated/sdm.models.ICLModel.html#sdm.models.ICLModel.predict" title="sdm.models.ICLModel.predict"><code class="xref py py-meth docutils literal notranslate"><span class="pre">predict()</span></code></a> share the underlying network and weights, <a class="reference external" href="https://docs.pytorch.org/docs/stable/generated/torch.compile.html#torch.compile" title="(in PyTorch v2.16)"><code class="xref py py-func docutils literal notranslate"><span class="pre">torch.compile()</span></code></a> will create separate compiled graphs for them.
+Compilation takes place just-in-time in each path the first time you use it.
+As such, warm up each path with representative inputs before measuring latency.
+Compiled models support varying number of rows or columns.
+Other changes, such as a different input dtype, may trigger recompilation.</p>
 </section>
 <section id="cpu-offloading">
 <span id="id1"></span><h2>CPU Offloading<a class="headerlink" href="#cpu-offloading" title="Link to this heading">#</a></h2>
@@ -696,7 +701,7 @@ Set <code class="docutils literal notranslate"><span class="pre">estimator_batch
   </main>
 </div>
 
-      <script src="_static/documentation_options.js?v=4f3688f4"></script>
+      <script src="_static/documentation_options.js?v=3097842f"></script>
       <script src="_static/doctools.js?v=fd6eb6e6"></script>
       <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
       <script src="_static/clipboard.min.js?v=a7894cd8"></script>

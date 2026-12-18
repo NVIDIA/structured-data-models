@@ -5,7 +5,7 @@ This package provides several optimizations to accelerate latency, throughput, a
 | Technique                                         | When to use                                            | {py:meth}`~sdm.models.ICLModel.fit` | {py:meth}`~sdm.models.ICLModel.predict` | Peak Memory | Accuracy |
 | ------------------------------------------------- | ------------------------------------------------------ | ----------------------------------- | --------------------------------------- | ----------- | -------- |
 | {ref}`FP8 Attention <attention-backends>`         | Large contexts                                         | ⚡                                  | ⚡                                      | ⬇️          | ⚠️       |
-| {ref}`Model Compilation <compiled-predictions>`   | Repeated predictions                                   | {abbr}`N/A (Unsupported)`           | ⚡\*                                    | ⚠️          | ≈        |
+| {ref}`Model Compilation <compiled-predictions>`   | Repeated inference                                     | {abbr}`N/A (Unsupported)`           | ⚡\*                                    | ⚠️          | ≈        |
 | {ref}`CPU Offloading <cpu-offloading>`            | {py:meth}`~sdm.models.ICLModel.fit` runs out of memory | 🐢                                  | {abbr}`N/A (Not applicable)`            | ⬇️          | ≈        |
 | {ref}`Estimator Batching <acceleration-batching>` | Small tables                                           | ⚡                                  | ⚡                                      | ⬆️          | ≈        |
 
@@ -51,6 +51,7 @@ See {py:class}`~sdm._attention.backends.base.AttentionBackend` for supported bac
 ## Model Compilation
 
 For repeated calls to the same model, call {py:meth}`sdm.models.ICLModel.compile()` once to compile the underlying PyTorch model, enabling operation fusion and reducing execution overhead.
+Preprocessing, {py:meth}`~sdm.models.ICLModel.fit`, and postprocessing remain eager.
 It accepts all available options of {py:func}`torch.compile`:
 
 ```python
@@ -64,7 +65,11 @@ model.fit(x_context, y_context)
 out = model.predict(x_query)
 ```
 
-Warm up with representative inputs before measuring latency.
+While both {py:meth}`~sdm.models.ICLModel.forward` and {py:meth}`~sdm.models.ICLModel.predict` share the underlying network and weights, {py:func}`torch.compile` will create separate compiled graphs for them.
+Compilation takes place just-in-time in each path the first time you use it.
+As such, warm up each path with representative inputs before measuring latency.
+Compiled models support varying number of rows or columns.
+Other changes, such as a different input dtype, may trigger recompilation.
 
 (cpu-offloading)=
 
