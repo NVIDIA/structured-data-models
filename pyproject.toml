@@ -90,6 +90,7 @@ doc = [
     "shibuya",
     "sphinx",
     "sphinx-copybutton",
+    "sphinx-gallery",
 ]
 dev = [
     { include-group = "test" },
@@ -144,7 +145,7 @@ skip_covered = true
 skip_empty = true
 
 [tool.ty.src]
-include = ["sdm", "test", "examples", "benchmark"]
+include = ["sdm", "test", "examples", "benchmark", "docs/source/_tutorials"]
 
 [[tool.ty.overrides]]
 include = ["examples/**", "benchmark/**"]
@@ -243,6 +244,11 @@ banned-module-level-imports = [
     "D103",  # Ignore "Missing docstring in public function"
     "T201",  # Allow print.
     "TID253",  # Example dependencies should be imported at module scope.
+]
+"docs/source/_tutorials/*.py" = [
+    "D205",  # Sphinx-Gallery uses an underlined title in the docstring.
+    "D415",
+    "T201",  # Show tutorial output in the documentation.
 ]
 "train/**/*.py" = [
     "D101",  # Ignore "Missing docstring in public class"

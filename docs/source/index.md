@@ -22,6 +22,7 @@ A GPU-native library of foundation models, tensor subclasses, and data processor
 
 install
 overview
+tutorials/index
 ```
 
 ```{toctree}
@@ -32,7 +33,6 @@ tensor
 icl
 forecasting
 processing
-nanotabicl
 finetuning
 explain
 acceleration
