@@ -62,7 +62,7 @@ model.compile()
 out = model(x_context, y_context, x_query)
 # or
 model.fit(x_context, y_context)
-outputs = [model.predict(batch) for batch in x_query.split(1024)]
+out = model.predict(x_query)
 ```
 
 While both {py:meth}`~sdm.models.ICLModel.forward` and {py:meth}`~sdm.models.ICLModel.predict` share the underlying network and weights, {py:meth}`torch.compile` will create separate compiled graphs for them.
