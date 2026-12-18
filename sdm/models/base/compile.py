@@ -10,7 +10,7 @@ from typing import Any
 import torch
 from torch import Tensor
 
-from sdm.cache import Cache, _mark_dynamic
+from sdm.cache import Cache
 
 # The dimensions of a table, `[E, R, D]`, counted from its last one.
 _DYNAMIC_DIMS = (-3, -2, -1)
@@ -68,21 +68,14 @@ def _call_compiled_model(
         columns = {key: flatten(value) for key, value in columns.items()}
         if cache is not None:
             cache = cache._apply_tensor(flatten)
-    # Compiled code guards strides and dispatch keys: ECOC expands the query
-    # of a single estimator with zero strides, and fitted tensors per column
-    # are no inference tensors.
+
     x = x.contiguous()
     columns = {key: value.clone() for key, value in columns.items()}
-    # Each input marks the dimensions of the table it has, so that fits with
-    # other numbers of estimators (-3), rows (-2) or columns (-1) reuse the
-    # compiled model. The query is `[E, R, C]`:
-    _mark_dynamic(x, {-3: -3, -2: -2, -1: -1}, _DYNAMIC_DIMS)
-    # Its targets are empty, `[E, 0]`, as the cache holds the context:
-    _mark_dynamic(y, {-3: -2}, _DYNAMIC_DIMS)
-    # Tensors per column are `[E, C]`:
-    for value in columns.values():
-        _mark_dynamic(value, {-3: -2, -1: -1}, _DYNAMIC_DIMS)
-    # Cache entries mark the dimensions they were recorded with:
+
+    for tensor in (x, *columns.values()):
+        torch._dynamo.maybe_mark_dynamic(tensor, list(range(tensor.ndim)))
+    if y.ndim == 2:
+        torch._dynamo.maybe_mark_dynamic(y, 0)
     if cache is not None:
         cache._mark_dynamic(_DYNAMIC_DIMS)
     out = model(x=x, y=y, cache=cache, **(kwargs | columns))
