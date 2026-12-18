@@ -119,6 +119,7 @@ addopts = [
 ]
 markers = [
     "cuda: tests that require a NVIDIA GPU",
+    "mps: tests that require an Apple GPU",
 ]
 testpaths = ["test"]
 xfail_strict = true

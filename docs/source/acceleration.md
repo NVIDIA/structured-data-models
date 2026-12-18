@@ -50,7 +50,7 @@ See {py:class}`~sdm._attention.backends.base.AttentionBackend` for supported bac
 
 ## Model Compilation
 
-For repeated predictions, call {py:meth}`~sdm.models.ICLModel.compile()` once before {py:meth}`~sdm.models.ICLModel.predict` to compile the underlying PyTorch model.
+For repeated calls to the same model, call {py:meth}`sdm.models.ICLModel.compile()` once to compile the underlying PyTorch model, enabling operation fusion and reducing execution overhead.
 It accepts all available options of {py:func}`torch.compile`:
 
 ```python
@@ -58,12 +58,13 @@ import sdm
 
 model = sdm.models.KumoTabular(device="cuda")
 model.compile()
+out = model(x_context, y_context, x_query)
+# or
 model.fit(x_context, y_context)
 out = model.predict(x_query)
 ```
 
-Warm up with a representative query batch before measuring latency.
-To reuse compiled code across datasets, simply call {py:meth}`~sdm.models.ICLModel.fit` again on the same model.
+Warm up with representative inputs before measuring latency.
 
 (cpu-offloading)=
 

@@ -595,12 +595,12 @@ class ICLModel(Model):
         """
         return self._recipe_execution.recipe
 
-    # Compiled Predictions ####################################################
+    # Compiled Inference ######################################################
 
     def compile(self, **kwargs: Any) -> None:
-        r"""Compile the model for repeated calls to :meth:`predict`.
+        r"""Compile the model for accelerated inference.
 
-        Fitting and preprocessing run eagerly. The first prediction call
+        Fitting and preprocessing run eagerly. The first model call
         triggers compilation.
 
         Args:
@@ -621,9 +621,9 @@ class ICLModel(Model):
         model = self.models[task]
         if (
             self._compiled
-            and cache is not None
-            and cache.is_replaying
             and not torch.is_grad_enabled()
+            and (cache is None or cache.is_replaying)
+            and kwargs.get("offload") is None
         ):
             return _call_compiled_model(model, x, y, cache, **kwargs)
         # Compiled in place: `model(...)` would compile fits and grad calls.
