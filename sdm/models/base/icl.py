@@ -600,8 +600,11 @@ class ICLModel(Model):
     def compile(self, **kwargs: Any) -> None:
         r"""Compile the model for accelerated inference.
 
-        Fitting and preprocessing run eagerly. The first model call
-        triggers compilation.
+        While both :meth:`forward` and :meth:`predict` share the underlying
+        network and weights, :func:`torch.compile` will create separate
+        compiled graphs for them. Compilation takes place just-in-time in each
+        path the first time you use it. Preprocessing, :meth:`fit`, and
+        postprocessing remain eager.
 
         Args:
             **kwargs: Keyword arguments passed to :func:`torch.compile`.
