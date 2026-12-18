@@ -14,7 +14,6 @@ import sdm.processing as sp
 from sdm import Recipe, Stype, TableTensor
 from sdm.distributed.layout import RowPartition
 from sdm.distributed.tensor_control import TensorControl
-from sdm.models.kumo.tabular.input import ColumnShard
 from sdm.models.kumo.tabular.partition import PreparedContext
 from sdm.models.kumo.tabular.sharded_recipe import (
     fit_sharded,
@@ -54,9 +53,6 @@ class PreparedInputs:
         self.raw_schema: TableSchema | None = None
         self.raw_columns: Mapping[Stype, tuple[str, ...]] = {}
         self.num_estimators: int | None = None
-        self.prepartitioned = False
-        self.column_ids: tuple[int, ...] = ()
-        self.raw_dtype: torch.dtype | None = None
         self.local_raw_stypes: tuple[Mapping[str, Stype], ...] = ()
         self.local_route: sp.EnsembleProcessor = (
             sp.EnsembleProcessor.as_processor(sp.Identity())
@@ -105,7 +101,7 @@ class PreparedInputs:
 
     def fit(
         self,
-        x: Tensor | TableTensor | ColumnShard | None,
+        x: Tensor | TableTensor | None,
         y: Tensor | TableTensor | None,
         recipe: Recipe,
         num_estimators: int | None,
@@ -114,9 +110,7 @@ class PreparedInputs:
         """Fit source inputs and retain only model-owned context shards."""
         return fit_sharded(self, x, y, recipe, num_estimators, generator)
 
-    def transform(
-        self, x: Tensor | TableTensor | ColumnShard | None
-    ) -> list[MemberQuery]:
+    def transform(self, x: Tensor | TableTensor | None) -> list[MemberQuery]:
         """Transform queries using the fitted context state."""
         return transform_sharded(self, x)
 
