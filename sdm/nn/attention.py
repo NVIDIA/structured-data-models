@@ -21,7 +21,6 @@ from sdm._attention.kv_cache import (
 )
 from sdm._memory import chunk_memory_limit
 from sdm.nn import QueryScaling, RMSNorm
-from sdm.nn.attention_backend import AttentionBackend
 
 
 class SDPA(torch.nn.Module):
