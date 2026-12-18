@@ -278,6 +278,11 @@ class KumoTabular(ICLModel):
                 numerical=out,
             )
 
+        if cache is not None and cache.is_replaying:
+            columns = cast(tuple[str, ...], cache["class_columns"])
+        else:
+            columns = tuple(str(i) for i in classes.tolist())
+
         out = self.ecoc(
             model=partial(self._call_model, Task.classification),
             x=x,
@@ -289,11 +294,6 @@ class KumoTabular(ICLModel):
             categorical_mask=categorical_mask,
             offload=offload,
         )
-        if cache is not None and cache.is_replaying:
-            columns = cast(tuple[str, ...], cache["class_columns"])
-        else:
-            columns = tuple(str(i) for i in classes.tolist())
-
         if cache is not None and cache.is_recording:
             cache["class_columns"] = columns
 
