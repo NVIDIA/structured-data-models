@@ -24,7 +24,7 @@ from torch import Tensor
 from torch.nn import Linear, ModuleList, ReLU, RMSNorm, Sequential
 
 from sdm.models.timesfm3.block import TimesFM3TransformerBlock
-from sdm.nn import PlanarRotation, RotaryEmbedding
+from sdm.nn import RotaryEmbedding
 
 
 class ICLBlock(torch.nn.Module):
@@ -52,7 +52,7 @@ class ICLBlock(torch.nn.Module):
                 channels=channels,
                 num_heads=num_heads,
                 mlp=None,
-                planar_rotation=PlanarRotation("split_half"),
+                rotate=True,
                 **factory_kwargs,
             )
             for _ in range(num_layers)

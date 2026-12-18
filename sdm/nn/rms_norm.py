@@ -52,7 +52,7 @@ class RMSNorm(torch.nn.RMSNorm):
                         sin.squeeze(-2).to(x.dtype),
                     )
                 else:
-                    x = PlanarRotation.rotate(x, rotation)
+                    x = PlanarRotation()(x, rotation)
             eps = (
                 self.eps
                 if self.eps is not None
@@ -60,5 +60,5 @@ class RMSNorm(torch.nn.RMSNorm):
             )
             return rms_norm_cast(x, self.weight, eps, rope=cos_sin)
         if rotation is not None:
-            x = PlanarRotation.rotate(x, rotation)
+            x = PlanarRotation()(x, rotation)
         return super().forward(x)
