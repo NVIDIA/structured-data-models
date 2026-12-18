@@ -74,7 +74,7 @@ data-aria-dark="Switch to auto color mode">
 <li class="toctree-l1"><a class="reference internal" href="../../nanotabicl.html">NanoTabICL</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../finetuning.html">Fine-Tuning</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../explain.html">Explainability</a></li>
-<li class="toctree-l1"><a class="reference internal" href="../../acceleration.html">Accelerating Inference</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../acceleration.html">Accelerated Inference</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../nim.html">NIM Inference</a></li>
 </ul>
 <p class="caption" role="heading" aria-level="3"><span class="caption-text">API</span></p>
@@ -439,13 +439,13 @@ model are initialized.</p>
 
 <dl class="py method">
 <dt class="sig sig-object py" id="sdm.models.ICLModel.compile">
-<span class="sig-name descname"><span class="pre">compile</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">torch_compile_kwargs</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/library/typing.html#typing.Any" title="(in Python v3.15)"><span class="pre">Any</span></a></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><span class="pre">None</span></a></span></span><a class="headerlink" href="#sdm.models.ICLModel.compile" title="Link to this definition">#</a></dt>
-<dd><p>Compile the task networks for one-shot and cached inference.</p>
-<p>Processing and <a class="reference internal" href="#sdm.models.ICLModel.fit" title="sdm.models.ICLModel.fit"><code class="xref py py-meth docutils literal notranslate"><span class="pre">fit()</span></code></a> stay eager, as do forward calls that
-require gradients or CPU offloading.</p>
+<span class="sig-name descname"><span class="pre">compile</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/library/typing.html#typing.Any" title="(in Python v3.15)"><span class="pre">Any</span></a></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><span class="pre">None</span></a></span></span><a class="headerlink" href="#sdm.models.ICLModel.compile" title="Link to this definition">#</a></dt>
+<dd><p>Compile the model for accelerated inference.</p>
+<p>Fitting and preprocessing run eagerly. The first model call
+triggers compilation.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><p><strong>torch_compile_kwargs</strong> (<a class="reference external" href="https://docs.python.org/3/library/typing.html#typing.Any" title="(in Python v3.15)"><em>Any</em></a>)</p>
+<dd class="field-odd"><p><strong>**kwargs</strong> (<a class="reference external" href="https://docs.python.org/3/library/typing.html#typing.Any" title="(in Python v3.15)"><em>Any</em></a>) – Keyword arguments passed to <a class="reference external" href="https://docs.pytorch.org/docs/stable/generated/torch.compile.html#torch.compile" title="(in PyTorch v2.16)"><code class="xref py py-func docutils literal notranslate"><span class="pre">torch.compile()</span></code></a>.</p>
 </dd>
 <dt class="field-even">Return type<span class="colon">:</span></dt>
 <dd class="field-even"><p>None</p>
@@ -632,7 +632,7 @@ stacked estimator outputs with shape <code class="docutils literal notranslate">
   </main>
 </div>
 
-      <script src="../../_static/documentation_options.js?v=2777f763"></script>
+      <script src="../../_static/documentation_options.js?v=4f3688f4"></script>
       <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
       <script src="../../_static/clipboard.min.js?v=a7894cd8"></script>

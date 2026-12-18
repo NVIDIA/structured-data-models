@@ -74,7 +74,7 @@ data-aria-dark="Switch to auto color mode">
 <li class="toctree-l1"><a class="reference internal" href="../../nanotabicl.html">NanoTabICL</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../finetuning.html">Fine-Tuning</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../explain.html">Explainability</a></li>
-<li class="toctree-l1"><a class="reference internal" href="../../acceleration.html">Accelerating Inference</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../acceleration.html">Accelerated Inference</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../nim.html">NIM Inference</a></li>
 </ul>
 <p class="caption" role="heading" aria-level="3"><span class="caption-text">API</span></p>
@@ -526,8 +526,8 @@ dropout and gradients.</p>
 <dt class="sig sig-object py" id="sdm._attention.backends.FP8QueryScaleAttentionBackend">
 <span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">sdm._attention.backends.</span></span><span class="sig-name descname"><span class="pre">FP8QueryScaleAttentionBackend</span></span><a class="headerlink" href="#sdm._attention.backends.FP8QueryScaleAttentionBackend" title="Link to this definition">#</a></dt>
 <dd><p>Bases: <a class="reference internal" href="#sdm._attention.backends.FP8AttentionBackend" title="sdm._attention.backends.fp8.FP8AttentionBackend"><code class="xref py py-class docutils literal notranslate"><span class="pre">FP8AttentionBackend</span></code></a></p>
-<p>FP8 attention with fitted query scales from
-<a class="reference external" href="https://arxiv.org/abs/2609.13031">“Attention Quantization for Tabular Foundation Models”</a>.</p>
+<p>FP8 attention with fitted query scales from the
+<a class="reference external" href="https://arxiv.org/abs/2609.13031">“Attention Quantization for Tabular Foundation Models”</a> paper.</p>
 <p>Reusing per-head scales from context rows keeps query quantization
 independent of how prediction rows are batched. If no fitted scales are
 available, compute them per call.</p>
@@ -559,7 +559,7 @@ gradients.</p>
   </main>
 </div>
 
-      <script src="../../_static/documentation_options.js?v=2777f763"></script>
+      <script src="../../_static/documentation_options.js?v=4f3688f4"></script>
       <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
       <script src="../../_static/clipboard.min.js?v=a7894cd8"></script>
