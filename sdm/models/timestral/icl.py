@@ -12,7 +12,7 @@ import torch
 from torch import Tensor
 
 from sdm.models.timestral.block import TimestralTransformerBlock
-from sdm.nn import PlanarRotation, RMSNorm, RotaryEmbedding
+from sdm.nn import RMSNorm, RotaryEmbedding
 
 
 class ICLBlock(torch.nn.Module):
@@ -45,7 +45,7 @@ class ICLBlock(torch.nn.Module):
                 hidden_channels=None
                 if (i + 1) % column_every == 0
                 else hidden_channels,
-                planar_rotation=PlanarRotation("split_half"),
+                rotate=True,
                 **factory_kwargs,
             )
             for i in range(num_layers)

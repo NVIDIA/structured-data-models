@@ -38,7 +38,6 @@ from sdm.models.tabfm.block import TabFMTransformerBlock
 from sdm.models.tabfm.cell_embedding import CellEmbedding
 from sdm.nn import (
     InducedTransformerBlock,
-    PlanarRotation,
     RMSNorm,
     RotaryEmbedding,
 )
@@ -119,7 +118,7 @@ class RowEmbedding(torch.nn.Module):
                 TabFMTransformerBlock(
                     channels=channels,
                     num_heads=num_row_heads,
-                    planar_rotation=PlanarRotation("interleaved"),
+                    rotate=True,
                     attention_backend=attention_backend,
                     **factory_kwargs,
                 )

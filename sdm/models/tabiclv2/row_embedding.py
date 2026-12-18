@@ -18,7 +18,7 @@ from sdm._attention.kv_cache import KVCacheEntry
 from sdm.cache import Cache
 from sdm.models._token_buffer import TokenBuffer, run_column_layers
 from sdm.models.tabiclv2.block import TabICLv2TransformerBlock
-from sdm.nn import InducedTransformerBlock, PlanarRotation, RotaryEmbedding
+from sdm.nn import InducedTransformerBlock, RotaryEmbedding
 from sdm.nn.linear import Linear
 
 
@@ -91,7 +91,7 @@ class RowEmbedding(torch.nn.Module):
                 num_heads=num_heads,
                 norm_bias=norm_bias,
                 qassmax=False,
-                planar_rotation=PlanarRotation("split_half"),
+                rotate=True,
                 attention_backend=attention_backend,
                 **factory_kwargs,
             )
