@@ -7,8 +7,9 @@ from sdm.testing.decorators import (
     onlyCUDA,
     withCUDA,
     onlyMPS,
+    withMPS,
+    withDevice,
     onlyFullTest,
-    withDevices,
 )
 
 
@@ -16,6 +17,7 @@ __all__ = [
     "onlyCUDA",
     "withCUDA",
     "onlyMPS",
+    "withMPS",
+    "withDevice",
     "onlyFullTest",
-    "withDevices",
 ]
