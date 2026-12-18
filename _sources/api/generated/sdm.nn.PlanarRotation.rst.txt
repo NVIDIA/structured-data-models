@@ -1,0 +1,8 @@
+﻿PlanarRotation
+==============
+
+.. currentmodule:: sdm.nn
+
+.. autoclass:: PlanarRotation
+   :members:
+   :show-inheritance:

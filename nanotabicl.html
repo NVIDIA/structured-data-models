@@ -160,6 +160,7 @@ data-aria-dark="Switch to auto color mode">
 </li>
 <li class="toctree-l1"><a class="reference internal" href="api/nn.html">sdm.nn</a><ul>
 <li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.nn.RotaryEmbedding.html">RotaryEmbedding</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.nn.PlanarRotation.html">PlanarRotation</a></li>
 <li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.nn.SinusoidalEmbedding.html">SinusoidalEmbedding</a></li>
 <li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.nn.ResidualMLP.html">ResidualMLP</a></li>
 <li class="toctree-l2"><a class="reference internal" href="api/generated/sdm.nn.SwiGLU.html">SwiGLU</a></li>
@@ -484,7 +485,7 @@ This maps rows with varying numbers of columns to fixed-size embeddings.
 The <code class="docutils literal notranslate"><span class="pre">[CLS]</span></code> tokens are initialized from a truncated normal distribution and refined via repeated row-wise attention.
 Using multiple <code class="docutils literal notranslate"><span class="pre">[CLS]</span></code> tokens allows more information to pass through this bottleneck.
 Their four output vectors are flattened into a <code class="docutils literal notranslate"><span class="pre">4*D</span></code>-dimensional row embedding, which becomes a single token in the ICL stage.</p>
-<p>Furthermore, TabICLv2 applies <a class="reference internal" href="api/generated/sdm.nn.RotaryEmbedding.html#sdm.nn.RotaryEmbedding" title="sdm.nn.RotaryEmbedding"><code class="xref py py-class docutils literal notranslate"><span class="pre">sdm.nn.RotaryEmbedding</span></code></a> (RoPE) in row-wise attention to distinguish features by their column positions.
+<p>Furthermore, TabICLv2 applies rotary positional embeddings (RoPE) in row-wise attention to distinguish features by their column positions: <a class="reference internal" href="api/generated/sdm.nn.RotaryEmbedding.html#sdm.nn.RotaryEmbedding" title="sdm.nn.RotaryEmbedding"><code class="xref py py-class docutils literal notranslate"><span class="pre">sdm.nn.RotaryEmbedding</span></code></a> computes the rotation of the token positions once, and <a class="reference internal" href="api/generated/sdm.nn.PlanarRotation.html#sdm.nn.PlanarRotation" title="sdm.nn.PlanarRotation"><code class="xref py py-class docutils literal notranslate"><span class="pre">sdm.nn.PlanarRotation</span></code></a> applies it to query and key heads.
 This helps resolve ambiguity between features with similar representations.</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="k">class</span><span class="w"> </span><span class="nc">RowTransformer</span><span class="p">(</span><span class="n">torch</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">Module</span><span class="p">):</span>
 </span><span data-line="2">    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span>
@@ -497,34 +498,33 @@ This helps resolve ambiguity between features with similar representations.</p>
 </span><span data-line="9">        <span class="bp">self</span><span class="o">.</span><span class="n">cls_tokens</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">Parameter</span><span class="p">(</span><span class="n">torch</span><span class="o">.</span><span class="n">empty</span><span class="p">(</span><span class="mi">4</span><span class="p">,</span> <span class="n">channels</span><span class="p">))</span>
 </span><span data-line="10">        <span class="n">torch</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">init</span><span class="o">.</span><span class="n">trunc_normal_</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">cls_tokens</span><span class="p">,</span> <span class="n">std</span><span class="o">=</span><span class="mf">0.02</span><span class="p">)</span>
 </span><span data-line="11">
-</span><span data-line="12">        <span class="n">rope</span> <span class="o">=</span> <span class="n">sdm</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">RotaryEmbedding</span><span class="p">(</span>
-</span><span data-line="13">            <span class="n">channels</span><span class="o">=</span><span class="n">channels</span> <span class="o">//</span> <span class="n">num_heads</span><span class="p">,</span>
-</span><span data-line="14">            <span class="n">layout</span><span class="o">=</span><span class="s2">"split_half"</span><span class="p">,</span>
-</span><span data-line="15">        <span class="p">)</span>
-</span><span data-line="16">        <span class="bp">self</span><span class="o">.</span><span class="n">blocks</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">ModuleList</span><span class="p">([</span>
-</span><span data-line="17">            <span class="n">sdm</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">TransformerBlock</span><span class="p">(</span>
-</span><span data-line="18">                <span class="n">channels</span><span class="o">=</span><span class="n">channels</span><span class="p">,</span>
-</span><span data-line="19">                <span class="n">num_query_heads</span><span class="o">=</span><span class="n">num_heads</span><span class="p">,</span>
-</span><span data-line="20">                <span class="n">query_norm</span><span class="o">=</span><span class="n">torch</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">LayerNorm</span><span class="p">(</span><span class="n">channels</span><span class="p">),</span>
-</span><span data-line="21">                <span class="n">key_value_norm</span><span class="o">=</span><span class="n">torch</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">LayerNorm</span><span class="p">(</span><span class="n">channels</span><span class="p">),</span>
-</span><span data-line="22">                <span class="n">query_transform</span><span class="o">=</span><span class="n">rope</span><span class="p">,</span>
-</span><span data-line="23">                <span class="n">key_transform</span><span class="o">=</span><span class="n">rope</span><span class="p">,</span>
-</span><span data-line="24">                <span class="n">mlp</span><span class="o">=</span><span class="n">MLP</span><span class="p">(</span><span class="n">channels</span><span class="p">,</span> <span class="n">channels</span><span class="p">),</span>
-</span><span data-line="25">            <span class="p">)</span> <span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">3</span><span class="p">)</span>
-</span><span data-line="26">        <span class="p">])</span>
-</span><span data-line="27">
-</span><span data-line="28">    <span class="k">def</span><span class="w"> </span><span class="nf">forward</span><span class="p">(</span>
-</span><span data-line="29">        <span class="bp">self</span><span class="p">,</span>
-</span><span data-line="30">        <span class="n">x</span><span class="p">:</span> <span class="n">Tensor</span><span class="p">,</span>  <span class="c1"># [R, C, D]</span>
-</span><span data-line="31">    <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Tensor</span><span class="p">:</span>  <span class="c1"># [R, 4*D]</span>
-</span><span data-line="32">
-</span><span data-line="33">        <span class="c1"># Prepend [CLS] tokens:</span>
-</span><span data-line="34">        <span class="bp">cls</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">cls_tokens</span><span class="o">.</span><span class="n">expand</span><span class="p">(</span><span class="n">x</span><span class="o">.</span><span class="n">size</span><span class="p">(</span><span class="mi">0</span><span class="p">),</span> <span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">)</span>  <span class="c1"># [R, 4, D]</span>
-</span><span data-line="35">        <span class="n">x</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">cat</span><span class="p">([</span><span class="bp">cls</span><span class="p">,</span> <span class="n">x</span><span class="p">],</span> <span class="n">dim</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>  <span class="c1"># [R, 4 + C, D]</span>
-</span><span data-line="36">
-</span><span data-line="37">        <span class="k">for</span> <span class="n">block</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">blocks</span><span class="p">:</span>
-</span><span data-line="38">            <span class="n">x</span> <span class="o">=</span> <span class="n">block</span><span class="p">(</span><span class="n">x</span><span class="p">)</span>
-</span><span data-line="39">        <span class="k">return</span> <span class="n">x</span><span class="p">[:,</span> <span class="p">:</span><span class="mi">4</span><span class="p">,</span> <span class="p">:]</span><span class="o">.</span><span class="n">flatten</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span>  <span class="c1"># [R, 4*D]</span>
+</span><span data-line="12">        <span class="bp">self</span><span class="o">.</span><span class="n">rope</span> <span class="o">=</span> <span class="n">sdm</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">RotaryEmbedding</span><span class="p">(</span><span class="n">channels</span><span class="o">=</span><span class="n">channels</span> <span class="o">//</span> <span class="n">num_heads</span><span class="p">)</span>
+</span><span data-line="13">        <span class="n">planar_rotation</span> <span class="o">=</span> <span class="n">sdm</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">PlanarRotation</span><span class="p">(</span><span class="n">layout</span><span class="o">=</span><span class="s2">"split_half"</span><span class="p">)</span>
+</span><span data-line="14">        <span class="bp">self</span><span class="o">.</span><span class="n">blocks</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">ModuleList</span><span class="p">([</span>
+</span><span data-line="15">            <span class="n">sdm</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">TransformerBlock</span><span class="p">(</span>
+</span><span data-line="16">                <span class="n">channels</span><span class="o">=</span><span class="n">channels</span><span class="p">,</span>
+</span><span data-line="17">                <span class="n">num_query_heads</span><span class="o">=</span><span class="n">num_heads</span><span class="p">,</span>
+</span><span data-line="18">                <span class="n">query_norm</span><span class="o">=</span><span class="n">torch</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">LayerNorm</span><span class="p">(</span><span class="n">channels</span><span class="p">),</span>
+</span><span data-line="19">                <span class="n">key_value_norm</span><span class="o">=</span><span class="n">torch</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">LayerNorm</span><span class="p">(</span><span class="n">channels</span><span class="p">),</span>
+</span><span data-line="20">                <span class="n">query_transform</span><span class="o">=</span><span class="n">planar_rotation</span><span class="p">,</span>
+</span><span data-line="21">                <span class="n">key_transform</span><span class="o">=</span><span class="n">planar_rotation</span><span class="p">,</span>
+</span><span data-line="22">                <span class="n">mlp</span><span class="o">=</span><span class="n">MLP</span><span class="p">(</span><span class="n">channels</span><span class="p">,</span> <span class="n">channels</span><span class="p">),</span>
+</span><span data-line="23">            <span class="p">)</span> <span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">3</span><span class="p">)</span>
+</span><span data-line="24">        <span class="p">])</span>
+</span><span data-line="25">
+</span><span data-line="26">    <span class="k">def</span><span class="w"> </span><span class="nf">forward</span><span class="p">(</span>
+</span><span data-line="27">        <span class="bp">self</span><span class="p">,</span>
+</span><span data-line="28">        <span class="n">x</span><span class="p">:</span> <span class="n">Tensor</span><span class="p">,</span>  <span class="c1"># [R, C, D]</span>
+</span><span data-line="29">    <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Tensor</span><span class="p">:</span>  <span class="c1"># [R, 4*D]</span>
+</span><span data-line="30">
+</span><span data-line="31">        <span class="c1"># Prepend [CLS] tokens:</span>
+</span><span data-line="32">        <span class="bp">cls</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">cls_tokens</span><span class="o">.</span><span class="n">expand</span><span class="p">(</span><span class="n">x</span><span class="o">.</span><span class="n">size</span><span class="p">(</span><span class="mi">0</span><span class="p">),</span> <span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">)</span>  <span class="c1"># [R, 4, D]</span>
+</span><span data-line="33">        <span class="n">x</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">cat</span><span class="p">([</span><span class="bp">cls</span><span class="p">,</span> <span class="n">x</span><span class="p">],</span> <span class="n">dim</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>  <span class="c1"># [R, 4 + C, D]</span>
+</span><span data-line="34">
+</span><span data-line="35">        <span class="n">rotation</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">rope</span><span class="p">(</span><span class="n">x</span><span class="o">.</span><span class="n">size</span><span class="p">(</span><span class="mi">1</span><span class="p">))</span>  <span class="c1"># [4 + C, 1, D // H // 2]</span>
+</span><span data-line="36">        <span class="k">for</span> <span class="n">block</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">blocks</span><span class="p">:</span>
+</span><span data-line="37">            <span class="n">x</span> <span class="o">=</span> <span class="n">block</span><span class="p">(</span><span class="n">x</span><span class="p">,</span> <span class="n">query_rotation</span><span class="o">=</span><span class="n">rotation</span><span class="p">)</span>
+</span><span data-line="38">        <span class="k">return</span> <span class="n">x</span><span class="p">[:,</span> <span class="p">:</span><span class="mi">4</span><span class="p">,</span> <span class="p">:]</span><span class="o">.</span><span class="n">flatten</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span>  <span class="c1"># [R, 4*D]</span>
 </span></pre></div>
 </div>
 <p>Together, the column-then-row attention blocks form the row-wise compression block of our tabular foundation model.</p>
@@ -648,7 +648,7 @@ Categorical encoding, missing-value handling, and feature scaling are typically 
   </main>
 </div>
 
-      <script src="_static/documentation_options.js?v=3631a9bc"></script>
+      <script src="_static/documentation_options.js?v=fbf8fab3"></script>
       <script src="_static/doctools.js?v=fd6eb6e6"></script>
       <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
       <script src="_static/clipboard.min.js?v=a7894cd8"></script>
