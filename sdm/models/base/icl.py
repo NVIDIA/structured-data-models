@@ -601,7 +601,7 @@ class ICLModel(Model):
         r"""Compile the model for accelerated inference.
 
         While both :meth:`forward` and :meth:`predict` share the underlying
-        network and weights, :meth:`torch.compile` will create separate
+        network and weights, :func:`torch.compile` will create separate
         compiled graphs for them. Compilation takes place just-in-time in each
         path the first time you use it. Preprocessing, :meth:`fit`, and
         postprocessing remain eager.

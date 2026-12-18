@@ -65,7 +65,7 @@ model.fit(x_context, y_context)
 out = model.predict(x_query)
 ```
 
-While both {py:meth}`~sdm.models.ICLModel.forward` and {py:meth}`~sdm.models.ICLModel.predict` share the underlying network and weights, {py:meth}`torch.compile` will create separate compiled graphs for them.
+While both {py:meth}`~sdm.models.ICLModel.forward` and {py:meth}`~sdm.models.ICLModel.predict` share the underlying network and weights, {py:func}`torch.compile` will create separate compiled graphs for them.
 Compilation takes place just-in-time in each path the first time you use it.
 As such, warm up each path with representative inputs before measuring latency.
 Compiled models support varying number of rows or columns.
