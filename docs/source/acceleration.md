@@ -46,6 +46,12 @@ The `"fp8"` backend computes query quantization scales separately for each query
 Alternatively, `"fp8_query_scale"` to reuse per-head query scales fitted on the context rows during {py:meth}`~sdm.models.ICLModel.fit`, making query quantization independent of how prediction rows are batched.
 See {py:class}`~sdm._attention.backends.base.AttentionBackend` for supported backends and GPU requirements.
 
+## cuDNN Attention for Padded Inputs
+
+Install the `cudnn` extra and select `attention_backend="cudnn"` on the model.
+On CUDA, the backend uses cuDNN for supported FP16 and BF16 inference calls that supply valid key/value lengths. Calls outside those conditions use the Torch backend.
+Warm up the target shape before CUDA graph capture so cuDNN can build its execution plan.
+
 (compiled-predictions)=
 
 ## Model Compilation

@@ -8,6 +8,7 @@ from typing import TypeVar, cast
 
 from sdm._attention.backends.base import AttentionBackend
 from sdm._attention.backends.torch import TorchAttentionBackend
+from sdm._attention.backends.cudnn import CuDNNAttentionBackend
 from sdm._attention.backends.fa3 import FlashAttention3Backend
 from sdm._attention.backends.fp8 import FP8AttentionBackend
 from sdm._attention.backends.fp8_query_scale import (
@@ -18,6 +19,7 @@ from sdm._attention.backends.sage import SageAttentionBackend
 __all__ = [
     "AttentionBackend",
     "TorchAttentionBackend",
+    "CuDNNAttentionBackend",
     "FlashAttention3Backend",
     "FP8AttentionBackend",
     "FP8QueryScaleAttentionBackend",
