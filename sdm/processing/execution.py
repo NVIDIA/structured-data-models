@@ -20,6 +20,7 @@ from sdm import (
     TableTensor,
 )
 from sdm.processing import EnsembleInvertibleMixin, EnsembleProcessor
+from sdm.processing.numerical._pipeline import NumericalFeatures, Transform
 from sdm.processing.recipe import _iter_modules
 
 
@@ -264,10 +265,16 @@ class RecipeExecution:
         self,
         x: Tensor | TableTensor,
         related_tables: RelatedTables | None,
+        *,
+        run: Transform | None = None,
     ) -> tuple[MemberQuery, ...]:
         """Transform query data."""
         x: EnsembleTable = _to_ensemble_table(x, self._num_estimators)
-        x = self.recipe.features.transform_ensemble(x)
+        features = self.recipe.features
+        if isinstance(features, NumericalFeatures) and run is not None:
+            x = features.query(x, run)
+        else:
+            x = features.transform_ensemble(x)
 
         related_ensembles: Mapping[str, EnsembleTable] = {}
         if related_tables is not None:

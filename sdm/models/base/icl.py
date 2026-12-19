@@ -29,6 +29,7 @@ from sdm.processing.execution import (
     MemberQuery,
     RecipeExecution,
 )
+from sdm.processing.numerical._pipeline import Transform, compile_query
 from sdm.relational.task import RelatedTablesSchema
 from sdm.tensor.table import TableSchema
 
@@ -80,6 +81,7 @@ class ICLModel(Model):
     ) -> None:
         super().__init__()
         self._compiled = False
+        self._query_transform: Transform | None = None
 
         if task is None:
             self.tasks = self.supported_tasks
@@ -239,6 +241,7 @@ class ICLModel(Model):
             queries = recipe_execution.transform(
                 x=x_query,
                 related_tables=related_query_tables,
+                run=None if requires_grad else self._query_transform,
             )
 
         try:
@@ -269,6 +272,9 @@ class ICLModel(Model):
             inference_mode("grad" if requires_grad else "inference"),
         ):
             return recipe_execution.transform_output(outs)
+
+    def _fit_recipe(self, x: Tensor | TableTensor) -> Recipe:
+        return self.default_recipe()
 
     def fit(
         self,
@@ -340,7 +346,7 @@ class ICLModel(Model):
         self.clear()
 
         recipe_execution = RecipeExecution(
-            self.default_recipe() if recipe is None else copy.deepcopy(recipe)
+            self._fit_recipe(x) if recipe is None else copy.deepcopy(recipe)
         )
         with (
             torch.amp.autocast(x.device.type, enabled=False),
@@ -522,7 +528,11 @@ class ICLModel(Model):
                     else "inference"
                 ),
             ):
-                queries = self._recipe_execution.transform(x, related_tables)
+                queries = self._recipe_execution.transform(
+                    x=x,
+                    related_tables=related_tables,
+                    run=None if requires_grad else self._query_transform,
+                )
 
             outs: list[TableTensor] = []
             start = 0
@@ -603,14 +613,18 @@ class ICLModel(Model):
         While both :meth:`forward` and :meth:`predict` share the underlying
         network and weights, :func:`torch.compile` will create separate
         compiled graphs for them. Compilation takes place just-in-time in each
-        path the first time you use it. Preprocessing, :meth:`fit`, and
-        postprocessing remain eager.
+        path the first time you use it. Numerical feature pipelines compile
+        separately, with dynamic shapes and graph breaks allowed. Fitting,
+        table handling, other recipes and postprocessing remain eager.
 
         Args:
             **kwargs: Keyword arguments passed to :func:`torch.compile`.
         """
         for model in self.models.values():
             model.compile(**_compile_kwargs(**kwargs))
+        # Keep code on the model across refits. Each prediction supplies
+        # the active recipe and its fitted tensors, never a bound old fit.
+        self._query_transform = compile_query(**_compile_kwargs(**kwargs))
         self._compiled = True
 
     def _call_model(

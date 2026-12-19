@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import inspect
 from typing import Any
 
 import torch
@@ -17,7 +18,9 @@ _DYNAMIC_DIMS = (-3, -2, -1)
 
 
 def _compile_kwargs(**kwargs: Any) -> dict[str, Any]:
-    kwargs = {"dynamic": False, "isolate_recompiles": True} | kwargs
+    kwargs.setdefault("dynamic", False)
+    if "isolate_recompiles" in inspect.signature(torch.compile).parameters:
+        kwargs.setdefault("isolate_recompiles", True)
     # A copy, as `torch.compile` removes entries of the options, which the
     # compiled models share.
     if (
