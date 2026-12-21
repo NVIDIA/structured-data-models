@@ -697,11 +697,7 @@ def test_transformer_block_batch_above_kernel_limit(
         out = module(query=query, batch_size_limit=batch_size_limit)
     handle.remove()
 
-    assert batch_sizes == (
-        [65_535, 1]
-        if batch_size_limit == "auto" and device.type != "cuda"
-        else [65_536]
-    )
+    assert batch_sizes == [65_536]
     with torch.no_grad():
         expected = module(query=query, batch_size_limit=65_535)
     torch.testing.assert_close(out, expected)
