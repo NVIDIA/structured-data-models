@@ -17,6 +17,9 @@ class ShuffleColumns(EnsembleProcessor, EnsembleInvertibleMixin):
     Convert non-numerical stypes before this step, for example with
     :class:`~sdm.processing.ToNumerical`.
 
+    An explicit generator controls the sampling device. Fitted random state
+    is stored on the input table device.
+
     Args:
         method: Permutation strategy. ``"random"`` draws independent
             permutations, and ``"latin"`` draws coupled Latin
@@ -49,7 +52,8 @@ class ShuffleColumns(EnsembleProcessor, EnsembleInvertibleMixin):
         *,
         generator: torch.Generator | None = None,
     ) -> None:
-        device = next(ensemble_table._iter_groups()).device
+        table_device = next(ensemble_table._iter_groups()).device
+        device = table_device if generator is None else generator.device
         widths = [
             ensemble_table[member_id].numerical.size(-1)
             for member_id in range(len(ensemble_table))
@@ -92,7 +96,9 @@ class ShuffleColumns(EnsembleProcessor, EnsembleInvertibleMixin):
                     )
                 permutations.append(permutation)
 
-        self._permutations = BufferList(permutations)
+        self._permutations = BufferList(
+            permutation.to(table_device) for permutation in permutations
+        )
         # TODO: Add to EnsembleTable directly.
         member_ids_by_group: list[list[int]] = [
             [] for _ in range(ensemble_table.num_groups)
