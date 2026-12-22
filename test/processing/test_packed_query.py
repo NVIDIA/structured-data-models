@@ -130,10 +130,48 @@ def test_packed_boundary() -> None:
     single = fitted.query(x[:1], None, None)
     assert isinstance(single, Tensor)
     assert single.shape == (5, 1, 3)
-    with pytest.raises(ValueError, match="schema"):
-        renamed = TableTensor.from_tensor(x.numerical, columns=["b", "a", "c"])
-        fitted.query(renamed, None, None)
+    selected = _fit(sp.Recipe(features=sp.SelectColumns(1)), x, pack=True)
+    narrower = selected.query(x.select_columns(["a"]), None, None)
+    assert isinstance(narrower, tuple)
+    for member in narrower:
+        torch.testing.assert_close(member.x.numerical, x.numerical[:, :1])
     distinct = EnsembleTable.from_tables([x[:1], x[:2]], [0, 1, 0, 1, 0])
     queries = fitted.query(distinct, None, None)
     assert isinstance(queries, tuple)
     assert [q.x.size(0) for q in queries] == [1, 2, 1, 2, 1]
+
+
+@pytest.mark.parametrize(
+    "recipe",
+    [
+        sp.Recipe(
+            features=[
+                sp.Choice(
+                    sp.Identity(),
+                    sp.DropConstantColumns(),
+                    method="round_robin",
+                ),
+                sp.ShuffleColumns(),
+                sp.SelectColumns(1),
+            ]
+        ),
+        sp.Recipe(
+            features=[
+                sp.Choice(
+                    sp.Cast(torch.float16),
+                    sp.Cast(torch.float64),
+                    method="round_robin",
+                ),
+                sp.Clip(-3, 3, method="saturate"),
+                sp.Cast(torch.float32),
+            ]
+        ),
+    ],
+)
+def test_heterogeneous_intermediates(recipe: sp.Recipe) -> None:
+    x = torch.tensor([[0.0, 1.0], [0.0, 2.0], [0.0, 3.0]])
+    expected = _fit(recipe, x, pack=False).transform(x, None)
+    actual = _fit(recipe, x, pack=True).query(x, None, None)
+    assert isinstance(actual, tuple)
+    for member, ref in zip(actual, expected, strict=True):
+        torch.testing.assert_close(member.x.numerical, ref.x.numerical)

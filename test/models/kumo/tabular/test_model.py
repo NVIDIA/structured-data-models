@@ -168,8 +168,6 @@ def test_compile_recipe_refit(random_choice: bool) -> None:
 
         return run
 
-    # Compare with the original table recipe, matching random draws so
-    # that a routing or permutation error cannot hide behind the average.
     reference = model.default_recipe()
     if random_choice:
         for step in reference.features.modules():

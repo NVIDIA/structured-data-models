@@ -288,7 +288,8 @@ class RecipeExecution:
             table = (
                 x if isinstance(x, TableTensor) else TableTensor.from_tensor(x)
             )
-            return self._packed.transform(self.recipe.features, table, run)
+            if self._packed.accepts(table):
+                return self._packed.transform(self.recipe.features, table, run)
         return self.transform(x, related_tables)
 
     def transform(

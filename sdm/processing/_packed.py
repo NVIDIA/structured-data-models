@@ -58,16 +58,19 @@ def _state(
 ) -> Any:
     """Snapshot data, not operations. None declines the entire fast path."""
     if type(step) is sp.Sequential:
-        children = tuple(
-            _state(child, device, branch=branch) for child in step
-        )
-        return None if any(s is None for s in children) else children
+        children = []
+        for child in step:
+            saved = _state(child, device, branch=branch)
+            if saved is None:
+                return None
+            children.append(saved)
+        return tuple(children)
     if type(step) is sp.StypeDispatch:
         if step._active_routes != ("numerical",):
             return None
         return _state(step.processors["numerical"], device, branch=branch)
     if type(step) is sp.Choice:
-        if step.method != "round_robin":
+        if step.method != "round_robin" or not step._option_ids:
             return None
         branches = []
         order = []
@@ -85,6 +88,9 @@ def _state(
         restore = sorted(range(len(order)), key=order.__getitem__)
         return Routes(tuple(branches), torch.tensor(restore, device=device))
     if type(step) is sp.EnsembleProcessorAdapter:
+        # Joining branches would promote mixed dtypes before the next step.
+        if branch and type(step.processor) is sp.Cast:
+            return None
         fields = _FIELDS.get(type(step.processor))
         if fields is not None:
             return tuple(_statistics(step, name) for name in fields)
@@ -100,7 +106,7 @@ def _state(
         return ()
     if not branch and type(step) is sp.DropConstantColumns:
         kept = step._kept_indices
-        if kept[0] and len(set(kept)) == 1:
+        if kept and kept[0] and len(set(kept)) == 1:
             return torch.tensor(kept[0], device=device)
     return None
 
@@ -180,21 +186,20 @@ class PackedQuery(NamedTuple):
             return None
         return cls(table.numerical_columns, len(inputs), state)
 
+    def accepts(self, table: TableTensor) -> bool:
+        return table.numerical_columns == self.columns and table.size(
+            -1
+        ) == len(self.columns)
+
     def transform(
         self,
         features: EnsembleProcessor,
         table: TableTensor,
         run: Transform | None,
     ) -> Tensor:
-        if table.numerical_columns != self.columns or table.size(-1) != len(
-            self.columns
-        ):
-            raise ValueError(
-                "Expected context and query features to share the same schema"
-            )
         x = table.numerical.unsqueeze(0)
         if run is not None and x.size(1) > 1:
-            # Query rows can coincide with the retained width on the first call.
+            # Avoid tying row count to an initially equal feature width.
             torch._dynamo.mark_dynamic(x, 1)
         values = (run or _transform)(features, x, self.state)
         return values.expand(self.members, -1, -1)
