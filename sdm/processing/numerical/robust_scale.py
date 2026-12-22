@@ -78,8 +78,16 @@ class RobustScale(Processor, InvertibleMixin):
         self._set_buffer("scale", scale.to(dtype=numerical.dtype))
 
     def _transform(self, table: TableTensor) -> TableTensor:
-        numerical = (table.numerical - self.median).div_(self.scale)
-        return table.replace_blocks(numerical=numerical)
+        return table.replace_blocks(
+            numerical=self._transform_values(
+                table.numerical, self.median, self.scale
+            )
+        )
+
+    def _transform_values(
+        self, x: Tensor, median: Tensor, scale: Tensor
+    ) -> Tensor:
+        return (x - median).div_(scale)
 
     def _inverse_transform(self, table: TableTensor) -> TableTensor:
         numerical = (table.numerical * self.scale).add_(self.median)

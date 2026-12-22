@@ -24,12 +24,12 @@ from sdm._memory import set_pinned_max_round_threshold
 from sdm.cache import Cache
 from sdm.models.base import Callback, Model
 from sdm.models.base.compile import _call_compiled_model, _compile_kwargs
+from sdm.processing._packed import Transform, compile_query
 from sdm.processing.execution import (
     MemberContext,
     MemberQuery,
     RecipeExecution,
 )
-from sdm.processing.numerical._pipeline import Transform, compile_query
 from sdm.relational.task import RelatedTablesSchema
 from sdm.tensor.table import TableSchema
 
@@ -61,6 +61,7 @@ class ICLModel(Model):
     supports_related_tables: ClassVar[bool]
 
     _supports_offload: ClassVar[bool] = False
+    _supports_packed_queries: ClassVar[bool] = False
 
     attention_groups: ClassVar[tuple[str, ...]] = ()
 
@@ -241,7 +242,6 @@ class ICLModel(Model):
             queries = recipe_execution.transform(
                 x=x_query,
                 related_tables=related_query_tables,
-                run=None if requires_grad else self._query_transform,
             )
 
         try:
@@ -272,9 +272,6 @@ class ICLModel(Model):
             inference_mode("grad" if requires_grad else "inference"),
         ):
             return recipe_execution.transform_output(outs)
-
-    def _fit_recipe(self, x: Tensor | TableTensor) -> Recipe:
-        return self.default_recipe()
 
     def fit(
         self,
@@ -346,7 +343,8 @@ class ICLModel(Model):
         self.clear()
 
         recipe_execution = RecipeExecution(
-            self._fit_recipe(x) if recipe is None else copy.deepcopy(recipe)
+            self.default_recipe() if recipe is None else copy.deepcopy(recipe),
+            pack_queries=self._supports_packed_queries and not callbacks,
         )
         with (
             torch.amp.autocast(x.device.type, enabled=False),
@@ -528,32 +526,35 @@ class ICLModel(Model):
                     else "inference"
                 ),
             ):
-                queries = self._recipe_execution.transform(
-                    x=x,
-                    related_tables=related_tables,
-                    run=None if requires_grad else self._query_transform,
-                )
+                if callbacks or requires_grad:
+                    queries = self._recipe_execution.transform(
+                        x, related_tables
+                    )
+                else:
+                    queries = self._recipe_execution.query(
+                        x, related_tables, self._query_transform
+                    )
 
             outs: list[TableTensor] = []
             start = 0
             for cache in caches:
                 x_schemas = cast(tuple[TableSchema, ...], cache["x_schemas"])
-                batch_queries = [
-                    self._prepare_query(
-                        query=query,
-                        x_schema=x_schema,
-                        related_tables_schema=cast(
-                            "RelatedTablesSchema | None",
-                            cache["related_tables_schema"],
-                        ),
-                        callbacks=callbacks,
+                batch_queries = queries[start : start + len(x_schemas)]
+                if not isinstance(batch_queries, Tensor):
+                    batch_queries = tuple(
+                        self._prepare_query(
+                            query=query,
+                            x_schema=x_schema,
+                            related_tables_schema=cast(
+                                "RelatedTablesSchema | None",
+                                cache["related_tables_schema"],
+                            ),
+                            callbacks=callbacks,
+                        )
+                        for query, x_schema in zip(
+                            batch_queries, x_schemas, strict=True
+                        )
                     )
-                    for query, x_schema in zip(
-                        queries[start : start + len(x_schemas)],
-                        x_schemas,
-                        strict=True,
-                    )
-                ]
                 start += len(x_schemas)
 
                 outs += self._forward_batch(
@@ -613,9 +614,9 @@ class ICLModel(Model):
         While both :meth:`forward` and :meth:`predict` share the underlying
         network and weights, :func:`torch.compile` will create separate
         compiled graphs for them. Compilation takes place just-in-time in each
-        path the first time you use it. Numerical feature pipelines compile
-        separately, with dynamic shapes and graph breaks allowed. Fitting,
-        table handling, other recipes and postprocessing remain eager.
+        path the first time you use it. Supported cached queries compile
+        feature transforms separately, with dynamic shapes and graph breaks
+        allowed. Fitting, callbacks and postprocessing remain eager.
 
         Args:
             **kwargs: Keyword arguments passed to :func:`torch.compile`.
@@ -624,7 +625,8 @@ class ICLModel(Model):
             model.compile(**_compile_kwargs(**kwargs))
         # Keep code on the model across refits. Each prediction supplies
         # the active recipe and its fitted tensors, never a bound old fit.
-        self._query_transform = compile_query(**_compile_kwargs(**kwargs))
+        if self._supports_packed_queries:
+            self._query_transform = compile_query(**_compile_kwargs(**kwargs))
         self._compiled = True
 
     def _call_model(
@@ -844,7 +846,7 @@ class ICLModel(Model):
     def _forward_batch(
         self,
         contexts: Sequence[MemberContext] | None,
-        queries: Sequence[MemberQuery],
+        queries: Sequence[MemberQuery] | Tensor,
         *,
         cache: Cache | None,
         categorical_mask: Tensor | None,
@@ -861,7 +863,19 @@ class ICLModel(Model):
             if categorical_mask is None:
                 assert contexts is not None
                 categorical_mask = _categorical_mask(contexts)
-            query = _stack_query(queries)
+            if isinstance(queries, Tensor):
+                assert cache is not None
+                schemas = cast(tuple[TableSchema, ...], cache["x_schemas"])
+                # Match _stack: one positional batch with the first schema.
+                query = MemberQuery(
+                    x=TableTensor(
+                        columns=schemas[0].columns,
+                        numerical=queries[0] if len(queries) == 1 else queries,
+                    ),
+                    related_tables=None,
+                )
+            else:
+                query = _stack_query(queries)
             out = self._forward(
                 x_context=None if context is None else context.x,
                 y_context=None if context is None else context.y,

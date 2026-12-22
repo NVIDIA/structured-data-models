@@ -13,21 +13,13 @@ import torch
 from torch import Tensor
 from torch.nn import Identity, Linear, ModuleDict
 
-from sdm import (
-    EnsembleTable,
-    Recipe,
-    RelatedTables,
-    Stype,
-    TableTensor,
-    Task,
-    TaskLike,
-)
+from sdm import Recipe, RelatedTables, Stype, TableTensor, Task, TaskLike
 from sdm._attention.backends import AttentionBackend, _per_group
 from sdm.cache import Cache
 from sdm.models import ECOC, ICLModel
 from sdm.models._huggingface import download_checkpoint
 from sdm.models.kumo.tabular.icl import ICLBlock
-from sdm.models.kumo.tabular.recipe import default_recipe, numerical_recipe
+from sdm.models.kumo.tabular.recipe import default_recipe
 from sdm.models.kumo.tabular.row_embedding import RowEmbedding
 
 MODEL_KWARGS: dict[str, dict[str, Any]] = {
@@ -131,6 +123,7 @@ class KumoTabular(ICLModel):
     supports_context_only_columns: ClassVar[bool] = False
     supports_related_tables: ClassVar[bool] = False
     _supports_offload: ClassVar[bool] = True
+    _supports_packed_queries: ClassVar[bool] = True
     attention_groups: ClassVar[tuple[str, ...]] = ("icl", "row_embedding")
 
     paper: ClassVar[str] = "https://arxiv.org/abs/2611.23001"
@@ -198,21 +191,6 @@ class KumoTabular(ICLModel):
             coverage possible.
         """  # noqa: D212
         return default_recipe()
-
-    def _fit_recipe(self, x: Tensor | TableTensor) -> Recipe:
-        # The prototype shares one numerical table across all estimators.
-        if (
-            self._compiled
-            and not isinstance(x, EnsembleTable)
-            and x.dim() == 2
-            and (
-                x.numerical.size(-1) == x.size(-1)
-                if isinstance(x, TableTensor)
-                else x.is_floating_point()
-            )
-        ):
-            return numerical_recipe()
-        return self.default_recipe()
 
     def _load_from_pretrained(
         self,

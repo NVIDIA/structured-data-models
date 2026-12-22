@@ -96,23 +96,29 @@ class ClipSigma(Processor):
         self._set_buffer("lower_bound", mean - self.threshold * std)
         self._set_buffer("upper_bound", mean + self.threshold * std)
 
+    def _transform_values(
+        self, x: Tensor, lower: Tensor, upper: Tensor
+    ) -> Tensor:
+        if self.method == "hard":
+            return x.clamp(lower, upper)
+        assert self.method in ("log", "asinh")
+        if self.method == "asinh":
+            clipped = x.clamp(lower, upper)
+            return clipped.add_((x - clipped).asinh_())
+        log_abs = x.abs().log1p().to(torch.promote_types(x.dtype, lower.dtype))
+        return torch.minimum(
+            log_abs + upper, torch.maximum(lower - log_abs, x)
+        )
+
     def _transform(self, table: TableTensor) -> TableTensor:
         numerical = table.numerical
-        if self.method == "hard":
+        if self.method == "hard" or torch.is_grad_enabled():
             return table.replace_blocks(
-                numerical=numerical.clamp(self.lower_bound, self.upper_bound)
+                numerical=self._transform_values(
+                    numerical, self.lower_bound, self.upper_bound
+                )
             )
-        assert self.method in ("log", "asinh")
         dtype = torch.promote_types(numerical.dtype, self.lower_bound.dtype)
-        if torch.is_grad_enabled():
-            if self.method == "asinh":
-                clipped = numerical.clamp(self.lower_bound, self.upper_bound)
-                excess = (numerical - clipped).asinh_()
-                return table.replace_blocks(numerical=clipped.add_(excess))
-            log_abs = numerical.abs().log1p().to(dtype)
-            clipped = torch.maximum(self.lower_bound - log_abs, numerical)
-            clipped = torch.minimum(log_abs + self.upper_bound, clipped)
-            return table.replace_blocks(numerical=clipped)
 
         out = torch.empty_like(numerical, dtype=dtype)
         # Chunks of rows bound the temporary besides the output.

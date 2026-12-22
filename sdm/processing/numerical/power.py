@@ -332,14 +332,21 @@ class PowerTransform(Processor, InvertibleMixin):
 
     def _transform(self, table: TableTensor) -> TableTensor:
         """Transform ``table`` with fitted Yeo-Johnson parameters."""
-        transformed = _yeojohnson_transform(table.numerical, self.lambdas)
-        numerical = transformed.sub_(self.mean).div_(self.scale)
+        return table.replace_blocks(
+            numerical=self._transform_values(
+                table.numerical, self.lambdas, self.mean, self.scale
+            )
+        )
+
+    def _transform_values(
+        self, x: Tensor, lambdas: Tensor, mean: Tensor, scale: Tensor
+    ) -> Tensor:
+        transformed = _yeojohnson_transform(x, lambdas)
+        numerical = transformed.sub_(mean).div_(scale)
         # The fitted lambdas only keep the fitted range representable, so a
         # query far outside it can overflow.
         bound = torch.finfo(numerical.dtype).max
-        return table.replace_blocks(
-            numerical=numerical.clamp_(min=-bound, max=bound)
-        )
+        return numerical.clamp_(min=-bound, max=bound)
 
     def _inverse_transform(self, table: TableTensor) -> TableTensor:
         unscaled = table.numerical * self.scale + self.mean

@@ -138,17 +138,30 @@ class RankGaussian(Processor):
         self._set_buffer("_values", torch.cat(values, dim=-2))
         self._set_buffer("_probabilities", torch.cat(probabilities, dim=-2))
 
+    def _transform_values(
+        self, x: Tensor, values: Tensor, probabilities: Tensor
+    ) -> Tensor:
+        rows = x.mT
+        missing = rows.isnan()
+        if rows.requires_grad:
+            rows = rows.masked_fill(missing, 0.0)
+        quantiles = _batched_interp(
+            rows.flatten(end_dim=-2).to(values.dtype).contiguous(),
+            values.flatten(end_dim=-2),
+            probabilities.flatten(end_dim=-2),
+        )
+        normal = _ndtri(quantiles).reshape(rows.shape)
+        return normal.mT.to(x.dtype).masked_fill(missing.mT, torch.nan)
+
     def _transform(self, table: TableTensor) -> TableTensor:
         numerical = table.numerical
         columns = numerical.movedim(-1, -2)  # [..., C, R]
-        values = self._values.flatten(end_dim=-2)
-        probabilities = self._probabilities.flatten(end_dim=-2)
         output = torch.empty_like(numerical)
         # Rows transform on their own, so chunks of rows bound the
         # interpolation temporaries of about a dozen values per cell.
         size = split_size(
             num_items=columns.size(-1),
-            item_bytes=columns[..., :1].numel() * 12 * values.itemsize,
+            item_bytes=columns[..., :1].numel() * 12 * self._values.itemsize,
             device=numerical.device,
         )
         for rows, out in zip(
@@ -156,18 +169,11 @@ class RankGaussian(Processor):
             _split_tensor(output, size, dim=-2),
             strict=True,
         ):
-            missing = rows.isnan()
-            if rows.requires_grad:
-                # Zero missing values so that their gradients are zero, not
-                # NaN.
-                rows = rows.masked_fill(missing, 0.0)
-            quantiles = _batched_interp(
-                rows.flatten(end_dim=-2).to(values.dtype).contiguous(),
-                values,
-                probabilities,
+            out.copy_(
+                self._transform_values(
+                    rows.mT, self._values, self._probabilities
+                )
             )
-            normal = _ndtri(quantiles).reshape(rows.shape)
-            out.copy_(normal.mT).masked_fill_(missing.mT, torch.nan)
         return table.replace_blocks(numerical=output)
 
     def __repr__(self, *, indent: int = 0) -> str:

@@ -81,10 +81,16 @@ class Standardize(Processor, InvertibleMixin):
             self.scale.add_(self.eps)
 
     def _transform(self, table: TableTensor) -> TableTensor:
-        mean = self.mean.to(table.device)
-        scale = self.scale.to(table.device)
-        numerical = (table.numerical - mean).div_(scale)
-        return table.replace_blocks(numerical=numerical)
+        return table.replace_blocks(
+            numerical=self._transform_values(
+                table.numerical, self.mean, self.scale
+            )
+        )
+
+    def _transform_values(
+        self, x: Tensor, mean: Tensor, scale: Tensor
+    ) -> Tensor:
+        return (x - mean.to(x.device)).div_(scale.to(x.device))
 
     def _inverse_transform(self, table: TableTensor) -> TableTensor:
         numerical = table.numerical.unflatten(-1, (self.scale.size(-1), -1))

@@ -1,35 +1,9 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-from typing import Literal
-
 import torch
 
 import sdm.processing as sp
-from sdm.processing.numerical import _pipeline as p
-
-
-def numerical_recipe(
-    method: Literal["round_robin", "random"] = "round_robin",
-) -> sp.Recipe:
-    """Prototype for one shared numerical table; reuse target and output."""
-    recipe = default_recipe()
-    recipe.features = p.NumericalFeatures(
-        p.NumericalPipeline(
-            before=p.Sequential((p.Standardize(), p.Clip(100.0))),
-            choice=p.Choice(
-                options=(
-                    p.Sequential(()),  # Identity
-                    p.Sequential((p.PowerTransform(),)),
-                    p.Sequential((p.RobustScale(), p.Saturate(3.0))),
-                    p.Sequential((p.RankGaussian(),)),
-                ),
-                method=method,
-            ),
-            after=p.Sequential((p.ClipSigma(),)),
-        )
-    )
-    return recipe
 
 
 def default_recipe() -> sp.Recipe:  # noqa: D103

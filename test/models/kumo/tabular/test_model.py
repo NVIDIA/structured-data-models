@@ -18,7 +18,6 @@ from sdm import (
 )
 from sdm._attention.backends import AttentionBackend, TorchAttentionBackend
 from sdm.models import Callback, KumoTabular
-from sdm.models.kumo.tabular.recipe import numerical_recipe
 from sdm.testing import onlyCUDA, onlyMPS
 
 
@@ -172,12 +171,10 @@ def test_compile_recipe_refit(random_choice: bool) -> None:
     # Compare with the original table recipe, matching random draws so
     # that a routing or permutation error cannot hide behind the average.
     reference = model.default_recipe()
-    recipe = None
     if random_choice:
         for step in reference.features.modules():
             if isinstance(step, sp.Choice):
                 step.method = "random"
-        recipe = numerical_recipe(method="random")
 
     model.compile(backend=backend)
     for i, rows in enumerate((32, 48, 32)):
@@ -202,7 +199,7 @@ def test_compile_recipe_refit(random_choice: bool) -> None:
         model.fit(
             x=x,
             y=y,
-            recipe=recipe,
+            recipe=reference,
             num_estimators=4,
             estimator_batch_size=None,
             generator=torch.Generator().manual_seed(i),
@@ -210,20 +207,20 @@ def test_compile_recipe_refit(random_choice: bool) -> None:
         assert not executions
         for _ in range(2):
             executions.clear()
-            inputs = CaptureInputs()
-            prediction = model.predict(q, callbacks=[inputs])
+            prediction = model.predict(q)
             torch.testing.assert_close(
                 prediction.numerical, expected.numerical
             )
-            assert len(inputs.inputs) == 4
-            for actual, ref in zip(
-                inputs.inputs, expected_inputs.inputs, strict=True
-            ):
-                assert actual.numerical_columns == ref.numerical_columns
-                torch.testing.assert_close(actual.numerical, ref.numerical)
-            # One network graph plus either a whole recipe or two regions.
-            assert captures == (3 if random_choice else 2)
+            assert captures == (1 if random_choice else 2)
             assert executions == list(range(captures))
+        inputs = CaptureInputs()
+        model.predict(q, callbacks=[inputs])
+        assert len(inputs.inputs) == 4
+        for actual, ref in zip(
+            inputs.inputs, expected_inputs.inputs, strict=True
+        ):
+            assert actual.numerical_columns == ref.numerical_columns
+            torch.testing.assert_close(actual.numerical, ref.numerical)
 
 
 @pytest.mark.usefixtures("compilation")

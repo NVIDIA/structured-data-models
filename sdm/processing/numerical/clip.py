@@ -63,19 +63,20 @@ class Clip(Processor, InvertibleMixin):
         self.method = method
 
     def _transform(self, table: TableTensor) -> TableTensor:
-        numerical = table.numerical
+        return table.replace_blocks(
+            numerical=self._transform_values(table.numerical)
+        )
+
+    def _transform_values(self, numerical: torch.Tensor) -> torch.Tensor:
         if self.method == "hard":
-            return table.replace_blocks(
-                numerical=numerical.clamp(self.min_value, self.max_value)
-            )
+            return numerical.clamp(self.min_value, self.max_value)
         assert self.method == "saturate"
         bound = self.max_value
         # Clamping keeps `unit.square()` finite and maps infinities to the
         # endpoints with zero gradient.
         limit = torch.finfo(numerical.dtype).max ** 0.5 / 2
         unit = numerical.div(bound).clamp_(-limit, limit)
-        clipped = unit.square().add_(1).rsqrt_().mul(unit).mul_(bound)
-        return table.replace_blocks(numerical=clipped)
+        return unit.square().add_(1).rsqrt_().mul(unit).mul_(bound)
 
     def _inverse_transform(self, table: TableTensor) -> TableTensor:
         return table

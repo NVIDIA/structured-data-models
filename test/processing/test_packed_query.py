@@ -1,0 +1,139 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+from copy import deepcopy
+from typing import Any
+
+import pytest
+import torch
+from torch import Tensor
+
+import sdm.processing as sp
+from sdm import CategoricalTensor, EnsembleTable, TableTensor
+from sdm.models.kumo.tabular.recipe import default_recipe
+from sdm.processing._packed import compile_query
+from sdm.processing.execution import RecipeExecution
+
+
+def _fit(recipe: sp.Recipe, x: Tensor, *, pack: bool) -> RecipeExecution:
+    execution = RecipeExecution(deepcopy(recipe), pack_queries=pack)
+    execution.fit_transform(
+        x,
+        None,
+        None,
+        num_members=5,
+        generator=torch.Generator().manual_seed(123),
+    )
+    return execution
+
+
+@pytest.mark.parametrize(
+    "recipe",
+    [
+        sp.Recipe(features=[sp.Standardize(), sp.Clip(-1, 1)]),
+        sp.Recipe(
+            features=[
+                sp.Choice(
+                    sp.Identity(),
+                    [sp.RobustScale(), sp.Clip(-2, 2)],
+                    method="round_robin",
+                ),
+                sp.Standardize(),
+                sp.ShuffleColumns(),
+                sp.Choice(
+                    sp.Choice(
+                        sp.PowerTransform(),
+                        sp.Identity(),
+                        method="round_robin",
+                    ),
+                    sp.Standardize(),
+                    method="round_robin",
+                ),
+                sp.RankGaussian(),
+            ]
+        ),
+        default_recipe(),
+    ],
+)
+def test_packed_refit(recipe: sp.Recipe) -> None:
+    captures = 0
+    executions = 0
+
+    def backend(graph: torch.fx.GraphModule, inputs: list[Any]) -> Any:
+        nonlocal captures
+        captures += 1
+
+        def run(*args: Any) -> Any:
+            nonlocal executions
+            executions += 1
+            return graph(*args)
+
+        return run
+
+    compiled = compile_query(backend=backend)
+    with torch.inference_mode():
+        for i, rows in enumerate((23, 25, 23)):
+            names = [f"fit{i}_{j}" for j in range(8)]
+            values = torch.randn(rows, 8) + i
+            values[:, : i + 1] = 0
+            x = TableTensor.from_tensor(values, columns=names)
+            reference = _fit(recipe, x, pack=False)
+            packed = _fit(recipe, x, pack=True)
+            for size in (7, 11):
+                q = TableTensor.from_tensor(
+                    torch.randn(size, 8), columns=names
+                )
+                expected = torch.stack(
+                    [m.x.numerical for m in reference.transform(q, None)]
+                )
+                for transform in (None, compiled):
+                    actual = packed.query(q, None, transform)
+                    assert isinstance(actual, Tensor)
+                    torch.testing.assert_close(
+                        actual, expected, equal_nan=True
+                    )
+        assert captures == 1
+        assert executions == 6
+
+
+def test_packed_fallback() -> None:
+    x = torch.randn(12, 3)
+    mixed = TableTensor(
+        numerical=x,
+        categorical=CategoricalTensor(
+            code=(torch.arange(12) % 2)[:, None],
+            categories=(torch.arange(2),),
+        ),
+    )
+    for recipe, table in [
+        (sp.Recipe(features=sp.Choice(sp.Standardize(), sp.Identity())), x),
+        (sp.Recipe(features=lambda t: t), x),
+        (
+            sp.Recipe(features=sp.StypeDispatch(numerical=sp.Standardize())),
+            mixed,
+        ),
+    ]:
+        ref = _fit(recipe, table, pack=False).transform(table, None)
+        actual = _fit(recipe, table, pack=True).query(table, None, None)
+        assert isinstance(actual, tuple)
+        assert len(actual) == 5
+        for a, b in zip(actual, ref, strict=True):
+            torch.testing.assert_close(a.x.numerical, b.x.numerical)
+            torch.testing.assert_close(
+                a.x.categorical.code, b.x.categorical.code
+            )
+
+
+def test_packed_boundary() -> None:
+    x = TableTensor.from_tensor(torch.randn(12, 3), columns=["a", "b", "c"])
+    fitted = _fit(sp.Recipe(features=[sp.Standardize()]), x, pack=True)
+    single = fitted.query(x[:1], None, None)
+    assert isinstance(single, Tensor)
+    assert single.shape == (5, 1, 3)
+    with pytest.raises(ValueError, match="schema"):
+        renamed = TableTensor.from_tensor(x.numerical, columns=["b", "a", "c"])
+        fitted.query(renamed, None, None)
+    distinct = EnsembleTable.from_tables([x[:1], x[:2]], [0, 1, 0, 1, 0])
+    queries = fitted.query(distinct, None, None)
+    assert isinstance(queries, tuple)
+    assert [q.x.size(0) for q in queries] == [1, 2, 1, 2, 1]
