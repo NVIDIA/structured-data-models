@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 from collections.abc import Iterable, Iterator
-from typing import Self, cast
+from typing import Any, Self, cast
 
 import torch
 
@@ -81,6 +81,24 @@ class Sequential(EnsembleProcessor, EnsembleInvertibleMixin):
         for processor in processors:
             self.append(processor)
         return self
+
+    def _query_state(
+        self, device: torch.device, *, branch: bool
+    ) -> tuple[Any, ...] | None:
+        states = []
+        for child in self:
+            state = child._pack_query(device, branch=branch)
+            if state is None:
+                return None
+            states.append(state)
+        return tuple(states)
+
+    def _transform_values(
+        self, x: torch.Tensor, state: tuple[Any, ...]
+    ) -> torch.Tensor:
+        for child, saved in zip(self, state, strict=True):
+            x = child._transform_values(x, saved)
+        return x
 
     def _transform(self, table: TableTensor) -> TableTensor:
         out = table

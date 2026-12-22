@@ -46,6 +46,19 @@ class DropConstantColumns(EnsembleProcessor):
         # verify that the numerical schema and order match fit.
         self._kept_indices: tuple[tuple[int, ...], ...] = ()
 
+    def _query_state(
+        self, device: torch.device, *, branch: bool
+    ) -> torch.Tensor | None:
+        kept = self._kept_indices
+        if branch or not kept or not kept[0] or len(set(kept)) != 1:
+            return None
+        return torch.tensor(kept[0], device=device)
+
+    def _transform_values(
+        self, x: torch.Tensor, state: torch.Tensor
+    ) -> torch.Tensor:
+        return x.index_select(-1, state)
+
     def get_extra_state(self) -> tuple[tuple[int, ...], ...]:
         r""":meta private:"""  # noqa: D415
         return self._kept_indices

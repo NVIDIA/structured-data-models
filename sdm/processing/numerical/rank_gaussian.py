@@ -4,14 +4,14 @@
 import torch
 from torch import Tensor
 
-from sdm import Stype, TableTensor
+from sdm import TableTensor
 from sdm._memory import _split_tensor, split_size
-from sdm.processing import Processor
+from sdm.processing.base import _TensorProcessor
 from sdm.processing.numerical._stats import _isfinite, _ndtri
 from sdm.processing.numerical.quantile import _batched_interp
 
 
-class RankGaussian(Processor):
+class RankGaussian(_TensorProcessor):
     """Map interpolated empirical mid-ranks to standard normal quantiles.
 
     Each fitted value receives probability ``(L + R) / (2 * N)``, where
@@ -32,7 +32,6 @@ class RankGaussian(Processor):
             ``None``, retain all fitted values.
     """
 
-    handles_stypes = (Stype.numerical,)
     requires_fit = True
 
     _values: Tensor
@@ -138,10 +137,16 @@ class RankGaussian(Processor):
         self._set_buffer("_values", torch.cat(values, dim=-2))
         self._set_buffer("_probabilities", torch.cat(probabilities, dim=-2))
 
+    def _tensor_state(self) -> tuple[Tensor, Tensor]:
+        return self._values, self._probabilities
+
     def _transform_values(
-        self, x: Tensor, values: Tensor, probabilities: Tensor
+        self, x: Tensor, state: tuple[Tensor, Tensor]
     ) -> Tensor:
+        values, probabilities = state
         rows = x.mT
+        values = values.expand(*rows.shape[:-1], -1)
+        probabilities = probabilities.expand_as(values)
         missing = rows.isnan()
         if rows.requires_grad:
             rows = rows.masked_fill(missing, 0.0)
@@ -169,11 +174,7 @@ class RankGaussian(Processor):
             _split_tensor(output, size, dim=-2),
             strict=True,
         ):
-            out.copy_(
-                self._transform_values(
-                    rows.mT, self._values, self._probabilities
-                )
-            )
+            out.copy_(self._transform_values(rows.mT, self._tensor_state()))
         return table.replace_blocks(numerical=output)
 
     def __repr__(self, *, indent: int = 0) -> str:

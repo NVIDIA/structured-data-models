@@ -6,8 +6,9 @@ import math
 import torch
 from torch import Tensor
 
-from sdm import Stype, TableTensor
-from sdm.processing import InvertibleMixin, Processor
+from sdm import TableTensor
+from sdm.processing import InvertibleMixin
+from sdm.processing.base import _TensorProcessor
 from sdm.processing.numerical._stats import (
     _constant_feature_mask,
     _isfinite,
@@ -236,7 +237,7 @@ def _optimize_lambdas(
     return lambdas.masked_fill_(constant_features, 1.0)
 
 
-class PowerTransform(Processor, InvertibleMixin):
+class PowerTransform(_TensorProcessor, InvertibleMixin):
     """Apply a Yeo-Johnson power transform to each numerical column.
 
     NaN and infinite values are left out of the fitted statistics. NaN values
@@ -247,7 +248,6 @@ class PowerTransform(Processor, InvertibleMixin):
             column using statistics fitted after the power transform.
     """
 
-    handles_stypes = (Stype.numerical,)
     requires_fit = True
 
     lambdas: Tensor
@@ -330,17 +330,13 @@ class PowerTransform(Processor, InvertibleMixin):
             self._set_buffer("mean", torch.zeros_like(self.lambdas))
             self._set_buffer("scale", torch.ones_like(self.lambdas))
 
-    def _transform(self, table: TableTensor) -> TableTensor:
-        """Transform ``table`` with fitted Yeo-Johnson parameters."""
-        return table.replace_blocks(
-            numerical=self._transform_values(
-                table.numerical, self.lambdas, self.mean, self.scale
-            )
-        )
+    def _tensor_state(self) -> tuple[Tensor, Tensor, Tensor]:
+        return self.lambdas, self.mean, self.scale
 
     def _transform_values(
-        self, x: Tensor, lambdas: Tensor, mean: Tensor, scale: Tensor
+        self, x: Tensor, state: tuple[Tensor, Tensor, Tensor]
     ) -> Tensor:
+        lambdas, mean, scale = state
         transformed = _yeojohnson_transform(x, lambdas)
         numerical = transformed.sub_(mean).div_(scale)
         # The fitted lambdas only keep the fitted range representable, so a

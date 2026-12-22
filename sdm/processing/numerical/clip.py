@@ -6,11 +6,12 @@ from typing import Literal
 
 import torch
 
-from sdm import Stype, TableTensor
-from sdm.processing import InvertibleMixin, Processor
+from sdm import TableTensor
+from sdm.processing import InvertibleMixin
+from sdm.processing.base import _TensorProcessor
 
 
-class Clip(Processor, InvertibleMixin):
+class Clip(_TensorProcessor, InvertibleMixin):
     r"""Clip numerical values to a fixed interval.
 
     With ``method="hard"``, values are clamped to the interval. With
@@ -32,7 +33,6 @@ class Clip(Processor, InvertibleMixin):
             interior values.
     """
 
-    handles_stypes = (Stype.numerical,)
     requires_fit = False
 
     def __init__(
@@ -62,12 +62,10 @@ class Clip(Processor, InvertibleMixin):
         self.max_value = max_value
         self.method = method
 
-    def _transform(self, table: TableTensor) -> TableTensor:
-        return table.replace_blocks(
-            numerical=self._transform_values(table.numerical)
-        )
-
-    def _transform_values(self, numerical: torch.Tensor) -> torch.Tensor:
+    def _transform_values(
+        self, x: torch.Tensor, state: tuple[()]
+    ) -> torch.Tensor:
+        numerical = x
         if self.method == "hard":
             return numerical.clamp(self.min_value, self.max_value)
         assert self.method == "saturate"

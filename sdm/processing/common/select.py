@@ -39,6 +39,16 @@ class SelectColumns(EnsembleProcessor):
         self.max_columns = max_columns
         self.method = method
 
+    def _query_state(
+        self, device: torch.device, *, branch: bool
+    ) -> tuple[()] | None:
+        return () if not branch and self.method == "first" else None
+
+    def _transform_values(
+        self, x: torch.Tensor, state: tuple[()]
+    ) -> torch.Tensor:
+        return x[..., : self.max_columns]
+
     def _transform_ensemble(
         self,
         ensemble_table: EnsembleTable,

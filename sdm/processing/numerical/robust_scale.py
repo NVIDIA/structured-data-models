@@ -4,13 +4,14 @@
 import torch
 from torch import Tensor
 
-from sdm import Stype, TableTensor
+from sdm import TableTensor
 from sdm._memory import _split_tensor, split_size
-from sdm.processing import InvertibleMixin, Processor
+from sdm.processing import InvertibleMixin
+from sdm.processing.base import _TensorProcessor
 from sdm.processing.numerical._stats import _isfinite
 
 
-class RobustScale(Processor, InvertibleMixin):
+class RobustScale(_TensorProcessor, InvertibleMixin):
     """Center and scale each numerical column with median and quantile range.
 
     Columns whose lower and upper quantile coincide use a unit scale to keep
@@ -22,7 +23,6 @@ class RobustScale(Processor, InvertibleMixin):
             used as the scale.
     """
 
-    handles_stypes = (Stype.numerical,)
     requires_fit = True
 
     median: Tensor
@@ -77,16 +77,13 @@ class RobustScale(Processor, InvertibleMixin):
         scale = torch.where(lower == upper, 1.0, upper - lower)
         self._set_buffer("scale", scale.to(dtype=numerical.dtype))
 
-    def _transform(self, table: TableTensor) -> TableTensor:
-        return table.replace_blocks(
-            numerical=self._transform_values(
-                table.numerical, self.median, self.scale
-            )
-        )
+    def _tensor_state(self) -> tuple[Tensor, Tensor]:
+        return self.median, self.scale
 
     def _transform_values(
-        self, x: Tensor, median: Tensor, scale: Tensor
+        self, x: Tensor, state: tuple[Tensor, Tensor]
     ) -> Tensor:
+        median, scale = state
         return (x - median).div_(scale)
 
     def _inverse_transform(self, table: TableTensor) -> TableTensor:

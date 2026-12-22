@@ -2,13 +2,25 @@
 # SPDX-License-Identifier: Apache-2.0
 
 from collections.abc import Iterator
-from typing import Literal, cast
+from typing import Any, Literal, NamedTuple, cast
 
 import torch
+from torch import Tensor
 from torch.nn import ModuleList
 
 from sdm import EnsembleTable
 from sdm.processing import EnsembleInvertibleMixin, EnsembleProcessor
+
+
+class _Branch(NamedTuple):
+    option: int
+    members: Tensor
+    state: Any
+
+
+class _Routes(NamedTuple):
+    branches: tuple[_Branch, ...]
+    restore: Tensor
 
 
 class Choice(EnsembleProcessor, EnsembleInvertibleMixin):
@@ -75,16 +87,46 @@ class Choice(EnsembleProcessor, EnsembleInvertibleMixin):
             ).tolist()
         )
 
+    def _members_by_option(self) -> list[tuple[int, list[int]]]:
+        member_ids_by_option: dict[int, list[int]] = {}
+        for member_id, option_id in enumerate(self._option_ids):
+            member_ids_by_option.setdefault(option_id, []).append(member_id)
+        return sorted(member_ids_by_option.items())
+
     def _tables_by_option(
         self,
         ensemble_table: EnsembleTable,
     ) -> Iterator[tuple[int, EnsembleTable]]:
-        member_ids_by_option: dict[int, list[int]] = {}
-        for member_id, option_id in enumerate(self._option_ids):
-            member_ids_by_option.setdefault(option_id, []).append(member_id)
         # Select lazily, since selecting members may copy them.
-        for option_id, member_ids in sorted(member_ids_by_option.items()):
+        for option_id, member_ids in self._members_by_option():
             yield option_id, ensemble_table[member_ids]
+
+    def _query_state(
+        self, device: torch.device, *, branch: bool
+    ) -> _Routes | None:
+        if self.method != "round_robin" or not self._option_ids:
+            return None
+        branches = []
+        order = []
+        for i, members in self._members_by_option():
+            saved = self.options[i]._pack_query(device, branch=True)
+            if saved is None:
+                return None
+            branches.append(
+                _Branch(i, torch.tensor(members, device=device), saved)
+            )
+            order.extend(members)
+        restore = sorted(range(len(order)), key=order.__getitem__)
+        return _Routes(tuple(branches), torch.tensor(restore, device=device))
+
+    def _transform_values(self, x: Tensor, state: _Routes) -> Tensor:
+        outputs = []
+        for route in state.branches:
+            values = x if x.size(0) == 1 else x.index_select(0, route.members)
+            option = self.options[route.option]
+            y = option._transform_values(values, route.state)
+            outputs.append(y.expand(route.members.numel(), -1, -1))
+        return torch.cat(outputs).index_select(0, state.restore)
 
     def _gather_outputs(
         self,

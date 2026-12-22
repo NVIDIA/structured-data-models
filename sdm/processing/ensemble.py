@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import abc
 from collections.abc import Iterable
-from typing import Self
+from typing import Any, Self
 
 import torch
 
@@ -30,6 +30,21 @@ class EnsembleProcessor(Processor):
     :class:`~sdm.tensor.TableTensor` and processes it as an ensemble
     with one member.
     """
+
+    def _pack_query(
+        self, device: torch.device, *, branch: bool = False
+    ) -> Any:
+        # Subclasses may override table semantics. Require explicit opt-in.
+        if "_transform_values" not in vars(type(self)):
+            return None
+        return self._query_state(device, branch=branch)
+
+    def _query_state(self, device: torch.device, *, branch: bool) -> Any:
+        """Return fitted data, or None to keep the feature recipe eager."""
+        return None
+
+    def _transform_values(self, x: torch.Tensor, state: Any) -> torch.Tensor:
+        raise NotImplementedError
 
     @staticmethod
     def as_processor(processor: object) -> EnsembleProcessor:

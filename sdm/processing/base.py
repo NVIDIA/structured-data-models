@@ -253,6 +253,23 @@ class Processor(torch.nn.Module, abc.ABC):
         return f"{' ' * indent}{self.__class__.__name__}()"
 
 
+class _TensorProcessor(Processor):
+    """A numerical transform shared by table calls and packed prediction."""
+
+    handles_stypes = (Stype.numerical,)
+    preserves_dtype = True
+
+    def _tensor_state(self) -> tuple[Tensor, ...]:
+        return ()
+
+    @abc.abstractmethod
+    def _transform_values(self, x: Tensor, state: Any) -> Tensor: ...
+
+    def _transform(self, table: TableTensor) -> TableTensor:
+        values = self._transform_values(table.numerical, self._tensor_state())
+        return table.replace_blocks(numerical=values)
+
+
 class InvertibleMixin(abc.ABC):
     r"""Extend a :class:`Processor` by an inverse transformation."""
 

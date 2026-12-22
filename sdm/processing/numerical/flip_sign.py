@@ -44,6 +44,12 @@ class FlipSign(EnsembleProcessor, EnsembleInvertibleMixin):
             signs.append(sign)
         self._signs = BufferList(signs)
 
+    def _query_state(self, device: torch.device, *, branch: bool) -> Tensor:
+        return torch.stack(list(self._signs))
+
+    def _transform_values(self, x: Tensor, state: Tensor) -> Tensor:
+        return x * state
+
     def _transform_ensemble(
         self,
         ensemble_table: EnsembleTable,

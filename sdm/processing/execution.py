@@ -274,7 +274,7 @@ class RecipeExecution:
 
     def query(
         self,
-        x: Tensor | TableTensor,
+        x: Tensor | TableLike,
         related_tables: RelatedTables | None,
         run: Transform | None,
     ) -> Tensor | tuple[MemberQuery, ...]:
@@ -294,7 +294,7 @@ class RecipeExecution:
 
     def transform(
         self,
-        x: Tensor | TableTensor,
+        x: Tensor | TableLike,
         related_tables: RelatedTables | None,
     ) -> tuple[MemberQuery, ...]:
         """Transform query data."""

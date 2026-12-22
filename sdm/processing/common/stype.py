@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-from typing import cast
+from typing import Any, cast
 
 import torch
 from torch.nn import ModuleDict
@@ -69,6 +69,14 @@ class StypeDispatch(EnsembleProcessor, EnsembleInvertibleMixin):
             processor.requires_fit for processor in self.processors.values()
         )
         self._active_routes: tuple[str, ...] | None = None
+
+    def _query_state(self, device: torch.device, *, branch: bool) -> Any:
+        if self._active_routes != ("numerical",):
+            return None
+        return self.processors["numerical"]._pack_query(device, branch=branch)
+
+    def _transform_values(self, x: torch.Tensor, state: Any) -> torch.Tensor:
+        return self.processors["numerical"]._transform_values(x, state)
 
     def get_extra_state(
         self,

@@ -869,7 +869,9 @@ class ICLModel(Model):
                 # Match _stack: one positional batch with the first schema.
                 query = MemberQuery(
                     x=TableTensor(
-                        columns=schemas[0].columns,
+                        columns={
+                            "numerical": schemas[0].columns[Stype.numerical]
+                        },
                         numerical=queries[0] if len(queries) == 1 else queries,
                     ),
                     related_tables=None,

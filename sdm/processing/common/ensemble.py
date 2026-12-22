@@ -6,6 +6,7 @@ from itertools import repeat
 from typing import cast
 
 import torch
+from torch import Tensor
 from torch.nn import ModuleList
 
 from sdm import EnsembleTable, Stype
@@ -15,6 +16,7 @@ from sdm.processing import (
     InvertibleMixin,
     Processor,
 )
+from sdm.processing.base import _TensorProcessor
 
 
 class EnsembleProcessorAdapter(EnsembleProcessor, EnsembleInvertibleMixin):
@@ -43,6 +45,36 @@ class EnsembleProcessorAdapter(EnsembleProcessor, EnsembleInvertibleMixin):
 
         self._processors: ModuleList[Processor] = ModuleList()
         self._fitted_locations: tuple[tuple[int, int], ...] = ()
+
+    def _query_state(
+        self, device: torch.device, *, branch: bool
+    ) -> tuple[Tensor, ...] | None:
+        processor = self.processor
+        if not isinstance(processor, _TensorProcessor):
+            return None
+        if "_transform_values" not in vars(type(processor)):
+            return None
+        # Joining branches would promote mixed dtypes before the next step.
+        if branch and not processor.preserves_dtype:
+            return None
+        locations = self._fitted_locations
+        if not locations or len(set(locations)) == 1:
+            return processor._tensor_state()
+
+        groups = [
+            cast(_TensorProcessor, p)._tensor_state() for p in self._processors
+        ]
+        return tuple(
+            torch.stack([field[g][pos] for g, pos in locations])
+            for field in zip(*groups, strict=True)
+        )
+
+    def _transform_values(
+        self, x: Tensor, state: tuple[Tensor, ...]
+    ) -> Tensor:
+        return cast(_TensorProcessor, self.processor)._transform_values(
+            x, state
+        )
 
     def get_extra_state(
         self,

@@ -12,6 +12,7 @@ import sdm.processing as sp
 from sdm import CategoricalTensor, EnsembleTable, TableTensor
 from sdm.models.kumo.tabular.recipe import default_recipe
 from sdm.processing._packed import compile_query
+from sdm.processing.base import _TensorProcessor
 from sdm.processing.execution import RecipeExecution
 
 
@@ -97,6 +98,11 @@ def test_packed_refit(recipe: sp.Recipe) -> None:
 
 
 def test_packed_fallback() -> None:
+    class Offset(sp.Standardize):
+        def _transform(self, table: TableTensor) -> TableTensor:
+            result = super()._transform(table)
+            return result.replace_blocks(numerical=result.numerical + 1)
+
     x = torch.randn(12, 3)
     mixed = TableTensor(
         numerical=x,
@@ -107,7 +113,8 @@ def test_packed_fallback() -> None:
     )
     for recipe, table in [
         (sp.Recipe(features=sp.Choice(sp.Standardize(), sp.Identity())), x),
-        (sp.Recipe(features=lambda t: t), x),
+        (sp.Recipe(features=Offset()), x),
+        (sp.Recipe(features=sp.Callable(lambda t: t)), x),
         (
             sp.Recipe(features=sp.StypeDispatch(numerical=sp.Standardize())),
             mixed,
@@ -122,6 +129,37 @@ def test_packed_fallback() -> None:
             torch.testing.assert_close(
                 a.x.categorical.code, b.x.categorical.code
             )
+
+
+def test_processor_supplies_its_own_tensor_math() -> None:
+    class Center(_TensorProcessor):
+        requires_fit = True
+        mean: Tensor
+
+        def _fit(
+            self,
+            table: TableTensor,
+            *,
+            generator: torch.Generator | None = None,
+        ) -> None:
+            self._set_buffer("mean", table.numerical.mean(-2, keepdim=True))
+
+        def _tensor_state(self) -> tuple[Tensor]:
+            return (self.mean,)
+
+        def _transform_values(self, x: Tensor, state: tuple[Tensor]) -> Tensor:
+            return x - state[0]
+
+    x = torch.tensor([[1.0, 4.0], [7.0, 8.0]])
+    query = torch.tensor([[9.0, 6.0], [0.0, 2.0]])
+    execution = _fit(sp.Recipe(features=[Center()]), x, pack=True)
+    expected = (query - x.mean(0)).expand(5, -1, -1)
+    for run in (None, compile_query(backend="eager")):
+        result = execution.query(query, None, run)
+        assert isinstance(result, Tensor)
+        torch.testing.assert_close(result, expected)
+    for member in execution.transform(query, None):
+        torch.testing.assert_close(member.x.numerical, expected[0])
 
 
 def test_packed_boundary() -> None:

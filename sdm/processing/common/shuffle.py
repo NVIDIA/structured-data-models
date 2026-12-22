@@ -108,6 +108,13 @@ class ShuffleColumns(EnsembleProcessor, EnsembleInvertibleMixin):
                 host_permutations[member_id] = tuple(host_row)
         self._host_permutations = tuple(host_permutations)
 
+    def _query_state(self, device: torch.device, *, branch: bool) -> Tensor:
+        return torch.stack(list(self._permutations))
+
+    def _transform_values(self, x: Tensor, state: Tensor) -> Tensor:
+        order = state[:, None, :].expand(-1, x.size(1), -1)
+        return x.expand_as(order).gather(-1, order)
+
     def _transform_ensemble(
         self,
         ensemble_table: EnsembleTable,

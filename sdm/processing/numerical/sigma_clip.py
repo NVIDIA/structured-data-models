@@ -7,13 +7,13 @@ from typing import Literal
 import torch
 from torch import Tensor
 
-from sdm import Stype, TableTensor
+from sdm import TableTensor
 from sdm._memory import _split_tensor, split_size
-from sdm.processing import Processor
+from sdm.processing.base import _TensorProcessor
 from sdm.processing.numerical._stats import _isfinite
 
 
-class ClipSigma(Processor):
+class ClipSigma(_TensorProcessor):
     """Two-stage z-score outlier clipping.
 
     The first pass masks values outside the initial z-score bounds, then the
@@ -29,7 +29,6 @@ class ClipSigma(Processor):
             excess to the nearest bound for values outside the interval.
     """
 
-    handles_stypes = (Stype.numerical,)
     requires_fit = True
 
     lower_bound: Tensor
@@ -96,9 +95,13 @@ class ClipSigma(Processor):
         self._set_buffer("lower_bound", mean - self.threshold * std)
         self._set_buffer("upper_bound", mean + self.threshold * std)
 
+    def _tensor_state(self) -> tuple[Tensor, Tensor]:
+        return self.lower_bound, self.upper_bound
+
     def _transform_values(
-        self, x: Tensor, lower: Tensor, upper: Tensor
+        self, x: Tensor, state: tuple[Tensor, Tensor]
     ) -> Tensor:
+        lower, upper = state
         if self.method == "hard":
             return x.clamp(lower, upper)
         assert self.method in ("log", "asinh")
@@ -113,11 +116,7 @@ class ClipSigma(Processor):
     def _transform(self, table: TableTensor) -> TableTensor:
         numerical = table.numerical
         if self.method == "hard" or torch.is_grad_enabled():
-            return table.replace_blocks(
-                numerical=self._transform_values(
-                    numerical, self.lower_bound, self.upper_bound
-                )
-            )
+            return super()._transform(table)
         dtype = torch.promote_types(numerical.dtype, self.lower_bound.dtype)
 
         out = torch.empty_like(numerical, dtype=dtype)

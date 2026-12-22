@@ -6,15 +6,16 @@ from typing import Self
 import torch
 from torch import Tensor
 
-from sdm import Stype, TableTensor
-from sdm.processing import InvertibleMixin, Processor
+from sdm import TableTensor
+from sdm.processing import InvertibleMixin
+from sdm.processing.base import _TensorProcessor
 from sdm.processing.numerical._stats import (
     _constant_feature_mask,
     _isfinite,
 )
 
 
-class Standardize(Processor, InvertibleMixin):
+class Standardize(_TensorProcessor, InvertibleMixin):
     """Center and scale each numerical column.
 
     Constant columns use a unit scale to keep the transform finite and
@@ -25,7 +26,6 @@ class Standardize(Processor, InvertibleMixin):
         eps: Value added to each fitted standard deviation.
     """
 
-    handles_stypes = (Stype.numerical,)
     requires_fit = True
 
     mean: Tensor
@@ -80,16 +80,13 @@ class Standardize(Processor, InvertibleMixin):
         else:
             self.scale.add_(self.eps)
 
-    def _transform(self, table: TableTensor) -> TableTensor:
-        return table.replace_blocks(
-            numerical=self._transform_values(
-                table.numerical, self.mean, self.scale
-            )
-        )
+    def _tensor_state(self) -> tuple[Tensor, Tensor]:
+        return self.mean, self.scale
 
     def _transform_values(
-        self, x: Tensor, mean: Tensor, scale: Tensor
+        self, x: Tensor, state: tuple[Tensor, Tensor]
     ) -> Tensor:
+        mean, scale = state
         return (x - mean.to(x.device)).div_(scale.to(x.device))
 
     def _inverse_transform(self, table: TableTensor) -> TableTensor:

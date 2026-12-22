@@ -3,18 +3,17 @@
 
 import torch
 
-from sdm import Stype, TableTensor
-from sdm.processing import Processor
+from sdm.processing.base import _TensorProcessor
 
 
-class Cast(Processor):
+class Cast(_TensorProcessor):
     """Cast numerical columns to a floating-point dtype.
 
     Args:
         dtype: The floating-point dtype of the numerical columns.
     """
 
-    handles_stypes = (Stype.numerical,)
+    preserves_dtype = False
     requires_fit = False
 
     def __init__(self, dtype: torch.dtype) -> None:
@@ -23,12 +22,9 @@ class Cast(Processor):
             raise ValueError(f"Expected a floating-point dtype (got {dtype})")
         self.dtype = dtype
 
-    def _transform(self, table: TableTensor) -> TableTensor:
-        return table.replace_blocks(
-            numerical=self._transform_values(table.numerical)
-        )
-
-    def _transform_values(self, x: torch.Tensor) -> torch.Tensor:
+    def _transform_values(
+        self, x: torch.Tensor, state: tuple[()]
+    ) -> torch.Tensor:
         dtype = self.dtype
         if x.device.type == "mps" and dtype == torch.float64:
             dtype = torch.float32  # MPS does not support float64.
