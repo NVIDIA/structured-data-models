@@ -8,6 +8,19 @@ from sdm.prior import LogUniform, LogUniformInt
 from sdm.prior.tabular.transform import Coarsen
 
 
+def test_coarsen_quantiles_preserve_order() -> None:
+    values = torch.tensor([[4.0, 0.0, 6.0, 2.0, 1.0, 5.0]]).mT
+    x = TableTensor.from_tensor(values)
+    y = TableTensor.from_tensor(torch.zeros(6, 1))
+
+    output, _ = Coarsen(
+        columns=1.0, num_levels=LogUniformInt(2, 2), grid_probability=0.0
+    )(x=x, y=y)
+
+    expected = torch.tensor([[5.0, 1.0, 5.0, 1.0, 1.0, 5.0]]).mT
+    torch.testing.assert_close(output.numerical, expected)
+
+
 def test_coarsen_reduces_and_standardizes_numerical_category_values() -> None:
     numerical = torch.randn(500, 4, dtype=torch.float64) * 3 + 2
     numerical[0, -1] = torch.nan
