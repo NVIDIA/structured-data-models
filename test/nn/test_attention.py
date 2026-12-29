@@ -1050,6 +1050,7 @@ def test_attention_quantized_backend(backend: AttentionBackend) -> None:
             key_value=key_value,
             return_key_value=True,
         )
+        direct_out = module(query=query, key_value=key_value)
         cached_out = module(query=query, key_value=cache)
         other_out = module(query=other_query, key_value=cache)
         module.sdpa.backend = TorchAttentionBackend()
@@ -1063,6 +1064,13 @@ def test_attention_quantized_backend(backend: AttentionBackend) -> None:
             ),
         )
 
+        module.sdpa.backend = TorchAttentionBackend(
+            kv_cache_format=backend.kv_cache_format
+        )
+        torch_out = module(query=query, key_value=cache)
+
+    torch.testing.assert_close(torch_out, dequantized_out)
+    torch.testing.assert_close(direct_out, out)
     torch.testing.assert_close(cached_out, out)
     torch.testing.assert_close(actual=other_out[:, :16], expected=out[:, :16])
     assert not torch.equal(out, dequantized_out)

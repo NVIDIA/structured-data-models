@@ -13,6 +13,7 @@ from sdm._attention.backends.base import (
 from sdm._attention.kv_cache import (
     Float8Tensor,
     Int8Tensor,
+    KVCacheEntry,
     QuantizedTensor,
 )
 from sdm._attention.kv_cache_formats import Int8KeyFloat8Value
@@ -50,28 +51,16 @@ class SageAttentionBackend(AttentionBackend):
         return (
             not return_lse
             and _triton_sage_attention is not None
-            and isinstance(key, Int8Tensor)
-            and isinstance(value, Float8Tensor)
             and _supports_quantized(
                 query,
                 key,
                 value,
+                kv_cache_format=SageAttentionBackend.kv_cache_format,
                 attn_mask=attn_mask,
                 seqused_key_value=seqused_key_value,
                 is_causal=is_causal,
                 dropout_p=dropout_p,
             )
-            and key.block_size == Int8KeyFloat8Value.block_size
-            and key.scale.size()
-            == (
-                *key.size()[:-3],
-                -(-key.size(-3) // key.block_size),
-                key.size(-2),
-                1,
-            )
-            and value.scale.size()
-            == (*value.size()[:-3], 1, *value.size()[-2:])
-            and value.qdata.stride(-3) == 1
             and query.size(-1) in {32, 64, 128, 256}
         )
 
@@ -89,6 +78,11 @@ class SageAttentionBackend(AttentionBackend):
         query_scale: Tensor | None,
         return_lse: bool,
     ) -> Tensor:  # [B, Q, Hq, C]
+        if isinstance(key, Tensor) and isinstance(value, Tensor):
+            entry = SageAttentionBackend.kv_cache_format.quantize(
+                KVCacheEntry(key=key, value=value)
+            )
+            key, value = entry.key, entry.value
         key, value = cast(Int8Tensor, key), cast(Float8Tensor, value)
         out = sage_attention(
             q=query.transpose(1, 2),  # [B, Hq, Q, C]

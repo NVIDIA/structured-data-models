@@ -337,10 +337,17 @@ def test_fit_predict(size: Literal["small", "medium", "large"]) -> None:
 
 @onlyCUDA
 @pytest.mark.parametrize("size", ["small", "medium"])
-@pytest.mark.parametrize("attention_backend", ["fp8_query_scale", "sage"])
+@pytest.mark.parametrize(
+    "attention_backend",
+    [
+        {"icl": "fp8_query_scale"},
+        {"icl": "sage"},
+        {"icl": "fp8", "row_embedding": "sage"},
+    ],
+)
 def test_fit_predict_quantized_attention_backend(
     size: Literal["small", "medium"],
-    attention_backend: str,
+    attention_backend: dict[str, str],
 ) -> None:
     pytest.importorskip("triton")
     capability = torch.cuda.get_device_capability()
@@ -351,7 +358,7 @@ def test_fit_predict_quantized_attention_backend(
         task="regression",
         size=size,
         pretrained=False,
-        attention_backend={"icl": attention_backend},
+        attention_backend=attention_backend,
         device="cuda",
     )
     quantized_model.load_state_dict(model.state_dict())

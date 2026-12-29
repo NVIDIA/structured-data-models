@@ -213,26 +213,6 @@ class SDPA(torch.nn.Module):
                 )
             return out
 
-        if (  # Softmax over a single key is one, so skip SDPA:
-            key_size[0] == 1
-            and not return_lse
-            and not isinstance(value, QuantizedTensor)
-            and (attn_mask is None or attn_mask.dtype == torch.bool)
-            and seqused_key_value is None
-            and not torch.is_grad_enabled()
-            and (not self.training or self.dropout == 0.0)
-        ):
-            out = value
-            if query_size[-2] != value_size[-2]:
-                out = out.repeat_interleave(
-                    query_size[-2] // value_size[-2],
-                    dim=-2,
-                )
-            out = out.expand(batch_shape + query_size[:-1] + value_size[-1:])
-            if attn_mask is not None:
-                out = out.masked_fill(~attn_mask.transpose(-3, -2), 0.0)
-            return out
-
         query = _flatten(query, batch_shape)
         key = _flatten(key, batch_shape)
         value = _flatten(value, batch_shape)

@@ -6,7 +6,12 @@ from typing import ClassVar, cast
 import torch
 from torch import Tensor
 
-from sdm._attention.kv_cache import Float8Tensor, Int8Tensor, KVCacheEntry
+from sdm._attention.kv_cache import (
+    Float8Tensor,
+    Int8Tensor,
+    KVCacheEntry,
+    QuantizedTensor,
+)
 from sdm._attention.kv_cache_formats.base import KVCacheFormat
 
 
@@ -21,6 +26,23 @@ class Int8KeyFloat8Value(KVCacheFormat):
     """
 
     block_size: ClassVar[int] = 64
+
+    def matches(self, key: QuantizedTensor, value: QuantizedTensor) -> bool:
+        return (
+            isinstance(key, Int8Tensor)
+            and isinstance(value, Float8Tensor)
+            and key.block_size == self.block_size
+            and key.scale.size()
+            == (
+                *key.size()[:-3],
+                -(-key.size(-3) // key.block_size),
+                key.size(-2),
+                1,
+            )
+            and value.scale.size()
+            == (*value.size()[:-3], 1, *value.size()[-2:])
+            and value.qdata.stride(-3) == 1
+        )
 
     def quantize(self, entry: KVCacheEntry) -> KVCacheEntry:
         key, value = cast(Tensor, entry.key), cast(Tensor, entry.value)
