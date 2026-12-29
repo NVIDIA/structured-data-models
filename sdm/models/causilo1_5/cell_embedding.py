@@ -63,6 +63,14 @@ class CellEmbedding(torch.nn.Module):
 
         if cache is not None and cache.is_replaying:
             ecdf = cast(Tensor, cache["cell_ecdf"])
+            cached_count = cache.get("cell_count")
+            if (
+                isinstance(cached_count, Tensor)
+                and cached_count.dtype == torch.int64
+            ):
+                count = cached_count
+            else:
+                count = ecdf.isfinite().sum(dim=-1, keepdim=True)
         else:
             assert train_size is not None
             dtype = torch.promote_types(x.dtype, torch.float32)
@@ -70,11 +78,12 @@ class CellEmbedding(torch.nn.Module):
             ecdf = context.masked_fill(~context.isfinite(), torch.inf)
             del context
             ecdf = ecdf.sort(dim=-1).values.contiguous()
+            count = ecdf.isfinite().sum(dim=-1, keepdim=True)  # [..., C, 1]
 
         if cache is not None and cache.is_recording:
             cache["cell_ecdf"] = ecdf
+            cache["cell_count"] = count
 
-        count = ecdf.isfinite().sum(dim=-1, keepdim=True)  # [..., C, 1]
         dtype = torch.float32
 
         # Expand the shared projection over columns to write into strided out.
