@@ -446,7 +446,10 @@ class VarLenTensor(Tensor):
                 return True
             if not is_sequence(value):
                 return False
-            return len(value) == 0 or not is_sequence(value[0])
+            for item in value:
+                if item is not None:
+                    return not is_sequence(item)
+            return len(value) == 0
 
         def flatten_leaf(value: Any) -> None:
             if value is None:

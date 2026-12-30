@@ -58,3 +58,14 @@ def test_to_binary_class(
     pred, target = sdm.evaluation.to_binary_class(x, y, positive_class)
     assert pred.equal(x.numerical[..., 1])
     assert target.equal(torch.tensor([True, False, True, False]))
+
+
+def test_to_binary_class_missing_target() -> None:
+    x = sdm.TableTensor.from_tensor(torch.randn(2, 2), columns=["0", "1"])
+    y = sdm.CategoricalTensor(
+        code=torch.tensor([[0], [-1]]),
+        categories=(torch.tensor([0, 1]),),
+    )
+
+    with pytest.raises(ValueError, match="missing values"):
+        sdm.evaluation.to_binary_class(x, y, positive_class=1)

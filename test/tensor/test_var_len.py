@@ -243,6 +243,14 @@ def test_list() -> None:
     assert tensor[2, 1].item() is None
 
 
+def test_list_leading_nulls() -> None:
+    for data in ([None, [1, 2]], [None, None], [[None, []], [None, None]]):
+        assert VarLenTensor.from_list(data).tolist() == data
+
+    with pytest.raises(ValueError, match="cannot represent inner null values"):
+        VarLenTensor.from_list([[None, 1]])
+
+
 def test_to_copy() -> None:
     data = torch.arange(16)
     offset = torch.arange(data.numel() + 1)

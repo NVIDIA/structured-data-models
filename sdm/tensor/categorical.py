@@ -365,7 +365,7 @@ class CategoricalTensor(Tensor):
             code = tensor.code.squeeze(-1)
             valid = code >= 0
             if not valid.all():
-                tensor = tensor.categories[0][code.clamp(min=0)]
+                tensor = _lookup(tensor.categories[0], code)
                 if isinstance(tensor, VarLenTensor):
                     data, offset = tensor.contiguous().data_offset
                     tensor = tensor.__class__(
@@ -495,7 +495,7 @@ class CategoricalTensor(Tensor):
             ]
 
         def decode_column(tensor: CategoricalTensor) -> Sequence[Any]:
-            out = tensor.categories[0][tensor.code.clamp(min=0).squeeze(-1)]
+            out = _lookup(tensor.categories[0], tensor.code.squeeze(-1))
             return apply_na_mask(
                 out.tolist(),
                 tensor.isnan().squeeze(-1).tolist(),
@@ -1049,6 +1049,22 @@ def _stack(tensors: Sequence[Tensor], dim: int = 0) -> Tensor:
 
 
 # Helpers #####################################################################
+
+
+def _lookup(category: Tensor, code: Tensor) -> Tensor:
+    if category.numel() or (code >= 0).any():
+        return category[code.clamp(min=0)]
+
+    # An empty vocabulary has no entry to use for masked positions.
+    if isinstance(category, VarLenTensor):
+        data, offset = category.contiguous().data_offset
+        return type(category)(
+            data=data,
+            offset=offset.new_zeros(code.numel() + 1),
+            valid=None,
+            size=code.size(),
+        )
+    return category.new_zeros(code.size())
 
 
 def _maybe_wrap(inp: CategoricalTensor, code: Tensor) -> Tensor:

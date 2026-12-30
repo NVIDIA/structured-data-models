@@ -170,14 +170,20 @@ def test_from_arrow_numeric_values() -> None:
     assert tensor.categories[0].equal(torch.tensor([10, 20]))
 
 
-def test_from_arrow_all_missing_values() -> None:
+@pytest.mark.parametrize("dtype", [pa.string(), pa.int64(), pa.float32()])
+def test_from_arrow_all_missing_values(dtype: pa.DataType) -> None:
     tensor = CategoricalTensor.from_arrow(
-        pa.array([None, None], type=pa.string()),
+        pa.array([None, None], type=dtype),
     )
 
     assert tensor.dtype == torch.int32
     assert tensor.code.equal(torch.tensor([[-1], [-1]]))
     assert tensor.categories[0].numel() == 0
+    assert tensor.tolist() == [[None], [None]]
+    out = tensor.decode()
+    assert out.size() == tensor.size()
+    assert out.dtype == tensor.categories[0].dtype
+    assert out.isnan().all()
 
 
 def test_from_arrow_dtype() -> None:
