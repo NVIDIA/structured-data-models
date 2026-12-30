@@ -76,6 +76,8 @@ def arrow_as_tensor(
             array = array.cast(TORCH_ARROW_DTYPES[dtype])
         else:
             array = array.fill_null(False)
+    elif pa.types.is_decimal(array.type):
+        array = array.cast(pa.float64())
 
     values = array.to_numpy(zero_copy_only=False)
 

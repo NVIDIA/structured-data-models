@@ -3,6 +3,7 @@
 
 import io
 from datetime import datetime
+from decimal import Decimal
 from textwrap import dedent
 from typing import cast
 
@@ -18,6 +19,7 @@ from sdm import (
     StringTensor,
     Stype,
     TableTensor,
+    infer_stypes,
 )
 from sdm.testing import onlyCUDA, withCUDA
 
@@ -1107,6 +1109,18 @@ def test_arrow() -> None:
     assert tensor.id[:, 1].equal(StringTensor.from_list(["a", "b", "c", "d"]))
 
     assert tensor.to_arrow().to_pydict() == data
+
+
+@pytest.mark.parametrize("dtype", [pa.decimal128(10, 2), pa.decimal256(40, 2)])
+def test_arrow_decimal(dtype: pa.DataType) -> None:
+    amount = pa.chunked_array(
+        [[Decimal("1.25"), None], [Decimal("-2.50")]], type=dtype
+    )
+    table = pa.table({"amount": amount})
+    tensor = TableTensor.from_arrow(table, stypes=infer_stypes(table))
+
+    expected = torch.tensor([[1.25], [torch.nan], [-2.5]])
+    torch.testing.assert_close(tensor.numerical, expected, equal_nan=True)
 
 
 def test_arrow_empty() -> None:
