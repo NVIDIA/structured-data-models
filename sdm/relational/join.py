@@ -20,6 +20,30 @@ LEFT_ROW_ID = f"__{PREFIX}_left_row_id__"
 RIGHT_ROW_ID = f"__{PREFIX}_right_row_id__"
 
 
+def _join_key_type(left: pa.DataType, right: pa.DataType) -> pa.DataType:
+    types = [
+        t.value_type if pa.types.is_dictionary(t) else t for t in (left, right)
+    ]
+    # Arrow chooses int64 for signed integers with uint64, which can overflow.
+    if pa.uint64() in types and any(map(pa.types.is_signed_integer, types)):
+        return pa.decimal128(20)
+
+    schemas = [pa.schema([("key", t)]) for t in types]
+    try:
+        return pa.unify_schemas(schemas, promote_options="permissive")[0].type
+    except pa.ArrowTypeError:
+        # Preserve the existing safe right-to-left cast for unrelated types.
+        return left
+
+
+def _cast_key(table: pa.Table, key: str, dtype: pa.DataType) -> pa.Table:
+    column = table[key]
+    if column.type == dtype:
+        return table
+    index = table.schema.get_field_index(key)
+    return table.set_column(index, key, column.cast(dtype, safe=True))
+
+
 def join_index(
     left_table: TableTensor,
     right_table: TableTensor,
@@ -92,15 +116,13 @@ def join_index(
         left = dropna(left, subset=left_keys)
         right = dropna(right, subset=right_keys)
 
-        right_schema = right.schema
         for left_key, right_key in zip(left_keys, right_keys):
             left_type = left[left_key].type
-            if left_type != right[right_key].type:
-                index = right.schema.get_field_index(right_key)
-                field = right.schema.field(index).with_type(left_type)
-                right_schema = right_schema.set(index, field)
-        if right_schema != right.schema:
-            right = right.cast(right_schema, safe=True)
+            right_type = right[right_key].type
+            if left_type != right_type:
+                key_type = _join_key_type(left_type, right_type)
+                left = _cast_key(left, left_key, key_type)
+                right = _cast_key(right, right_key, key_type)
 
         joined = left.join(
             right,

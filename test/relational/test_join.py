@@ -52,3 +52,22 @@ def test_join_index_cast() -> None:
 
     assert left_index.equal(torch.tensor([0, 2]))
     assert right_index.equal(torch.tensor([0, 2]))
+
+
+def test_join_index_mixed_integer_widths() -> None:
+    narrow = TableTensor(
+        columns={"id": ("id",)},
+        id=ColumnarTensor((torch.tensor([1, 2], dtype=torch.int32),)),
+    )
+    wide = TableTensor(
+        columns={"id": ("id",)},
+        id=ColumnarTensor((torch.tensor([10_000_000_000, 1]),)),
+    )
+
+    left, right = join_index(narrow, wide, ["id"], ["id"])
+    assert left.tolist() == [0]
+    assert right.tolist() == [1]
+
+    left, right = join_index(wide, narrow, ["id"], ["id"])
+    assert left.tolist() == [1]
+    assert right.tolist() == [0]
