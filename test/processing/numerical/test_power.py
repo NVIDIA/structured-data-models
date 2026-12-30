@@ -9,7 +9,27 @@ import torch
 from sdm import TableTensor
 from sdm.processing import PowerTransform
 from sdm.processing.numerical import power as power_module
-from sdm.testing import onlyCUDA, onlyFullTest, withCUDA
+from sdm.testing import onlyCUDA, onlyFullTest, withCUDA, withDevice
+
+
+@withDevice
+@pytest.mark.parametrize(
+    ("dtype", "low", "high"),
+    [
+        (torch.float16, 1500, 2500),
+        (torch.bfloat16, 1500, 2500),
+        (torch.float32, -1e20, 1e20),
+    ],
+)
+def test_power_transform_fit_precision(
+    device: torch.device, dtype: torch.dtype, low: float, high: float
+) -> None:
+    inp = torch.tensor([[low], [high]], dtype=dtype, device=device)
+    table = TableTensor.from_tensor(inp.repeat(64, 1))
+    out = PowerTransform().fit_transform(table)
+    torch.testing.assert_close(
+        out.numerical.std(correction=0), inp.new_tensor(1.0)
+    )
 
 
 @onlyFullTest

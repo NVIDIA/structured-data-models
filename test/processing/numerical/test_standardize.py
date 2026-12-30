@@ -6,7 +6,28 @@ import torch
 
 from sdm import TableTensor
 from sdm.processing import Standardize
-from sdm.testing import onlyFullTest, withCUDA
+from sdm.testing import onlyFullTest, withCUDA, withDevice
+
+
+@withDevice
+@pytest.mark.parametrize(
+    ("dtype", "low", "high"),
+    [
+        (torch.float32, 999_900, 1_000_100),
+        (torch.bfloat16, 2, 6),
+        (torch.float16, 1500, 2500),
+        (torch.float32, -1e20, 1e20),
+    ],
+)
+def test_standardize_fit_precision(
+    device: torch.device, dtype: torch.dtype, low: float, high: float
+) -> None:
+    inp = torch.tensor([[low], [high]], device=device, dtype=dtype)
+    table = TableTensor.from_tensor(inp.repeat(1024, 1))
+    out = Standardize().fit_transform(table)
+    torch.testing.assert_close(
+        out.numerical, inp.new_tensor([[-1.0], [1.0]]).repeat(1024, 1)
+    )
 
 
 @withCUDA

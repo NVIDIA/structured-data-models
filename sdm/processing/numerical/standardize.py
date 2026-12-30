@@ -8,10 +8,7 @@ from torch import Tensor
 
 from sdm import Stype, TableTensor
 from sdm.processing import InvertibleMixin, Processor
-from sdm.processing.numerical._stats import (
-    _constant_feature_mask,
-    _isfinite,
-)
+from sdm.processing.numerical._stats import _isfinite, _mean_std
 
 
 class Standardize(Processor, InvertibleMixin):
@@ -60,25 +57,17 @@ class Standardize(Processor, InvertibleMixin):
         generator: torch.Generator | None = None,
     ) -> None:
 
-        finite = _isfinite(table.numerical)
-        count = finite.sum(dim=-2, keepdim=True)
-        finite_or_nan = table.numerical.masked_fill(~finite, torch.nan)
-
-        self._set_buffer(
-            "mean", finite_or_nan.nansum(-2, keepdim=True).div_(count)
-        )
-        self.mean.masked_fill_(self.mean.isnan(), 0.0)
-
-        var = finite_or_nan.sub_(self.mean).square_().nansum(-2, keepdim=True)
-        var /= count
-        var.masked_fill_(var.isnan(), 0.0)
-
-        self._set_buffer("scale", var.sqrt())
+        numerical = table.numerical
+        finite = _isfinite(numerical)
+        count = finite.sum(dim=-2, keepdim=True).clamp_(min=1)
+        finite_or_nan = numerical.masked_fill(~finite, torch.nan)
+        mean, scale = _mean_std(finite_or_nan, count)
         if self.eps == 0:
-            mask = _constant_feature_mask(var, self.mean, num_samples=count)
-            self.scale[mask] = 1.0
+            scale.masked_fill_(scale == 0, 1.0)
         else:
-            self.scale.add_(self.eps)
+            scale.add_(self.eps)
+        self._set_buffer("mean", mean.to(numerical.dtype))
+        self._set_buffer("scale", scale.to(numerical.dtype))
 
     def _transform(self, table: TableTensor) -> TableTensor:
         mean = self.mean.to(table.device)

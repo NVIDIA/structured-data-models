@@ -9,7 +9,16 @@ import torch
 
 from sdm import TableTensor
 from sdm.processing import ClipSigma
-from sdm.testing import onlyCUDA, withCUDA
+from sdm.testing import onlyCUDA, withCUDA, withDevice
+
+
+@withDevice
+def test_clip_sigma_fit_precision(device: torch.device) -> None:
+    inp = torch.tensor(
+        [[1500], [2000], [2500], [9000]], dtype=torch.float16, device=device
+    )
+    out = ClipSigma(threshold=1.0).fit_transform(TableTensor.from_tensor(inp))
+    torch.testing.assert_close(out.numerical, inp.clamp(max=2500))
 
 
 @withCUDA

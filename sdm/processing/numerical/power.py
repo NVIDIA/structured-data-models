@@ -8,10 +8,7 @@ from torch import Tensor
 
 from sdm import Stype, TableTensor
 from sdm.processing import InvertibleMixin, Processor
-from sdm.processing.numerical._stats import (
-    _constant_feature_mask,
-    _isfinite,
-)
+from sdm.processing.numerical._stats import _isfinite, _mean_std
 
 # Keep GPU execution batched; adaptive per-column stopping would resynchronize.
 # For float32 overflow-safe bounds, 44 golden steps reaches ~1.48e-8.
@@ -93,6 +90,7 @@ def _yeojohnson_inverse_transform(inp: Tensor, lambdas: Tensor) -> Tensor:
 def _yeojohnson_bounds(inp: Tensor) -> tuple[Tensor, Tensor]:
     missing = inp.isnan()
     max_abs = inp.abs().nan_to_num_(nan=0.0).amax(dim=-2, keepdim=True)
+    max_abs = max_abs.to(torch.promote_types(inp.dtype, torch.float32))
     log1p_max_x = (20 * max_abs).log1p()
     log1p_max_x = torch.where(
         max_abs == 0,
@@ -113,8 +111,10 @@ def _yeojohnson_bounds(inp: Tensor) -> tuple[Tensor, Tensor]:
     all_negative = (negative | missing).all(dim=-2, keepdim=True)
     any_negative = negative.any(dim=-2, keepdim=True)
 
+    # If neither tail can be expanded safely, keep the identity transform.
     mixed_lower = torch.maximum(2 - positive_upper, positive_lower)
-    mixed_upper = torch.minimum(2 - mixed_lower, positive_upper)
+    mixed_lower.clamp_(max=1)
+    mixed_upper = 2 - mixed_lower
     lower_bound = torch.where(any_negative, mixed_lower, positive_lower)
     upper_bound = torch.where(any_negative, mixed_upper, positive_upper)
 
@@ -165,6 +165,7 @@ def _optimize_lambdas(
     count: Tensor,
 ) -> Tensor:
     left, right = _yeojohnson_bounds(inp)
+    inp = inp.to(left.dtype)
     left = left.masked_fill(constant_features, 1.0)
     right = right.masked_fill(constant_features, 1.0)
 
@@ -282,50 +283,33 @@ class PowerTransform(Processor, InvertibleMixin):
         *,
         generator: torch.Generator | None = None,
     ) -> None:
-        finite = _isfinite(table.numerical)
-        finite_or_nan = table.numerical.masked_fill(~finite, torch.nan)
+        numerical = table.numerical
+        finite = _isfinite(numerical)
+        finite_or_nan = numerical.masked_fill(~finite, torch.nan)
         count = finite.sum(dim=-2, keepdim=True).clamp_(min=1)
 
-        mean = finite_or_nan.nansum(-2, keepdim=True).div_(count)
-        var = finite_or_nan.sub(mean).square_().nansum(-2, keepdim=True)
-        var /= count
-        constant_features = _constant_feature_mask(
-            var,
-            mean,
-            num_samples=count,
-        )
-        del var
+        mean, std = _mean_std(finite_or_nan, count)
 
         # ``mean`` never exceeds the column maximum, and is zero for an
         # entirely missing column, whose max must be zero.
-        self._set_buffer(
-            name="max",
-            value=torch.where(finite, table.numerical, mean).amax(
-                dim=-2,
-                keepdim=True,
-            ),
-        )
-        del finite
+        filled = torch.where(finite, numerical, mean.to(numerical.dtype))
+        self._set_buffer("max", filled.amax(dim=-2, keepdim=True))
+        del filled, finite
 
-        self._set_buffer(
-            name="lambdas",
-            value=self._optimize_lambdas(
-                inp=finite_or_nan,
-                constant_features=constant_features,
-                count=count,
-            ),
+        lambdas = self._optimize_lambdas(
+            inp=finite_or_nan,
+            constant_features=std == 0,
+            count=count,
         )
+        self._set_buffer("lambdas", lambdas.to(numerical.dtype))
 
         if self.standardize:
             transformed = _yeojohnson_transform(finite_or_nan, self.lambdas)
             del finite_or_nan
-            mean = transformed.nansum(dim=-2, keepdim=True).div_(count)
-            var = transformed.sub_(mean).square_().nansum(-2, keepdim=True)
-            var /= count
-            scale = var.sqrt()
-            scale[_constant_feature_mask(var, mean, count)] = 1.0
-            self._set_buffer("mean", mean)
-            self._set_buffer("scale", scale)
+            mean, scale = _mean_std(transformed, count)
+            scale.masked_fill_(scale == 0, 1.0)
+            self._set_buffer("mean", mean.to(numerical.dtype))
+            self._set_buffer("scale", scale.to(numerical.dtype))
         else:
             self._set_buffer("mean", torch.zeros_like(self.lambdas))
             self._set_buffer("scale", torch.ones_like(self.lambdas))

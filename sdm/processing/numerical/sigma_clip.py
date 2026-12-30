@@ -10,7 +10,7 @@ from torch import Tensor
 from sdm import Stype, TableTensor
 from sdm._memory import _split_tensor, split_size
 from sdm.processing import Processor
-from sdm.processing.numerical._stats import _isfinite
+from sdm.processing.numerical._stats import _isfinite, _mean_std
 
 
 class ClipSigma(Processor):
@@ -59,17 +59,13 @@ class ClipSigma(Processor):
         numerical = table.numerical
         assert not numerical.requires_grad
         finite = _isfinite(numerical)
-        count_finite = finite.sum(dim=-2, keepdim=True)
-        finite_or_nan = numerical.masked_fill(~finite, torch.nan)
-
-        # Compute finite mean and standard deviation:
-        mean = finite_or_nan.nansum(-2, keepdim=True).div_(count_finite)
-        mean.masked_fill_(mean.isnan(), 0.0)
-
-        var = finite_or_nan.sub_(mean).square_().nansum(-2, keepdim=True)
-        del finite_or_nan
-        var /= (count_finite - 1).clamp_(min=1)
-        std = var.sqrt().clamp(min=1e-6)
+        count = finite.sum(dim=-2, keepdim=True).clamp_(min=1)
+        mean, std = _mean_std(
+            x=numerical.masked_fill(~finite, torch.nan),
+            count=count,
+            correction=1,
+        )
+        std.clamp_(min=1e-6)
 
         # Find values within range (non-finite values are never kept):
         lower = mean - self.threshold * std
@@ -80,21 +76,21 @@ class ClipSigma(Processor):
         count = keep.sum(dim=-2, keepdim=True)
 
         # Compute mean and standard deviation of kept values:
-        kept_mean = torch.where(keep, numerical, 0.0).sum(-2, keepdim=True)
-        kept_mean /= count.clamp(min=1)
-
-        centered = numerical.sub(kept_mean).masked_fill_(~keep, 0.0)
-        denominator = (count - 1).clamp(min=1)
-        kept_var = centered.square_().sum(-2, keepdim=True) / denominator
-        del centered
-        kept_std = kept_var.sqrt().clamp(min=1e-6)
+        kept_mean, kept_std = _mean_std(
+            x=numerical.masked_fill(~keep, torch.nan),
+            count=count.clamp(min=1),
+            correction=1,
+        )
+        kept_std.clamp_(min=1e-6)
 
         has_kept = count > 0
         mean = torch.where(has_kept, kept_mean, mean)
         std = torch.where(has_kept, kept_std, std)
 
-        self._set_buffer("lower_bound", mean - self.threshold * std)
-        self._set_buffer("upper_bound", mean + self.threshold * std)
+        lower = mean - self.threshold * std
+        upper = mean + self.threshold * std
+        self._set_buffer("lower_bound", lower.to(numerical.dtype))
+        self._set_buffer("upper_bound", upper.to(numerical.dtype))
 
     def _transform(self, table: TableTensor) -> TableTensor:
         numerical = table.numerical
