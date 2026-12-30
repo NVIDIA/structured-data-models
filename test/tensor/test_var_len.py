@@ -359,6 +359,26 @@ def test_to_copy() -> None:
     assert out._offset.data_ptr() != tensor._offset.data_ptr()
 
 
+@withCUDA
+def test_copy_permuted_nullable(device: torch.device) -> None:
+    tensor = VarLenTensor.from_list(
+        [[[0], [1], None], [[2], [3], [4, 5]]],
+        device=device,
+    )
+    view = tensor[:, 1:].t()
+    expected = [[[1], [3]], [None, [4, 5]]]
+    assert view.tolist() == expected
+    assert view.clone().tolist() == expected
+
+    tensor = VarLenTensor.from_list(
+        [[[[0], None], [[1], [2, 3]]], [[[4], [5]], [[6], [7]]]],
+        device=device,
+    )
+    view = tensor.transpose(1, 2)
+    index = torch.tensor([0, 1], device=device)
+    assert view[index].tolist() == view.tolist()
+
+
 def test_to_inference_mode() -> None:
     with torch.inference_mode():
         tensor = VarLenTensor(
