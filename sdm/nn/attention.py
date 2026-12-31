@@ -911,8 +911,16 @@ class TransformerBlock(torch.nn.Module):
 
         entries: KVCacheEntry | None = None
         for index in _batch_chunks(batch_shape, batch_size_limit):
+            chunk_query = _chunk(query, batch_shape, 2, index)
+            # Keep the residual computation in the query dtype when the
+            # destination uses a different dtype.
+            chunk_out = (
+                out[index]
+                if out is not None and out.dtype == query.dtype
+                else None
+            )
             result = self._forward(
-                query=_chunk(query, batch_shape, 2, index),
+                query=chunk_query,
                 key_value=_chunk(key_value, batch_shape, 2, index),
                 seqused_key_value=_chunk(
                     seqused_key_value, batch_shape, 0, index
@@ -932,7 +940,7 @@ class TransformerBlock(torch.nn.Module):
                 ),
                 is_causal=is_causal,
                 return_key_value=return_key_value,
-                out=None if out is None else out[index],
+                out=chunk_out,
             )
 
             if isinstance(result, tuple):
@@ -949,7 +957,8 @@ class TransformerBlock(torch.nn.Module):
 
             if out is None:
                 out = chunk.new_empty(batch_shape + query.size()[-2:])
-                out[index] = chunk
+            if chunk is not chunk_out:
+                out[index] = chunk.to(out.dtype)
 
             del chunk, result
 

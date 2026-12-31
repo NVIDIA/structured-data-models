@@ -12,6 +12,7 @@ from sdm.testing import withCUDA
 
 
 @withCUDA
+@pytest.mark.parametrize("length", [17, 32, 33])
 @pytest.mark.parametrize(("affine", "eps"), [(False, 1e-6), (True, None)])
 @pytest.mark.parametrize(
     ("normalized_shape", "dtype", "autocast"),
@@ -28,6 +29,7 @@ from sdm.testing import withCUDA
 def test_rms_norm(
     device: torch.device,
     affine: bool,
+    length: int,
     eps: float | None,
     normalized_shape: int | list[int],
     dtype: torch.dtype,
@@ -52,7 +54,7 @@ def test_rms_norm(
     norm.load_state_dict(reference.state_dict())
     reference.load_state_dict(norm.state_dict())
     x = torch.randn(
-        2, 17, *reference.normalized_shape, device=device, dtype=dtype
+        2, length, *reference.normalized_shape, device=device, dtype=dtype
     )
     x[0, 0] = 0
     x[0, 1] *= 1e-6
@@ -96,19 +98,21 @@ def test_rms_norm(
     ],
 )
 @pytest.mark.parametrize("channels", [24, 32, 64])
+@pytest.mark.parametrize("length", [17, 32, 33])
 def test_rms_norm_rope(
     device: torch.device,
     partial_rotary_factor: float,
     dtype: torch.dtype,
     autocast: bool,
     channels: int,
+    length: int,
 ) -> None:
     rope = RotaryEmbedding(
         channels=int(channels * partial_rotary_factor),
         device=device,
     )
     norm = RMSNorm(channels, eps=1e-6, elementwise_affine=False, device=device)
-    x = torch.randn(2, 17, 3, channels, device=device, dtype=dtype)
+    x = torch.randn(2, length, 3, channels, device=device, dtype=dtype)
     autocast_dtype = dtype if dtype != torch.float32 else torch.float16
 
     with (

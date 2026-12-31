@@ -3,7 +3,7 @@
 
 import os
 from collections.abc import Callable
-from typing import Literal, cast
+from typing import Any, Literal, Never, cast
 from unittest.mock import patch
 
 import pytest
@@ -1068,3 +1068,281 @@ def test_attention_quantized_backend(backend: AttentionBackend) -> None:
     assert not torch.equal(out, dequantized_out)
     error = (out.float() - expected.float()).square().mean().sqrt()
     assert error / expected.float().square().mean().sqrt() < 0.08
+
+
+@withCUDA
+@pytest.mark.parametrize("batch_shape", [(2, 3), (2, 3, 2)])
+@pytest.mark.parametrize("batch_size_limit", [1, 2, 4])
+@pytest.mark.parametrize(
+    "out_dtype", [torch.float16, torch.float32, torch.float64]
+)
+def test_transformer_block_partial_output(
+    device: torch.device,
+    batch_shape: tuple[int, ...],
+    batch_size_limit: int,
+    out_dtype: torch.dtype,
+) -> None:
+    module = TransformerBlock(
+        channels=8,
+        num_query_heads=2,
+        mlp=torch.nn.Sequential(
+            torch.nn.Linear(8, 12, device=device),
+            torch.nn.ReLU(),
+            torch.nn.Linear(12, 8, device=device),
+        ),
+        device=device,
+    ).eval()
+    torch.nn.init.eye_(module.attn.out_lin.weight)
+    x = torch.randn(*batch_shape, 7, 8, device=device)
+    original = x.clone()
+    storage = torch.full_like(x, -99, dtype=out_dtype)
+    out = storage[..., :3, :]
+
+    with torch.no_grad():
+        expected = module(query=x[..., :3, :], key_value=x)
+        actual = module(
+            query=x[..., :3, :],
+            key_value=x,
+            batch_size_limit=batch_size_limit,
+            out=out,
+        )
+        assert actual is out
+        torch.testing.assert_close(actual, expected, check_dtype=False)
+        assert torch.equal(x, original)
+        assert (storage[..., 3:, :] == -99).all()
+
+        # The output may alias the query and a prefix of the context.
+        alias = x[..., :3, :]
+        actual = module(
+            query=alias,
+            key_value=x,
+            batch_size_limit=batch_size_limit,
+            out=alias,
+        )
+        assert actual is alias
+        torch.testing.assert_close(actual, expected)
+        assert torch.equal(x[..., 3:, :], original[..., 3:, :])
+
+
+@withCUDA
+def test_transformer_block_output_spare_batches(device: torch.device) -> None:
+    module = TransformerBlock(
+        channels=8,
+        num_query_heads=2,
+        mlp=torch.nn.Identity(),
+        device=device,
+    ).eval()
+    torch.nn.init.eye_(module.attn.out_lin.weight)
+    query = torch.randn(2, 3, 4, 8, device=device)
+    storage = torch.full((3, 3, 6, 8), -99.0, device=device)
+    out = storage[..., :4, :]
+
+    with torch.no_grad():
+        expected = module(query=query)
+        actual = module(query=query, batch_size_limit=2, out=out)
+
+    assert actual is out
+    torch.testing.assert_close(actual[:2], expected)
+    assert (storage[2] == -99).all()
+    assert (storage[..., 4:, :] == -99).all()
+
+
+@withCUDA
+@pytest.mark.parametrize("batch_size_limit", [1, 3, 5])
+def test_transformer_block_column_output(
+    device: torch.device,
+    batch_size_limit: int,
+) -> None:
+    module = TransformerBlock(
+        channels=8,
+        num_query_heads=2,
+        mlp=torch.nn.Identity(),
+        device=device,
+    ).eval()
+    torch.nn.init.eye_(module.attn.out_lin.weight)
+    storage = torch.randn(2, 7, 6, 8, device=device)
+    original = storage.clone()
+    columns = storage[..., 2:, :].transpose(1, 2)
+    query = columns[..., :3, :]
+    with torch.no_grad():
+        expected = module(query=query, key_value=columns)
+        actual = module(
+            query=query,
+            key_value=columns,
+            batch_size_limit=batch_size_limit,
+            out=query,
+        )
+    assert actual is query
+    torch.testing.assert_close(actual, expected)
+    assert torch.equal(storage[..., :2, :], original[..., :2, :])
+    assert torch.equal(storage[:, 3:], original[:, 3:])
+
+
+@withCUDA
+def test_transformer_block_tensor_subclass(device: torch.device) -> None:
+    class NoStrideTensor(torch.Tensor):
+        def stride(self, dim: int | None = None) -> Never:
+            raise NotImplementedError("Strides are unavailable")
+
+    module = TransformerBlock(
+        channels=8,
+        num_query_heads=2,
+        mlp=torch.nn.Identity(),
+        device=device,
+    ).eval()
+    query = torch.randn(2, 3, 4, 8, device=device)
+    with torch.no_grad():
+        expected = module(query, batch_size_limit=2)
+        actual = module(query.as_subclass(NoStrideTensor), batch_size_limit=2)
+    torch.testing.assert_close(actual.as_subclass(torch.Tensor), expected)
+
+
+@withCUDA
+def test_transformer_block_empty_context(device: torch.device) -> None:
+    module = TransformerBlock(
+        channels=1,
+        num_query_heads=1,
+        mlp=None,
+        device=device,
+    ).eval()
+    query = torch.randn(2, 8, 4, 1, device=device)
+    context = torch.empty(2, 1, 0, 8, device=device).permute(0, 3, 2, 1)
+    with torch.no_grad():
+        expected = module(query, key_value=context)
+        out = module(query, key_value=context, batch_size_limit=2)
+    assert torch.isfinite(out).all()
+    torch.testing.assert_close(out, expected)
+
+
+@withCUDA
+@pytest.mark.parametrize("layout", ["row", "column"])
+def test_transformer_block_compiled_chunked_output(
+    device: torch.device,
+    layout: str,
+) -> None:
+    module = TransformerBlock(
+        channels=8,
+        num_query_heads=2,
+        mlp=None,
+        device=device,
+    ).eval()
+    torch.nn.init.eye_(module.attn.out_lin.weight)
+    query = torch.randn(2, 3, 4, 8, device=device)
+    shape = (2, 3, 6, 8) if layout == "row" else (2, 6, 3, 8)
+    storage = torch.full(shape, 7.0, device=device)
+    expected_storage = storage.clone()
+
+    def output_view(base: Tensor) -> Tensor:
+        return (
+            base[..., :4, :]
+            if layout == "row"
+            else base[:, :4].transpose(1, 2)
+        )
+
+    compiled = torch.compile(
+        module, backend="eager", fullgraph=True, dynamic=True
+    )
+    with torch.no_grad():
+        module(query, batch_size_limit=2, out=output_view(expected_storage))
+        compiled(query, batch_size_limit=2, out=output_view(storage))
+    torch.testing.assert_close(storage, expected_storage)
+
+
+@withCUDA
+@pytest.mark.parametrize("layout", ["row", "column"])
+def test_transformer_block_output_from_tensor_subclass(
+    device: torch.device,
+    layout: str,
+) -> None:
+    class NoCopyTensor(Tensor):
+        @classmethod
+        def __torch_function__(
+            cls,
+            func: Callable[..., Any],
+            types: Any,
+            args: tuple[Any, ...] = (),
+            kwargs: dict[str, Any] | None = None,
+        ) -> Any:
+            if func is Tensor.copy_:
+                raise NotImplementedError("copy_ is unavailable")
+            return super().__torch_function__(func, types, args, kwargs or {})
+
+    class IdentityBlock(TransformerBlock):
+        def _forward(self, query: Tensor, *args: Any, **kwargs: Any) -> Tensor:
+            return query
+
+    module = IdentityBlock(
+        channels=8,
+        num_query_heads=2,
+        mlp=None,
+        device=device,
+    ).eval()
+    query = torch.randn(2, 3, 4, 8, device=device).as_subclass(NoCopyTensor)
+    shape = (2, 3, 6, 8) if layout == "row" else (2, 6, 3, 8)
+    storage = torch.zeros(shape, device=device)
+    out = (
+        storage[..., :4, :]
+        if layout == "row"
+        else storage[:, :4].transpose(1, 2)
+    )
+    with torch.no_grad():
+        actual = module(query, batch_size_limit=1, out=out)
+    assert actual is out
+    assert torch.equal(out, query.as_subclass(Tensor))
+
+
+@withCUDA
+@pytest.mark.parametrize("layout", ["row", "column"])
+@pytest.mark.parametrize("kind", ["conjugate", "negative", "both"])
+def test_transformer_block_lazy_result(
+    device: torch.device,
+    layout: str,
+    kind: str,
+) -> None:
+    class LazyBlock(TransformerBlock):
+        def _forward(self, query: Tensor, *args: Any, **kwargs: Any) -> Tensor:
+            if kind in {"conjugate", "both"}:
+                query = query.conj()
+            if kind in {"negative", "both"}:
+                query = torch._neg_view(query)
+            return query
+
+    module = LazyBlock(
+        channels=8, num_query_heads=2, mlp=None, device=device
+    ).eval()
+    query = torch.tensor(
+        [
+            0.0,
+            -0.0,
+            float("nan"),
+            -float("nan"),
+            float("inf"),
+            -float("inf"),
+            1e-40,
+            -1e-40,
+        ],
+        device=device,
+        dtype=torch.float32 if kind == "negative" else torch.complex64,
+    ).repeat(2, 3, 4, 1)
+    shape = (2, 3, 6, 8) if layout == "row" else (2, 6, 3, 8)
+    output_dtype = torch.complex64 if kind == "negative" else torch.complex128
+    storage = torch.full(shape, 7.0, dtype=output_dtype, device=device)
+    out = (
+        storage[..., :4, :]
+        if layout == "row"
+        else storage[:, :4].transpose(1, 2)
+    )
+    expected = storage.clone()
+    expected_out = (
+        expected[..., :4, :]
+        if layout == "row"
+        else expected[:, :4].transpose(1, 2)
+    )
+    with torch.no_grad():
+        for i in range(2):
+            for j in range(3):
+                # Preserve the original conversion before indexed assignment.
+                value = module._forward(query[i : i + 1, j]).to(out.dtype)
+                expected_out[i : i + 1, j] = value
+        assert module(query, batch_size_limit=1, out=out) is out
+    assert torch.equal(storage.view(torch.uint8), expected.view(torch.uint8))
