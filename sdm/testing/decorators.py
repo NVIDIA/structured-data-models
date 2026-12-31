@@ -35,8 +35,8 @@ def get_devices(  # noqa: D103
 
     if mps:
         device = pytest.param(
-            torch.device("mps"),
-            id="mps",
+            torch.device("mps:0"),
+            id="mps:0",
             marks=[
                 pytest.mark.mps,
                 pytest.mark.skipif(
@@ -65,7 +65,7 @@ def onlyMPS(func: Callable) -> Callable:
     """Skip the test if MPS is not available."""
     import pytest
 
-    func = pytest.mark.cuda(func)
+    func = pytest.mark.mps(func)
     return pytest.mark.skipif(
         not torch.backends.mps.is_available(),
         reason="MPS not available",
@@ -80,7 +80,7 @@ def withCUDA(func: Callable) -> Callable:
 
 
 def withMPS(func: Callable) -> Callable:
-    """Parametrize the test over ``cpu`` and ``mps``."""
+    """Parametrize the test over ``cpu`` and ``mps:0``."""
     import pytest
 
     return pytest.mark.parametrize("device", get_devices(mps=True))(func)
