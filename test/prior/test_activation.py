@@ -82,7 +82,7 @@ def test_fixed_functions(
     function: Callable[[Tensor], Tensor],
     expected: Callable[[Tensor], Tensor],
 ) -> None:
-    x = torch.tensor([[-2.0, -0.1, 0, 0.7], [1.0, 1.5, 2.0, 3.0]])
+    x = torch.tensor([[-0.1, 0.7, -2.0, 0.0], [2.0, 1.0, 3.0, 1.5]])
     torch.testing.assert_close(function(x), expected(x))
 
 

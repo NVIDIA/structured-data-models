@@ -51,7 +51,9 @@ def log_abs(x: Tensor) -> Tensor:
 
 def rank(x: Tensor) -> Tensor:
     """Return zero-based ranks along the last dimension."""
-    return x.argsort(dim=-1).argsort(dim=-1).to(x.dtype)
+    order = x.argsort(dim=-1)
+    positions = torch.arange(x.size(-1), device=x.device).to(x.dtype)
+    return torch.empty_like(x).scatter_(-1, order, positions.expand_as(x))
 
 
 def modulo(x: Tensor) -> Tensor:

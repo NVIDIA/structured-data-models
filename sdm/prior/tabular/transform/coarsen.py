@@ -95,7 +95,8 @@ class Coarsen(PriorTransform):
             generator=generator,
         )
         order = (values.mT.double() + 1e-6 * noise).argsort(dim=-1)
-        rank = order.argsort(dim=-1).mT
+        positions = torch.arange(num_rows, device=device).expand_as(order)
+        rank = torch.empty_like(order).scatter_(-1, order, positions).mT
         bin_index = rank * bins // num_rows
         flat = bin_index + num_bins * torch.arange(num_cols, device=device)
         flat = flat.flatten()
