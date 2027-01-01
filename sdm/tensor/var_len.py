@@ -1550,7 +1550,9 @@ def _materialize(
     )
     valid = _valid(inp)
     if valid is not None:
-        valid = function(valid).contiguous().view(-1)
+        # Flatten in memory order to match `start` and `end`:
+        valid = function(valid)
+        valid = torch.as_strided(valid, size=(valid.numel(),), stride=(1,))
 
     offset, index = _compact(start, end)
 
